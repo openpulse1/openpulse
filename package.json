@@ -32,6 +32,7 @@
     "eslint-config-next": "16.1.6",
     "supabase": "^2.76.17",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^4.0.18"
   }
 }
