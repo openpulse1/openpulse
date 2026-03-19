@@ -1,7 +1,11 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
+import { verifyCronSecret } from '@/lib/auth/cron';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
   const supabase = createServiceClient();
 
   const todayStart = new Date();

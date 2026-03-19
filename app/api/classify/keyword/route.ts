@@ -5,12 +5,13 @@ import {
   classifyArticle,
   getUnprocessedArticles,
   updateArticleClassification,
+  matchesContextKeywords,
 } from '@/lib/ai/keyword-classifier';
 import { checkRateLimit, getClientIp } from '@/lib/redis/rate-limit';
+import { verifyCronSecret } from '@/lib/auth/cron';
 
 export async function GET(request: NextRequest) {
-  const cronSecret = request.headers.get('x-cron-secret');
-  if (cronSecret !== process.env.CRON_SECRET) {
+  if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -52,10 +53,14 @@ export async function GET(request: NextRequest) {
           entities
         );
 
-        await updateArticleClassification(article.id, mentions, supabase);
+        // Check context keywords for articles with no entity match
+        const searchText = [article.title, article.summary, article.content].filter(Boolean).join(' ');
+        const contextMatch = mentions.length === 0 && matchesContextKeywords(searchText);
+
+        await updateArticleClassification(article.id, mentions, supabase, contextMatch);
         totalProcessed++;
 
-        if (mentions.length > 0) {
+        if (mentions.length > 0 || contextMatch) {
           totalMatched++;
         } else {
           totalNoMatch++;

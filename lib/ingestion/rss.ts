@@ -11,6 +11,16 @@ const parser = new Parser({
 });
 
 export async function fetchFeed(feed: RssFeed): Promise<RssItem[]> {
+  // SSRF guard: only allow http(s) schemes, block internal/cloud metadata IPs
+  const feedUrl = new URL(feed.url);
+  if (!['http:', 'https:'].includes(feedUrl.protocol)) {
+    throw new Error(`Blocked non-HTTP feed URL scheme: ${feedUrl.protocol}`);
+  }
+  const blocked = ['169.254.169.254', '127.0.0.1', '0.0.0.0', 'localhost', '[::1]'];
+  if (blocked.includes(feedUrl.hostname)) {
+    throw new Error(`Blocked internal feed URL hostname: ${feedUrl.hostname}`);
+  }
+
   const parsed = await parser.parseURL(feed.url);
 
   return (parsed.items ?? []).map((item) => ({

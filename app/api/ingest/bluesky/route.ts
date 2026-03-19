@@ -1,0 +1,189 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { WebSocket } from 'ws';
+import { createServiceClient } from '@/lib/supabase/server';
+import { loadEntities, classifyArticle } from '@/lib/ai/keyword-classifier';
+import { checkRateLimit, getClientIp } from '@/lib/redis/rate-limit';
+import { verifyCronSecret } from '@/lib/auth/cron';
+import type { SocialPostInsert } from '@/types';
+
+export const maxDuration = 120; // Vercel function timeout (seconds)
+
+const COLLECTION_DURATION_MS = 60_000; // collect for exactly 60s
+const MAX_COLLECTED = 500;
+const JETSTREAM_URL = 'wss://jetstream2.us-east.bsky.network/subscribe?wantedCollections=app.bsky.feed.post';
+
+// SA-relevance pre-filter terms — checked before keyword classifier
+const SA_TERMS = [
+  'south africa', 'suid-afrika', 'anc', 'da ', 'eff ',
+  'ramaphosa', 'steenhuisen', 'malema', 'zuma',
+  'load shed', 'eskom', 'sandf', 'parliament',
+  'lge 2026', 'gauteng', 'western cape', 'kwazulu',
+];
+
+function isSARelevant(text: string): boolean {
+  const lower = text.toLowerCase();
+  return SA_TERMS.some((term) => lower.includes(term));
+}
+
+interface CollectionResult {
+  posts: SocialPostInsert[];
+  collected: number;
+  matched: number;
+}
+
+export async function GET(request: NextRequest) {
+  if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const { allowed } = await checkRateLimit(
+    getClientIp(request),
+    'ingest-bluesky'
+  );
+  if (!allowed) {
+    return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
+  }
+
+  const startTime = Date.now();
+
+  try {
+    const supabase = createServiceClient();
+    const entities = await loadEntities(supabase);
+    if (entities.length === 0) {
+      return NextResponse.json({ error: 'No active entities found' }, { status: 500 });
+    }
+
+    // Bounded collection: connect, collect for 60s, then forcibly close
+    const result = await collectPosts(entities);
+
+    // Save matched posts to social_posts
+    let saved = 0;
+    if (result.posts.length > 0) {
+      const BATCH = 50;
+      for (let i = 0; i < result.posts.length; i += BATCH) {
+        const batch = result.posts.slice(i, i + BATCH);
+        const { data, error } = await supabase
+          .from('social_posts')
+          .upsert(batch, { onConflict: 'platform,platform_id', ignoreDuplicates: true })
+          .select('id');
+        if (!error) saved += data?.length ?? 0;
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      collected: result.collected,
+      matched: result.matched,
+      saved,
+      duration_ms: Date.now() - startTime,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    console.error('[bluesky] Route error:', message);
+    return NextResponse.json({ success: false, error: message }, { status: 500 });
+  }
+}
+
+function collectPosts(entities: Awaited<ReturnType<typeof loadEntities>>): Promise<CollectionResult> {
+  return new Promise((resolve) => {
+    const posts: SocialPostInsert[] = [];
+    let collected = 0;
+    let matched = 0;
+    let ws: WebSocket | null = null;
+
+    // Hard cutoff: forcibly close and return after COLLECTION_DURATION_MS
+    const timer = setTimeout(() => {
+      if (ws) {
+        try { ws.close(); } catch { /* ignore */ }
+      }
+      resolve({ posts, collected, matched });
+    }, COLLECTION_DURATION_MS);
+
+    try {
+      ws = new WebSocket(JETSTREAM_URL);
+
+      ws.on('open', () => {
+        console.log('[bluesky] Connected to Jetstream, collecting for 60s');
+      });
+
+      ws.on('message', (data: Buffer) => {
+        try {
+          const msg = JSON.parse(data.toString());
+
+          // Only process new post creates with text
+          if (
+            msg.kind !== 'commit' ||
+            !msg.commit ||
+            msg.commit.operation !== 'create' ||
+            msg.commit.collection !== 'app.bsky.feed.post' ||
+            !msg.commit.record?.text
+          ) {
+            return;
+          }
+
+          const text: string = msg.commit.record.text;
+          collected++;
+
+          // SA-relevance pre-filter
+          if (!isSARelevant(text)) return;
+
+          // Keyword classifier — match against tracked entities
+          const mentions = classifyArticle(null, null, text, entities);
+          if (mentions.length === 0) return;
+
+          matched++;
+          if (posts.length >= MAX_COLLECTED) return;
+
+          const did: string = msg.did;
+          const rkey: string = msg.commit.rkey;
+          const platformId = `${did}/${rkey}`;
+          const postUrl = `https://bsky.app/profile/${did}/post/${rkey}`;
+          const postedAt = msg.time_us
+            ? new Date(msg.time_us / 1000).toISOString()
+            : new Date().toISOString();
+
+          posts.push({
+            platform: 'bluesky',
+            platform_id: platformId,
+            url: postUrl,
+            content: text.slice(0, 2000),
+            author_handle: did,
+            author_display_name: null,
+            author_bio: null,
+            author_location: null,
+            engagement_metrics: {},
+            entity_mentions: mentions,
+            dominant_themes: [],
+            issue_categories: [],
+            classifier_stage: 'keyword',
+            classifier_confidence: 0.3,
+            model_used: 'keyword-v1',
+            processing_error: null,
+            retry_count: 0,
+            last_retry_at: null,
+            posted_at: postedAt,
+          });
+        } catch {
+          // ignore unparseable messages
+        }
+      });
+
+      ws.on('error', (err: Error) => {
+        console.error('[bluesky] WebSocket error:', err.message);
+        clearTimeout(timer);
+        if (ws) { try { ws.close(); } catch { /* ignore */ } }
+        resolve({ posts, collected, matched });
+      });
+
+      ws.on('close', () => {
+        // If close fires before timer (server-side disconnect), resolve with what we have
+        clearTimeout(timer);
+        resolve({ posts, collected, matched });
+      });
+    } catch (err) {
+      clearTimeout(timer);
+      console.error('[bluesky] Connection failed:', err instanceof Error ? err.message : err);
+      resolve({ posts, collected, matched });
+    }
+  });
+}

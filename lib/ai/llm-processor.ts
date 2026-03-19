@@ -7,6 +7,12 @@ const BATCH_SIZE = 25;
 const MAX_RETRIES = 3;
 const RETRY_COOLDOWN_MINUTES = 15;
 
+export const SOCIAL_SOURCE_WEIGHTS: Record<string, number> = {
+  bluesky: 0.7,
+  reddit: 0.65,
+  twitter: 0.75,
+};
+
 export async function getKeywordClassifiedArticles(
   supabase: SupabaseClient
 ): Promise<Article[]> {
@@ -100,9 +106,22 @@ export async function processArticle(
     })
     .eq('id', article.id);
 
+  // Look up source feed weight
+  let sourceWeight = 1.0;
+  if (article.source_feed_id) {
+    const { data: feed } = await supabase
+      .from('rss_feeds')
+      .select('source_weight')
+      .eq('id', article.source_feed_id)
+      .single();
+    if (feed?.source_weight != null) {
+      sourceWeight = Number(feed.source_weight);
+    }
+  }
+
   // Update daily sentiment aggregates
   const articleDate = article.published_at ?? article.created_at;
-  await updateSentimentScores(finalMentions, articleDate, supabase);
+  await updateSentimentScores(finalMentions, articleDate, supabase, sourceWeight);
 
   return { success: true };
 }
@@ -110,7 +129,8 @@ export async function processArticle(
 export async function updateSentimentScores(
   entityMentions: EntityMention[],
   dateStr: string,
-  supabase: SupabaseClient
+  supabase: SupabaseClient,
+  weight: number = 1.0
 ): Promise<void> {
   const date = new Date(dateStr);
   const periodStart = new Date(date.getFullYear(), date.getMonth(), date.getDate()).toISOString();
@@ -158,6 +178,7 @@ export async function updateSentimentScores(
           min_sentiment: mention.sentiment_score,
           max_sentiment: mention.sentiment_score,
           sample_count: 1,
+          weight,
           dominant_themes: [],
           issue_categories: [],
         });

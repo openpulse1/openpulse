@@ -2,11 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { loadEntities } from '@/lib/ai/keyword-classifier';
 import { getKeywordClassifiedArticles, processArticle } from '@/lib/ai/llm-processor';
+import { updateBaseline, detectShifts } from '@/lib/ai/narrative-shift';
+import { detectCooccurrences } from '@/lib/ai/cooccurrence';
+import { evaluateAlerts } from '@/lib/ai/alerts';
 import { checkRateLimit, getClientIp } from '@/lib/redis/rate-limit';
+import { verifyCronSecret } from '@/lib/auth/cron';
 
 export async function GET(request: NextRequest) {
-  const cronSecret = request.headers.get('x-cron-secret');
-  if (cronSecret !== process.env.CRON_SECRET) {
+  if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -44,12 +47,79 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // Post-processing: detect co-occurrences for multi-entity articles
+  // Re-fetch LLM-processed entity_mentions from DB (in-memory objects have pre-LLM data)
+  let cooccurrencesDetected = 0;
+  const processedIds = articles.filter((_, i) => i < processed).map((a) => a.id);
+  const { data: processedArticles } = processedIds.length > 0
+    ? await supabase
+        .from('articles')
+        .select('id, title, content, entity_mentions')
+        .in('id', processedIds)
+        .eq('classifier_stage', 'llm')
+    : { data: [] };
+
+  for (const article of processedArticles ?? []) {
+    const mentions = article.entity_mentions as Array<{ entity_id: string; sentiment_score: number; confidence: number }>;
+    if (mentions.length >= 2) {
+      try {
+        const cooccurrences = await detectCooccurrences(
+          article.id,
+          [article.title, article.content].filter(Boolean).join('\n\n'),
+          mentions,
+          'rss',
+          supabase
+        );
+        cooccurrencesDetected += cooccurrences.length;
+      } catch (err) {
+        console.error(`[cooccurrence] Error for article ${article.id}:`, err instanceof Error ? err.message : err);
+      }
+    }
+  }
+
+  // Post-processing: update baselines and detect shifts for affected entities
+  const affectedEntityIds = new Set<string>();
+  for (const article of articles) {
+    for (const mention of article.entity_mentions) {
+      affectedEntityIds.add(mention.entity_id);
+    }
+  }
+
+  let shiftsDetected = 0;
+  for (const entityId of affectedEntityIds) {
+    try {
+      await updateBaseline(entityId, supabase);
+      const shifts = await detectShifts(entityId, supabase);
+      shiftsDetected += shifts.length;
+      for (const shift of shifts) {
+        console.log(`[narrative] Shift detected: entity=${entityId} type=${shift.shift_type} tag="${shift.narrative_tag}" magnitude=${shift.magnitude}`);
+      }
+    } catch (err) {
+      console.error(`[narrative] Baseline/shift error for entity ${entityId}:`, err instanceof Error ? err.message : err);
+    }
+  }
+
+  // Post-processing: evaluate alerts for affected entities
+  let alertsTriggered = 0;
+  for (const entityId of affectedEntityIds) {
+    try {
+      const alertResults = await evaluateAlerts(entityId, supabase);
+      alertsTriggered += alertResults.filter((r) => r.triggered).length;
+    } catch (err) {
+      console.error(`[alerts] Error evaluating alerts for entity ${entityId}:`, err instanceof Error ? err.message : err);
+    }
+  }
+
   return NextResponse.json({
     timestamp: new Date().toISOString(),
     articles_found: articles.length,
     articles_processed: processed,
     articles_succeeded: succeeded,
     articles_failed: failed,
+    co_occurrences_detected: cooccurrencesDetected,
+    shifts_detected: shiftsDetected,
+    alerts_triggered: alertsTriggered,
+    entities_analysed: affectedEntityIds.size,
     errors,
   });
 }

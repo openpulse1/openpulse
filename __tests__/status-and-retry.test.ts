@@ -11,14 +11,55 @@ vi.mock('@/lib/supabase/server', () => ({
   createServiceClient: () => mockSupabaseClient,
 }));
 
-// Mock the AI sentiment analysis layer used by processArticle
-vi.mock('@/lib/ai/sentiment', () => ({
-  analyseSentiment: vi.fn(),
+// Mock cron auth to always pass in tests
+vi.mock('@/lib/auth/cron', () => ({
+  verifyCronSecret: () => true,
 }));
+
+// Mock Groq SDK so sentiment.ts can be loaded without GROQ_API_KEY
+vi.mock('groq-sdk', () => ({
+  default: class MockGroq {
+    chat = { completions: { create: vi.fn() } };
+  },
+}));
+
+// Mock @upstash/redis so narrative-shift.ts can be loaded without config
+vi.mock('@upstash/redis', () => ({
+  Redis: class MockRedis {
+    get = vi.fn().mockResolvedValue(null);
+    set = vi.fn().mockResolvedValue('OK');
+  },
+}));
+
+// Mock Redis cache so sentiment.ts can be loaded without UPSTASH config
+vi.mock('@/lib/redis/cache', () => ({
+  getCachedSentiment: vi.fn().mockResolvedValue(null),
+  setCachedSentiment: vi.fn().mockResolvedValue(undefined),
+}));
+
+// Mock the AI sentiment analysis layer used by processArticle
+// Preserve getWeightedSentiment (uses supabase mock), only stub analyseSentiment
+vi.mock('@/lib/ai/sentiment', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/ai/sentiment')>();
+  return {
+    ...actual,
+    analyseSentiment: vi.fn(),
+  };
+});
 
 // Mock the keyword-classifier's loadEntities (imported by llm-processor)
 vi.mock('@/lib/ai/keyword-classifier', () => ({
   loadEntities: vi.fn(),
+}));
+
+// Mock @react-pdf/renderer so pdf-brief.tsx can be loaded without native deps
+vi.mock('@react-pdf/renderer', () => ({
+  Document: ({ children }: { children: unknown }) => children,
+  Page: ({ children }: { children: unknown }) => children,
+  View: ({ children }: { children: unknown }) => children,
+  Text: ({ children }: { children: unknown }) => children,
+  StyleSheet: { create: (s: unknown) => s },
+  renderToBuffer: vi.fn().mockResolvedValue(Buffer.from('mock-pdf')),
 }));
 
 // ---------------------------------------------------------------------------
@@ -26,12 +67,19 @@ vi.mock('@/lib/ai/keyword-classifier', () => ({
 // ---------------------------------------------------------------------------
 
 import { GET } from '@/app/api/status/route';
+import { NextRequest } from 'next/server';
 import {
   getKeywordClassifiedArticles,
   processArticle,
 } from '@/lib/ai/llm-processor';
 import { analyseSentiment } from '@/lib/ai/sentiment';
 import type { Article, Entity, EntityMention } from '@/types';
+
+function mockRequest(): NextRequest {
+  return new NextRequest('http://localhost/api/status', {
+    headers: { 'x-cron-secret': 'test' },
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -47,7 +95,7 @@ function createChainableMock(resolveValue: unknown = { data: null, error: null, 
   const methods = [
     'from', 'select', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte',
     'in', 'not', 'or', 'order', 'limit', 'single', 'update',
-    'insert', 'upsert', 'delete', 'head',
+    'insert', 'upsert', 'delete', 'head', 'contains',
   ];
 
   const handler: ProxyHandler<Record<string, unknown>> = {
@@ -82,6 +130,16 @@ function createMockSupabaseClient() {
     },
     _clearAll() {
       implementations.clear();
+    },
+    storage: {
+      from: () => ({
+        list: async () => ({ data: [] as unknown[], error: null }),
+        createSignedUrl: async () => ({ data: { signedUrl: '' }, error: null }),
+        upload: async () => ({ data: null, error: null }),
+        download: async () => ({ data: null, error: null }),
+      }),
+      listBuckets: async () => ({ data: [] as unknown[], error: null }),
+      createBucket: async () => ({ data: null, error: null }),
     },
     from(table: string) {
       const result = implementations.has(table)
@@ -150,7 +208,7 @@ describe('GET /api/status', () => {
 
   it('returns 200 with correct JSON shape', async () => {
     // All queries return defaults (null/0) — that is fine for shape test
-    const response = await GET();
+    const response = await GET(mockRequest());
     expect(response.status).toBe(200);
 
     const body = await response.json();
@@ -165,14 +223,13 @@ describe('GET /api/status', () => {
     expect(body).toHaveProperty('error_feed_count');
   });
 
-  it('returns 200 without any auth header (public endpoint)', async () => {
-    // GET() takes no request argument — confirms no auth gating
-    const response = await GET();
+  it('returns 200 with valid cron secret', async () => {
+    const response = await GET(mockRequest());
     expect(response.status).toBe(200);
   });
 
   it('returns numeric zero defaults when tables are empty', async () => {
-    const response = await GET();
+    const response = await GET(mockRequest());
     const body = await response.json();
 
     expect(body.total_articles).toBe(0);
@@ -184,7 +241,7 @@ describe('GET /api/status', () => {
   });
 
   it('returns timestamp as a valid ISO string', async () => {
-    const response = await GET();
+    const response = await GET(mockRequest());
     const body = await response.json();
 
     // Ensure timestamp parses into a valid Date
@@ -194,7 +251,7 @@ describe('GET /api/status', () => {
 
   it('returns last_rss_ingest_time as null when no feeds have been fetched', async () => {
     // Default mock returns data: null for the rss_feeds single() query
-    const response = await GET();
+    const response = await GET(mockRequest());
     const body = await response.json();
 
     expect(body.last_rss_ingest_time).toBeNull();
@@ -208,7 +265,7 @@ describe('GET /api/status', () => {
       count: 1,
     });
 
-    const response = await GET();
+    const response = await GET(mockRequest());
     const body = await response.json();
 
     expect(body.last_rss_ingest_time).toBe(fetchedAt);
@@ -221,7 +278,7 @@ describe('GET /api/status', () => {
       count: 42,
     });
 
-    const response = await GET();
+    const response = await GET(mockRequest());
     const body = await response.json();
 
     // All article counts read from the same 'articles' table mock
@@ -605,5 +662,635 @@ describe('processArticle — success path', () => {
     // LLM values should have overridden keyword values
     expect(storedMentions[0].sentiment_score).toBe(0.72);
     expect(storedMentions[0].confidence).toBe(0.88);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Feature 3: Weighted Sentiment
+// ---------------------------------------------------------------------------
+
+describe('getWeightedSentiment', () => {
+  let getWeightedSentiment: typeof import('@/lib/ai/sentiment').getWeightedSentiment;
+
+  beforeEach(async () => {
+    mockSupabaseClient._clearAll();
+    // Dynamic import so mock is in place
+    const mod = await import('@/lib/ai/sentiment');
+    getWeightedSentiment = mod.getWeightedSentiment;
+  });
+
+  it('returns zeros when no sentiment scores exist', async () => {
+    mockSupabaseClient._setFromResult('sentiment_scores', {
+      data: [],
+      error: null,
+      count: 0,
+    });
+
+    const result = await getWeightedSentiment('entity-anc', 7);
+
+    expect(result.weighted_score).toBe(0);
+    expect(result.raw_score).toBe(0);
+    expect(result.sample_count).toBe(0);
+    expect(result.top_sources).toEqual([]);
+  });
+
+  it('computes weighted_score = sum(score*weight)/sum(weight)', async () => {
+    mockSupabaseClient._setFromResult('sentiment_scores', {
+      data: [
+        { avg_sentiment: 0.6, weight: 0.9, sample_count: 10, source: 'rss' },
+        { avg_sentiment: -0.2, weight: 0.5, sample_count: 5, source: 'rss' },
+      ],
+      error: null,
+      count: 2,
+    });
+
+    const result = await getWeightedSentiment('entity-anc', 7);
+
+    // weighted = (0.6*0.9 + (-0.2)*0.5) / (0.9+0.5) = (0.54 - 0.10) / 1.4 = 0.44/1.4 ≈ 0.3143
+    expect(result.weighted_score).toBeCloseTo(0.3143, 3);
+    // raw = (0.6 + (-0.2)) / 2 = 0.2
+    expect(result.raw_score).toBeCloseTo(0.2, 3);
+    expect(result.sample_count).toBe(15);
+    expect(result.top_sources).toContain('rss');
+  });
+
+  it('ranks top_sources by sample count', async () => {
+    mockSupabaseClient._setFromResult('sentiment_scores', {
+      data: [
+        { avg_sentiment: 0.5, weight: 0.8, sample_count: 20, source: 'rss' },
+        { avg_sentiment: 0.3, weight: 0.7, sample_count: 50, source: 'bluesky' },
+        { avg_sentiment: -0.1, weight: 0.75, sample_count: 5, source: 'twitter' },
+      ],
+      error: null,
+      count: 3,
+    });
+
+    const result = await getWeightedSentiment('entity-anc', 30);
+
+    expect(result.top_sources[0]).toBe('bluesky');
+    expect(result.top_sources[1]).toBe('rss');
+    expect(result.top_sources[2]).toBe('twitter');
+    expect(result.sample_count).toBe(75);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Feature 4: Narrative Shift Detection
+// ---------------------------------------------------------------------------
+
+describe('updateBaseline', () => {
+  let updateBaseline: typeof import('@/lib/ai/narrative-shift').updateBaseline;
+
+  beforeEach(async () => {
+    mockSupabaseClient._clearAll();
+    const mod = await import('@/lib/ai/narrative-shift');
+    updateBaseline = mod.updateBaseline;
+  });
+
+  it('upserts temporal baselines for 7, 14, 30 day windows', async () => {
+    // Mock sentiment_scores for getWeightedSentiment (called internally)
+    mockSupabaseClient._setFromResult('sentiment_scores', {
+      data: [
+        { avg_sentiment: 0.3, weight: 0.8, sample_count: 10, source: 'rss' },
+        { avg_sentiment: 0.5, weight: 0.9, sample_count: 8, source: 'rss' },
+      ],
+      error: null,
+      count: 2,
+    });
+
+    // Mock temporal_baselines (no existing row)
+    mockSupabaseClient._setFromResult('temporal_baselines', {
+      data: null,
+      error: { code: 'PGRST116', message: 'not found' },
+      count: 0,
+    });
+
+    // Should not throw
+    await expect(updateBaseline('entity-anc', mockSupabaseClient as any)).resolves.not.toThrow();
+  });
+});
+
+describe('classifyNarrative fallback', () => {
+  let classifyNarrative: typeof import('@/lib/ai/narrative-shift').classifyNarrative;
+
+  beforeEach(async () => {
+    const mod = await import('@/lib/ai/narrative-shift');
+    classifyNarrative = mod.classifyNarrative;
+  });
+
+  it('returns generic tag when all AI providers fail', async () => {
+    // With no ANTHROPIC_API_KEY or GROQ_API_KEY in test env, both providers fail
+    const tag = await classifyNarrative(
+      'ANC',
+      ['ANC scandal deepens', 'Party faces backlash'],
+      'spike_negative',
+      -0.45
+    );
+
+    // Should return fallback tag since no API keys available
+    expect(typeof tag).toBe('string');
+    expect(tag.length).toBeGreaterThan(0);
+    expect(tag.length).toBeLessThanOrEqual(50);
+  });
+});
+
+describe('detectShifts', () => {
+  let detectShifts: typeof import('@/lib/ai/narrative-shift').detectShifts;
+
+  beforeEach(async () => {
+    mockSupabaseClient._clearAll();
+    const mod = await import('@/lib/ai/narrative-shift');
+    detectShifts = mod.detectShifts;
+  });
+
+  it('returns empty array when no baseline exists', async () => {
+    mockSupabaseClient._setFromResult('temporal_baselines', {
+      data: null,
+      error: { code: 'PGRST116', message: 'not found' },
+    });
+
+    const shifts = await detectShifts('entity-anc', mockSupabaseClient as any);
+    expect(shifts).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Feature 5: Co-occurrence / Relational Sentiment
+// ---------------------------------------------------------------------------
+
+describe('detectCooccurrences', () => {
+  let detectCooccurrences: typeof import('@/lib/ai/cooccurrence').detectCooccurrences;
+
+  beforeEach(async () => {
+    mockSupabaseClient._clearAll();
+    const mod = await import('@/lib/ai/cooccurrence');
+    detectCooccurrences = mod.detectCooccurrences;
+  });
+
+  it('returns empty array when fewer than 2 entity mentions', async () => {
+    const result = await detectCooccurrences(
+      'article-1',
+      'Some article text',
+      [{ entity_id: 'entity-anc', sentiment_score: 0.5, confidence: 0.8 }],
+      'rss',
+      mockSupabaseClient as any
+    );
+
+    expect(result).toEqual([]);
+  });
+});
+
+describe('canonical ordering', () => {
+  let detectCooccurrences: typeof import('@/lib/ai/cooccurrence').detectCooccurrences;
+
+  beforeEach(async () => {
+    mockSupabaseClient._clearAll();
+    const mod = await import('@/lib/ai/cooccurrence');
+    detectCooccurrences = mod.detectCooccurrences;
+  });
+
+  it('enforces entity_a_id < entity_b_id in results', async () => {
+    // Set up mock to return entity names
+    mockSupabaseClient._setFromResult('entities', {
+      data: [
+        { id: 'zzz-entity', name: 'Entity Z' },
+        { id: 'aaa-entity', name: 'Entity A' },
+      ],
+      error: null,
+    });
+
+    // Mock entity_cooccurrences insert to succeed
+    mockSupabaseClient._setFromResult('entity_cooccurrences', {
+      data: null,
+      error: null,
+    });
+
+    // Mock entity_relationship_summary for updateRelationshipSummary
+    mockSupabaseClient._setFromResult('entity_relationship_summary', {
+      data: null,
+      error: { code: 'PGRST116', message: 'not found' },
+    });
+
+    const result = await detectCooccurrences(
+      'article-1',
+      'Article mentioning both entities',
+      [
+        { entity_id: 'zzz-entity', sentiment_score: 0.5, confidence: 0.8 },
+        { entity_id: 'aaa-entity', sentiment_score: -0.3, confidence: 0.7 },
+      ],
+      'rss',
+      mockSupabaseClient as any
+    );
+
+    expect(result).toHaveLength(1);
+    // Canonical ordering: aaa < zzz
+    expect(result[0].entity_a_id).toBe('aaa-entity');
+    expect(result[0].entity_b_id).toBe('zzz-entity');
+  });
+});
+
+describe('getEntityRelationships', () => {
+  let getEntityRelationships: typeof import('@/lib/ai/cooccurrence').getEntityRelationships;
+
+  beforeEach(async () => {
+    mockSupabaseClient._clearAll();
+    const mod = await import('@/lib/ai/cooccurrence');
+    getEntityRelationships = mod.getEntityRelationships;
+  });
+
+  it('returns results sorted by co_occurrence_count descending', async () => {
+    // Mock entity_relationship_summary for entity as position A
+    mockSupabaseClient._setFromResult('entity_relationship_summary', {
+      data: [
+        {
+          entity_b_id: 'entity-da',
+          co_occurrence_count: 5,
+          avg_relationship_sentiment: 0.3,
+          dominant_relationship_type: 'opposed',
+          last_seen: '2026-03-15T00:00:00Z',
+        },
+        {
+          entity_b_id: 'entity-eff',
+          co_occurrence_count: 15,
+          avg_relationship_sentiment: -0.5,
+          dominant_relationship_type: 'attacking',
+          last_seen: '2026-03-16T00:00:00Z',
+        },
+        {
+          entity_b_id: 'entity-mk',
+          co_occurrence_count: 8,
+          avg_relationship_sentiment: 0.1,
+          dominant_relationship_type: 'compared',
+          last_seen: '2026-03-14T00:00:00Z',
+        },
+      ],
+      error: null,
+    });
+
+    // Mock entity names
+    mockSupabaseClient._setFromResult('entities', {
+      data: [
+        { id: 'entity-eff', name: 'EFF' },
+        { id: 'entity-mk', name: 'MK Party' },
+        { id: 'entity-da', name: 'DA' },
+      ],
+      error: null,
+    });
+
+    const results = await getEntityRelationships('entity-anc', 30, 10, mockSupabaseClient as any);
+
+    expect(results.length).toBeGreaterThanOrEqual(1);
+    // Should be sorted: EFF (15) > MK (8) > DA (5)
+    if (results.length >= 2) {
+      expect(results[0].co_occurrence_count).toBeGreaterThanOrEqual(results[1].co_occurrence_count);
+    }
+    if (results.length >= 3) {
+      expect(results[1].co_occurrence_count).toBeGreaterThanOrEqual(results[2].co_occurrence_count);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Feature 6: Alert Thresholds
+// ---------------------------------------------------------------------------
+
+describe('evaluateAlerts', () => {
+  let evaluateAlerts: typeof import('@/lib/ai/alerts').evaluateAlerts;
+
+  beforeEach(async () => {
+    mockSupabaseClient._clearAll();
+    const mod = await import('@/lib/ai/alerts');
+    evaluateAlerts = mod.evaluateAlerts;
+  });
+
+  it('respects cooldown period — skips alert triggered within cooldown_minutes', async () => {
+    // Alert was triggered 10 minutes ago, cooldown is 60 minutes
+    const recentTrigger = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+
+    mockSupabaseClient._setFromResult('alerts', {
+      data: [{
+        id: 'alert-1',
+        entity_id: 'entity-anc',
+        condition_type: 'sentiment_below',
+        threshold_value: -0.5,
+        window_hours: 24,
+        cooldown_minutes: 60,
+        is_active: true,
+        last_triggered_at: recentTrigger,
+        trigger_count: 3,
+        client_id: 'client-1',
+        delivery_email: null,
+        delivery_webhook: null,
+      }],
+      error: null,
+    });
+
+    // Mock sentiment_scores for getWeightedSentiment
+    mockSupabaseClient._setFromResult('sentiment_scores', {
+      data: [
+        { avg_sentiment: -0.8, weight: 0.9, sample_count: 10, source: 'rss' },
+      ],
+      error: null,
+    });
+
+    const results = await evaluateAlerts('entity-anc', mockSupabaseClient as any);
+
+    expect(results).toHaveLength(1);
+    // Should NOT trigger because we're still in cooldown
+    expect(results[0].triggered).toBe(false);
+  });
+
+  it('evaluates sentiment_below condition correctly', async () => {
+    mockSupabaseClient._setFromResult('alerts', {
+      data: [{
+        id: 'alert-2',
+        entity_id: 'entity-anc',
+        condition_type: 'sentiment_below',
+        threshold_value: -0.3,
+        window_hours: 24,
+        cooldown_minutes: 60,
+        is_active: true,
+        last_triggered_at: null,
+        trigger_count: 0,
+        client_id: 'client-1',
+        delivery_email: null,
+        delivery_webhook: null,
+      }],
+      error: null,
+    });
+
+    // Sentiment is -0.5 which IS below threshold of -0.3
+    mockSupabaseClient._setFromResult('sentiment_scores', {
+      data: [
+        { avg_sentiment: -0.5, weight: 0.9, sample_count: 10, source: 'rss' },
+      ],
+      error: null,
+    });
+
+    // Mock articles count query and alert_events insert
+    mockSupabaseClient._setFromResult('articles', {
+      data: null, error: null, count: 5,
+    });
+    mockSupabaseClient._setFromResult('alert_events', {
+      data: { id: 'event-1' }, error: null,
+    });
+    mockSupabaseClient._setFromResult('entities', {
+      data: { id: 'entity-anc', name: 'ANC', type: 'political_party' }, error: null,
+    });
+    mockSupabaseClient._setFromResult('clients', {
+      data: null, error: { code: 'PGRST116', message: 'not found' },
+    });
+
+    const results = await evaluateAlerts('entity-anc', mockSupabaseClient as any);
+
+    expect(results).toHaveLength(1);
+    expect(results[0].triggered).toBe(true);
+    expect(results[0].actual_value).toBeLessThan(-0.3);
+  });
+});
+
+describe('volume_spike calculation', () => {
+  let evaluateAlerts: typeof import('@/lib/ai/alerts').evaluateAlerts;
+
+  beforeEach(async () => {
+    mockSupabaseClient._clearAll();
+    const mod = await import('@/lib/ai/alerts');
+    evaluateAlerts = mod.evaluateAlerts;
+  });
+
+  it('uses 7-day average volume as baseline for spike detection', async () => {
+    mockSupabaseClient._setFromResult('alerts', {
+      data: [{
+        id: 'alert-3',
+        entity_id: 'entity-anc',
+        condition_type: 'volume_spike',
+        threshold_value: 2.0,
+        window_hours: 24,
+        cooldown_minutes: 60,
+        is_active: true,
+        last_triggered_at: null,
+        trigger_count: 0,
+        client_id: 'client-1',
+        delivery_email: null,
+        delivery_webhook: null,
+      }],
+      error: null,
+    });
+
+    // 7-day average: 70 total samples / 7 = 10/day
+    // Current volume: 5 articles (mock count)
+    // Ratio: 5/10 = 0.5 which is NOT > 2.0 threshold
+    mockSupabaseClient._setFromResult('sentiment_scores', {
+      data: [
+        { sample_count: 10 },
+        { sample_count: 10 },
+        { sample_count: 10 },
+        { sample_count: 10 },
+        { sample_count: 10 },
+        { sample_count: 10 },
+        { sample_count: 10 },
+      ],
+      error: null,
+    });
+
+    mockSupabaseClient._setFromResult('articles', {
+      data: null, error: null, count: 5,
+    });
+
+    const results = await evaluateAlerts('entity-anc', mockSupabaseClient as any);
+
+    expect(results).toHaveLength(1);
+    // 5 current / 10 avg = 0.5 ratio, threshold is 2.0 — NOT triggered
+    expect(results[0].triggered).toBe(false);
+    expect(results[0].condition_type).toBe('volume_spike');
+  });
+});
+
+// ============================================================
+// PDF Brief Tests (Tests 33-35)
+// ============================================================
+
+describe('PDF brief', () => {
+  let buildBriefContent: typeof import('@/lib/ai/pdf-brief').buildBriefContent;
+  let generateTemplateSummary: typeof import('@/lib/ai/pdf-brief').generateTemplateSummary;
+  let getClientBriefs: typeof import('@/lib/ai/pdf-brief').getClientBriefs;
+
+  beforeEach(async () => {
+    mockSupabaseClient._clearAll();
+    const mod = await import('@/lib/ai/pdf-brief');
+    buildBriefContent = mod.buildBriefContent;
+    generateTemplateSummary = mod.generateTemplateSummary;
+    getClientBriefs = mod.getClientBriefs;
+  });
+
+  it('buildBriefContent returns correct section count per entity', async () => {
+    const mockClient = {
+      id: 'client-1',
+      name: 'Test Client',
+      email: 'test@example.com',
+      plan: 'tier1' as const,
+      is_active: true,
+      entity_limit: 5,
+      created_at: '2026-03-01T00:00:00Z',
+      metadata: {},
+    };
+
+    const mockEntityData = [
+      {
+        entity: {
+          id: 'entity-1', name: 'ANC', slug: 'anc', type: 'political_party' as const,
+          keywords: ['ANC'], metadata: {}, active: true,
+          created_at: '2026-03-01T00:00:00Z', updated_at: '2026-03-01T00:00:00Z',
+        },
+        sentiment: { weighted_score: -0.3, raw_score: -0.2, sample_count: 10, top_sources: ['rss'] },
+        trajectory: { dates: ['2026-03-10'], weighted_scores: [-0.3], raw_scores: [-0.3], baseline: 0, stddev: 0.1, active_shifts: [] },
+        narrativeShifts: [],
+        topCooccurrences: [],
+        alertEvents: [],
+        topArticles: [],
+      },
+      {
+        entity: {
+          id: 'entity-2', name: 'DA', slug: 'da', type: 'political_party' as const,
+          keywords: ['DA'], metadata: {}, active: true,
+          created_at: '2026-03-01T00:00:00Z', updated_at: '2026-03-01T00:00:00Z',
+        },
+        sentiment: { weighted_score: 0.4, raw_score: 0.3, sample_count: 8, top_sources: ['rss'] },
+        trajectory: { dates: ['2026-03-10'], weighted_scores: [0.4], raw_scores: [0.4], baseline: 0, stddev: 0.1, active_shifts: [] },
+        narrativeShifts: [],
+        topCooccurrences: [],
+        alertEvents: [],
+        topArticles: [],
+      },
+    ];
+
+    const content = await buildBriefContent(mockClient, mockEntityData, new Date('2026-03-17'));
+
+    expect(content.entitySections).toHaveLength(2);
+    expect(content.entitySections[0].entity.name).toBe('ANC');
+    expect(content.entitySections[1].entity.name).toBe('DA');
+    expect(content.client.name).toBe('Test Client');
+  });
+
+  it('executiveSummary falls back to template when AI unavailable', () => {
+    const mockEntityData = [
+      {
+        entity: {
+          id: 'entity-1', name: 'ANC', slug: 'anc', type: 'political_party' as const,
+          keywords: ['ANC'], metadata: {}, active: true,
+          created_at: '2026-03-01T00:00:00Z', updated_at: '2026-03-01T00:00:00Z',
+        },
+        sentiment: { weighted_score: -0.5, raw_score: -0.4, sample_count: 10, top_sources: ['rss'] },
+        trajectory: { dates: [], weighted_scores: [], raw_scores: [], baseline: 0, stddev: 0, active_shifts: [] },
+        narrativeShifts: [],
+        topCooccurrences: [],
+        alertEvents: [],
+        topArticles: [],
+      },
+    ];
+
+    // No ANTHROPIC_API_KEY set — template fallback should be used
+    const summary = generateTemplateSummary(mockEntityData);
+
+    expect(summary).toContain('1 monitored entity');
+    expect(summary).toContain('ANC');
+    expect(summary).toContain('concerning sentiment');
+  });
+
+  it('getClientBriefs returns empty array for client with no briefs', async () => {
+    // storage mock already returns empty list by default
+    const briefs = await getClientBriefs('nonexistent-client', mockSupabaseClient as any);
+    expect(briefs).toEqual([]);
+  });
+});
+
+// ============================================================
+// Scraper Tests (Tests 36-37)
+// ============================================================
+
+describe('government scraper', () => {
+  let scrapeSource: typeof import('@/lib/scrapers/base-scraper').scrapeSource;
+
+  beforeEach(async () => {
+    mockSupabaseClient._clearAll();
+    vi.restoreAllMocks();
+    const mod = await import('@/lib/scrapers/base-scraper');
+    scrapeSource = mod.scrapeSource;
+  });
+
+  it('returns error result not throw on fetch failure', async () => {
+    // Mock global fetch to reject
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Network unreachable'));
+
+    // Mock entities load
+    mockSupabaseClient._setFromResult('entities', {
+      data: [{ id: 'e1', name: 'ANC', slug: 'anc', type: 'political_party', keywords: ['ANC'], active: true }],
+      error: null,
+    });
+
+    const result = await scrapeSource({
+      name: 'TestSource',
+      source_type: 'iec_scrape',
+      feed_name: 'Test',
+      listing_url: 'https://example.com/news',
+      article_url_prefix: 'https://example.com',
+      selectors: {
+        article_links: 'a',
+        title: 'h1',
+        body: 'p',
+        date: 'time',
+      },
+      redis_prefix: 'test',
+      dedup_ttl_hours: 24,
+    }, mockSupabaseClient as any);
+
+    // Should return a result, not throw
+    expect(result).toBeDefined();
+    expect(result.source).toBe('TestSource');
+    expect(result.errors.length).toBeGreaterThan(0);
+    expect(result.errors[0]).toContain('Failed to fetch listing');
+    expect(result.duration_ms).toBeGreaterThanOrEqual(0);
+  });
+
+  it('Redis dedup skips already-seen URLs', async () => {
+    // Mock fetch to return a listing page with one link
+    const listingHtml = '<html><body><a href="/news/article-1">Article 1</a></body></html>';
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(listingHtml, { status: 200 })
+    );
+
+    // Mock entities load
+    mockSupabaseClient._setFromResult('entities', {
+      data: [{ id: 'e1', name: 'ANC', slug: 'anc', type: 'political_party', keywords: ['ANC'], active: true }],
+      error: null,
+    });
+
+    // Redis mock already returns non-null (simulating "seen")
+    const redisMod = await import('@upstash/redis');
+    const mockGet = vi.fn().mockResolvedValue('1');
+    vi.spyOn(redisMod, 'Redis').mockImplementation(() => ({
+      get: mockGet,
+      set: vi.fn().mockResolvedValue('OK'),
+    }) as any);
+
+    const result = await scrapeSource({
+      name: 'TestDedup',
+      source_type: 'siu_scrape',
+      feed_name: 'Test',
+      listing_url: 'https://example.com/news',
+      article_url_prefix: 'https://example.com',
+      selectors: {
+        article_links: 'a',
+        title: 'h1',
+        body: 'p',
+        date: 'time',
+      },
+      redis_prefix: 'test',
+      dedup_ttl_hours: 24,
+    }, mockSupabaseClient as any);
+
+    // Article found but skipped by dedup
+    expect(result.articles_found).toBe(1);
+    expect(result.articles_saved).toBe(0);
   });
 });

@@ -12,6 +12,27 @@ export type ClassifierStage = 'unprocessed' | 'no_match' | 'keyword' | 'llm' | '
 
 export type AlertType = 'sentiment_spike' | 'volume_spike' | 'narrative_shift' | 'threshold_breach';
 
+export type AlertConditionType =
+  | 'sentiment_below'
+  | 'sentiment_above'
+  | 'volume_spike'
+  | 'volume_drop'
+  | 'narrative_shift'
+  | 'new_cooccurrence'
+  | 'source_credibility_drop';
+
+export type DeliveryStatus = 'pending' | 'sent' | 'failed' | 'suppressed';
+
+export type ClientPlan = 'tier1' | 'tier2' | 'tier3';
+
+export type ShiftType =
+  | 'spike_negative'
+  | 'spike_positive'
+  | 'reversal_positive'
+  | 'reversal_negative'
+  | 'sustained_decline'
+  | 'sustained_recovery';
+
 export type AlertSeverity = 'low' | 'medium' | 'high' | 'critical';
 
 export type IssueCategory =
@@ -56,6 +77,9 @@ export interface RssFeed {
   error_count: number;
   last_error: string | null;
   metadata: Record<string, unknown>;
+  credibility_tier: number;
+  political_lean: number;
+  source_weight: number;
   created_at: string;
   updated_at: string;
 }
@@ -150,6 +174,7 @@ export interface SentimentScore {
   max_sentiment: number | null;
   avg_confidence: number;
   sample_count: number;
+  weight: number;
   dominant_themes: string[];
   issue_categories: string[];
   created_at: string;
@@ -164,7 +189,20 @@ export interface TemporalBaseline {
   std_sentiment: number;
   avg_volume: number;
   std_volume: number;
+  stddev_score: number;
+  shift_threshold: number;
   computed_at: string;
+}
+
+export interface Client {
+  id: string;
+  name: string;
+  email: string;
+  plan: ClientPlan;
+  is_active: boolean;
+  entity_limit: number;
+  created_at: string;
+  metadata: Record<string, unknown>;
 }
 
 export interface Alert {
@@ -181,6 +219,149 @@ export interface Alert {
   acknowledged_at: string | null;
   metadata: Record<string, unknown>;
   created_at: string;
+  // Client alert config fields
+  client_id: string | null;
+  alert_name: string;
+  condition_type: AlertConditionType;
+  window_hours: number;
+  is_active: boolean;
+  delivery_email: string | null;
+  delivery_webhook: string | null;
+  last_triggered_at: string | null;
+  trigger_count: number;
+  cooldown_minutes: number;
+}
+
+export interface AlertEvent {
+  id: string;
+  alert_id: string;
+  entity_id: string;
+  triggered_at: string;
+  condition_type: string;
+  threshold_value: number;
+  actual_value: number;
+  narrative_context: string | null;
+  article_count: number | null;
+  delivery_status: DeliveryStatus;
+  delivery_error: string | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface AlertResult {
+  alert_id: string;
+  entity_id: string;
+  condition_type: string;
+  triggered: boolean;
+  actual_value: number;
+  threshold_value: number;
+  event_id?: string;
+}
+
+export interface CreateAlertParams {
+  client_id: string;
+  entity_id: string;
+  alert_name: string;
+  condition_type: AlertConditionType;
+  threshold_value: number;
+  window_hours?: number;
+  cooldown_minutes?: number;
+  delivery_email?: string;
+  delivery_webhook?: string;
+  severity?: AlertSeverity;
+}
+
+export interface NarrativeShift {
+  id: string;
+  entity_id: string;
+  detected_at: string;
+  shift_type: ShiftType;
+  magnitude: number;
+  baseline_score: number;
+  current_score: number;
+  narrative_tag: string | null;
+  source_count: number;
+  sample_article_ids: string[];
+  is_active: boolean;
+  resolved_at: string | null;
+  metadata: Record<string, unknown>;
+}
+
+// ============================================================
+// Co-occurrence / Relational Sentiment Types
+// ============================================================
+
+export type RelationshipType =
+  | 'allied'
+  | 'opposed'
+  | 'neutral'
+  | 'attacking'
+  | 'defending'
+  | 'compared'
+  | 'coalition'
+  | 'competitive';
+
+export type EntityRole = 'actor' | 'target' | 'mentioned';
+
+export interface EntityCooccurrence {
+  id: string;
+  source_id: string;
+  source_type: string;
+  entity_a_id: string;
+  entity_b_id: string;
+  entity_a_role: EntityRole;
+  entity_b_role: EntityRole;
+  relationship_type: RelationshipType;
+  article_sentiment: number;
+  entity_a_sentiment: number;
+  entity_b_sentiment: number;
+  detected_at: string;
+  metadata: Record<string, unknown>;
+}
+
+export interface EntityRelationshipSummary {
+  entity_a_id: string;
+  entity_b_id: string;
+  co_occurrence_count: number;
+  avg_relationship_sentiment: number;
+  dominant_relationship_type: RelationshipType;
+  last_seen: string;
+  first_seen: string;
+}
+
+export interface RelationshipClassification {
+  relationship_type: RelationshipType;
+  entity_a_sentiment: number;
+  entity_b_sentiment: number;
+  entity_a_role: EntityRole;
+  entity_b_role: EntityRole;
+  confidence: number;
+}
+
+export interface CooccurrenceResult {
+  entity_a_id: string;
+  entity_b_id: string;
+  relationship_type: RelationshipType;
+  entity_a_sentiment: number;
+  entity_b_sentiment: number;
+  entity_a_role: EntityRole;
+  entity_b_role: EntityRole;
+  confidence: number;
+}
+
+export interface EntityRelationship {
+  entity_id: string;
+  entity_name: string;
+  co_occurrence_count: number;
+  avg_relationship_sentiment: number;
+  dominant_relationship_type: RelationshipType;
+  last_seen: string;
+}
+
+export interface RelationshipMatrix {
+  entity_ids: string[];
+  entity_names: string[];
+  scores: number[][];
+  relationship_types: string[][];
 }
 
 // ============================================================
@@ -227,12 +408,102 @@ export interface BlueskyPost {
   url: string;
 }
 
+export interface JetstreamMessage {
+  did: string;
+  time_us: number;
+  kind: 'commit' | 'identity' | 'account';
+  commit?: {
+    rev: string;
+    operation: 'create' | 'update' | 'delete';
+    collection: string;
+    rkey: string;
+    record?: {
+      text?: string;
+      langs?: string[];
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+}
+
+export interface BlueskyFilterStats {
+  total_received: number;
+  stage1_keyword_passed: number;
+  stage2_geo_passed: number;
+  stage3_lang_passed: number;
+  posts_saved: number;
+}
+
 // ============================================================
 // Database Insert Types (omit auto-generated fields)
 // ============================================================
+
+// ============================================================
+// Scraper Types
+// ============================================================
+
+export type ScraperSourceType = 'iec_scrape' | 'siu_scrape' | 'pp_scrape' | 'agsa_scrape' | 'saps_scrape';
+
+export interface ScraperConfig {
+  name: string;
+  source_type: ScraperSourceType;
+  feed_name: string;
+  listing_url: string;
+  article_url_prefix: string;
+  selectors: {
+    article_links: string;
+    title: string;
+    body: string;
+    date: string;
+  };
+  redis_prefix: string;
+  dedup_ttl_hours: number;
+}
+
+export interface ScrapeResult {
+  source: string;
+  articles_found: number;
+  articles_matched: number;
+  articles_saved: number;
+  errors: string[];
+  duration_ms: number;
+}
 
 export type EntityInsert = Omit<Entity, 'id' | 'created_at' | 'updated_at'>;
 export type ArticleInsert = Omit<Article, 'id' | 'created_at' | 'updated_at'>;
 export type SocialPostInsert = Omit<SocialPost, 'id' | 'created_at' | 'updated_at'>;
 export type YoutubeVideoInsert = Omit<YoutubeVideo, 'id' | 'created_at' | 'updated_at'>;
 export type AlertInsert = Omit<Alert, 'id' | 'created_at'>;
+
+// ============================================================
+// PDF Brief Types
+// ============================================================
+
+export interface EntityBriefData {
+  entity: Entity;
+  sentiment: import('@/lib/ai/sentiment').WeightedSentimentResult;
+  trajectory: import('@/lib/ai/sentiment').SentimentTrajectory;
+  narrativeShifts: NarrativeShift[];
+  topCooccurrences: EntityRelationship[];
+  alertEvents: AlertEvent[];
+  topArticles: Article[];
+}
+
+export interface BriefContent {
+  client: Client;
+  weekEndingDate: Date;
+  executiveSummary: string;
+  entitySections: EntityBriefData[];
+  alertSummary: AlertEvent[];
+  narrativeTimeline: NarrativeShift[];
+  topArticles: Article[];
+  methodology: string;
+}
+
+export interface BriefFile {
+  filename: string;
+  path: string;
+  signedUrl: string;
+  weekEnding: string;
+  createdAt: string;
+}

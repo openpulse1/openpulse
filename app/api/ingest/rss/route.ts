@@ -2,13 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { fetchFeed, saveArticle, updateFeedStatus } from '@/lib/ingestion/rss';
 import { checkRateLimit, getClientIp } from '@/lib/redis/rate-limit';
+import { verifyCronSecret } from '@/lib/auth/cron';
 import type { RssFeed } from '@/types';
 
 const CIRCUIT_BREAKER_THRESHOLD = 5;
 
 export async function GET(request: NextRequest) {
-  const cronSecret = request.headers.get('x-cron-secret');
-  if (cronSecret !== process.env.CRON_SECRET) {
+  if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

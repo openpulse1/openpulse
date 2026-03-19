@@ -1,0 +1,15 @@
+---
+name: Narrative Detection
+on:
+  schedule:
+    - cron: '0 */2 * * *'
+  workflow_dispatch:
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger narrative detection
+        run: |
+          curl -f -X GET \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.VERCEL_URL }}/api/narrative/detect"
