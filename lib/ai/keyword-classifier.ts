@@ -791,6 +791,72 @@ export const ENTITY_KEYWORDS: Record<string, string[]> = {
     "Michael Masiapato", "ports of entry corruption",
     "BMA dismissals", "Beit Bridge border",
   ],
+
+  // ============================================================
+  // BATCH 4 — CIVIL SOCIETY, UNIONS, WATCHDOGS
+  // ============================================================
+
+  "AfriForum": [
+    "AfriForum", "Afriforum",
+    "Ernst Roets", "Kallie Kriel",
+    "AfriForum court", "AfriForum case",
+    "civil rights AfriForum", "Solidarity movement AfriForum",
+  ],
+
+  "Solidarity Union": [
+    "Solidarity union", "Solidariteit",
+    "trade union Solidarity",
+    "Solidarity Research Institute",
+  ],
+
+  "COSATU": [
+    "COSATU", "Congress of South African Trade Unions",
+    "Zingiswa Losi", "COSATU strike",
+    "COSATU federation", "tripartite alliance labour",
+  ],
+
+  "SAFTU": [
+    "SAFTU", "South African Federation of Trade Unions",
+    "Zwelinzima Vavi", "SAFTU strike",
+  ],
+
+  "OUTA": [
+    "OUTA", "Organisation Undoing Tax Abuse",
+    "Wayne Duvenage", "OUTA court",
+    "OUTA toll", "OUTA e-tolls",
+  ],
+
+  "IRR": [
+    "IRR", "Institute of Race Relations",
+    "South Africa Institute of Race Relations",
+    "IRR report", "IRR research",
+  ],
+
+  "Right2Know": [
+    "Right2Know", "R2K",
+    "Right to Know Campaign",
+    "media freedom R2K",
+  ],
+
+  // ============================================================
+  // BATCH 4 — ADDITIONAL PERSON ENTITIES
+  // ============================================================
+
+  "Mcebisi Jonas": [
+    "Mcebisi Jonas", "Jonas",
+    "former deputy minister Jonas",
+    "Gupta offer Jonas",
+  ],
+
+  "Sipho Pityana": [
+    "Sipho Pityana", "Pityana",
+    "ANC reform", "Save South Africa Pityana",
+  ],
+
+  "Gayton McKenzie": [
+    "Gayton McKenzie", "McKenzie PA",
+    "Patriotic Alliance leader",
+  ],
 };
 
 // ============================================================
@@ -990,6 +1056,27 @@ export const CONTEXT_KEYWORDS: string[] = [
   "Emfuleni SPV",
   "NHI implementation", "NHI court challenge",
   "Prasa", "passenger rail", "Transnet",
+
+  // === CIVIL SOCIETY / WATCHDOGS ===
+  "AfriForum", "Afriforum", "Ernst Roets", "Kallie Kriel",
+  "COSATU", "SAFTU", "Zwelinzima Vavi", "Zingiswa Losi",
+  "OUTA", "Wayne Duvenage", "toll road", "e-tolls",
+  "IRR", "Institute of Race Relations",
+  "Right2Know", "R2K", "media freedom",
+
+  // === KEY POLITICAL FIGURES ===
+  "Helen Zille", "Fikile Mbalula", "Panyaza Lesufi",
+  "Gayton McKenzie", "Patriotic Alliance",
+  "Rise Mzansi", "Songezo Zibi",
+  "ActionSA", "Herman Mashaba",
+
+  // === BROADER POLITICAL / LEGAL ===
+  "civil society", "trade union", "labour federation",
+  "tripartite alliance", "SACP alliance",
+  "constitutional court", "court interdict",
+  "land expropriation court",
+  "Section 25", "land reform court",
+  "hate speech", "free speech",
 ];
 
 // Pre-compiled context keyword patterns for fast matching

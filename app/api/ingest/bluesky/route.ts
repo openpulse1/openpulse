@@ -6,7 +6,7 @@ import { checkRateLimit, getClientIp } from '@/lib/redis/rate-limit';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import type { SocialPostInsert } from '@/types';
 
-export const maxDuration = 120; // Vercel function timeout (seconds)
+export const maxDuration = 300;
 
 const COLLECTION_DURATION_MS = 60_000; // collect for exactly 60s
 const MAX_COLLECTED = 500;

@@ -8,6 +8,8 @@ import { verifyCronSecret } from '@/lib/auth/cron';
 // { "path": "/api/briefs/generate-all", "schedule": "0 21 * * 0" }
 // (21:00 UTC = 23:00 SAST)
 
+export const maxDuration = 300;
+
 export async function GET(request: NextRequest) {
   if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

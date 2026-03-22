@@ -3,6 +3,8 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { updateBaseline, detectShifts } from '@/lib/ai/narrative-shift';
 import { verifyCronSecret } from '@/lib/auth/cron';
 
+export const maxDuration = 300;
+
 export async function GET(request: NextRequest) {
   if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

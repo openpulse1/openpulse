@@ -10,16 +10,16 @@ jobs:
     steps:
       - name: Trigger RSS ingest
         run: |
-          curl -f -X GET \
+          curl -f --max-time 310 -X GET \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
             "${{ secrets.VERCEL_URL }}/api/ingest/rss"
       - name: Trigger keyword classify
         run: |
-          curl -f -X GET \
+          curl -f --max-time 310 -X GET \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
             "${{ secrets.VERCEL_URL }}/api/classify/keyword"
       - name: Trigger sentiment process
         run: |
-          curl -f -X GET \
+          curl -f --max-time 310 -X GET \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
             "${{ secrets.VERCEL_URL }}/api/sentiment/process"

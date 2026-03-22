@@ -10,6 +10,6 @@ jobs:
     steps:
       - name: Generate weekly briefs
         run: |
-          curl -f -X GET \
+          curl -f --max-time 310 -X GET \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
             "${{ secrets.VERCEL_URL }}/api/briefs/generate-all"

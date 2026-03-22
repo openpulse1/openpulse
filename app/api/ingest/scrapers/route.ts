@@ -3,6 +3,8 @@ import { verifyCronSecret } from '@/lib/auth/cron';
 import { scrapeSource } from '@/lib/scrapers/base-scraper';
 import type { ScraperConfig, ScrapeResult } from '@/types';
 
+export const maxDuration = 300;
+
 const CONFIGS: ScraperConfig[] = [
   {
     name: 'IEC',
