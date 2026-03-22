@@ -52,6 +52,14 @@ vi.mock('@/lib/ai/keyword-classifier', () => ({
   loadEntities: vi.fn(),
 }));
 
+// Mock pdf-parse so knowledge-loader.ts can be loaded without native deps
+vi.mock('pdf-parse', () => ({
+  PDFParse: class MockPDFParse {
+    load = vi.fn().mockResolvedValue(undefined);
+    getText = vi.fn().mockResolvedValue({ text: 'Mock PDF text content for testing purposes.' });
+  },
+}));
+
 // Mock @react-pdf/renderer so pdf-brief.tsx can be loaded without native deps
 vi.mock('@react-pdf/renderer', () => ({
   Document: ({ children }: { children: unknown }) => children,
@@ -95,7 +103,7 @@ function createChainableMock(resolveValue: unknown = { data: null, error: null, 
   const methods = [
     'from', 'select', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte',
     'in', 'not', 'or', 'order', 'limit', 'single', 'update',
-    'insert', 'upsert', 'delete', 'head', 'contains',
+    'insert', 'upsert', 'delete', 'head', 'contains', 'textSearch',
   ];
 
   const handler: ProxyHandler<Record<string, unknown>> = {
@@ -1252,7 +1260,7 @@ describe('government scraper', () => {
     expect(result.duration_ms).toBeGreaterThanOrEqual(0);
   });
 
-  it('Redis dedup skips already-seen URLs', async () => {
+  it('Redis dedup skips already-seen URLs (scraper)', async () => {
     // Mock fetch to return a listing page with one link
     const listingHtml = '<html><body><a href="/news/article-1">Article 1</a></body></html>';
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
@@ -1292,5 +1300,158 @@ describe('government scraper', () => {
     // Article found but skipped by dedup
     expect(result.articles_found).toBe(1);
     expect(result.articles_saved).toBe(0);
+  });
+});
+
+// ============================================================
+// Agent Tests (Tests 38-40)
+// ============================================================
+
+describe('buildAgentContext', () => {
+  let buildAgentContext: typeof import('@/lib/ai/agent-context').buildAgentContext;
+
+  beforeEach(async () => {
+    mockSupabaseClient._clearAll();
+    const mod = await import('@/lib/ai/agent-context');
+    buildAgentContext = mod.buildAgentContext;
+  });
+
+  it('returns correct structure with trend field', async () => {
+    // Mock client
+    mockSupabaseClient._setFromResult('clients', {
+      data: { id: 'client-1', name: 'Test Client', plan: 'tier2' },
+      error: null,
+    });
+
+    // Mock client_memory
+    mockSupabaseClient._setFromResult('client_memory', {
+      data: [{ memory_key: 'focus', memory_value: 'Gauteng metros' }],
+      error: null,
+    });
+
+    // Mock alerts — one watched entity
+    mockSupabaseClient._setFromResult('alerts', {
+      data: [{ entity_id: 'entity-anc' }],
+      error: null,
+    });
+
+    // Mock entities
+    mockSupabaseClient._setFromResult('entities', {
+      data: { id: 'entity-anc', name: 'ANC' },
+      error: null,
+    });
+
+    // Mock sentiment_scores for getWeightedSentiment
+    mockSupabaseClient._setFromResult('sentiment_scores', {
+      data: [
+        { avg_sentiment: 0.3, weight: 0.8, sample_count: 10, source: 'rss' },
+      ],
+      error: null,
+    });
+
+    // Mock narrative_shifts
+    mockSupabaseClient._setFromResult('narrative_shifts', {
+      data: [],
+      error: null,
+    });
+
+    // Mock alert_events
+    mockSupabaseClient._setFromResult('alert_events', {
+      data: [],
+      error: null,
+    });
+
+    // Mock articles for top_articles
+    mockSupabaseClient._setFromResult('articles', {
+      data: [],
+      error: null,
+      count: 0,
+    });
+
+    // Mock rss_feeds for active count
+    mockSupabaseClient._setFromResult('rss_feeds', {
+      data: null,
+      error: null,
+      count: 5,
+    });
+
+    const context = await buildAgentContext('client-1', mockSupabaseClient as any);
+
+    expect(context.client.name).toBe('Test Client');
+    expect(context.client.plan).toBe('tier2');
+    expect(context.client_memory).toHaveLength(1);
+    expect(context.client_memory[0].memory_key).toBe('focus');
+    expect(context.watchlist).toHaveLength(1);
+    expect(context.watchlist[0].entity_name).toBe('ANC');
+    expect(['rising', 'falling', 'stable']).toContain(context.watchlist[0].trend);
+    expect(context).toHaveProperty('pipeline_stats');
+    expect(context).toHaveProperty('context_window_date');
+  });
+});
+
+describe('agent rate limiting', () => {
+  it('blocks tier1 clients with 403', async () => {
+    // Import the POST handler
+    const { POST } = await import('@/app/api/agent/chat/route');
+
+    // Mock client lookup to return tier1
+    mockSupabaseClient._setFromResult('clients', {
+      data: { id: 'client-tier1', name: 'Monitor Client', plan: 'tier1' },
+      error: null,
+    });
+
+    // Mock the other tables agent-context needs
+    mockSupabaseClient._setFromResult('client_memory', { data: [], error: null });
+    mockSupabaseClient._setFromResult('alerts', { data: [], error: null });
+    mockSupabaseClient._setFromResult('alert_events', { data: [], error: null });
+    mockSupabaseClient._setFromResult('articles', { data: [], error: null, count: 0 });
+    mockSupabaseClient._setFromResult('rss_feeds', { data: null, error: null, count: 0 });
+    mockSupabaseClient._setFromResult('agent_queries', { data: null, error: null, count: 0 });
+
+    const request = new NextRequest('http://localhost/api/agent/chat', {
+      method: 'POST',
+      headers: { 'x-cron-secret': 'test', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        client_id: 'client-tier1',
+        message: 'What is the ANC sentiment?',
+        request_type: 'query',
+      }),
+    });
+
+    const response = await POST(request);
+    expect(response.status).toBe(403);
+
+    const body = await response.json();
+    expect(body.error).toContain('Monitor plan');
+  });
+});
+
+describe('searchKnowledgeBase', () => {
+  let searchKnowledgeBase: typeof import('@/lib/ai/knowledge-loader').searchKnowledgeBase;
+
+  beforeEach(async () => {
+    mockSupabaseClient._clearAll();
+    const mod = await import('@/lib/ai/knowledge-loader');
+    searchKnowledgeBase = mod.searchKnowledgeBase;
+  });
+
+  it('returns relevant chunks for legal queries', async () => {
+    mockSupabaseClient._setFromResult('knowledge_base', {
+      data: [
+        {
+          document_name: 'POPIA Summary',
+          document_type: 'legislation',
+          chunk_text: 'POPIA applies to any person processing personal information in South Africa.',
+        },
+      ],
+      error: null,
+    });
+
+    const results = await searchKnowledgeBase('What does POPIA require?', 3, mockSupabaseClient as any);
+
+    expect(results).toHaveLength(1);
+    expect(results[0].document_name).toBe('POPIA Summary');
+    expect(results[0].document_type).toBe('legislation');
+    expect(results[0].chunk_text).toContain('POPIA');
   });
 });

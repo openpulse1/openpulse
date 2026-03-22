@@ -507,3 +507,44 @@ export interface BriefFile {
   weekEnding: string;
   createdAt: string;
 }
+
+// ============================================================
+// Agent Types
+// ============================================================
+
+export interface AgentWatchlistEntity {
+  entity_id: string;
+  entity_name: string;
+  weighted_score: number;
+  raw_score: number;
+  trend: 'rising' | 'falling' | 'stable';
+  active_narratives: string[];
+  top_sources: string[];
+}
+
+export interface AgentContext {
+  client: { id: string; name: string; plan: string };
+  client_memory: Array<{ memory_key: string; memory_value: string }>;
+  watchlist: AgentWatchlistEntity[];
+  recent_alerts: Array<{
+    entity_name: string;
+    condition_type: string;
+    actual_value: number;
+    threshold_value: number;
+    triggered_at: string;
+  }>;
+  top_articles: Array<{
+    title: string;
+    source: string;
+    source_type: string;
+    published_at: string | null;
+    sentiment_score: number;
+    entity_names: string[];
+  }>;
+  pipeline_stats: {
+    total_articles: number;
+    articles_last_24h: number;
+    active_feeds: number;
+  };
+  context_window_date: string;
+}
