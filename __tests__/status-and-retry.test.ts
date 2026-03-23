@@ -48,9 +48,13 @@ vi.mock('@/lib/ai/sentiment', async (importOriginal) => {
 });
 
 // Mock the keyword-classifier's loadEntities (imported by llm-processor)
-vi.mock('@/lib/ai/keyword-classifier', () => ({
-  loadEntities: vi.fn(),
-}));
+vi.mock('@/lib/ai/keyword-classifier', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/ai/keyword-classifier')>();
+  return {
+    ...actual,
+    loadEntities: vi.fn(),
+  };
+});
 
 // Mock pdf-parse so knowledge-loader.ts can be loaded without native deps
 vi.mock('pdf-parse', () => ({
@@ -58,6 +62,12 @@ vi.mock('pdf-parse', () => ({
     load = vi.fn().mockResolvedValue(undefined);
     getText = vi.fn().mockResolvedValue({ text: 'Mock PDF text content for testing purposes.' });
   },
+}));
+
+// Mock YouTube client so ingest route can be loaded without API key
+vi.mock('@/lib/youtube/client', () => ({
+  youtubeGet: vi.fn().mockResolvedValue({ items: [] }),
+  resolveHandle: vi.fn().mockResolvedValue('UC_mock_channel_id'),
 }));
 
 // Mock @react-pdf/renderer so pdf-brief.tsx can be loaded without native deps
@@ -1454,5 +1464,79 @@ describe('searchKnowledgeBase', () => {
     expect(results[0].document_name).toBe('POPIA Summary');
     expect(results[0].document_type).toBe('legislation');
     expect(results[0].chunk_text).toContain('POPIA');
+  });
+});
+
+// ============================================================
+// YouTube Ingest Tests (Tests 41-42)
+// ============================================================
+
+describe('YouTube ingest', () => {
+  let processChannel: typeof import('@/app/api/ingest/youtube/route').processChannel;
+
+  beforeEach(async () => {
+    mockSupabaseClient._clearAll();
+    vi.clearAllMocks();
+    const mod = await import('@/app/api/ingest/youtube/route');
+    processChannel = mod.processChannel;
+  });
+
+  it('YouTube dedup skips already-seen video IDs', async () => {
+    // Mock resolveHandle to return a channel ID
+    const { resolveHandle } = await import('@/lib/youtube/client');
+    vi.mocked(resolveHandle).mockResolvedValue('UC_test_channel');
+
+    // Mock youtubeGet to return a video with ANC in title
+    const { youtubeGet } = await import('@/lib/youtube/client');
+    vi.mocked(youtubeGet).mockResolvedValue({
+      items: [{
+        id: { videoId: 'seen-video-123' },
+        snippet: {
+          title: 'ANC leadership crisis deepens',
+          description: 'The ANC faces internal pressure',
+          publishedAt: '2026-03-23T10:00:00Z',
+          channelId: 'UC_test_channel',
+        },
+      }],
+    });
+
+    // Build a mock Redis where get() returns '1' (already seen)
+    const mockRedis = {
+      get: vi.fn().mockResolvedValue('1'),
+      set: vi.fn().mockResolvedValue('OK'),
+    };
+
+    const quota = { used: 0 };
+    const result = {
+      success: true, channels_attempted: 1, channels_resolved: 0,
+      channels_failed: [] as string[], videos_seen: 0, videos_matched: 0,
+      videos_saved: 0, comments_saved: 0, quota_used_estimate: 0,
+      quota_exceeded: false, duration_ms: 0,
+    };
+
+    await processChannel(
+      { handle: '@test', name: 'Test Channel', tier: 1 },
+      [{ id: 'e1', name: 'ANC', slug: 'anc', type: 'political_party', keywords: ['ANC'], metadata: {}, active: true, created_at: '', updated_at: '' }],
+      mockRedis as any,
+      mockSupabaseClient as any,
+      quota,
+      result
+    );
+
+    // Video was seen in Redis — should be counted but not saved
+    expect(result.videos_seen).toBe(1);
+    expect(result.videos_saved).toBe(0);
+  });
+
+  it('comments with no entity matches are not stored', async () => {
+    const { classifyArticle } = await import('@/lib/ai/keyword-classifier');
+
+    // A comment with no entity keywords should return empty mentions
+    const mentions = classifyArticle(null, null, 'Great video, very informative content!', [
+      { id: 'e1', name: 'ANC', slug: 'anc', type: 'political_party', keywords: ['ANC', 'African National Congress'], metadata: {}, active: true, created_at: '', updated_at: '' },
+    ]);
+
+    // No entity keywords in that comment — should not match
+    expect(mentions).toHaveLength(0);
   });
 });

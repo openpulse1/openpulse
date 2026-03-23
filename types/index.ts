@@ -105,6 +105,7 @@ export interface Article {
   processing_error: string | null;
   retry_count: number;
   last_retry_at: string | null;
+  metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;
 }
@@ -130,6 +131,7 @@ export interface SocialPost {
   retry_count: number;
   last_retry_at: string | null;
   posted_at: string | null;
+  metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;
 }
