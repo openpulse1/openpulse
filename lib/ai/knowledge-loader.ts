@@ -131,7 +131,34 @@ const STARTER_CHUNKS = [
     document_type: 'history',
     chunk_text: 'Key SA political events: 2019 general election — ANC 57%, DA 21%, EFF 11%. Ramaphosa consolidates power after Zuma era. 2021 local elections — ANC drops to 46%, first time below 50%. Coalition chaos in metros. 2022 Phala Phala scandal — Ramaphosa nearly removed, survives Section 89 panel. Zondo Commission findings released — state capture cost SA R500 billion. 2024 general election — ANC 40%, DA 22%, MK Party 15% (new party, Zuma), EFF 10%. First time ANC below 50% nationally. Government of National Unity formed June 2024 — ANC + DA + IFP + others. Steenhuisen (DA) becomes Agriculture Minister.',
   },
+  {
+    document_name: 'FF+ 2024 Position Summary',
+    document_type: 'party_manifesto',
+    chunk_text: 'Freedom Front Plus 2024: minority rights, Afrikaner cultural preservation, federalism, property rights, opposition to expropriation without compensation, language rights for Afrikaans, privatisation of SOEs, opposition to race-based BEE. Member of GNU 2024. Leader: Pieter Groenewald. 2024 result: 6 seats. Core constituency: Afrikaner and minority communities.',
+  },
+  {
+    document_name: 'MK Party 2024 Position Summary',
+    document_type: 'party_manifesto',
+    chunk_text: 'uMkhonto weSizwe Party founded December 2023 by Jacob Zuma. Positions: suspend Constitution, revert to Interim Constitution; nationalise Reserve Bank, mines, banks without compensation; expropriation without compensation; dissolve Parliament. Won 14.6% in 2024, 58 seats, third largest party. Dominant in KwaZulu-Natal with 45.9%. Refused to join GNU. Leaders: Jacob Zuma, Jabulani Khumalo.',
+  },
+  {
+    document_name: 'Patriotic Alliance 2024 Position Summary',
+    document_type: 'party_manifesto',
+    chunk_text: 'Patriotic Alliance founded by Gayton McKenzie. Core constituency: coloured communities, working class. Positions: zero tolerance on illegal immigration, mass deportations, anti-drug campaigns, jobs for SA citizens first, reintroduction of death penalty. Joined GNU 2024. 2024 result: 9 seats. Strong in Western Cape and Northern Cape.',
+  },
+  {
+    document_name: 'GNU Coalition Agreement 2024',
+    document_type: 'policy',
+    chunk_text: 'Government of National Unity formed June 2024 after ANC lost majority for first time. GNU members: ANC 159 seats, DA 87 seats, IFP 17 seats, PA 9 seats, FF+ 6 seats, GOOD 2 seats, UDM 3 seats. Outside GNU: MK Party 58 seats, EFF 39 seats. Statement of Intent signed June 2024. Ramaphosa re-elected President. Steenhuisen becomes Agriculture Minister. GNU tested by NHI Act, Expropriation Act, ANC-DA policy differences on BEE, land reform, foreign policy.',
+  },
+  {
+    document_name: 'SA Coalition Politics History',
+    document_type: 'history',
+    chunk_text: 'SA coalition history: 2016 local elections — ANC lost Johannesburg, Tshwane, Nelson Mandela Bay. DA-led coalitions collapsed repeatedly 2016-2021. 2021 LGE — ANC drops to 46%, first time below 50%. Metro coalition chaos. 2024 — ANC at 40%, GNU formed. Key lesson: SA coalitions are unstable without strong anchor parties. DA has failed in Johannesburg and Tshwane coalitions. ANC-DA GNU is unprecedented. LGE 2026 expected to be most contested election in SA history with 508 registered parties.',
+  },
 ];
+
+export const STARTER_CHUNK_COUNT = STARTER_CHUNKS.length;
 
 export async function seedStarterKnowledge(supabase?: SupabaseClient): Promise<void> {
   const db = supabase ?? createServiceClient();

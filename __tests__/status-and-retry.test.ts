@@ -1406,7 +1406,8 @@ describe('agent rate limiting', () => {
     mockSupabaseClient._setFromResult('alert_events', { data: [], error: null });
     mockSupabaseClient._setFromResult('articles', { data: [], error: null, count: 0 });
     mockSupabaseClient._setFromResult('rss_feeds', { data: null, error: null, count: 0 });
-    mockSupabaseClient._setFromResult('agent_queries', { data: null, error: null, count: 0 });
+    // tier1 has 5 queries/day — mock count at limit to trigger 403
+    mockSupabaseClient._setFromResult('agent_queries', { data: null, error: null, count: 5 });
 
     const request = new NextRequest('http://localhost/api/agent/chat', {
       method: 'POST',
@@ -1422,7 +1423,7 @@ describe('agent rate limiting', () => {
     expect(response.status).toBe(403);
 
     const body = await response.json();
-    expect(body.error).toContain('Monitor plan');
+    expect(body.error).toContain('Daily query limit reached');
   });
 });
 

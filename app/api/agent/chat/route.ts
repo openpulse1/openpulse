@@ -9,10 +9,10 @@ import type { ClientPlan } from '@/types';
 export const maxDuration = 300;
 
 const DAILY_LIMITS: Record<string, number> = {
-  tier1: 0,
-  tier2: 20,
-  tier3: 1000,
-  internal: 1000,
+  tier1: 5,
+  tier2: 30,
+  tier3: 500,
+  internal: 500,
 };
 
 async function checkRateLimit(
@@ -20,8 +20,8 @@ async function checkRateLimit(
   plan: ClientPlan
 ): Promise<{ allowed: boolean; reason?: string }> {
   const limit = DAILY_LIMITS[plan] ?? 0;
-  if (limit === 0) {
-    return { allowed: false, reason: 'Agent not available on Monitor plan' };
+  if (limit === undefined) {
+    return { allowed: false, reason: 'Agent not available on this plan' };
   }
 
   const db = createServiceClient();
