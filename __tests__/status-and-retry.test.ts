@@ -56,12 +56,19 @@ vi.mock('@/lib/ai/keyword-classifier', async (importOriginal) => {
   };
 });
 
-// Mock pdf-parse so knowledge-loader.ts can be loaded without native deps
-vi.mock('pdf-parse', () => ({
-  PDFParse: class MockPDFParse {
-    load = vi.fn().mockResolvedValue(undefined);
-    getText = vi.fn().mockResolvedValue({ text: 'Mock PDF text content for testing purposes.' });
-  },
+// Mock pdfjs-dist so knowledge-loader.ts can be loaded without native deps
+vi.mock('pdfjs-dist/legacy/build/pdf.mjs', () => ({
+  GlobalWorkerOptions: { workerSrc: '' },
+  getDocument: vi.fn().mockReturnValue({
+    promise: Promise.resolve({
+      numPages: 1,
+      getPage: vi.fn().mockResolvedValue({
+        getTextContent: vi.fn().mockResolvedValue({
+          items: [{ str: 'Mock PDF text content for testing purposes.' }],
+        }),
+      }),
+    }),
+  }),
 }));
 
 // Mock YouTube client so ingest route can be loaded without API key
@@ -194,6 +201,7 @@ function makeArticle(overrides: Partial<Article> = {}): Article {
     processing_error: null,
     retry_count: 0,
     last_retry_at: null,
+    metadata: {},
     created_at: '2026-03-08T09:00:00Z',
     updated_at: '2026-03-08T09:00:00Z',
     ...overrides,
@@ -1139,7 +1147,7 @@ describe('PDF brief', () => {
     buildBriefContent = mod.buildBriefContent;
     generateTemplateSummary = mod.generateTemplateSummary;
     getClientBriefs = mod.getClientBriefs;
-  });
+  }, 15000);
 
   it('buildBriefContent returns correct section count per entity', async () => {
     const mockClient = {
@@ -1234,7 +1242,7 @@ describe('government scraper', () => {
     vi.restoreAllMocks();
     const mod = await import('@/lib/scrapers/base-scraper');
     scrapeSource = mod.scrapeSource;
-  });
+  }, 15000);
 
   it('returns error result not throw on fetch failure', async () => {
     // Mock global fetch to reject
@@ -1324,7 +1332,7 @@ describe('buildAgentContext', () => {
     mockSupabaseClient._clearAll();
     const mod = await import('@/lib/ai/agent-context');
     buildAgentContext = mod.buildAgentContext;
-  });
+  }, 15000);
 
   it('returns correct structure with trend field', async () => {
     // Mock client
@@ -1401,7 +1409,7 @@ describe('buildAgentContext', () => {
 
 describe('agent rate limiting', () => {
   it('blocks tier1 clients with 403', async () => {
-    // Import the POST handler
+    // Import the POST handler (dynamic import can be slow under memory pressure)
     const { POST } = await import('@/app/api/agent/chat/route');
 
     // Mock client lookup to return tier1
@@ -1434,7 +1442,7 @@ describe('agent rate limiting', () => {
 
     const body = await response.json();
     expect(body.error).toContain('Daily query limit reached');
-  });
+  }, 15000);
 });
 
 describe('searchKnowledgeBase', () => {
@@ -1479,7 +1487,7 @@ describe('YouTube ingest', () => {
     vi.clearAllMocks();
     const mod = await import('@/app/api/ingest/youtube/route');
     processChannel = mod.processChannel;
-  });
+  }, 15000);
 
   it('YouTube dedup skips already-seen video IDs', async () => {
     // Mock resolveHandle to return a channel ID

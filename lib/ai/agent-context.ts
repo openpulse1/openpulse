@@ -143,8 +143,8 @@ export async function buildAgentContext(
         .filter(Boolean) as string[];
 
       return {
-        title: a.title,
-        source: a.source_name ?? 'Unknown',
+        title: (a.title ?? '').slice(0, 100),
+        source: (a.source_name ?? 'Unknown').slice(0, 50),
         source_type: 'article' as const,
         published_at: a.published_at,
         sentiment_score: maxScore,
@@ -152,7 +152,7 @@ export async function buildAgentContext(
       };
     })
     .sort((a, b) => b.sentiment_score - a.sentiment_score)
-    .slice(0, 10);
+    .slice(0, 5);
 
   // Pipeline stats
   const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();

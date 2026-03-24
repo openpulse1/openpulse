@@ -334,6 +334,7 @@ export async function connectToJetstream(
             processing_error: null,
             retry_count: 0,
             last_retry_at: null,
+            metadata: {},
             posted_at: postedAt,
           };
 

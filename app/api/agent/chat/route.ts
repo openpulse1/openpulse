@@ -10,9 +10,9 @@ export const maxDuration = 300;
 
 const DAILY_LIMITS: Record<string, number> = {
   tier1: 5,
-  tier2: 30,
-  tier3: 500,
-  internal: 500,
+  tier2: 20,
+  tier3: 100,
+  internal: 100,
 };
 
 async function checkRateLimit(
@@ -102,7 +102,7 @@ export async function POST(request: NextRequest) {
   // Knowledge base search
   let knowledgeChunks: Array<{ document_name: string; chunk_text: string }> = [];
   if (requiresKnowledgeBase(message)) {
-    knowledgeChunks = await searchKnowledgeBase(message, 3);
+    knowledgeChunks = await searchKnowledgeBase(message, 2);
   }
 
   // Build system prompt

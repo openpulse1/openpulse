@@ -1,6 +1,28 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
 
+const extractPDFText = async (buffer: Buffer): Promise<string> => {
+  const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+
+  const uint8Array = new Uint8Array(buffer);
+  const pdf = await pdfjsLib.getDocument({
+    data: uint8Array,
+    useWorkerFetch: false,
+    isEvalSupported: false,
+    useSystemFonts: true,
+  }).promise;
+
+  const pages = await Promise.all(
+    Array.from({ length: pdf.numPages }, async (_, i) => {
+      const page = await pdf.getPage(i + 1);
+      const content = await page.getTextContent();
+      return content.items.map((item: any) => item.str).join(' ');
+    })
+  );
+  return pages.join('\n');
+};
+
 const TRIGGER_KEYWORDS = [
   'popia', 'electoral', 'manifesto', 'press code', 'constitution',
   'act', 'section', 'regulation', 'legal', 'law', 'compliance',
@@ -58,10 +80,7 @@ export async function loadDocumentFromUrl(
 
     if (contentType.includes('application/pdf') || url.endsWith('.pdf')) {
       const arrayBuffer = await response.arrayBuffer();
-      const { PDFParse } = await import('pdf-parse');
-      const parser = new PDFParse({ data: new Uint8Array(arrayBuffer) });
-      const textResult = await parser.getText();
-      text = textResult.text;
+      text = await extractPDFText(Buffer.from(arrayBuffer));
     } else {
       const html = await response.text();
       // Strip HTML tags to extract readable text
@@ -303,7 +322,7 @@ export async function seedStarterKnowledge(supabase?: SupabaseClient): Promise<v
 
 export async function searchKnowledgeBase(
   query: string,
-  limit: number = 3,
+  limit: number = 2,
   supabase?: SupabaseClient
 ): Promise<Array<{ document_name: string; document_type: string; chunk_text: string }>> {
   const db = supabase ?? createServiceClient();

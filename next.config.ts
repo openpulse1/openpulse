@@ -1,8 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  experimental: {
-    serverExternalPackages: [],
+  serverExternalPackages: ['pdfjs-dist', 'ws', 'cheerio', 'rss-parser', 'groq-sdk'],
+  turbopack: {
+    root: process.cwd(),
   },
   async headers() {
     return [

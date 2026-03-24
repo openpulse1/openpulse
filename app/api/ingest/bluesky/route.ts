@@ -161,6 +161,7 @@ function collectPosts(entities: Awaited<ReturnType<typeof loadEntities>>): Promi
             processing_error: null,
             retry_count: 0,
             last_retry_at: null,
+            metadata: {},
             posted_at: postedAt,
           });
         } catch {

@@ -83,6 +83,7 @@ export async function saveArticle(
     processing_error: null,
     retry_count: 0,
     last_retry_at: null,
+    metadata: {},
   };
 
   const { error } = await supabase.from('articles').insert(article);
