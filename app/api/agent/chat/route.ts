@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import Groq from 'groq-sdk';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { createServiceClient } from '@/lib/supabase/server';
 import { buildAgentContext } from '@/lib/ai/agent-context';
@@ -7,6 +8,10 @@ import { requiresKnowledgeBase, searchKnowledgeBase } from '@/lib/ai/knowledge-l
 import type { ClientPlan } from '@/types';
 
 export const maxDuration = 300;
+
+type AgentModel = 'groq' | 'kimi' | 'openrouter' | 'claude';
+
+const AGENT_MODEL: AgentModel = (process.env.AGENT_MODEL as AgentModel) || 'groq';
 
 const DAILY_LIMITS: Record<string, number> = {
   tier1: 5,
@@ -108,62 +113,242 @@ export async function POST(request: NextRequest) {
   // Build system prompt
   const systemPrompt = buildSystemPrompt(context, knowledgeChunks, request_type);
 
-  // Call Claude with streaming
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    return new Response(JSON.stringify({ error: 'ANTHROPIC_API_KEY not configured' }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
-
   const messages = [
     ...conversation_history.map((m) => ({ role: m.role, content: m.content })),
     { role: 'user' as const, content: message },
   ];
 
-  const claudeResponse = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-6',
+  // Multi-model routing
+  const modelUsed = AGENT_MODEL;
+  let aiResponse: Response;
+
+  if (AGENT_MODEL === 'groq') {
+    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+    const stream = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      messages: [
+        { role: 'system', content: systemPrompt },
+        ...messages,
+      ],
       max_tokens: 1024,
       stream: true,
-      system: systemPrompt,
-      tools: [{
-        type: 'web_search_20250305',
-        name: 'web_search',
-      }],
-      messages,
-    }),
-  });
+    });
 
-  if (!claudeResponse.ok) {
-    const errorBody = await claudeResponse.text();
-    console.error('[agent/chat] Claude API error:', claudeResponse.status, errorBody);
+    return streamGroqResponse(stream, client_id, message, modelUsed);
+  } else if (AGENT_MODEL === 'kimi') {
+    const apiKey = process.env.KIMI_API_KEY;
+    if (!apiKey) {
+      return new Response(JSON.stringify({ error: 'KIMI_API_KEY not configured' }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    aiResponse = await fetch('https://api.moonshot.cn/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: 'moonshot-v1-8k',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          ...messages,
+        ],
+        max_tokens: 1024,
+        stream: true,
+      }),
+    });
+  } else if (AGENT_MODEL === 'openrouter') {
+    const apiKey = process.env.OPENROUTER_API_KEY;
+    if (!apiKey) {
+      return new Response(JSON.stringify({ error: 'OPENROUTER_API_KEY not configured' }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    aiResponse = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`,
+        'X-Title': 'OpenPulse',
+      },
+      body: JSON.stringify({
+        model: 'meta-llama/llama-3.3-70b-instruct:free',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          ...messages,
+        ],
+        max_tokens: 1024,
+        stream: true,
+      }),
+    });
+  } else {
+    // claude
+    const apiKey = process.env.ANTHROPIC_API_KEY;
+    if (!apiKey) {
+      return new Response(JSON.stringify({ error: 'ANTHROPIC_API_KEY not configured' }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    aiResponse = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-6',
+        max_tokens: 1024,
+        stream: true,
+        system: systemPrompt,
+        messages,
+      }),
+    });
+  }
+
+  if (!aiResponse.ok) {
+    const errorBody = await aiResponse.text();
+    console.error(`[agent/chat] ${modelUsed} API error:`, aiResponse.status, errorBody);
     return new Response(JSON.stringify({ error: 'AI service error' }), {
       status: 502,
       headers: { 'Content-Type': 'application/json' },
     });
   }
 
-  // Stream SSE response
+  // Stream SSE response (OpenAI-compatible format for kimi/openrouter, Anthropic format for claude)
+  return AGENT_MODEL === 'claude'
+    ? streamAnthropicResponse(aiResponse, client_id, message, modelUsed)
+    : streamOpenAIResponse(aiResponse, client_id, message, modelUsed);
+}
+
+// Groq SDK streaming (uses AsyncIterable)
+async function streamGroqResponse(
+  stream: AsyncIterable<Groq.Chat.Completions.ChatCompletionChunk>,
+  clientId: string,
+  queryText: string,
+  modelUsed: string
+): Promise<Response> {
   const encoder = new TextEncoder();
   let fullText = '';
   let tokensUsed = 0;
-  let webSearchUsed = false;
 
-  const stream = new ReadableStream({
+  const readable = new ReadableStream({
     async start(controller) {
-      const reader = claudeResponse.body?.getReader();
-      if (!reader) {
+      try {
+        for await (const chunk of stream) {
+          const text = chunk.choices[0]?.delta?.content;
+          if (text) {
+            fullText += text;
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', text })}\n\n`));
+          }
+          if (chunk.x_groq?.usage) {
+            tokensUsed = (chunk.x_groq.usage.prompt_tokens ?? 0) + (chunk.x_groq.usage.completion_tokens ?? 0);
+          }
+        }
+
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: tokensUsed })}\n\n`));
         controller.close();
-        return;
+      } catch (err) {
+        console.error('[agent/chat] Groq stream error:', err);
+        controller.error(err);
       }
+
+      logQuery(clientId, queryText, fullText, tokensUsed, modelUsed);
+    },
+  });
+
+  return new Response(readable, {
+    headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' },
+  });
+}
+
+// OpenAI-compatible streaming (kimi, openrouter)
+function streamOpenAIResponse(
+  aiResponse: Response,
+  clientId: string,
+  queryText: string,
+  modelUsed: string
+): Response {
+  const encoder = new TextEncoder();
+  let fullText = '';
+  let tokensUsed = 0;
+
+  const readable = new ReadableStream({
+    async start(controller) {
+      const reader = aiResponse.body?.getReader();
+      if (!reader) { controller.close(); return; }
+
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() ?? '';
+
+          for (const line of lines) {
+            if (!line.startsWith('data: ')) continue;
+            const data = line.slice(6).trim();
+            if (data === '[DONE]') continue;
+
+            try {
+              const event = JSON.parse(data);
+              const text = event.choices?.[0]?.delta?.content;
+              if (text) {
+                fullText += text;
+                controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', text })}\n\n`));
+              }
+              if (event.usage) {
+                tokensUsed = (event.usage.prompt_tokens ?? 0) + (event.usage.completion_tokens ?? 0);
+              }
+            } catch {
+              // Skip unparseable
+            }
+          }
+        }
+
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: tokensUsed })}\n\n`));
+        controller.close();
+      } catch (err) {
+        console.error(`[agent/chat] ${modelUsed} stream error:`, err);
+        controller.error(err);
+      }
+
+      logQuery(clientId, queryText, fullText, tokensUsed, modelUsed);
+    },
+  });
+
+  return new Response(readable, {
+    headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' },
+  });
+}
+
+// Anthropic streaming format
+function streamAnthropicResponse(
+  aiResponse: Response,
+  clientId: string,
+  queryText: string,
+  modelUsed: string
+): Response {
+  const encoder = new TextEncoder();
+  let fullText = '';
+  let tokensUsed = 0;
+
+  const readable = new ReadableStream({
+    async start(controller) {
+      const reader = aiResponse.body?.getReader();
+      if (!reader) { controller.close(); return; }
 
       const decoder = new TextDecoder();
       let buffer = '';
@@ -191,64 +376,58 @@ export async function POST(request: NextRequest) {
                 controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', text })}\n\n`));
               }
 
-              if (event.type === 'content_block_start' && event.content_block?.type === 'web_search_tool_use') {
-                webSearchUsed = true;
-              }
-
               if (event.type === 'message_delta' && event.usage) {
                 tokensUsed = (event.usage.input_tokens ?? 0) + (event.usage.output_tokens ?? 0);
               }
             } catch {
-              // Skip unparseable events
+              // Skip unparseable
             }
           }
         }
 
-        // Send done event
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: tokensUsed })}\n\n`));
         controller.close();
       } catch (err) {
-        console.error('[agent/chat] Stream error:', err);
+        console.error('[agent/chat] Claude stream error:', err);
         controller.error(err);
       }
 
-      // Fire-and-forget: log query
-      const db = createServiceClient();
-      Promise.resolve(
-        db.from('agent_queries').insert({
-          client_id,
-          query_text: message,
-          response_preview: fullText.slice(0, 500),
-          tokens_used: tokensUsed,
-          model_used: 'claude-sonnet-4-6',
-          web_search_used: webSearchUsed,
-        })
-      ).catch((err: unknown) => {
-        console.error('[agent/chat] Failed to log query:', err);
-      });
-
-      // Fire-and-forget: extract and save memories
-      const memories = extractMemories(fullText);
-      for (const mem of memories) {
-        Promise.resolve(
-          db.from('client_memory').upsert({
-            client_id,
-            memory_key: mem.key,
-            memory_value: mem.value,
-            updated_at: new Date().toISOString(),
-          }, { onConflict: 'client_id,memory_key' })
-        ).catch((err: unknown) => {
-          console.error('[agent/chat] Failed to save memory:', err);
-        });
-      }
+      logQuery(clientId, queryText, fullText, tokensUsed, modelUsed);
     },
   });
 
-  return new Response(stream, {
-    headers: {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      'Connection': 'keep-alive',
-    },
+  return new Response(readable, {
+    headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' },
   });
+}
+
+function logQuery(clientId: string, queryText: string, fullText: string, tokensUsed: number, modelUsed: string) {
+  const db = createServiceClient();
+  Promise.resolve(
+    db.from('agent_queries').insert({
+      client_id: clientId,
+      query_text: queryText,
+      response_preview: fullText.slice(0, 500),
+      tokens_used: tokensUsed,
+      model_used: modelUsed,
+      web_search_used: false,
+    })
+  ).catch((err: unknown) => {
+    console.error('[agent/chat] Failed to log query:', err);
+  });
+
+  // Extract and save memories
+  const memories = extractMemories(fullText);
+  for (const mem of memories) {
+    Promise.resolve(
+      db.from('client_memory').upsert({
+        client_id: clientId,
+        memory_key: mem.key,
+        memory_value: mem.value,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'client_id,memory_key' })
+    ).catch((err: unknown) => {
+      console.error('[agent/chat] Failed to save memory:', err);
+    });
+  }
 }

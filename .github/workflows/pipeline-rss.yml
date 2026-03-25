@@ -1,8 +1,6 @@
 ---
 name: RSS Ingest
 on:
-  schedule:
-    - cron: '*/30 * * * *'
   workflow_dispatch:
 jobs:
   ingest:

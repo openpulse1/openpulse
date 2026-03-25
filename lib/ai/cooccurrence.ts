@@ -138,42 +138,9 @@ export async function classifyRelationship(
 
   const prompt = buildRelationshipPrompt(entityAName, entityBName, articleText, overallSentiment);
 
-  // Try Claude first
+  // Try Groq primary
   let result: RelationshipClassification | null = null;
-  const anthropicKey = process.env.ANTHROPIC_API_KEY;
-  if (anthropicKey) {
-    try {
-      const response = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': anthropicKey,
-          'anthropic-version': '2023-06-01',
-        },
-        body: JSON.stringify({
-          model: 'claude-sonnet-4-6',
-          max_tokens: 256,
-          temperature: 0.1,
-          messages: [{ role: 'user', content: prompt }],
-        }),
-      });
-
-      if (response.ok) {
-        const data = await response.json() as {
-          content?: Array<{ type: string; text?: string }>;
-        };
-        const raw = data.content?.[0]?.text?.trim();
-        if (raw) {
-          result = parseRelationshipResponse(raw);
-        }
-      }
-    } catch {
-      // Fall through to Groq
-    }
-  }
-
-  // Fallback to Groq
-  if (!result && process.env.GROQ_API_KEY) {
+  if (process.env.GROQ_API_KEY) {
     try {
       const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
       const completion = await groq.chat.completions.create({

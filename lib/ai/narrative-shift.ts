@@ -310,39 +310,9 @@ ${recentArticleTitles.slice(0, 5).map((t) => `- ${t}`).join('\n')}
 
 Respond with ONLY a 2-4 word narrative tag. No quotes, no explanation. Examples: "Corruption scandal", "Coalition pressure", "Electoral momentum", "Budget fallout"`;
 
-  // Try Claude first
+  // Try Groq primary
   let tag: string | null = null;
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (apiKey) {
-    try {
-      const response = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-        },
-        body: JSON.stringify({
-          model: 'claude-sonnet-4-6',
-          max_tokens: 50,
-          temperature: 0.3,
-          messages: [{ role: 'user', content: prompt }],
-        }),
-      });
-
-      if (response.ok) {
-        const data = await response.json() as {
-          content?: Array<{ type: string; text?: string }>;
-        };
-        tag = data.content?.[0]?.text?.trim() ?? null;
-      }
-    } catch {
-      // Fall through to Groq
-    }
-  }
-
-  // Fallback to Groq
-  if (!tag && process.env.GROQ_API_KEY) {
+  if (process.env.GROQ_API_KEY) {
     try {
       const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
       const completion = await groq.chat.completions.create({
@@ -352,6 +322,35 @@ Respond with ONLY a 2-4 word narrative tag. No quotes, no explanation. Examples:
         max_tokens: 50,
       });
       tag = completion.choices[0]?.message?.content?.trim() ?? null;
+    } catch {
+      // Fall through to OpenRouter
+    }
+  }
+
+  // Fallback to OpenRouter
+  if (!tag && process.env.OPENROUTER_API_KEY) {
+    try {
+      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${process.env.OPENROUTER_API_KEY}`,
+          'X-Title': 'OpenPulse',
+        },
+        body: JSON.stringify({
+          model: 'meta-llama/llama-3.3-70b-instruct:free',
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.3,
+        }),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        const raw = data.choices?.[0]?.message?.content?.trim();
+        if (raw) {
+          tag = raw.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
+        }
+      }
     } catch {
       // Both failed
     }

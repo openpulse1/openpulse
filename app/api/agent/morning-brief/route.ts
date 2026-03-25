@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import Groq from 'groq-sdk';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { buildAgentContext } from '@/lib/ai/agent-context';
 import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
@@ -45,93 +46,42 @@ export async function POST(request: NextRequest) {
 
   const systemPrompt = buildSystemPrompt(context, knowledgeChunks, 'morning_brief');
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    return new Response(JSON.stringify({ error: 'ANTHROPIC_API_KEY not configured' }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
+  const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
-  const claudeResponse = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-6',
+  let groqStream;
+  try {
+    groqStream = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: message },
+      ],
       max_tokens: 1024,
       stream: true,
-      system: systemPrompt,
-      tools: [{
-        type: 'web_search_20250305',
-        name: 'web_search',
-      }],
-      messages: [{ role: 'user', content: message }],
-    }),
-  });
-
-  if (!claudeResponse.ok) {
-    const errorBody = await claudeResponse.text();
-    console.error('[agent/morning-brief] Claude API error:', claudeResponse.status, errorBody);
+    });
+  } catch (err) {
+    console.error('[agent/morning-brief] Groq API error:', err);
     return new Response(JSON.stringify({ error: 'AI service error' }), {
       status: 502,
       headers: { 'Content-Type': 'application/json' },
     });
   }
 
-  // Stream SSE response
   const encoder = new TextEncoder();
   let fullText = '';
   let tokensUsed = 0;
-  let webSearchUsed = false;
 
   const stream = new ReadableStream({
     async start(controller) {
-      const reader = claudeResponse.body?.getReader();
-      if (!reader) {
-        controller.close();
-        return;
-      }
-
-      const decoder = new TextDecoder();
-      let buffer = '';
-
       try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
-
-          for (const line of lines) {
-            if (!line.startsWith('data: ')) continue;
-            const data = line.slice(6).trim();
-            if (data === '[DONE]') continue;
-
-            try {
-              const event = JSON.parse(data);
-
-              if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
-                const text = event.delta.text;
-                fullText += text;
-                controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', text })}\n\n`));
-              }
-
-              if (event.type === 'content_block_start' && event.content_block?.type === 'web_search_tool_use') {
-                webSearchUsed = true;
-              }
-
-              if (event.type === 'message_delta' && event.usage) {
-                tokensUsed = (event.usage.input_tokens ?? 0) + (event.usage.output_tokens ?? 0);
-              }
-            } catch {
-              // Skip unparseable events
-            }
+        for await (const chunk of groqStream) {
+          const text = chunk.choices[0]?.delta?.content;
+          if (text) {
+            fullText += text;
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', text })}\n\n`));
+          }
+          if (chunk.x_groq?.usage) {
+            tokensUsed = (chunk.x_groq.usage.prompt_tokens ?? 0) + (chunk.x_groq.usage.completion_tokens ?? 0);
           }
         }
 
@@ -150,8 +100,8 @@ export async function POST(request: NextRequest) {
           query_text: message,
           response_preview: fullText.slice(0, 500),
           tokens_used: tokensUsed,
-          model_used: 'claude-sonnet-4-6',
-          web_search_used: webSearchUsed,
+          model_used: 'groq',
+          web_search_used: false,
         })
       ).catch((err: unknown) => {
         console.error('[agent/morning-brief] Failed to log query:', err);

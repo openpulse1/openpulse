@@ -88,72 +88,6 @@ function parseResponse(
   }
 }
 
-async function callClaude(
-  content: string,
-  contentType: string,
-  entityContext: EntityContext[]
-): Promise<SentimentResult | null> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    console.warn('[sentiment][claude] ANTHROPIC_API_KEY not set, skipping Claude');
-    return null;
-  }
-
-  try {
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-6',
-        max_tokens: 1024,
-        temperature: 0.1,
-        system: buildSystemPrompt(),
-        messages: [
-          { role: 'user', content: buildUserPrompt(content, entityContext) },
-        ],
-      }),
-    });
-
-    if (!response.ok) {
-      const errorBody = await response.text();
-      console.error('[sentiment][claude] Claude API error:', {
-        status: response.status,
-        statusText: response.statusText,
-        body: errorBody,
-      });
-      return null;
-    }
-
-    const data = await response.json() as {
-      content?: Array<{ type: string; text?: string }>;
-    };
-    const raw = data.content?.[0]?.text;
-    if (!raw) {
-      console.error('[sentiment][claude] Empty response from Claude. Full response:', JSON.stringify(data, null, 2));
-      return null;
-    }
-
-    // Strip markdown fences if present
-    const cleaned = raw.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '');
-    const result = parseResponse(cleaned, contentType, 'claude-sonnet-4-6');
-    if (!result) {
-      console.error('[sentiment][claude] Failed to parse Claude response. Raw:', raw);
-    }
-    return result;
-  } catch (err: unknown) {
-    const error = err as Error;
-    console.error('[sentiment][claude] Claude fetch error:', {
-      message: error.message,
-      stack: error.stack,
-    });
-    return null;
-  }
-}
-
 async function callGroq(
   content: string,
   contentType: string,
@@ -269,24 +203,15 @@ export async function analyseSentiment(
     // Cache miss or Redis error — continue to LLM
   }
 
-  // 2. Try Claude primary
+  // 2. Try Groq primary
   let result: SentimentResult | null = null;
   try {
-    result = await callClaude(content, contentType, entityContext);
+    result = await callGroq(content, contentType, entityContext);
   } catch (err) {
-    console.error(`[sentiment] Claude failed for ${cacheKey}:`, err instanceof Error ? err.message : err);
+    console.error(`[sentiment] Groq failed for ${cacheKey}:`, err instanceof Error ? err.message : err);
   }
 
-  // 3. Fallback to Groq
-  if (!result) {
-    try {
-      result = await callGroq(content, contentType, entityContext);
-    } catch (err) {
-      console.error(`[sentiment] Groq failed for ${cacheKey}:`, err instanceof Error ? err.message : err);
-    }
-  }
-
-  // 4. Fallback to OpenRouter
+  // 3. Fallback to OpenRouter
   if (!result) {
     try {
       result = await callOpenRouter(content, contentType, entityContext);
@@ -295,13 +220,13 @@ export async function analyseSentiment(
     }
   }
 
-  // 5. All providers failed
+  // 4. All providers failed
   if (!result) {
     console.error(`[sentiment] All providers failed for content hash ${cacheKey}`);
     return null;
   }
 
-  // 6. Cache successful result
+  // 5. Cache successful result
   try {
     await setCachedSentiment(cacheKey, result);
   } catch {

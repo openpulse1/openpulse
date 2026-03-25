@@ -1,4 +1,15 @@
 {
+  "crons": [
+    { "path": "/api/ingest/rss", "schedule": "*/30 * * * *" },
+    { "path": "/api/classify/keyword", "schedule": "*/30 * * * *" },
+    { "path": "/api/sentiment/process", "schedule": "*/30 * * * *" },
+    { "path": "/api/ingest/bluesky", "schedule": "*/15 * * * *" },
+    { "path": "/api/ingest/scrapers", "schedule": "0 6 * * *" },
+    { "path": "/api/narrative/detect", "schedule": "0 */2 * * *" },
+    { "path": "/api/alerts/evaluate", "schedule": "0 */2 * * *" },
+    { "path": "/api/ingest/youtube", "schedule": "0 */6 * * *" },
+    { "path": "/api/briefs/generate-all", "schedule": "0 21 * * 0" }
+  ],
   "headers": [
     {
       "source": "/api/(.*)",
