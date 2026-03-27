@@ -47,8 +47,13 @@ export default function AlertsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchEntity[]>([]);
   const [searching, setSearching] = useState(false);
+  const [error, setError] = useState(false);
+  const [addingId, setAddingId] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadData = () => {
+    setLoading(true);
+    setError(false);
     Promise.all([
       fetch('/api/dashboard/alerts').then((r) => r.json()),
       fetch('/api/dashboard/watchlist').then((r) => r.json()),
@@ -56,8 +61,13 @@ export default function AlertsPage() {
       setRules(alertData.rules ?? []);
       setWatchlist(wlData.watchlist ?? []);
       setLoading(false);
-    }).catch(() => setLoading(false));
-  }, []);
+    }).catch(() => {
+      setError(true);
+      setLoading(false);
+    });
+  };
+
+  useEffect(() => { loadData(); }, []);
 
   const toggleAlert = async (alertId: string, isActive: boolean) => {
     setRules((prev) =>
@@ -89,6 +99,7 @@ export default function AlertsPage() {
   };
 
   const addEntity = async (entityId: string) => {
+    setAddingId(entityId);
     const res = await fetch('/api/dashboard/watchlist/manage', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -98,13 +109,16 @@ export default function AlertsPage() {
     if (res.ok) {
       setSearchQuery('');
       setSearchResults([]);
+      // Refresh watchlist
       const wlRes = await fetch('/api/dashboard/watchlist');
       const wlData = await wlRes.json();
       setWatchlist(wlData.watchlist ?? []);
     }
+    setAddingId(null);
   };
 
   const removeEntity = async (entityId: string) => {
+    setRemovingId(entityId);
     await fetch('/api/dashboard/watchlist/manage', {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
@@ -112,7 +126,18 @@ export default function AlertsPage() {
     });
 
     setWatchlist((prev) => prev.filter((e) => e.entity_id !== entityId));
+    setRemovingId(null);
   };
+
+  if (error) {
+    return (
+      <div className="pt-6">
+        <button onClick={loadData} className="text-sm text-[var(--accent)] hover:underline">
+          Failed to load — click to retry
+        </button>
+      </div>
+    );
+  }
 
   if (loading) {
     return (
@@ -121,6 +146,8 @@ export default function AlertsPage() {
       </div>
     );
   }
+
+  const watchlistIds = new Set(watchlist.map((e) => e.entity_id));
 
   return (
     <div>
@@ -181,16 +208,26 @@ export default function AlertsPage() {
         />
         {searchResults.length > 0 && (
           <div className="absolute top-full left-0 right-0 bg-[var(--bg-surface)] border border-[var(--border)] shadow-md z-10 mt-1">
-            {searchResults.map((entity) => (
-              <button
-                key={entity.id}
-                onClick={() => addEntity(entity.id)}
-                className="w-full text-left px-4 py-2 text-sm hover:bg-[var(--bg-elevated)] transition-colors flex items-center justify-between"
-              >
-                <span className="text-[var(--ink)]">{entity.name}</span>
-                <span className="label-caps text-[0.5625rem]">{entity.type.replace(/_/g, ' ')}</span>
-              </button>
-            ))}
+            {searchResults.map((entity) => {
+              const alreadyWatched = watchlistIds.has(entity.id);
+              return (
+                <button
+                  key={entity.id}
+                  onClick={() => !alreadyWatched && addEntity(entity.id)}
+                  disabled={alreadyWatched || addingId === entity.id}
+                  className="w-full text-left px-4 py-2 text-sm hover:bg-[var(--bg-elevated)] transition-colors flex items-center justify-between disabled:opacity-60"
+                >
+                  <span className="text-[var(--ink)]">{entity.name}</span>
+                  {alreadyWatched ? (
+                    <span className="label-caps text-[0.5625rem] text-[var(--positive)]">MONITORING</span>
+                  ) : addingId === entity.id ? (
+                    <span className="label-caps text-[0.5625rem]">ADDING...</span>
+                  ) : (
+                    <span className="label-caps text-[0.5625rem]">ADD TO WATCHLIST</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
         {searching && <span className="absolute right-3 top-2.5 text-xs text-[var(--ink-muted)]">...</span>}
@@ -208,7 +245,8 @@ export default function AlertsPage() {
             </span>
             <button
               onClick={() => removeEntity(entity.entity_id)}
-              className="text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors text-sm"
+              disabled={removingId === entity.entity_id}
+              className="text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors text-sm disabled:opacity-40"
               title="Remove from watchlist"
             >
               ×

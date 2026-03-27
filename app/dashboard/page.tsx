@@ -86,9 +86,12 @@ export default function CommandCenter() {
   const [articles, setArticles] = useState<Article[]>([]);
   const [alerts, setAlerts] = useState<AlertEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [expandedArticle, setExpandedArticle] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadData = () => {
+    setLoading(true);
+    setError(false);
     Promise.all([
       fetch('/api/dashboard/watchlist').then((r) => r.json()),
       fetch('/api/dashboard/articles').then((r) => r.json()),
@@ -103,8 +106,13 @@ export default function CommandCenter() {
       setArticles(art.articles ?? []);
       setAlerts(al.alerts ?? []);
       setLoading(false);
-    }).catch(() => setLoading(false));
-  }, [router]);
+    }).catch(() => {
+      setError(true);
+      setLoading(false);
+    });
+  };
+
+  useEffect(() => { loadData(); }, []);
 
   const today = new Date().toLocaleDateString('en-ZA', {
     day: 'numeric',
@@ -123,8 +131,12 @@ export default function CommandCenter() {
               <div key={i} className="skeleton-line w-full" />
             ))}
           </div>
+        ) : error ? (
+          <button onClick={loadData} className="text-sm text-[var(--accent)] hover:underline">
+            Failed to load — click to retry
+          </button>
         ) : watchlist.length === 0 ? (
-          <p className="text-sm text-[var(--ink-muted)]">No entities on watchlist</p>
+          <p className="text-sm text-[var(--ink-muted)]">No entities monitored. Add entities from the Alerts screen.</p>
         ) : (
           <div>
             {watchlist.map((entity) => (
@@ -171,7 +183,7 @@ export default function CommandCenter() {
             ))}
           </div>
         ) : articles.length === 0 ? (
-          <p className="text-sm text-[var(--ink-muted)]">No intelligence in the last 48 hours</p>
+          <p className="text-sm text-[var(--ink-muted)]">No significant coverage in the last 48 hours.</p>
         ) : (
           <div className="space-y-0">
             {articles.map((article) => (
@@ -235,7 +247,7 @@ export default function CommandCenter() {
             ))}
           </div>
         ) : alerts.length === 0 ? (
-          <p className="text-sm text-[var(--ink-muted)]">No active alerts this week</p>
+          <p className="text-sm text-[var(--ink-muted)]">No alerts configured. Add entities to create alerts.</p>
         ) : (
           <div>
             {alerts.map((alert) => (

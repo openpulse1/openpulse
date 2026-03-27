@@ -78,17 +78,26 @@ export default function EntitiesPage() {
   const [watchlist, setWatchlist] = useState<WatchlistEntity[]>([]);
   const [detail, setDetail] = useState<EntityDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState(false);
 
-  useEffect(() => {
+  const loadWatchlist = () => {
+    setLoading(true);
+    setError(false);
     fetch('/api/dashboard/watchlist')
       .then((r) => r.json())
       .then((data) => {
         setWatchlist(data.watchlist ?? []);
         setLoading(false);
       })
-      .catch(() => setLoading(false));
-  }, []);
+      .catch(() => {
+        setError(true);
+        setLoading(false);
+      });
+  };
+
+  useEffect(() => { loadWatchlist(); }, []);
 
   useEffect(() => {
     if (!selectedId) {
@@ -96,14 +105,31 @@ export default function EntitiesPage() {
       return;
     }
     setDetailLoading(true);
+    setDetailError(false);
     fetch(`/api/dashboard/entity/${selectedId}`)
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error('Failed');
+        return r.json();
+      })
       .then((data) => {
         setDetail(data);
         setDetailLoading(false);
       })
-      .catch(() => setDetailLoading(false));
+      .catch(() => {
+        setDetailError(true);
+        setDetailLoading(false);
+      });
   }, [selectedId]);
+
+  if (error) {
+    return (
+      <div className="pt-6">
+        <button onClick={loadWatchlist} className="text-sm text-[var(--accent)] hover:underline">
+          Failed to load — click to retry
+        </button>
+      </div>
+    );
+  }
 
   if (loading) {
     return (
@@ -155,10 +181,24 @@ export default function EntitiesPage() {
   }
 
   // Detail view
-  if (detailLoading || !detail) {
+  if (detailLoading) {
     return (
       <div className="space-y-3 pt-6">
         {[1, 2, 3].map((i) => <div key={i} className="skeleton-line w-2/3" />)}
+      </div>
+    );
+  }
+
+  if (detailError || !detail) {
+    return (
+      <div className="pt-6">
+        <button
+          onClick={() => router.push('/dashboard/entities')}
+          className="text-sm text-[var(--ink-muted)] hover:text-[var(--ink)] mb-4 block tracking-[0.08em]"
+        >
+          ← BACK TO ENTITIES
+        </button>
+        <p className="text-sm text-[var(--accent)]">Failed to load entity data. The entity may not exist.</p>
       </div>
     );
   }

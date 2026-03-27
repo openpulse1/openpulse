@@ -49,16 +49,24 @@ export default function IECPage() {
   const daysLeft = useCountdown(electionDate);
   const [parties, setParties] = useState<PartyData[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
-  useEffect(() => {
+  const loadData = () => {
+    setLoading(true);
+    setError(false);
     fetch('/api/dashboard/iec')
       .then((r) => r.json())
       .then((data) => {
         setParties(data.parties ?? []);
         setLoading(false);
       })
-      .catch(() => setLoading(false));
-  }, []);
+      .catch(() => {
+        setError(true);
+        setLoading(false);
+      });
+  };
+
+  useEffect(() => { loadData(); }, []);
 
   return (
     <div>
@@ -79,7 +87,11 @@ export default function IECPage() {
             <span className="label-caps w-24 text-right">SENTIMENT</span>
             <span className="label-caps w-16 text-right">TREND</span>
           </div>
-          {loading ? (
+          {error ? (
+            <button onClick={loadData} className="text-sm text-[var(--accent)] hover:underline mt-3">
+              Failed to load — click to retry
+            </button>
+          ) : loading ? (
             <div className="space-y-3 mt-3">
               {[1, 2, 3, 4, 5].map((i) => <div key={i} className="skeleton-line w-full" />)}
             </div>

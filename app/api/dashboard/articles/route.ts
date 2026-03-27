@@ -19,13 +19,37 @@ export async function GET() {
   const db = createServiceClient();
   const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
 
-  const { data: articles } = await db
+  // Query articles with LLM classification from the last 48 hours
+  const { data: articles, error } = await db
     .from('articles')
-    .select('id, title, content, source_name, published_at, entity_mentions, dominant_themes')
+    .select('id, title, content, url, source_name, published_at, entity_mentions, dominant_themes')
     .eq('classifier_stage', 'llm')
     .gte('created_at', twoDaysAgo)
-    .order('created_at', { ascending: false })
+    .order('published_at', { ascending: false })
     .limit(20);
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  // Get entity names for enrichment
+  const allEntityIds = new Set<string>();
+  for (const a of articles ?? []) {
+    const mentions = (a.entity_mentions ?? []) as Array<{ entity_id: string; sentiment_score: number }>;
+    for (const m of mentions) {
+      allEntityIds.add(m.entity_id);
+    }
+  }
+
+  const entityIds = [...allEntityIds];
+  let nameMap = new Map<string, string>();
+  if (entityIds.length > 0) {
+    const { data: entities } = await db
+      .from('entities')
+      .select('id, name')
+      .in('id', entityIds);
+    nameMap = new Map((entities ?? []).map((e) => [e.id, e.name]));
+  }
 
   const formatted = (articles ?? []).map((a) => {
     const mentions = (a.entity_mentions ?? []) as Array<{ entity_id: string; sentiment_score: number }>;
@@ -33,15 +57,21 @@ export async function GET() {
       ? mentions.reduce((sum, m) => sum + m.sentiment_score, 0) / mentions.length
       : 0;
 
+    const entityNames = mentions
+      .map((m) => nameMap.get(m.entity_id))
+      .filter(Boolean) as string[];
+
     return {
       id: a.id,
       title: a.title ?? '',
+      url: a.url,
       source_name: a.source_name ?? 'Unknown',
       published_at: a.published_at,
-      sentiment_score: avgSentiment,
+      sentiment_score: Math.round(avgSentiment * 100) / 100,
       signal_type: classifySignal(avgSentiment),
       body_preview: (a.content ?? '').slice(0, 200),
       tags: (a.dominant_themes ?? []).slice(0, 4),
+      entity_names: entityNames,
     };
   });
 

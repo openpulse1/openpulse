@@ -14,11 +14,23 @@ export async function GET(request: NextRequest) {
   }
 
   const db = createServiceClient();
-  const { data: entities } = await db
+  const { data: entities, error } = await db
     .from('entities')
     .select('id, name, type')
     .ilike('name', `%${q}%`)
+    .eq('active', true)
+    .order('name')
     .limit(10);
 
-  return NextResponse.json({ entities: entities ?? [] });
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  return NextResponse.json({
+    entities: (entities ?? []).map((e) => ({
+      id: e.id,
+      name: e.name,
+      entity_type: e.type,
+    })),
+  });
 }

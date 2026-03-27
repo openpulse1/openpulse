@@ -3,16 +3,21 @@ import { getAuthenticatedClient } from '@/lib/auth/clerk';
 import { createServiceClient } from '@/lib/supabase/server';
 import { getWeightedSentiment } from '@/lib/ai/sentiment';
 
-const PARTY_NAMES = ['ANC', 'DA', 'EFF', 'MK Party', 'IFP', 'FF+', 'Patriotic Alliance'];
+const PARTY_NAMES = [
+  'ANC', 'DA', 'EFF', 'MK Party', 'IFP', 'FF+',
+  'Patriotic Alliance', 'ActionSA', 'Rise Mzansi',
+];
 
-const ELECTION_2024: Record<string, string> = {
-  'ANC': '40.18%',
-  'DA': '21.81%',
-  'EFF': '9.52%',
-  'MK Party': '14.58%',
-  'IFP': '3.85%',
-  'FF+': '1.36%',
-  'Patriotic Alliance': '2.06%',
+const ELECTION_2024: Record<string, number> = {
+  'ANC': 40.2,
+  'DA': 21.8,
+  'EFF': 9.5,
+  'MK Party': 14.6,
+  'IFP': 3.8,
+  'FF+': 2.4,
+  'Patriotic Alliance': 2.1,
+  'ActionSA': 2.2,
+  'Rise Mzansi': 1.3,
 };
 
 export async function GET() {
@@ -43,12 +48,20 @@ export async function GET() {
       return {
         entity_id: entity.id,
         name: entity.name,
-        result_2024: ELECTION_2024[entity.name] ?? '—',
+        result_2024: `${(ELECTION_2024[entity.name] ?? 0).toFixed(1)}%`,
         sentiment: Math.round(sentiment.weighted_score * 100) / 100,
         trend,
       };
     })
   );
 
-  return NextResponse.json({ parties });
+  // Sort by 2024 result descending
+  parties.sort((a, b) => (ELECTION_2024[b.name] ?? 0) - (ELECTION_2024[a.name] ?? 0));
+
+  // Days to election
+  const electionDate = new Date('2026-11-02');
+  const today = new Date();
+  const days_to_election = Math.floor((electionDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+
+  return NextResponse.json({ parties, days_to_election });
 }
