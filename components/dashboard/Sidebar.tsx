@@ -2,92 +2,59 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import {
-  LayoutDashboard,
-  Search,
-  TrendingUp,
-  Newspaper,
-  Map,
-  Bell,
-  MessageSquare,
-  Archive,
-  Settings,
-  HelpCircle,
-  Plus,
-} from 'lucide-react';
 
 const NAV_ITEMS = [
-  { label: 'Intelligence', icon: LayoutDashboard, href: '/dashboard' },
-  { label: 'Entities', icon: Search, href: '/dashboard/entities' },
-  { label: 'Narratives', icon: TrendingUp, href: '/dashboard/narratives' },
-  { label: 'Sources', icon: Newspaper, href: '/dashboard/sources' },
-  { label: 'IEC / LGE 2026', icon: Map, href: '/dashboard/iec' },
-  { label: 'Alerts', icon: Bell, href: '/dashboard/alerts' },
-  { label: 'Agent', icon: MessageSquare, href: '/dashboard/agent' },
-  { label: 'Archives', icon: Archive, href: '/dashboard/archives' },
+  { label: 'INTELLIGENCE', href: '/dashboard' },
+  { label: 'ENTITIES', href: '/dashboard/entities' },
+  { label: 'NARRATIVES', href: '/dashboard/narratives' },
+  { label: 'SOURCES', href: '/dashboard/sources' },
+  { label: 'IEC / LGE 2026', href: '/dashboard/iec' },
+  { label: 'ALERTS', href: '/dashboard/alerts' },
+  { label: 'AGENT', href: '/dashboard/agent' },
 ];
 
 export function Sidebar() {
   const pathname = usePathname();
 
-  return (
-    <aside className="fixed left-0 top-0 bottom-0 w-60 bg-[var(--bg-surface)] border-r border-[var(--border)] flex flex-col z-40 max-[1200px]:w-14">
-      {/* Logo */}
-      <div className="h-12 flex items-center px-4 border-b border-[var(--border)] max-[1200px]:justify-center max-[1200px]:px-0">
-        <span className="font-display font-bold text-[var(--accent)] text-sm tracking-wide max-[1200px]:hidden">
-          OPENPULSE
-        </span>
-        <span className="hidden max-[1200px]:block text-[var(--accent)] font-display font-bold text-xs">OP</span>
-      </div>
+  const isActive = (href: string) => {
+    if (href === '/dashboard') return pathname === '/dashboard';
+    return pathname.startsWith(href);
+  };
 
-      {/* Nav */}
-      <nav className="flex-1 py-2 overflow-y-auto">
-        {NAV_ITEMS.map((item) => {
-          const active = pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href));
-          const Icon = item.icon;
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`flex items-center gap-3 px-4 py-2 mx-1 rounded-md text-sm transition-colors duration-150 relative group max-[1200px]:justify-center max-[1200px]:px-0 max-[1200px]:mx-0 ${
-                active
-                  ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
-              }`}
-            >
-              {active && (
-                <span className="absolute left-0 top-1 bottom-1 w-0.5 bg-[var(--accent)] rounded-r" />
-              )}
-              <Icon size={16} />
-              <span className="max-[1200px]:hidden">{item.label}</span>
-              {/* Tooltip for collapsed */}
-              <span className="hidden max-[1200px]:group-hover:block absolute left-14 bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs px-2 py-1 rounded shadow-lg whitespace-nowrap z-50 border border-[var(--border)]">
-                {item.label}
-              </span>
-            </Link>
-          );
-        })}
+  return (
+    <aside className="fixed left-0 top-12 bottom-0 w-[220px] border-r border-[var(--border)] bg-[var(--bg-base)] z-40 flex flex-col">
+      <nav className="flex-1 pt-6">
+        {NAV_ITEMS.map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            className={`block px-6 py-2.5 text-[0.8125rem] font-medium tracking-[0.08em] transition-colors relative ${
+              isActive(item.href)
+                ? 'text-[var(--ink)] before:absolute before:left-0 before:top-1 before:bottom-1 before:w-[2px] before:bg-[var(--accent)]'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]'
+            }`}
+          >
+            {item.label}
+          </Link>
+        ))}
       </nav>
 
-      {/* Bottom section */}
-      <div className="p-3 border-t border-[var(--border)] space-y-2 max-[1200px]:p-1">
-        <button className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-[var(--accent)] text-white text-sm rounded-md font-medium hover:brightness-110 transition-all">
-          <Plus size={14} />
-          <span className="max-[1200px]:hidden">New Dossier</span>
-        </button>
-        <div className="flex items-center gap-2 px-2 max-[1200px]:justify-center">
+      <div className="px-6 pb-6 border-t border-[var(--border)] pt-4">
+        <Link
+          href="/dashboard/agent"
+          className="block text-[0.8125rem] font-medium text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors tracking-[0.08em]"
+        >
+          + NEW BRIEF
+        </Link>
+        <a
+          href="mailto:hello@openpulse.co.za"
+          className="block text-[0.8125rem] text-[var(--ink-muted)] hover:text-[var(--ink-secondary)] transition-colors tracking-[0.08em] mt-3"
+        >
+          SUPPORT
+        </a>
+        <div className="mt-4 flex items-center gap-2">
           <span className="w-1.5 h-1.5 rounded-full bg-[var(--positive)] animate-pulse-dot" />
-          <span className="text-xs text-[var(--text-muted)] max-[1200px]:hidden">System healthy</span>
-        </div>
-        <div className="flex gap-1 max-[1200px]:flex-col max-[1200px]:items-center">
-          <Link href="/settings" className="flex items-center gap-2 px-2 py-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors">
-            <Settings size={12} />
-            <span className="max-[1200px]:hidden">Settings</span>
-          </Link>
-          <Link href="/support" className="flex items-center gap-2 px-2 py-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors">
-            <HelpCircle size={12} />
-            <span className="max-[1200px]:hidden">Support</span>
-          </Link>
+          <span className="label-caps">LIVE</span>
         </div>
       </div>
     </aside>

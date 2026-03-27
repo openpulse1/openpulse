@@ -1,128 +1,101 @@
 @import "tailwindcss";
 
 :root {
-  --bg-base: #060B18;
-  --bg-surface: #0D1526;
-  --bg-elevated: #152035;
-  --bg-card: #0F1B30;
-  --accent: #2D7FF9;
-  --accent-dim: #1A4A8F;
-  --accent-glow: rgba(45,127,249,0.12);
-  --positive: #10B981;
-  --positive-bg: rgba(16,185,129,0.1);
-  --negative: #EF4444;
-  --negative-bg: rgba(239,68,68,0.1);
-  --warning: #F59E0B;
-  --warning-bg: rgba(245,158,11,0.1);
-  --text-primary: #F1F5F9;
-  --text-secondary: #94A3B8;
-  --text-muted: #475569;
-  --border: rgba(45,127,249,0.1);
-  --border-bright: rgba(45,127,249,0.3);
-  --shadow-card: 0 4px 24px rgba(0,0,0,0.4);
-  --shadow-glow: 0 0 24px rgba(45,127,249,0.15);
+  --bg-base: #FAFAF8;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #F5F4F0;
+  --bg-dark: #1A1814;
+  --ink: #141210;
+  --ink-secondary: #4A4640;
+  --ink-muted: #8A8580;
+  --accent: #C8371A;
+  --accent-dark: #9E2A13;
+  --positive: #1A6B3C;
+  --negative: #C8371A;
+  --warning: #B5720A;
+  --border: #E4E2DC;
+  --border-strong: #C8C5BC;
+  --surface-dark: #242018;
 }
 
-html.light {
-  --bg-base: #F8FAFC;
-  --bg-surface: #FFFFFF;
-  --bg-elevated: #F1F5F9;
-  --bg-card: #FFFFFF;
-  --accent: #1D4ED8;
-  --accent-dim: #3B82F6;
-  --accent-glow: rgba(29,78,216,0.08);
-  --positive: #10B981;
-  --positive-bg: rgba(16,185,129,0.08);
-  --negative: #EF4444;
-  --negative-bg: rgba(239,68,68,0.08);
-  --warning: #F59E0B;
-  --warning-bg: rgba(245,158,11,0.08);
-  --text-primary: #0F172A;
-  --text-secondary: #475569;
-  --text-muted: #94A3B8;
-  --border: rgba(29,78,216,0.1);
-  --border-bright: rgba(29,78,216,0.25);
-  --shadow-card: 0 4px 24px rgba(0,0,0,0.08);
-  --shadow-glow: 0 0 24px rgba(29,78,216,0.08);
+html.dark {
+  --bg-base: #141210;
+  --bg-surface: #1C1A16;
+  --bg-elevated: #242018;
+  --ink: #F0EDE6;
+  --ink-secondary: #A8A49C;
+  --ink-muted: #6A6660;
+  --accent: #C8371A;
+  --accent-dark: #E04428;
+  --positive: #2E9E5E;
+  --negative: #E04428;
+  --warning: #D4890E;
+  --border: #2E2C26;
+  --border-strong: #3E3C34;
+  --surface-dark: #0E0D0B;
 }
 
 @theme inline {
   --color-background: var(--bg-base);
-  --color-foreground: var(--text-primary);
-  --font-sans: var(--font-dm-sans);
-  --font-display: var(--font-syne);
-  --font-mono: var(--font-jetbrains-mono);
+  --color-foreground: var(--ink);
+  --font-sans: var(--font-ibm-plex-sans);
+  --font-display: var(--font-playfair);
+  --font-mono: var(--font-ibm-plex-mono);
 }
 
 body {
   background: var(--bg-base);
-  color: var(--text-primary);
-  font-family: var(--font-dm-sans), system-ui, sans-serif;
-  transition: background-color 200ms, color 200ms;
+  color: var(--ink);
+  font-family: var(--font-ibm-plex-sans), system-ui, sans-serif;
+  transition: background-color 150ms, color 150ms;
 }
 
-/* Scrollbar styling */
-::-webkit-scrollbar {
-  width: 6px;
-}
-::-webkit-scrollbar-track {
-  background: var(--bg-base);
-}
-::-webkit-scrollbar-thumb {
-  background: var(--text-muted);
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--text-secondary);
+/* Scrollbar */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-strong); }
+
+/* Typography utilities */
+.font-display { font-family: var(--font-playfair), Georgia, serif; }
+.font-mono { font-family: var(--font-ibm-plex-mono), monospace; }
+.font-body { font-family: var(--font-ibm-plex-sans), system-ui, sans-serif; }
+
+/* Small-caps label — editorial style */
+.label-caps {
+  font-family: var(--font-ibm-plex-sans), system-ui, sans-serif;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+  color: var(--ink-muted);
 }
 
-/* Utility classes for design system */
-.font-display {
-  font-family: var(--font-syne), system-ui, sans-serif;
-}
-.font-mono {
-  font-family: var(--font-jetbrains-mono), monospace;
-}
-
-/* Pulsing dot animation */
+/* Pulse dot animation */
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
+  50% { opacity: 0.3; }
 }
 .animate-pulse-dot {
   animation: pulse-dot 2s ease-in-out infinite;
 }
 
-/* Stagger reveal */
-@keyframes fade-up {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+/* Cursor blink for streaming */
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
 }
-.animate-fade-up {
-  animation: fade-up 300ms ease-out forwards;
-  opacity: 0;
-}
-
-/* Slide in from right */
-@keyframes slide-in-right {
-  from { opacity: 0; transform: translateX(16px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-.animate-slide-in-right {
-  animation: slide-in-right 300ms ease-out forwards;
+.animate-blink {
+  animation: blink 1s step-end infinite;
 }
 
-/* Draw line animation for charts */
-@keyframes draw-line {
-  from { stroke-dashoffset: 1000; }
-  to { stroke-dashoffset: 0; }
+/* Skeleton loading */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
 }
-
-/* Count up number animation */
-@keyframes count-fade {
-  from { opacity: 0.6; transform: translateY(-2px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-.animate-count {
-  animation: count-fade 200ms ease-out;
+.skeleton-line {
+  height: 3px;
+  background: linear-gradient(90deg, var(--border) 25%, var(--bg-elevated) 50%, var(--border) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
 }

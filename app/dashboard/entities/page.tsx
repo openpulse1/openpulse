@@ -1,218 +1,303 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Area, AreaChart } from 'recharts';
-import { SentimentBadge } from '@/components/dashboard/SentimentBadge';
-import { TrendArrow } from '@/components/dashboard/TrendArrow';
-import { SkeletonCard } from '@/components/dashboard/SkeletonCard';
+import { useSearchParams, useRouter } from 'next/navigation';
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  ReferenceLine,
+} from 'recharts';
 
-interface EntityOption {
+interface WatchlistEntity {
   entity_id: string;
   entity_name: string;
   weighted_score: number;
   trend: 'rising' | 'falling' | 'stable';
 }
 
+interface SentimentPoint {
+  date: string;
+  score: number;
+}
+
+interface NarrativeShift {
+  id: string;
+  narrative_tag: string;
+  shift_type: string;
+  magnitude: number;
+  detected_at: string;
+}
+
+interface SourceRow {
+  source: string;
+  volume: number;
+  credibility_tier: number;
+}
+
 interface EntityDetail {
   entity: { id: string; name: string; type: string };
-  sentiment_history: Array<{ date: string; score: number }>;
-  narrative_shifts: Array<{ id: string; narrative_tag: string; shift_type: string; magnitude: number; detected_at: string }>;
-  source_breakdown: Array<{ source: string; volume: number; credibility_tier: number }>;
+  sentiment_history: SentimentPoint[];
+  narrative_shifts: NarrativeShift[];
+  source_breakdown: SourceRow[];
   recent_articles: Array<{ id: string; title: string; source_name: string; sentiment_score: number }>;
 }
 
-function credibilityLabel(tier: number): { text: string; color: string } {
-  if (tier >= 4) return { text: 'AUTHORITATIVE', color: 'text-[var(--positive)]' };
-  if (tier >= 3) return { text: 'RELIABLE', color: 'text-[var(--accent)]' };
-  return { text: 'STANDARD', color: 'text-[var(--text-muted)]' };
+function credibilityLabel(tier: number): string {
+  if (tier === 1) return 'AUTHORITATIVE';
+  if (tier === 2) return 'RELIABLE';
+  return 'STANDARD';
+}
+
+function formatScore(score: number): string {
+  const sign = score > 0 ? '+' : '';
+  return `${sign}${score.toFixed(2)}`;
+}
+
+function scoreColor(score: number): string {
+  if (score > 0.1) return 'var(--positive)';
+  if (score < -0.1) return 'var(--negative)';
+  return 'var(--ink-secondary)';
+}
+
+function trendChar(trend: string): string {
+  if (trend === 'rising') return '↑';
+  if (trend === 'falling') return '↓';
+  return '→';
 }
 
 export default function EntitiesPage() {
-  const [entities, setEntities] = useState<EntityOption[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const selectedId = searchParams.get('id');
+
+  const [watchlist, setWatchlist] = useState<WatchlistEntity[]>([]);
   const [detail, setDetail] = useState<EntityDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
 
   useEffect(() => {
     fetch('/api/dashboard/watchlist')
-      .then((r) => r.ok ? r.json() : null)
-      .then((d) => {
-        if (d?.watchlist) setEntities(d.watchlist);
+      .then((r) => r.json())
+      .then((data) => {
+        setWatchlist(data.watchlist ?? []);
+        setLoading(false);
       })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      .catch(() => setLoading(false));
   }, []);
 
   useEffect(() => {
-    if (!selectedId) return;
+    if (!selectedId) {
+      setDetail(null);
+      return;
+    }
     setDetailLoading(true);
     fetch(`/api/dashboard/entity/${selectedId}`)
-      .then((r) => r.ok ? r.json() : null)
-      .then((d) => {
-        if (d) setDetail(d);
+      .then((r) => r.json())
+      .then((data) => {
+        setDetail(data);
+        setDetailLoading(false);
       })
-      .catch(() => {})
-      .finally(() => setDetailLoading(false));
+      .catch(() => setDetailLoading(false));
   }, [selectedId]);
 
-  const selected = entities.find((e) => e.entity_id === selectedId);
+  if (loading) {
+    return (
+      <div className="space-y-3 pt-6">
+        {[1, 2, 3, 4].map((i) => <div key={i} className="skeleton-line w-1/2" />)}
+      </div>
+    );
+  }
+
+  // Entity list view
+  if (!selectedId) {
+    return (
+      <div>
+        <h1 className="font-display text-2xl font-semibold text-[var(--ink)] mb-1">Entities</h1>
+        <p className="text-sm text-[var(--ink-muted)] mb-6">Select an entity to view detailed analysis</p>
+        <div>
+          <div className="flex items-center border-b border-[var(--border-strong)] pb-2 mb-0">
+            <span className="label-caps flex-1">ENTITY</span>
+            <span className="label-caps w-24 text-right">SCORE</span>
+            <span className="label-caps w-16 text-right">TREND</span>
+          </div>
+          {watchlist.map((entity) => (
+            <button
+              key={entity.entity_id}
+              onClick={() => router.push(`/dashboard/entities?id=${entity.entity_id}`)}
+              className="w-full flex items-center py-3 border-b border-[var(--border)] hover:bg-[var(--bg-elevated)] transition-colors text-left"
+            >
+              <span className="text-sm font-medium text-[var(--ink)] flex-1">{entity.entity_name}</span>
+              <span
+                className="font-mono text-sm w-24 text-right"
+                style={{ color: scoreColor(entity.weighted_score) }}
+              >
+                {formatScore(entity.weighted_score)}
+              </span>
+              <span
+                className="font-mono text-sm w-16 text-right"
+                style={{ color: scoreColor(entity.weighted_score) }}
+              >
+                {trendChar(entity.trend)}
+              </span>
+            </button>
+          ))}
+          {watchlist.length === 0 && (
+            <p className="text-sm text-[var(--ink-muted)] py-6">No entities on watchlist. Add entities from the Alerts page.</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Detail view
+  if (detailLoading || !detail) {
+    return (
+      <div className="space-y-3 pt-6">
+        {[1, 2, 3].map((i) => <div key={i} className="skeleton-line w-2/3" />)}
+      </div>
+    );
+  }
+
+  const currentScore = detail.sentiment_history.length > 0
+    ? detail.sentiment_history[detail.sentiment_history.length - 1].score
+    : 0;
+
+  const currentEntity = watchlist.find((e) => e.entity_id === selectedId);
 
   return (
-    <div className="space-y-4">
-      {/* Entity Selector */}
-      <div className="flex items-center gap-4">
-        <select
-          value={selectedId ?? ''}
-          onChange={(e) => setSelectedId(e.target.value || null)}
-          className="bg-[var(--bg-card)] border border-[var(--border)] rounded-lg px-4 py-2 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-        >
-          <option value="">Select entity...</option>
-          {entities.map((e) => (
-            <option key={e.entity_id} value={e.entity_id}>{e.entity_name}</option>
-          ))}
-        </select>
-        {selected && (
-          <div className="flex items-center gap-3">
-            <SentimentBadge score={selected.weighted_score} size="md" />
-            <TrendArrow trend={selected.trend} />
+    <div>
+      <button
+        onClick={() => router.push('/dashboard/entities')}
+        className="text-sm text-[var(--ink-muted)] hover:text-[var(--ink)] mb-4 block tracking-[0.08em]"
+      >
+        ← BACK TO ENTITIES
+      </button>
+
+      {/* Header */}
+      <div className="flex items-start justify-between mb-8">
+        <div>
+          <h1 className="font-display text-3xl font-bold text-[var(--ink)]">{detail.entity.name}</h1>
+          <span className="label-caps mt-1 block">{detail.entity.type.replace(/_/g, ' ')}</span>
+        </div>
+        <div className="text-right">
+          <span
+            className="font-mono text-3xl font-medium"
+            style={{ color: scoreColor(currentScore) }}
+          >
+            {formatScore(currentScore)}
+          </span>
+          {currentEntity && (
+            <span
+              className="block font-mono text-sm mt-1"
+              style={{ color: scoreColor(currentScore) }}
+            >
+              {trendChar(currentEntity.trend)} {currentEntity.trend}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <hr className="border-[var(--border)] mb-6" />
+
+      {/* 30-day chart */}
+      <div className="mb-8">
+        <h2 className="label-caps mb-4">30-DAY SENTIMENT</h2>
+        {detail.sentiment_history.length === 0 ? (
+          <p className="text-sm text-[var(--ink-muted)]">No sentiment data available</p>
+        ) : (
+          <div className="bg-[var(--bg-surface)] border border-[var(--border)] p-4" style={{ height: 280 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={detail.sentiment_history} margin={{ top: 10, right: 10, bottom: 0, left: -20 }}>
+                <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
+                <XAxis
+                  dataKey="date"
+                  tick={{ fontSize: 10, fill: 'var(--ink-muted)', fontFamily: 'var(--font-ibm-plex-mono)' }}
+                  tickFormatter={(val: string) => val.slice(5)}
+                />
+                <YAxis
+                  domain={[-2, 2]}
+                  tick={{ fontSize: 10, fill: 'var(--ink-muted)', fontFamily: 'var(--font-ibm-plex-mono)' }}
+                />
+                <ReferenceLine y={0} stroke="var(--border-strong)" strokeWidth={1} />
+                <Tooltip
+                  contentStyle={{
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border)',
+                    fontSize: 12,
+                    fontFamily: 'var(--font-ibm-plex-mono)',
+                  }}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="score"
+                  stroke="var(--ink)"
+                  strokeWidth={1.5}
+                  dot={{ r: 2, fill: 'var(--ink)' }}
+                  activeDot={{ r: 3 }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
           </div>
         )}
       </div>
 
-      {loading && <SkeletonCard lines={6} />}
-
-      {!selectedId && !loading && (
-        <div className="flex flex-col items-center justify-center py-24 text-[var(--text-muted)]">
-          <p className="text-lg font-display font-semibold">Select an entity to view deep intelligence</p>
-          <p className="text-sm mt-1">Choose from your watchlist above</p>
-        </div>
-      )}
-
-      {selectedId && detail && !detailLoading && (
-        <>
-          {/* Header */}
-          <div className="bg-[var(--bg-card)] border border-[var(--border)] rounded-lg p-6">
-            <div className="flex items-start justify-between">
-              <div>
-                <h1 className="font-display text-2xl font-extrabold text-[var(--text-primary)]">{detail.entity.name}</h1>
-                <p className="text-sm text-[var(--text-secondary)] mt-0.5 capitalize">{detail.entity.type.replace('_', ' ')}</p>
-              </div>
-              <div className="text-right">
-                <p className="text-[10px] font-display tracking-widest text-[var(--text-muted)] uppercase">Sentiment</p>
-                <p className="text-3xl font-bold" style={{ fontFamily: 'var(--font-jetbrains-mono)', color: (selected?.weighted_score ?? 0) > 0 ? 'var(--positive)' : 'var(--negative)' }}>
-                  {(selected?.weighted_score ?? 0) >= 0 ? '+' : ''}{(selected?.weighted_score ?? 0).toFixed(2)}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Chart */}
-          <div className="bg-[var(--bg-card)] border border-[var(--border)] rounded-lg p-4">
-            <h2 className="font-display text-xs font-semibold tracking-widest text-[var(--text-secondary)] uppercase mb-4">
-              30-Day Sentiment Equilibrium
-            </h2>
-            <ResponsiveContainer width="100%" height={300}>
-              <AreaChart data={detail.sentiment_history}>
-                <defs>
-                  <linearGradient id="sentGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="var(--accent)" stopOpacity={0.15} />
-                    <stop offset="95%" stopColor="var(--accent)" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                <XAxis dataKey="date" tick={{ fontSize: 10, fill: 'var(--text-muted)' }} tickLine={false} />
-                <YAxis domain={[-1, 1]} tick={{ fontSize: 10, fill: 'var(--text-muted)' }} tickLine={false} />
-                <Tooltip
-                  contentStyle={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
-                  labelStyle={{ color: 'var(--text-secondary)' }}
-                />
-                <Area type="monotone" dataKey="score" stroke="var(--accent)" strokeWidth={2} fill="url(#sentGrad)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-
-          {/* Two columns: Narrative Shifts + Source Breakdown */}
-          <div className="grid grid-cols-2 gap-4 max-[768px]:grid-cols-1">
-            {/* Narrative Shifts */}
-            <div className="bg-[var(--bg-card)] border border-[var(--border)] rounded-lg p-4">
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="font-display text-xs font-semibold tracking-widest text-[var(--text-secondary)] uppercase">
-                  Active Narrative Shifts
-                </h2>
-                {detail.narrative_shifts.length > 0 && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--warning-bg)] text-[var(--warning)]" style={{ fontFamily: 'var(--font-jetbrains-mono)' }}>
-                    {detail.narrative_shifts.length} DETECTED
-                  </span>
-                )}
-              </div>
-              {detail.narrative_shifts.length === 0 ? (
-                <p className="text-sm text-[var(--text-muted)]">No active shifts</p>
-              ) : (
-                <div className="space-y-2">
-                  {detail.narrative_shifts.map((shift) => (
-                    <div key={shift.id} className="p-2 rounded bg-[var(--bg-elevated)]">
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium text-[var(--text-primary)]">{shift.narrative_tag ?? shift.shift_type}</span>
-                        <span className="text-xs" style={{ fontFamily: 'var(--font-jetbrains-mono)', color: shift.magnitude > 0 ? 'var(--positive)' : 'var(--negative)' }}>
-                          {shift.magnitude > 0 ? '+' : ''}{shift.magnitude.toFixed(1)}&sigma;
-                        </span>
-                      </div>
-                      <span className="text-[10px] text-[var(--text-muted)] uppercase font-display tracking-wider">
-                        {shift.shift_type.includes('spike') ? 'CRITICAL SHIFT' : 'EMERGING'}
-                      </span>
-                    </div>
-                  ))}
+      {/* Two column: narratives + sources */}
+      <div className="grid grid-cols-2 gap-8">
+        <div>
+          <h2 className="label-caps mb-4">ACTIVE NARRATIVES</h2>
+          {detail.narrative_shifts.length === 0 ? (
+            <p className="text-sm text-[var(--ink-muted)]">No active narrative shifts</p>
+          ) : (
+            <div>
+              {detail.narrative_shifts.map((shift) => (
+                <div key={shift.id} className="py-2.5 border-b border-[var(--border)]">
+                  <p className="text-sm font-medium text-[var(--ink)]">
+                    {shift.narrative_tag ?? shift.shift_type}
+                  </p>
+                  <div className="flex items-center gap-3 mt-1">
+                    <span
+                      className="text-[0.625rem] tracking-[0.1em] uppercase border border-[var(--border)] px-1.5 py-0.5"
+                      style={{ borderRadius: '2px' }}
+                    >
+                      {shift.shift_type}
+                    </span>
+                    <span className="font-mono text-xs text-[var(--ink-secondary)]">
+                      {shift.magnitude > 0 ? '+' : ''}{shift.magnitude.toFixed(1)}σ
+                    </span>
+                  </div>
                 </div>
-              )}
+              ))}
             </div>
-
-            {/* Source Breakdown */}
-            <div className="bg-[var(--bg-card)] border border-[var(--border)] rounded-lg p-4">
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="font-display text-xs font-semibold tracking-widest text-[var(--text-secondary)] uppercase">
-                  Source Breakdown
-                </h2>
-                <span className="text-[10px] text-[var(--text-muted)]" style={{ fontFamily: 'var(--font-jetbrains-mono)' }}>
-                  {detail.source_breakdown.length} ACTIVE FEEDS
-                </span>
-              </div>
-              {detail.source_breakdown.length === 0 ? (
-                <p className="text-sm text-[var(--text-muted)]">No source data</p>
-              ) : (
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="text-[var(--text-muted)] font-display tracking-wider uppercase">
-                      <th className="text-left py-1">Source</th>
-                      <th className="text-right py-1">Vol</th>
-                      <th className="text-right py-1">Tier</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detail.source_breakdown.slice(0, 8).map((src, i) => {
-                      const cred = credibilityLabel(src.credibility_tier);
-                      return (
-                        <tr key={i} className="border-t border-[var(--border)]">
-                          <td className="py-1.5 text-[var(--text-primary)]">{src.source}</td>
-                          <td className="py-1.5 text-right" style={{ fontFamily: 'var(--font-jetbrains-mono)' }}>{src.volume}</td>
-                          <td className={`py-1.5 text-right font-display tracking-wider ${cred.color}`}>{cred.text}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </div>
-        </>
-      )}
-
-      {detailLoading && (
-        <div className="space-y-4">
-          <SkeletonCard lines={4} />
-          <SkeletonCard lines={8} />
+          )}
         </div>
-      )}
+
+        <div>
+          <h2 className="label-caps mb-4">SOURCE BREAKDOWN</h2>
+          {detail.source_breakdown.length === 0 ? (
+            <p className="text-sm text-[var(--ink-muted)]">No sources in last 48 hours</p>
+          ) : (
+            <div>
+              <div className="flex items-center border-b border-[var(--border-strong)] pb-2">
+                <span className="label-caps flex-1">PUBLICATION</span>
+                <span className="label-caps w-16 text-right">VOLUME</span>
+                <span className="label-caps w-32 text-right">CREDIBILITY</span>
+              </div>
+              {detail.source_breakdown.map((src) => (
+                <div key={src.source} className="flex items-center py-2 border-b border-[var(--border)]">
+                  <span className="text-sm text-[var(--ink)] flex-1 truncate">{src.source}</span>
+                  <span className="font-mono text-sm text-[var(--ink-secondary)] w-16 text-right">{src.volume}</span>
+                  <span className="label-caps text-[0.625rem] w-32 text-right">{credibilityLabel(src.credibility_tier)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

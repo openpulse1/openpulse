@@ -1,13 +1,9 @@
-'use client';
-
 export default function SourcesPage() {
   return (
-    <div className="space-y-4">
-      <h1 className="font-display text-xl font-extrabold text-[var(--text-primary)] tracking-tight">
-        Sources
-      </h1>
-      <p className="text-sm text-[var(--text-secondary)]">
-        RSS feeds, scrapers, and social media source management.
+    <div>
+      <h1 className="font-display text-2xl font-semibold text-[var(--ink)] mb-1">Sources</h1>
+      <p className="text-sm text-[var(--ink-muted)]">
+        RSS feed and source management. Coming soon.
       </p>
     </div>
   );

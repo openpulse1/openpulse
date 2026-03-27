@@ -18,9 +18,9 @@ export default async function DashboardLayout({
   return (
     <ThemeProvider>
       <div className="min-h-screen bg-[var(--bg-base)]">
-        <Sidebar />
         <TopBar />
-        <main className="ml-60 mt-12 p-4 max-[1200px]:ml-14">
+        <Sidebar />
+        <main className="ml-[220px] mt-12 px-8 py-6">
           {children}
         </main>
       </div>

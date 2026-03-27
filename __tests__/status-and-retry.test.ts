@@ -1599,16 +1599,16 @@ describe('agent chat route model parameter', () => {
 
 describe('ThemeProvider', () => {
   it('correctly toggles light/dark class concept', () => {
-    // Test the theme toggle logic without DOM
-    let theme: 'dark' | 'light' = 'dark';
+    // Test the theme toggle logic without DOM — defaults to light
+    let theme: 'light' | 'dark' = 'light';
     const toggleTheme = () => {
-      theme = theme === 'dark' ? 'light' : 'dark';
+      theme = theme === 'light' ? 'dark' : 'light';
     };
 
-    expect(theme).toBe('dark');
-    toggleTheme();
     expect(theme).toBe('light');
     toggleTheme();
     expect(theme).toBe('dark');
+    toggleTheme();
+    expect(theme).toBe('light');
   });
 });

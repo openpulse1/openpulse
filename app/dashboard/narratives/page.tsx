@@ -1,13 +1,9 @@
-'use client';
-
 export default function NarrativesPage() {
   return (
-    <div className="space-y-4">
-      <h1 className="font-display text-xl font-extrabold text-[var(--text-primary)] tracking-tight">
-        Narratives
-      </h1>
-      <p className="text-sm text-[var(--text-secondary)]">
-        Narrative shift detection and tracking. Data flows from the pipeline.
+    <div>
+      <h1 className="font-display text-2xl font-semibold text-[var(--ink)] mb-1">Narratives</h1>
+      <p className="text-sm text-[var(--ink-muted)]">
+        Narrative shift detection and tracking. Coming soon.
       </p>
     </div>
   );

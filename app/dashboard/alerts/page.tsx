@@ -2,13 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { Toggle } from '@/components/ui/Toggle';
-import { SentimentBadge } from '@/components/dashboard/SentimentBadge';
-import { SkeletonCard } from '@/components/dashboard/SkeletonCard';
-import { Search, X } from 'lucide-react';
 
 interface AlertRule {
   id: string;
   alert_name: string;
+  entity_id: string;
   entity_name: string;
   condition_type: string;
   threshold_value: number;
@@ -21,24 +19,25 @@ interface WatchlistEntity {
   entity_id: string;
   entity_name: string;
   weighted_score: number;
-  type?: string;
   trend: 'rising' | 'falling' | 'stable';
 }
 
-function timeAgo(dateStr: string | null): string {
-  if (!dateStr) return 'Never';
-  const ms = Date.now() - new Date(dateStr).getTime();
-  const mins = Math.floor(ms / 60000);
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
+interface SearchEntity {
+  id: string;
+  name: string;
+  type: string;
 }
 
-function statusBadge(trend: string): { text: string; color: string } {
-  if (trend === 'falling') return { text: 'VOLATILE', color: 'text-[var(--warning)] bg-[var(--warning-bg)]' };
-  if (trend === 'rising') return { text: 'POSITIVE', color: 'text-[var(--positive)] bg-[var(--positive-bg)]' };
-  return { text: 'STABLE', color: 'text-[var(--accent)] bg-[var(--accent-glow)]' };
+function statusLabel(trend: string): string {
+  if (trend === 'rising') return 'POSITIVE';
+  if (trend === 'falling') return 'VOLATILE';
+  return 'STABLE';
+}
+
+function statusColor(trend: string): string {
+  if (trend === 'rising') return 'var(--positive)';
+  if (trend === 'falling') return 'var(--negative)';
+  return 'var(--ink-muted)';
 }
 
 export default function AlertsPage() {
@@ -46,180 +45,176 @@ export default function AlertsPage() {
   const [watchlist, setWatchlist] = useState<WatchlistEntity[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<SearchEntity[]>([]);
+  const [searching, setSearching] = useState(false);
 
   useEffect(() => {
     Promise.all([
-      fetch('/api/dashboard/alerts').then((r) => r.ok ? r.json() : null),
-      fetch('/api/dashboard/watchlist').then((r) => r.ok ? r.json() : null),
-    ])
-      .then(([alertData, watchData]) => {
-        if (alertData?.rules) setRules(alertData.rules);
-        if (watchData?.watchlist) setWatchlist(watchData.watchlist);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      fetch('/api/dashboard/alerts').then((r) => r.json()),
+      fetch('/api/dashboard/watchlist').then((r) => r.json()),
+    ]).then(([alertData, wlData]) => {
+      setRules(alertData.rules ?? []);
+      setWatchlist(wlData.watchlist ?? []);
+      setLoading(false);
+    }).catch(() => setLoading(false));
   }, []);
 
-  const toggleAlert = async (id: string, active: boolean) => {
-    setRules((prev) => prev.map((r) => r.id === id ? { ...r, is_active: active } : r));
+  const toggleAlert = async (alertId: string, isActive: boolean) => {
+    setRules((prev) =>
+      prev.map((r) => (r.id === alertId ? { ...r, is_active: isActive } : r))
+    );
+
+    await fetch(`/api/dashboard/alerts/${alertId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ is_active: isActive }),
+    });
+  };
+
+  const searchEntities = async (query: string) => {
+    setSearchQuery(query);
+    if (query.length < 2) {
+      setSearchResults([]);
+      return;
+    }
+    setSearching(true);
     try {
-      await fetch(`/api/dashboard/alerts/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_active: active }),
-      });
+      const res = await fetch(`/api/entities/search?q=${encodeURIComponent(query)}`);
+      const data = await res.json();
+      setSearchResults(data.entities ?? []);
     } catch {
-      setRules((prev) => prev.map((r) => r.id === id ? { ...r, is_active: !active } : r));
+      setSearchResults([]);
+    }
+    setSearching(false);
+  };
+
+  const addEntity = async (entityId: string) => {
+    const res = await fetch('/api/dashboard/watchlist/manage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entity_id: entityId }),
+    });
+
+    if (res.ok) {
+      setSearchQuery('');
+      setSearchResults([]);
+      const wlRes = await fetch('/api/dashboard/watchlist');
+      const wlData = await wlRes.json();
+      setWatchlist(wlData.watchlist ?? []);
     }
   };
 
-  const entityLimit = 20;
+  const removeEntity = async (entityId: string) => {
+    await fetch('/api/dashboard/watchlist/manage', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entity_id: entityId }),
+    });
+
+    setWatchlist((prev) => prev.filter((e) => e.entity_id !== entityId));
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-3 pt-6">
+        {[1, 2, 3].map((i) => <div key={i} className="skeleton-line w-2/3" />)}
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="font-display text-xl font-extrabold text-[var(--text-primary)] tracking-tight">
-            Intelligence Control
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            MONITORING PARAMETERS & ASSET WATCHLISTS
-          </p>
-        </div>
-        <div className="bg-[var(--bg-card)] border border-[var(--border)] rounded-lg p-3 max-w-xs">
-          <h3 className="text-[10px] font-display tracking-widest text-[var(--text-muted)] uppercase mb-1">
-            Global Status Report
-          </h3>
-          <p className="text-xs text-[var(--text-secondary)]">
-            {rules.filter((r) => r.is_active).length} active rules monitoring {watchlist.length} entities.
-          </p>
-        </div>
-      </div>
+    <div>
+      <h1 className="font-display text-2xl font-semibold text-[var(--ink)] mb-1">Alerts & Watchlist</h1>
+      <p className="text-sm text-[var(--ink-muted)] mb-8">Manage alert rules and tracked entities</p>
 
-      {/* Active Alert Rules */}
-      <div className="bg-[var(--bg-card)] border border-[var(--border)] rounded-lg p-4">
-        <h2 className="font-display text-xs font-semibold tracking-widest text-[var(--text-secondary)] uppercase mb-3">
-          Active Alert Rules
-        </h2>
-        {loading ? (
-          <SkeletonCard lines={6} />
-        ) : rules.length === 0 ? (
-          <p className="text-sm text-[var(--text-muted)] py-4">No alert rules configured</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-[10px] font-display tracking-widest text-[var(--text-muted)] uppercase">
-                  <th className="text-left py-2">Rule Name</th>
-                  <th className="text-left py-2">Condition</th>
-                  <th className="text-left py-2">Threshold</th>
-                  <th className="text-left py-2">Last Triggered</th>
-                  <th className="text-right py-2">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rules.map((rule) => (
-                  <tr key={rule.id} className="border-t border-[var(--border)]">
-                    <td className="py-2.5 text-[var(--text-primary)] font-medium">{rule.alert_name}</td>
-                    <td className="py-2.5">
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
-                        {rule.condition_type.replace(/_/g, ' ')}
-                      </span>
-                    </td>
-                    <td className="py-2.5">
-                      <SentimentBadge score={rule.threshold_value} size="sm" />
-                    </td>
-                    <td className="py-2.5 text-[var(--text-muted)]" style={{ fontFamily: 'var(--font-jetbrains-mono)' }}>
-                      {timeAgo(rule.last_triggered_at)}
-                    </td>
-                    <td className="py-2.5 text-right">
-                      <Toggle checked={rule.is_active} onChange={(v) => toggleAlert(rule.id, v)} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <h2 className="label-caps mb-4">ACTIVE ALERT RULES</h2>
+      {rules.length === 0 ? (
+        <p className="text-sm text-[var(--ink-muted)] mb-8">No alert rules configured</p>
+      ) : (
+        <div className="mb-10">
+          <div className="flex items-center border-b border-[var(--border-strong)] pb-2">
+            <span className="label-caps flex-1">ENTITY</span>
+            <span className="label-caps w-40">CONDITION</span>
+            <span className="label-caps w-24 text-right">THRESHOLD</span>
+            <span className="label-caps w-32 text-right">LAST TRIGGERED</span>
+            <span className="label-caps w-16 text-right">STATUS</span>
+          </div>
+          {rules.map((rule) => (
+            <div key={rule.id} className="flex items-center py-3 border-b border-[var(--border)]">
+              <span className="text-sm font-medium text-[var(--ink)] flex-1">{rule.entity_name}</span>
+              <span className="text-sm text-[var(--ink-secondary)] w-40">
+                {rule.condition_type.replace(/_/g, ' ')}
+              </span>
+              <span className="font-mono text-sm text-[var(--ink-secondary)] w-24 text-right">
+                {rule.threshold_value}
+              </span>
+              <span className="text-sm text-[var(--ink-muted)] w-32 text-right">
+                {rule.last_triggered_at
+                  ? new Date(rule.last_triggered_at).toLocaleDateString('en-ZA')
+                  : '—'}
+              </span>
+              <div className="w-16 flex justify-end">
+                <Toggle
+                  checked={rule.is_active}
+                  onChange={(checked) => toggleAlert(rule.id, checked)}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <hr className="border-[var(--border)] mb-8" />
+
+      <h2 className="label-caps mb-1">ENTITY WATCHLIST</h2>
+      <p className="text-sm text-[var(--ink-muted)] mb-4">
+        {watchlist.length} OF 20 ENTITIES
+      </p>
+
+      <div className="relative mb-6 max-w-md">
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => searchEntities(e.target.value)}
+          placeholder="Search entities to add..."
+          className="w-full bg-transparent border border-[var(--border-strong)] px-4 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
+        />
+        {searchResults.length > 0 && (
+          <div className="absolute top-full left-0 right-0 bg-[var(--bg-surface)] border border-[var(--border)] shadow-md z-10 mt-1">
+            {searchResults.map((entity) => (
+              <button
+                key={entity.id}
+                onClick={() => addEntity(entity.id)}
+                className="w-full text-left px-4 py-2 text-sm hover:bg-[var(--bg-elevated)] transition-colors flex items-center justify-between"
+              >
+                <span className="text-[var(--ink)]">{entity.name}</span>
+                <span className="label-caps text-[0.5625rem]">{entity.type.replace(/_/g, ' ')}</span>
+              </button>
+            ))}
           </div>
         )}
+        {searching && <span className="absolute right-3 top-2.5 text-xs text-[var(--ink-muted)]">...</span>}
       </div>
 
-      {/* Entity Watchlist */}
-      <div className="bg-[var(--bg-card)] border border-[var(--border)] rounded-lg p-4">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="font-display text-xs font-semibold tracking-widest text-[var(--text-secondary)] uppercase">
-            Entity Watchlist
-          </h2>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] text-[var(--text-muted)]" style={{ fontFamily: 'var(--font-jetbrains-mono)' }}>
-              {watchlist.length}/{entityLimit} ENTITIES USED
+      <div>
+        {watchlist.map((entity) => (
+          <div key={entity.entity_id} className="flex items-center py-2.5 border-b border-[var(--border)]">
+            <span className="text-sm font-medium text-[var(--ink)] flex-1">{entity.entity_name}</span>
+            <span
+              className="label-caps text-[0.625rem] mr-4"
+              style={{ color: statusColor(entity.trend) }}
+            >
+              {statusLabel(entity.trend)}
             </span>
+            <button
+              onClick={() => removeEntity(entity.entity_id)}
+              className="text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors text-sm"
+              title="Remove from watchlist"
+            >
+              ×
+            </button>
           </div>
-        </div>
-
-        {/* Usage bar */}
-        <div className="w-full h-1.5 bg-[var(--bg-elevated)] rounded-full mb-4">
-          <div
-            className="h-full bg-[var(--accent)] rounded-full transition-all duration-300"
-            style={{ width: `${(watchlist.length / entityLimit) * 100}%` }}
-          />
-        </div>
-
-        {/* Search */}
-        <div className="flex items-center bg-[var(--bg-elevated)] rounded-lg px-3 mb-4">
-          <Search size={14} className="text-[var(--text-muted)]" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="+ Add entity to watchlist..."
-            className="flex-1 bg-transparent py-2 px-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
-          />
-          <span className="text-[10px] text-[var(--text-muted)]">Cmd+K</span>
-        </div>
-
-        {/* Entity Cards */}
-        {loading ? (
-          <div className="grid grid-cols-3 gap-3 max-[900px]:grid-cols-2 max-[600px]:grid-cols-1">
-            {Array.from({ length: 6 }).map((_, i) => <SkeletonCard key={i} lines={3} />)}
-          </div>
-        ) : (
-          <div className="grid grid-cols-3 gap-3 max-[900px]:grid-cols-2 max-[600px]:grid-cols-1">
-            {watchlist
-              .filter((e) => !searchQuery || e.entity_name.toLowerCase().includes(searchQuery.toLowerCase()))
-              .map((entity, i) => {
-                const abbr = entity.entity_name.slice(0, 2).toUpperCase();
-                const badge = statusBadge(entity.trend);
-                return (
-                  <div
-                    key={entity.entity_id}
-                    className="group relative rounded-lg p-3 bg-[var(--bg-surface)] border border-[var(--border)] hover:border-[var(--border-bright)] transition-all animate-fade-up"
-                    style={{ animationDelay: `${i * 50}ms` }}
-                  >
-                    <button className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity text-[var(--text-muted)] hover:text-[var(--negative)]">
-                      <X size={12} />
-                    </button>
-                    <div className="flex items-center gap-2 mb-2">
-                      <span className="w-8 h-8 rounded-lg bg-[var(--accent-glow)] text-[var(--accent)] flex items-center justify-center text-xs font-display font-bold">
-                        {abbr}
-                      </span>
-                      <div>
-                        <p className="text-sm font-semibold text-[var(--text-primary)]">{entity.entity_name}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`text-[9px] font-display tracking-widest uppercase px-1.5 py-0.5 rounded-full ${badge.color}`}>
-                        {badge.text}
-                      </span>
-                      <span className="text-[9px] font-display tracking-widest uppercase px-1.5 py-0.5 rounded-full bg-[var(--bg-elevated)] text-[var(--text-muted)]">
-                        POLITICAL
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-          </div>
-        )}
+        ))}
       </div>
     </div>
   );

@@ -1,75 +1,79 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Send, Zap } from 'lucide-react';
 
 interface Message {
   role: 'user' | 'assistant';
   content: string;
 }
 
+const TEST_CLIENT_ID = 'fe8a0c7f-d53e-4403-b616-51ad161defc3';
+
 export default function AgentPage() {
+  const [clientId, setClientId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
-  const [pipelineStats, setPipelineStats] = useState({ total: 0, feeds: 0 });
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    fetch('/api/dashboard/status')
-      .then((r) => r.ok ? r.json() : null)
-      .then((d) => {
-        if (d) setPipelineStats({ total: d.total_articles ?? 0, feeds: d.active_feed_count ?? 0 });
-      })
-      .catch(() => {});
+    fetch('/api/dashboard/me')
+      .then((r) => r.json())
+      .then((data) => setClientId(data.client_id ?? TEST_CLIENT_ID))
+      .catch(() => setClientId(TEST_CLIENT_ID));
 
-    // Load suggestions
     fetch('/api/dashboard/suggestions')
-      .then((r) => r.ok ? r.json() : null)
-      .then((d) => {
-        if (d?.suggestions) setSuggestions(d.suggestions);
-      })
-      .catch(() => {
-        setSuggestions([
-          'Give me my morning intelligence brief',
-          'Which entity is most at risk?',
-          'What narrative shifts happened this week?',
-          'Compare ANC and DA sentiment trends',
-        ]);
-      });
+      .then((r) => r.json())
+      .then((data) => setSuggestions(data.suggestions ?? []))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
-    scrollRef.current?.scrollIntoView({ behavior: 'smooth' });
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages]);
 
   const sendMessage = async (text: string) => {
     if (!text.trim() || streaming) return;
+
     const userMsg: Message = { role: 'user', content: text.trim() };
-    setMessages((prev) => [...prev, userMsg]);
+    const updatedMessages = [...messages, userMsg];
+    setMessages(updatedMessages);
     setInput('');
     setStreaming(true);
 
     const assistantMsg: Message = { role: 'assistant', content: '' };
-    setMessages((prev) => [...prev, assistantMsg]);
+    setMessages([...updatedMessages, assistantMsg]);
 
     try {
+      const cronSecret = process.env.NEXT_PUBLIC_CRON_SECRET ?? '';
       const res = await fetch('/api/agent/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-cron-secret': cronSecret,
+        },
         body: JSON.stringify({
-          client_id: 'default',
+          client_id: clientId,
           message: text.trim(),
           request_type: 'query',
           conversation_history: messages.map((m) => ({ role: m.role, content: m.content })),
         }),
       });
 
-      if (!res.ok) throw new Error('AI service error');
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: 'Request failed' }));
+        setMessages((prev) => {
+          const copy = [...prev];
+          copy[copy.length - 1] = { role: 'assistant', content: `Error: ${err.error}` };
+          return copy;
+        });
+        setStreaming(false);
+        return;
+      }
 
       const reader = res.body?.getReader();
-      if (!reader) throw new Error('No stream');
+      if (!reader) return;
 
       const decoder = new TextDecoder();
       let buffer = '';
@@ -89,12 +93,10 @@ export default function AgentPage() {
             const event = JSON.parse(data);
             if (event.type === 'text' && event.text) {
               setMessages((prev) => {
-                const updated = [...prev];
-                const last = updated[updated.length - 1];
-                if (last.role === 'assistant') {
-                  updated[updated.length - 1] = { ...last, content: last.content + event.text };
-                }
-                return updated;
+                const copy = [...prev];
+                const last = copy[copy.length - 1];
+                copy[copy.length - 1] = { ...last, content: last.content + event.text };
+                return copy;
               });
             }
           } catch {
@@ -104,124 +106,177 @@ export default function AgentPage() {
       }
     } catch {
       setMessages((prev) => {
-        const updated = [...prev];
-        const last = updated[updated.length - 1];
-        if (last.role === 'assistant' && !last.content) {
-          updated[updated.length - 1] = { ...last, content: 'Failed to get response. Please try again.' };
-        }
-        return updated;
+        const copy = [...prev];
+        copy[copy.length - 1] = { role: 'assistant', content: 'Connection error. Please try again.' };
+        return copy;
       });
-    } finally {
-      setStreaming(false);
     }
+
+    setStreaming(false);
   };
 
-  const handleMorningBrief = () => {
-    sendMessage('Give me my morning intelligence brief');
+  const requestMorningBrief = async () => {
+    if (streaming) return;
+    setStreaming(true);
+
+    const briefMsg: Message = { role: 'assistant', content: '' };
+    setMessages((prev) => [...prev, { role: 'user', content: 'Generate my morning intelligence brief' }, briefMsg]);
+
+    try {
+      const cronSecret = process.env.NEXT_PUBLIC_CRON_SECRET ?? '';
+      const res = await fetch('/api/agent/morning-brief', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-cron-secret': cronSecret,
+        },
+        body: JSON.stringify({ client_id: clientId }),
+      });
+
+      if (!res.ok) {
+        setMessages((prev) => {
+          const copy = [...prev];
+          copy[copy.length - 1] = { role: 'assistant', content: 'Failed to generate brief.' };
+          return copy;
+        });
+        setStreaming(false);
+        return;
+      }
+
+      const reader = res.body?.getReader();
+      if (!reader) return;
+
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          try {
+            const event = JSON.parse(line.slice(6).trim());
+            if (event.type === 'text' && event.text) {
+              setMessages((prev) => {
+                const copy = [...prev];
+                const last = copy[copy.length - 1];
+                copy[copy.length - 1] = { ...last, content: last.content + event.text };
+                return copy;
+              });
+            }
+          } catch {
+            // skip
+          }
+        }
+      }
+    } catch {
+      setMessages((prev) => {
+        const copy = [...prev];
+        copy[copy.length - 1] = { role: 'assistant', content: 'Connection error.' };
+        return copy;
+      });
+    }
+
+    setStreaming(false);
   };
 
   return (
-    <div className="grid grid-cols-[240px_1fr] gap-4 h-[calc(100vh-80px)] max-[900px]:grid-cols-1">
-      {/* Left: Strategic Framework */}
-      <div className="flex flex-col bg-[var(--bg-surface)] rounded-lg border border-[var(--border)] overflow-hidden max-[900px]:hidden">
-        <div className="p-3 border-b border-[var(--border)]">
-          <h2 className="font-display text-xs font-semibold tracking-widest text-[var(--accent)] uppercase">
-            Intelligence Terminal
-          </h2>
-        </div>
-        <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
-          <p className="text-[10px] text-[var(--text-muted)] font-display tracking-wider uppercase mb-2">
-            Suggested Queries
-          </p>
+    <div className="grid grid-cols-[240px_1fr] gap-0 -mx-8 -mt-6 min-h-[calc(100vh-3rem)]">
+      {/* Left context panel */}
+      <div className="border-r border-[var(--border)] px-5 pt-6 flex flex-col">
+        <h2 className="label-caps mb-1">INTELLIGENCE ANALYST</h2>
+        <p className="label-caps text-[var(--accent)] mb-4">PULSE — AI-POWERED ANALYSIS</p>
+        <hr className="border-[var(--border)] mb-4" />
+
+        <h3 className="label-caps mb-3">SUGGESTED QUERIES</h3>
+        <div className="space-y-0">
           {suggestions.map((s, i) => (
             <button
               key={i}
-              onClick={() => sendMessage(s)}
-              className="w-full text-left px-3 py-2 text-xs text-[var(--text-secondary)] rounded-md hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] transition-colors"
+              onClick={() => setInput(s)}
+              className="w-full text-left py-2 text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] border-b border-[var(--border)] transition-colors flex items-center justify-between"
             >
-              {s}
+              <span className="line-clamp-2">{s}</span>
+              <span className="text-[var(--ink-muted)] ml-2 shrink-0">→</span>
             </button>
           ))}
         </div>
-        <div className="p-3 border-t border-[var(--border)]">
-          <div className="flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--positive)] animate-pulse-dot" />
-            <span className="text-[10px] text-[var(--text-muted)] font-display tracking-wider uppercase">
-              Live Signal Processing
-            </span>
-          </div>
-          <p className="text-[10px] text-[var(--text-muted)] mt-1">
-            Ingesting from {pipelineStats.feeds} feeds &middot; {pipelineStats.total.toLocaleString()} articles
-          </p>
+
+        <div className="mt-auto pb-6">
+          <button
+            onClick={requestMorningBrief}
+            disabled={streaming}
+            className="w-full py-2.5 bg-[var(--accent)] text-white text-sm font-medium tracking-[0.08em] hover:bg-[var(--accent-dark)] transition-colors disabled:opacity-50"
+          >
+            MORNING BRIEF
+          </button>
         </div>
       </div>
 
-      {/* Main: Chat */}
-      <div className="flex flex-col bg-[var(--bg-surface)] rounded-lg border border-[var(--border)] overflow-hidden">
-        {/* Messages */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      {/* Right conversation area */}
+      <div className="flex flex-col">
+        <div
+          ref={scrollRef}
+          className="flex-1 overflow-y-auto px-8 py-6 space-y-6"
+          style={{ maxHeight: 'calc(100vh - 3rem - 56px)' }}
+        >
           {messages.length === 0 && (
-            <div className="flex flex-col items-center justify-center h-full text-center">
-              <Zap size={32} className="text-[var(--accent)] mb-3 opacity-40" />
-              <h3 className="font-display text-lg font-semibold text-[var(--text-primary)] mb-1">
-                Intelligence Agent
-              </h3>
-              <p className="text-sm text-[var(--text-secondary)] max-w-md">
-                Ask questions about SA political sentiment, entity risk, or narrative shifts. Your queries are answered using live pipeline data.
+            <div className="text-center pt-20">
+              <p className="font-display text-2xl font-semibold text-[var(--ink)]">Intelligence Agent</p>
+              <p className="text-sm text-[var(--ink-muted)] mt-2">
+                Ask questions about SA political sentiment, entity analysis, or request a morning brief.
               </p>
             </div>
           )}
           {messages.map((msg, i) => (
-            <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <div className={`max-w-[80%] ${msg.role === 'user'
-                ? 'bg-[var(--bg-elevated)] rounded-2xl rounded-br-sm px-4 py-2.5'
-                : 'bg-[var(--bg-card)] border border-[var(--border)] border-l-2 border-l-[var(--accent)] rounded-2xl rounded-bl-sm px-4 py-2.5'
-              }`}>
-                {msg.role === 'assistant' && (
-                  <span className="text-[9px] font-display font-semibold tracking-widest text-[var(--accent)] uppercase mb-1 block">
-                    PULSE
-                  </span>
-                )}
-                <div className="text-sm text-[var(--text-primary)] whitespace-pre-wrap">
-                  {msg.content}
-                  {streaming && i === messages.length - 1 && msg.role === 'assistant' && (
-                    <span className="inline-block w-1.5 h-4 bg-[var(--accent)] ml-0.5 animate-pulse" />
-                  )}
+            <div key={i} className={msg.role === 'user' ? 'flex justify-end' : ''}>
+              {msg.role === 'assistant' ? (
+                <div className="max-w-2xl">
+                  <span className="label-caps text-[var(--accent)] text-[0.625rem] mb-1 block">PULSE</span>
+                  <div className="text-sm text-[var(--ink)] leading-relaxed whitespace-pre-wrap">
+                    {msg.content}
+                    {streaming && i === messages.length - 1 && (
+                      <span className="inline-block w-[2px] h-[14px] bg-[var(--accent)] ml-0.5 animate-blink" />
+                    )}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="max-w-md bg-[var(--bg-elevated)] border border-[var(--border)] px-4 py-3">
+                  <p className="text-sm text-[var(--ink)]">{msg.content}</p>
+                </div>
+              )}
             </div>
           ))}
-          <div ref={scrollRef} />
         </div>
 
         {/* Input */}
-        <div className="p-3 border-t border-[var(--border)]">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleMorningBrief}
-              className="shrink-0 px-3 py-2 bg-[var(--accent)] text-white text-xs font-medium rounded-md hover:brightness-110 transition-all"
-            >
-              Morning Brief
-            </button>
-            <div className="flex-1 flex items-center bg-[var(--bg-elevated)] rounded-lg px-3">
-              <input
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && sendMessage(input)}
-                placeholder="Deep-query current intelligence signals..."
-                className="flex-1 bg-transparent py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
-                disabled={streaming}
-              />
-              <button
-                onClick={() => sendMessage(input)}
-                disabled={streaming || !input.trim()}
-                className="p-1.5 text-[var(--accent)] disabled:opacity-30 transition-opacity"
-              >
-                <Send size={16} />
-              </button>
-            </div>
-          </div>
+        <div className="border-t border-[var(--border)] px-8 py-3 flex items-center gap-3">
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage(input);
+              }
+            }}
+            placeholder="Ask the intelligence analyst..."
+            className="flex-1 bg-transparent border border-[var(--border-strong)] px-4 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
+            disabled={streaming}
+          />
+          <button
+            onClick={() => sendMessage(input)}
+            disabled={streaming || !input.trim()}
+            className="text-sm font-medium text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors disabled:opacity-30 tracking-[0.08em]"
+          >
+            SEND
+          </button>
         </div>
       </div>
     </div>

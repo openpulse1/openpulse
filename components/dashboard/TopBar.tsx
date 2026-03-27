@@ -6,33 +6,21 @@ import { PipelineStatus } from '@/components/dashboard/PipelineStatus';
 
 export function TopBar() {
   return (
-    <header className="fixed top-0 left-60 right-0 h-12 bg-[var(--bg-surface)] border-b border-[var(--border)] flex items-center justify-between px-4 z-30 max-[1200px]:left-14">
-      {/* Left: Brand */}
-      <span className="font-display font-bold text-[var(--accent)] text-sm tracking-wide">
-        OpenPulse
-      </span>
+    <header className="fixed top-0 left-0 right-0 h-12 border-b border-[var(--border)] bg-[var(--bg-base)] z-50 flex items-center px-6">
+      <div className="flex items-center gap-3">
+        <span className="font-display text-lg font-semibold text-[var(--accent)] tracking-tight">
+          OPENPULSE
+        </span>
+        <span className="label-caps hidden sm:inline">INTELLIGENCE TERMINAL</span>
+      </div>
 
-      {/* Center: Pipeline stats */}
-      <div className="hidden md:block">
+      <div className="flex-1 flex justify-center">
         <PipelineStatus />
       </div>
 
-      {/* Right: Controls */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-4">
         <ThemeToggle />
-        <span
-          className="text-[10px] px-2 py-0.5 rounded-full border border-[var(--border-bright)] text-[var(--accent)] font-mono"
-          style={{ fontFamily: 'var(--font-jetbrains-mono)' }}
-        >
-          PRO
-        </span>
-        <UserButton
-          appearance={{
-            elements: {
-              avatarBox: 'w-7 h-7',
-            },
-          }}
-        />
+        <UserButton />
       </div>
     </header>
   );
