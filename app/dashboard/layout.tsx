@@ -1,8 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
 import { ThemeProvider } from '@/components/ThemeProvider';
-import { Sidebar } from '@/components/dashboard/Sidebar';
-import { TopBar } from '@/components/dashboard/TopBar';
+import { DashboardShell } from '@/components/dashboard/DashboardShell';
 
 export default async function DashboardLayout({
   children,
@@ -17,13 +16,7 @@ export default async function DashboardLayout({
 
   return (
     <ThemeProvider>
-      <div className="min-h-screen bg-[var(--bg-base)]">
-        <TopBar />
-        <Sidebar />
-        <main className="ml-[220px] mt-12 px-8 py-6">
-          {children}
-        </main>
-      </div>
+      <DashboardShell>{children}</DashboardShell>
     </ThemeProvider>
   );
 }

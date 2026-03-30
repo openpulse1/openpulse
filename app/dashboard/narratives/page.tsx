@@ -23,6 +23,20 @@ function shiftLabel(type: string): string {
   return type.replace(/_/g, ' ').toUpperCase();
 }
 
+function cleanNarrativeLabel(label: string): string {
+  const lower = label.toLowerCase();
+  if (lower.includes('spike') && lower.includes('negative')) return 'Negative Sentiment Spike';
+  if (lower.includes('spike') && lower.includes('positive')) return 'Positive Sentiment Surge';
+  if (lower.includes('reversal') && lower.includes('positive')) return 'Positive Reversal';
+  if (lower.includes('reversal') && lower.includes('negative')) return 'Negative Reversal';
+  if (lower.includes('sustained') && lower.includes('decline')) return 'Sustained Decline';
+  if (lower.includes('sustained') && lower.includes('recovery')) return 'Sustained Recovery';
+  return label
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .slice(0, 60);
+}
+
 function shiftColor(type: string): string {
   if (type.includes('positive') || type.includes('recovery')) return 'var(--positive)';
   if (type.includes('negative') || type.includes('decline')) return 'var(--negative)';
@@ -96,7 +110,7 @@ export default function NarrativesPage() {
             <div key={n.id} className="flex items-center py-3 border-b border-[var(--border)]">
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-[var(--ink)] truncate">
-                  {n.narrative_tag ?? n.shift_type.replace(/_/g, ' ')}
+                  {cleanNarrativeLabel(n.narrative_tag ?? n.shift_type)}
                 </p>
               </div>
               <span className="text-sm text-[var(--ink-secondary)] w-36 truncate">{n.entity_name}</span>

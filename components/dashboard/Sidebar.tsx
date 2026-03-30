@@ -13,7 +13,12 @@ const NAV_ITEMS = [
   { label: 'AGENT', href: '/dashboard/agent' },
 ];
 
-export function Sidebar() {
+interface SidebarProps {
+  mobileOpen?: boolean;
+  onClose?: () => void;
+}
+
+export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   const pathname = usePathname();
 
   const isActive = (href: string) => {
@@ -22,12 +27,23 @@ export function Sidebar() {
   };
 
   return (
-    <aside className="fixed left-0 top-12 bottom-0 w-[220px] border-r border-[var(--border)] bg-[var(--bg-base)] z-40 flex flex-col">
+    <aside className={`fixed left-0 top-12 bottom-0 w-[220px] border-r border-[var(--border)] bg-[var(--bg-base)] z-40 flex flex-col dashboard-sidebar ${mobileOpen ? 'mobile-open' : ''}`}>
+      {/* Mobile close button */}
+      {mobileOpen && (
+        <button
+          onClick={onClose}
+          className="absolute top-4 right-4 text-[var(--ink-muted)] hover:text-[var(--ink)] text-xl md:hidden"
+          aria-label="Close menu"
+        >
+          &times;
+        </button>
+      )}
       <nav className="flex-1 pt-6">
         {NAV_ITEMS.map((item) => (
           <Link
             key={item.href}
             href={item.href}
+            onClick={onClose}
             className={`block px-6 py-2.5 text-[0.8125rem] font-medium tracking-[0.08em] transition-colors relative ${
               isActive(item.href)
                 ? 'text-[var(--ink)] before:absolute before:left-0 before:top-1 before:bottom-1 before:w-[2px] before:bg-[var(--accent)]'
@@ -42,6 +58,7 @@ export function Sidebar() {
       <div className="px-6 pb-6 border-t border-[var(--border)] pt-4">
         <Link
           href="/dashboard/agent"
+          onClick={onClose}
           className="block text-[0.8125rem] font-medium text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors tracking-[0.08em]"
         >
           + NEW BRIEF

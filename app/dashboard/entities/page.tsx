@@ -16,6 +16,7 @@ import {
 interface WatchlistEntity {
   entity_id: string;
   entity_name: string;
+  entity_type?: string;
   weighted_score: number;
   trend: 'rising' | 'falling' | 'stable';
 }
@@ -45,6 +46,20 @@ interface EntityDetail {
   narrative_shifts: NarrativeShift[];
   source_breakdown: SourceRow[];
   recent_articles: Array<{ id: string; title: string; source_name: string; sentiment_score: number }>;
+}
+
+function cleanNarrativeLabel(label: string): string {
+  const lower = label.toLowerCase();
+  if (lower.includes('spike') && lower.includes('negative')) return 'Negative Sentiment Spike';
+  if (lower.includes('spike') && lower.includes('positive')) return 'Positive Sentiment Surge';
+  if (lower.includes('reversal') && lower.includes('positive')) return 'Positive Reversal';
+  if (lower.includes('reversal') && lower.includes('negative')) return 'Negative Reversal';
+  if (lower.includes('sustained') && lower.includes('decline')) return 'Sustained Decline';
+  if (lower.includes('sustained') && lower.includes('recovery')) return 'Sustained Recovery';
+  return label
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .slice(0, 60);
 }
 
 function credibilityLabel(tier: number): string {
@@ -155,9 +170,14 @@ export default function EntitiesPage() {
             <button
               key={entity.entity_id}
               onClick={() => router.push(`/dashboard/entities?id=${entity.entity_id}`)}
-              className="w-full flex items-center py-3 border-b border-[var(--border)] hover:bg-[var(--bg-elevated)] transition-colors text-left"
+              className="w-full flex items-center py-3 border-b border-[var(--border)] hover:bg-[var(--bg-elevated)] transition-colors text-left cursor-pointer"
             >
-              <span className="text-sm font-medium text-[var(--ink)] flex-1">{entity.entity_name}</span>
+              <span className="text-sm font-medium text-[var(--ink)] flex-1">
+                {entity.entity_name}
+                {entity.entity_type && (
+                  <span className="label-caps text-[0.5625rem] ml-2">{entity.entity_type.replace(/_/g, ' ')}</span>
+                )}
+              </span>
               <span
                 className="font-mono text-sm w-24 text-right"
                 style={{ color: scoreColor(entity.weighted_score) }}
@@ -297,7 +317,7 @@ export default function EntitiesPage() {
               {detail.narrative_shifts.map((shift) => (
                 <div key={shift.id} className="py-2.5 border-b border-[var(--border)]">
                   <p className="text-sm font-medium text-[var(--ink)]">
-                    {shift.narrative_tag ?? shift.shift_type}
+                    {cleanNarrativeLabel(shift.narrative_tag ?? shift.shift_type)}
                   </p>
                   <div className="flex items-center gap-3 mt-1">
                     <span

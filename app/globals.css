@@ -99,3 +99,56 @@ body {
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
 }
+
+/* ============ Mobile responsiveness ============ */
+@media (max-width: 768px) {
+  /* Dashboard sidebar */
+  .dashboard-sidebar {
+    display: none;
+  }
+  .dashboard-sidebar.mobile-open {
+    display: flex;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 100;
+    background: var(--bg-base);
+  }
+
+  /* Dashboard main content — no left margin when sidebar hidden */
+  .dashboard-main {
+    margin-left: 0 !important;
+  }
+
+  /* Hamburger button visible on mobile */
+  .hamburger-btn {
+    display: flex !important;
+  }
+
+  /* Pipeline status in top bar */
+  .dashboard-topbar-center {
+    display: none;
+  }
+
+  /* Marketing nav links */
+  .nav-links {
+    display: none;
+  }
+
+  /* Marketing hero */
+  .hero-headline {
+    font-size: 2rem !important;
+  }
+
+  /* Marketing features grid */
+  .features-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Marketing pricing table: horizontal scroll */
+  .pricing-row {
+    font-size: 0.75rem;
+  }
+}

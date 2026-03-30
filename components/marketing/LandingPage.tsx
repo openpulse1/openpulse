@@ -11,17 +11,17 @@ export default function LandingPage() {
           OPENPULSE
         </span>
         <div className="flex items-center gap-8">
-          <a href="#features" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors">
+          <a href="#features" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors nav-links">
             Features
           </a>
-          <a href="#pricing" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors">
+          <a href="#pricing" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors nav-links">
             Pricing
           </a>
-          <a href="mailto:hello@openpulse.co.za" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors">
+          <a href="#contact" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors nav-links">
             Contact
           </a>
           <a
-            href="mailto:hello@openpulse.co.za"
+            href="mailto:hello@openpulse.co.za?subject=OpenPulse%20Access%20Request"
             className="text-sm font-medium text-[var(--accent)] hover:text-[var(--accent-dark)] transition-colors tracking-[0.05em]"
           >
             Request Access
@@ -31,7 +31,7 @@ export default function LandingPage() {
 
       {/* Hero */}
       <section className="max-w-3xl mx-auto px-8 pt-24 pb-20">
-        <h1 className="font-display text-[2.75rem] leading-[1.15] font-bold text-[var(--ink)]">
+        <h1 className="font-display text-[2.75rem] leading-[1.15] font-bold text-[var(--ink)] hero-headline">
           South African Political Intelligence{' '}
           <span className="block mt-1">For Those Who Cannot Afford</span>
           <span className="block mt-1">to Be Surprised.</span>
@@ -43,7 +43,7 @@ export default function LandingPage() {
         </p>
         <div className="flex items-center gap-6 mt-10">
           <a
-            href="mailto:hello@openpulse.co.za"
+            href="mailto:hello@openpulse.co.za?subject=OpenPulse%20Access%20Request"
             className="inline-block bg-[var(--accent)] text-white px-6 py-3 text-sm font-medium tracking-[0.08em] hover:bg-[var(--accent-dark)] transition-colors"
           >
             REQUEST ACCESS →
@@ -70,7 +70,7 @@ export default function LandingPage() {
 
       {/* Features */}
       <section id="features" className="max-w-6xl mx-auto px-8 py-20">
-        <div className="grid grid-cols-3 gap-12">
+        <div className="grid grid-cols-3 gap-12 features-grid">
           <div>
             <h3 className="label-caps text-[var(--ink)] mb-3">MEDIA INTELLIGENCE</h3>
             <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">
@@ -123,7 +123,7 @@ export default function LandingPage() {
                 <span className="text-sm text-[var(--ink-secondary)] w-40 text-right">{row.feature}</span>
                 <span className="w-32 text-right">
                   <a
-                    href="mailto:hello@openpulse.co.za"
+                    href="mailto:hello@openpulse.co.za?subject=OpenPulse%20Access%20Request"
                     className="text-xs font-medium text-[var(--accent)] hover:text-[var(--accent-dark)] tracking-[0.08em] transition-colors"
                   >
                     REQUEST ACCESS
@@ -135,8 +135,24 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* Contact */}
+      <section id="contact" className="border-t border-[var(--border)] py-16 px-8">
+        <div className="max-w-3xl mx-auto">
+          <h2 className="font-display text-2xl font-semibold text-[var(--ink)] mb-3">Get in touch</h2>
+          <p className="text-sm text-[var(--ink-secondary)] mb-6">
+            Request access or ask any questions about OpenPulse Intelligence.
+          </p>
+          <a
+            href="mailto:hello@openpulse.co.za"
+            className="text-sm font-medium text-[var(--accent)] hover:text-[var(--accent-dark)] transition-colors"
+          >
+            hello@openpulse.co.za
+          </a>
+        </div>
+      </section>
+
       {/* Footer */}
-      <footer id="contact" className="border-t border-[var(--border)] py-8 px-8">
+      <footer className="border-t border-[var(--border)] py-8 px-8">
         <div className="max-w-6xl mx-auto flex items-center justify-between">
           <span className="text-sm text-[var(--ink-muted)]">
             © 2026 OpenPulse Intelligence (Pty) Ltd

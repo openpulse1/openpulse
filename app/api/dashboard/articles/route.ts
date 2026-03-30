@@ -51,11 +51,15 @@ export async function GET() {
     nameMap = new Map((entities ?? []).map((e) => [e.id, e.name]));
   }
 
-  const formatted = (articles ?? []).map((a) => {
+  // Filter: only articles with at least 1 matched entity mention
+  const articlesWithMentions = (articles ?? []).filter((a) => {
     const mentions = (a.entity_mentions ?? []) as Array<{ entity_id: string; sentiment_score: number }>;
-    const avgSentiment = mentions.length > 0
-      ? mentions.reduce((sum, m) => sum + m.sentiment_score, 0) / mentions.length
-      : 0;
+    return mentions.length > 0;
+  });
+
+  const formatted = articlesWithMentions.map((a) => {
+    const mentions = (a.entity_mentions ?? []) as Array<{ entity_id: string; sentiment_score: number }>;
+    const avgSentiment = mentions.reduce((sum, m) => sum + m.sentiment_score, 0) / mentions.length;
 
     const entityNames = mentions
       .map((m) => nameMap.get(m.entity_id))

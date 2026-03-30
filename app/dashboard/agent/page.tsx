@@ -34,7 +34,7 @@ export default function AgentPage() {
   }, [messages]);
 
   const sendMessage = async (text: string) => {
-    if (!text.trim() || streaming) return;
+    if (!text.trim() || streaming || !clientId) return;
 
     const userMsg: Message = { role: 'user', content: text.trim() };
     const updatedMessages = [...messages, userMsg];
@@ -194,8 +194,9 @@ export default function AgentPage() {
           {suggestions.map((s, i) => (
             <button
               key={i}
-              onClick={() => setInput(s)}
-              className="w-full text-left py-2 text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] border-b border-[var(--border)] transition-colors flex items-center justify-between"
+              onClick={() => sendMessage(s)}
+              disabled={streaming || !clientId}
+              className="w-full text-left py-2 text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] border-b border-[var(--border)] transition-colors flex items-center justify-between disabled:opacity-40 cursor-pointer"
             >
               <span className="line-clamp-2">{s}</span>
               <span className="text-[var(--ink-muted)] ml-2 shrink-0">→</span>
@@ -268,7 +269,7 @@ export default function AgentPage() {
           />
           <button
             onClick={() => sendMessage(input)}
-            disabled={streaming || !input.trim()}
+            disabled={streaming || !input.trim() || !clientId}
             className="text-sm font-medium text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors disabled:opacity-30 tracking-[0.08em]"
           >
             SEND

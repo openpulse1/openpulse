@@ -25,7 +25,7 @@ interface WatchlistEntity {
 interface SearchEntity {
   id: string;
   name: string;
-  type: string;
+  entity_type: string;
 }
 
 function statusLabel(trend: string): string {
@@ -217,7 +217,10 @@ export default function AlertsPage() {
                   disabled={alreadyWatched || addingId === entity.id}
                   className="w-full text-left px-4 py-2 text-sm hover:bg-[var(--bg-elevated)] transition-colors flex items-center justify-between disabled:opacity-60"
                 >
-                  <span className="text-[var(--ink)]">{entity.name}</span>
+                  <span className="text-[var(--ink)]">
+                    {entity.name}
+                    <span className="label-caps text-[0.5625rem] ml-2">{entity.entity_type?.replace(/_/g, ' ') ?? ''}</span>
+                  </span>
                   {alreadyWatched ? (
                     <span className="label-caps text-[0.5625rem] text-[var(--positive)]">MONITORING</span>
                   ) : addingId === entity.id ? (
