@@ -1,12 +1,12 @@
 'use client';
 
-interface ProvinceData {
+interface PartyData {
   name: string;
-  sentiment?: number;
+  sentiment: number;
 }
 
 interface SAMapProps {
-  provinces?: ProvinceData[];
+  parties?: PartyData[];
 }
 
 const PROVINCE_PATHS: Record<string, string> = {
@@ -21,6 +21,19 @@ const PROVINCE_PATHS: Record<string, string> = {
   'North West': 'M 130 180 L 220 160 L 240 190 L 200 220 L 170 230 Z',
 };
 
+// Map each province to the dominant party (2024 election results)
+const PROVINCE_PARTY_MAP: Record<string, string> = {
+  'Western Cape': 'DA',
+  'Eastern Cape': 'ANC',
+  'Northern Cape': 'ANC',
+  'KwaZulu-Natal': 'MK Party',
+  'Free State': 'ANC',
+  'Gauteng': 'ANC',
+  'Limpopo': 'ANC',
+  'Mpumalanga': 'ANC',
+  'North West': 'ANC',
+};
+
 function sentimentFill(sentiment?: number): string {
   if (sentiment === undefined) return 'var(--border)';
   if (sentiment > 0) return 'var(--positive)';
@@ -28,26 +41,34 @@ function sentimentFill(sentiment?: number): string {
   return 'var(--ink-muted)';
 }
 
-export function SAMap({ provinces = [] }: SAMapProps) {
-  const provinceMap = new Map(provinces.map((p) => [p.name, p.sentiment]));
+export function SAMap({ parties = [] }: SAMapProps) {
+  const partyMap = new Map(parties.map((p) => [p.name, p.sentiment]));
+
+  function getProvinceSentiment(provinceName: string): number | undefined {
+    const partyName = PROVINCE_PARTY_MAP[provinceName];
+    if (!partyName) return undefined;
+    return partyMap.get(partyName);
+  }
 
   return (
     <div>
-      <svg viewBox="0 380 420 300" className="w-full" style={{ maxWidth: 420 }}>
-        <g transform="translate(0, 80)">
-          {Object.entries(PROVINCE_PATHS).map(([name, path]) => (
+      <svg viewBox="0 80 420 320" className="w-full" style={{ maxWidth: 420 }}>
+        {Object.entries(PROVINCE_PATHS).map(([name, path]) => {
+          const sentiment = getProvinceSentiment(name);
+          const party = PROVINCE_PARTY_MAP[name];
+          return (
             <g key={name}>
               <path
                 d={path}
-                fill={sentimentFill(provinceMap.get(name))}
+                fill={sentimentFill(sentiment)}
                 fillOpacity={0.25}
                 stroke="var(--border-strong)"
                 strokeWidth={1}
               />
-              <title>{name}</title>
+              <title>{name}{party ? ` (${party})` : ''}{sentiment !== undefined ? `: ${sentiment > 0 ? '+' : ''}${sentiment.toFixed(2)}` : ''}</title>
             </g>
-          ))}
-        </g>
+          );
+        })}
       </svg>
       <div className="flex items-center gap-4 mt-3 justify-center">
         <div className="flex items-center gap-1.5">

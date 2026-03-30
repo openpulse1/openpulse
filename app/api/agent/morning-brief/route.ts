@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import Groq from 'groq-sdk';
+import { auth } from '@clerk/nextjs/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { buildAgentContext } from '@/lib/ai/agent-context';
 import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
@@ -9,7 +10,16 @@ import { createServiceClient } from '@/lib/supabase/server';
 export const maxDuration = 300;
 
 export async function POST(request: NextRequest) {
-  if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
+  // Dual auth: accept either CRON_SECRET (cron jobs) or Clerk session (dashboard users)
+  let isAuthorized = false;
+  if (verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
+    isAuthorized = true;
+  }
+  if (!isAuthorized) {
+    const { userId } = await auth();
+    if (userId) isAuthorized = true;
+  }
+  if (!isAuthorized) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
       headers: { 'Content-Type': 'application/json' },

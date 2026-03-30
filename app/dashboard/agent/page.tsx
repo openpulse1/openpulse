@@ -46,12 +46,10 @@ export default function AgentPage() {
     setMessages([...updatedMessages, assistantMsg]);
 
     try {
-      const cronSecret = process.env.NEXT_PUBLIC_CRON_SECRET ?? '';
       const res = await fetch('/api/agent/chat', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-cron-secret': cronSecret,
         },
         body: JSON.stringify({
           client_id: clientId,
@@ -123,12 +121,10 @@ export default function AgentPage() {
     setMessages((prev) => [...prev, { role: 'user', content: 'Generate my morning intelligence brief' }, briefMsg]);
 
     try {
-      const cronSecret = process.env.NEXT_PUBLIC_CRON_SECRET ?? '';
       const res = await fetch('/api/agent/morning-brief', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-cron-secret': cronSecret,
         },
         body: JSON.stringify({ client_id: clientId }),
       });

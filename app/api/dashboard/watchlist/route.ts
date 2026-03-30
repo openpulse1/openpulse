@@ -31,8 +31,40 @@ export async function GET() {
     ]),
   ];
 
+  // If no watchlist/alert entities, fall back to all entities with sentiment data
   if (entityIds.length === 0) {
-    return NextResponse.json({ watchlist: [], pipeline_stats: await getPipelineStats(db) });
+    const { data: scoredEntities } = await db
+      .from('sentiment_scores')
+      .select('entity_id')
+      .order('period_start', { ascending: false })
+      .limit(100);
+
+    const uniqueScoredIds = [...new Set((scoredEntities ?? []).map((r) => r.entity_id))].slice(0, 20);
+
+    if (uniqueScoredIds.length === 0) {
+      // Last resort: show all active entities
+      const { data: allEntities } = await db
+        .from('entities')
+        .select('id, name, type')
+        .eq('active', true)
+        .limit(20);
+
+      const fallbackWatchlist = (allEntities ?? []).map((entity) => ({
+        entity_id: entity.id,
+        entity_name: entity.name,
+        entity_type: entity.type,
+        weighted_score: 0,
+        trend: 'stable' as const,
+      }));
+
+      return NextResponse.json({
+        watchlist: fallbackWatchlist,
+        pipeline_stats: await getPipelineStats(db),
+      });
+    }
+
+    // Use the scored entity IDs as our fallback
+    entityIds.push(...uniqueScoredIds);
   }
 
   // Load entity details

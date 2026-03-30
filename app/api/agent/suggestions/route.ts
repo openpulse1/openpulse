@@ -1,9 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { auth } from '@clerk/nextjs/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { buildAgentContext } from '@/lib/ai/agent-context';
 
 export async function GET(request: NextRequest) {
-  if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
+  // Dual auth: accept either CRON_SECRET (cron jobs) or Clerk session (dashboard users)
+  let isAuthorized = false;
+  if (verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
+    isAuthorized = true;
+  }
+  if (!isAuthorized) {
+    const { userId } = await auth();
+    if (userId) isAuthorized = true;
+  }
+  if (!isAuthorized) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

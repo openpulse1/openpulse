@@ -119,7 +119,7 @@ export default function IECPage() {
 
         <div>
           <h2 className="label-caps mb-4">PROVINCIAL SENTIMENT</h2>
-          <SAMap />
+          <SAMap parties={parties.map((p) => ({ name: p.name, sentiment: p.sentiment }))} />
         </div>
       </div>
     </div>
