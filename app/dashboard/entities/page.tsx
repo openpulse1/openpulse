@@ -268,7 +268,17 @@ export default function EntitiesPage() {
       <div className="mb-8">
         <h2 className="label-caps mb-4">30-DAY SENTIMENT</h2>
         {detail.sentiment_history.length === 0 ? (
-          <p className="text-sm text-[var(--ink-muted)]">No sentiment data available</p>
+          <p className="text-sm text-[var(--ink-muted)]">No sentiment data available yet. Data appears after the next pipeline run.</p>
+        ) : detail.sentiment_history.length < 2 ? (
+          <div>
+            <p className="text-sm text-[var(--ink-muted)]">
+              Insufficient data for chart — {detail.sentiment_history.length} data point{detail.sentiment_history.length === 1 ? '' : 's'}.
+              Check back after the next pipeline run.
+            </p>
+            <p className="font-mono text-sm text-[var(--ink-secondary)] mt-2">
+              Latest score: {detail.sentiment_history[0]?.score.toFixed(2) ?? 'N/A'} ({detail.sentiment_history[0]?.date ?? ''})
+            </p>
+          </div>
         ) : (
           <div className="bg-[var(--bg-surface)] border border-[var(--border)] p-4" style={{ height: 280 }}>
             <ResponsiveContainer width="100%" height="100%">
@@ -358,6 +368,32 @@ export default function EntitiesPage() {
           )}
         </div>
       </div>
+
+      {/* Recent articles */}
+      {detail.recent_articles.length > 0 && (
+        <div className="mt-8">
+          <h2 className="label-caps mb-4">RECENT ARTICLES</h2>
+          <div>
+            <div className="flex items-center border-b border-[var(--border-strong)] pb-2">
+              <span className="label-caps flex-1">HEADLINE</span>
+              <span className="label-caps w-32">SOURCE</span>
+              <span className="label-caps w-20 text-right">SENTIMENT</span>
+            </div>
+            {detail.recent_articles.map((article) => (
+              <div key={article.id} className="flex items-center py-2.5 border-b border-[var(--border)]">
+                <span className="text-sm text-[var(--ink)] flex-1 truncate">{article.title}</span>
+                <span className="text-sm text-[var(--ink-muted)] w-32 truncate">{article.source_name}</span>
+                <span
+                  className="font-mono text-sm w-20 text-right"
+                  style={{ color: scoreColor(article.sentiment_score) }}
+                >
+                  {formatScore(article.sentiment_score)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

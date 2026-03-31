@@ -1,8 +1,14 @@
 'use client';
 
+import { useEffect } from 'react';
 import Link from 'next/link';
 
 export default function LandingPage() {
+  // Force light mode on marketing site — dashboard ThemeProvider may have set html.dark
+  useEffect(() => {
+    document.documentElement.classList.remove('dark');
+  }, []);
+
   return (
     <div className="min-h-screen bg-[var(--bg-base)] text-[var(--ink)]">
       {/* Navigation */}

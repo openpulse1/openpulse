@@ -10,6 +10,14 @@ import { createServiceClient } from '@/lib/supabase/server';
 export const maxDuration = 300;
 
 export async function POST(request: NextRequest) {
+  if (!process.env.GROQ_API_KEY) {
+    console.error('[agent/morning-brief] GROQ_API_KEY is not set');
+    return new Response(JSON.stringify({ error: 'AI service not configured. GROQ_API_KEY missing.' }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
   // Dual auth: accept either CRON_SECRET (cron jobs) or Clerk session (dashboard users)
   let isAuthorized = false;
   if (verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {

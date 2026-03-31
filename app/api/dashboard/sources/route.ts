@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedClient } from '@/lib/auth/clerk';
 import { createServiceClient } from '@/lib/supabase/server';
+import { YOUTUBE_CHANNELS } from '@/lib/youtube/channels';
 
 export async function GET() {
   const authed = await getAuthenticatedClient();
@@ -33,5 +34,11 @@ export async function GET() {
     status: (f.error_count ?? 0) >= 5 ? 'circuit_breaker' : f.active ? 'active' : 'paused',
   }));
 
-  return NextResponse.json({ sources });
+  const youtube_channels = YOUTUBE_CHANNELS.map((ch) => ({
+    handle: ch.handle,
+    name: ch.name,
+    tier: ch.tier,
+  }));
+
+  return NextResponse.json({ sources, youtube_channels });
 }

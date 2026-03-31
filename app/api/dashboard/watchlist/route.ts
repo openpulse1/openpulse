@@ -31,15 +31,25 @@ export async function GET() {
     ]),
   ];
 
-  // If no watchlist/alert entities, fall back to all entities with sentiment data
+  // If no watchlist/alert entities, fall back to all entities with recent sentiment data
   if (entityIds.length === 0) {
-    const { data: scoredEntities } = await db
+    // Get most recently scored entity IDs from sentiment_scores
+    const { data: scoredRows } = await db
       .from('sentiment_scores')
-      .select('entity_id')
+      .select('entity_id, period_start')
       .order('period_start', { ascending: false })
-      .limit(100);
+      .limit(200);
 
-    const uniqueScoredIds = [...new Set((scoredEntities ?? []).map((r) => r.entity_id))].slice(0, 20);
+    // Deduplicate, keeping first occurrence (most recent period_start)
+    const seen = new Set<string>();
+    const uniqueScoredIds: string[] = [];
+    for (const row of scoredRows ?? []) {
+      if (!seen.has(row.entity_id)) {
+        seen.add(row.entity_id);
+        uniqueScoredIds.push(row.entity_id);
+      }
+      if (uniqueScoredIds.length >= 20) break;
+    }
 
     if (uniqueScoredIds.length === 0) {
       // Last resort: show all active entities
@@ -47,6 +57,7 @@ export async function GET() {
         .from('entities')
         .select('id, name, type')
         .eq('active', true)
+        .order('name')
         .limit(20);
 
       const fallbackWatchlist = (allEntities ?? []).map((entity) => ({
@@ -63,7 +74,6 @@ export async function GET() {
       });
     }
 
-    // Use the scored entity IDs as our fallback
     entityIds.push(...uniqueScoredIds);
   }
 

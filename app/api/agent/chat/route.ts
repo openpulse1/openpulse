@@ -133,6 +133,13 @@ export async function POST(request: NextRequest) {
   let aiResponse: Response;
 
   if (AGENT_MODEL === 'groq') {
+    if (!process.env.GROQ_API_KEY) {
+      console.error('[agent/chat] GROQ_API_KEY is not set');
+      return new Response(JSON.stringify({ error: 'AI service not configured. GROQ_API_KEY missing.' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
     const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
     const stream = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',

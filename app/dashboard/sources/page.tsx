@@ -15,6 +15,12 @@ interface SourceFeed {
   status: string;
 }
 
+interface YouTubeChannel {
+  handle: string;
+  name: string;
+  tier: number;
+}
+
 function credibilityLabel(tier: number): string {
   if (tier === 1) return 'TIER 1';
   if (tier === 2) return 'TIER 2';
@@ -47,6 +53,7 @@ function statusLabel(status: string): string {
 
 export default function SourcesPage() {
   const [sources, setSources] = useState<SourceFeed[]>([]);
+  const [youtubeChannels, setYoutubeChannels] = useState<YouTubeChannel[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -57,6 +64,7 @@ export default function SourcesPage() {
       .then((r) => r.json())
       .then((data) => {
         setSources(data.sources ?? []);
+        setYoutubeChannels(data.youtube_channels ?? []);
         setLoading(false);
       })
       .catch(() => {
@@ -75,11 +83,19 @@ export default function SourcesPage() {
       <h1 className="font-display text-2xl font-semibold text-[var(--ink)] mb-1">Sources</h1>
       <p className="text-sm text-[var(--ink-muted)] mb-6">Intelligence feed sources and pipeline status</p>
 
-      {!loading && !error && sources.length > 0 && (
+      {!loading && !error && (sources.length > 0 || youtubeChannels.length > 0) && (
         <div className="flex items-center gap-6 mb-6">
           <div>
+            <span className="font-mono text-2xl font-medium text-[var(--ink)]">{sources.length + youtubeChannels.length + 1}</span>
+            <span className="label-caps ml-2">TOTAL SOURCES</span>
+          </div>
+          <div>
             <span className="font-mono text-2xl font-medium text-[var(--ink)]">{sources.length}</span>
-            <span className="label-caps ml-2">TOTAL</span>
+            <span className="label-caps ml-2">RSS</span>
+          </div>
+          <div>
+            <span className="font-mono text-2xl font-medium text-[var(--ink)]">{youtubeChannels.length}</span>
+            <span className="label-caps ml-2">YOUTUBE</span>
           </div>
           <div>
             <span className="font-mono text-2xl font-medium" style={{ color: 'var(--positive)' }}>{activeCount}</span>
@@ -149,16 +165,38 @@ export default function SourcesPage() {
 
       <hr className="border-[var(--border)] my-8" />
 
-      <h2 className="label-caps mb-4">OTHER SOURCES</h2>
+      <h2 className="label-caps mb-4">YOUTUBE CHANNELS ({youtubeChannels.length})</h2>
+      {youtubeChannels.length > 0 && (
+        <div>
+          <div className="flex items-center border-b border-[var(--border-strong)] pb-2">
+            <span className="label-caps flex-1">CHANNEL</span>
+            <span className="label-caps w-36 text-right">HANDLE</span>
+            <span className="label-caps w-20 text-right">TIER</span>
+          </div>
+          {youtubeChannels.map((ch) => (
+            <div key={ch.handle} className="flex items-center py-2.5 border-b border-[var(--border)]">
+              <span className="text-sm font-medium text-[var(--ink)] flex-1">{ch.name}</span>
+              <span className="font-mono text-sm text-[var(--ink-muted)] w-36 text-right truncate">{ch.handle}</span>
+              <span className="w-20 text-right">
+                <span
+                  className="label-caps text-[0.5625rem]"
+                  style={{ color: credibilityColor(ch.tier) }}
+                >
+                  {credibilityLabel(ch.tier)}
+                </span>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <hr className="border-[var(--border)] my-8" />
+
+      <h2 className="label-caps mb-4">SOCIAL MEDIA</h2>
       <div>
         <div className="flex items-center py-2.5 border-b border-[var(--border)]">
           <span className="text-sm font-medium text-[var(--ink)] flex-1">Bluesky Firehose</span>
           <span className="label-caps text-[0.5625rem] text-[var(--ink-muted)] w-20 text-right">STREAM</span>
-          <span className="label-caps text-[0.5625rem] w-28 text-right" style={{ color: 'var(--positive)' }}>ACTIVE</span>
-        </div>
-        <div className="flex items-center py-2.5 border-b border-[var(--border)]">
-          <span className="text-sm font-medium text-[var(--ink)] flex-1">YouTube Channels (29)</span>
-          <span className="label-caps text-[0.5625rem] text-[var(--ink-muted)] w-20 text-right">VIDEO</span>
           <span className="label-caps text-[0.5625rem] w-28 text-right" style={{ color: 'var(--positive)' }}>ACTIVE</span>
         </div>
       </div>

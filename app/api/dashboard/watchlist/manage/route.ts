@@ -33,13 +33,37 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Entity limit reached' }, { status: 403 });
   }
 
-  // Add to watchlist
+  // Add to client_watchlist
   const { error } = await db
     .from('client_watchlist')
     .upsert({ client_id: authed.clientId, entity_id }, { onConflict: 'client_id,entity_id' });
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  // Also create a default alert for this entity (so agent context picks it up)
+  // Check if alert already exists for this client+entity
+  const { data: existingAlert } = await db
+    .from('alerts')
+    .select('id')
+    .eq('client_id', authed.clientId)
+    .eq('entity_id', entity_id)
+    .limit(1)
+    .single();
+
+  if (!existingAlert) {
+    await db.from('alerts').insert({
+      entity_id,
+      client_id: authed.clientId,
+      alert_type: 'threshold_breach',
+      severity: 'medium',
+      title: 'Sentiment Drop Alert',
+      alert_name: 'Sentiment Drop',
+      condition_type: 'sentiment_drop',
+      threshold_value: -1.0,
+      is_active: true,
+    });
   }
 
   return NextResponse.json({ success: true });

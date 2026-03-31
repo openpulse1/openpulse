@@ -60,10 +60,18 @@ export default function AgentPage() {
       });
 
       if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: 'Request failed' }));
+        const errBody = await res.text().catch(() => '');
+        let errorMsg = `Error ${res.status}`;
+        try {
+          const parsed = JSON.parse(errBody);
+          errorMsg = parsed.error ?? errBody;
+        } catch {
+          errorMsg = errBody || `HTTP ${res.status}`;
+        }
+        console.error('[agent] Chat error:', res.status, errorMsg);
         setMessages((prev) => {
           const copy = [...prev];
-          copy[copy.length - 1] = { role: 'assistant', content: `Error: ${err.error}` };
+          copy[copy.length - 1] = { role: 'assistant', content: `Error: ${errorMsg}` };
           return copy;
         });
         setStreaming(false);
@@ -130,9 +138,18 @@ export default function AgentPage() {
       });
 
       if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        let errorMsg = 'Failed to generate brief';
+        try {
+          const parsed = JSON.parse(errBody);
+          errorMsg = parsed.error ?? errBody;
+        } catch {
+          if (errBody) errorMsg = errBody;
+        }
+        console.error('[agent] Morning brief error:', res.status, errorMsg);
         setMessages((prev) => {
           const copy = [...prev];
-          copy[copy.length - 1] = { role: 'assistant', content: 'Failed to generate brief.' };
+          copy[copy.length - 1] = { role: 'assistant', content: `Error: ${errorMsg}` };
           return copy;
         });
         setStreaming(false);
