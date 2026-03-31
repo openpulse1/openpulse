@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import Link from 'next/link';
-import ThemeToggle from '@/components/ThemeToggle';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
 export default function LandingPage() {
   // Force light mode on marketing site — dashboard ThemeProvider may have set html.dark
