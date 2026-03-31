@@ -1,34 +1,126 @@
 'use client';
 
-import { useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { ThemeToggle } from '@/components/ThemeToggle';
 
 export default function LandingPage() {
-  // Force light mode on marketing site — dashboard ThemeProvider may have set html.dark
+  const [isDark, setIsDark] = useState(false);
+
   useEffect(() => {
-    
+    const isDarkMode = document.documentElement.classList.contains('light') === false
+      && document.documentElement.classList.contains('dark') === true;
+    setIsDark(isDarkMode);
   }, []);
+
+  const toggleTheme = () => {
+    if (isDark) {
+      document.documentElement.classList.remove('dark');
+      document.documentElement.classList.add('light');
+      setIsDark(false);
+    } else {
+      document.documentElement.classList.remove('light');
+      document.documentElement.classList.add('dark');
+      setIsDark(true);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[var(--bg-base)] text-[var(--ink)]">
+      <style>{`
+        @keyframes pulse {
+          0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(16,185,129,0.4); }
+          50% { opacity: 0.8; box-shadow: 0 0 0 6px rgba(16,185,129,0); }
+        }
+        @keyframes fadeUp {
+          from { opacity: 0; transform: translateY(24px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .fade-up {
+          animation: fadeUp 0.6s ease forwards;
+          opacity: 0;
+        }
+        .fade-up-1 { animation-delay: 0.1s; }
+        .fade-up-2 { animation-delay: 0.25s; }
+        .fade-up-3 { animation-delay: 0.4s; }
+        .fade-up-4 { animation-delay: 0.55s; }
+        @media (max-width: 768px) {
+          .marketing-nav-links { display: none !important; }
+          .hero-headline { font-size: 2.2rem !important; line-height: 1.15 !important; }
+          .hero-sub { font-size: 1rem !important; }
+          .hero-ctas { flex-direction: column !important; align-items: flex-start !important; gap: 12px !important; }
+          .hero-cta-primary { width: 100% !important; text-align: center !important; }
+          .marketing-container { padding: 0 20px !important; }
+          .features-grid { grid-template-columns: 1fr !important; }
+          .pipeline-bar { flex-wrap: wrap !important; gap: 16px !important; }
+          .pricing-overflow { overflow-x: auto !important; -webkit-overflow-scrolling: touch !important; }
+          .pricing-table { min-width: 560px !important; }
+        }
+      `}</style>
+
       {/* Navigation */}
-      <nav className="border-b border-[var(--border)] px-8 py-4 flex items-center justify-between max-w-6xl mx-auto">
-        <Link href="/" style={{textDecoration:"none"}}><span className="font-display text-lg font-semibold text-[var(--accent)] tracking-tight cursor-pointer">OPENPULSE</span></Link>
-        <div className="flex items-center gap-8">
-          <a href="#features" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors nav-links">
+      <nav className="border-b border-[var(--border)] px-8 py-4 flex items-center justify-between max-w-6xl mx-auto marketing-container">
+        <Link href="/" style={{ textDecoration: 'none' }}>
+          <span style={{
+            fontFamily: 'var(--font-display, "Playfair Display", serif)',
+            fontSize: '18px',
+            fontWeight: 700,
+            color: 'var(--accent)',
+            letterSpacing: '-0.01em',
+            cursor: 'pointer',
+          }}>
+            OPENPULSE
+          </span>
+        </Link>
+        <div className="flex items-center gap-8 marketing-nav-links">
+          <a href="#features" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors">
             Features
           </a>
-          <a href="#pricing" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors nav-links">
+          <a href="#pricing" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors">
             Pricing
           </a>
-          <a href="#contact" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors nav-links">
+          <a href="#contact" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors">
             Contact
           </a>
-          <ThemeToggle />
+          <button
+            onClick={toggleTheme}
+            style={{
+              background: 'none',
+              border: '1px solid var(--border)',
+              borderRadius: '4px',
+              padding: '6px 10px',
+              cursor: 'pointer',
+              fontSize: '16px',
+              color: 'var(--ink-secondary)',
+              lineHeight: 1,
+            }}
+            aria-label="Toggle dark mode"
+          >
+            {isDark ? '\u2600\uFE0F' : '\uD83C\uDF19'}
+          </button>
           <a
             href="mailto:hello@openpulse.co.za?subject=OpenPulse%20Access%20Request"
-            className="text-sm font-medium text-[var(--accent)] hover:text-[var(--accent-dark)] transition-colors tracking-[0.05em]"
+            style={{
+              display: 'inline-block',
+              background: 'var(--accent)',
+              color: '#FAFAF8',
+              padding: '14px 32px',
+              fontSize: '13px',
+              letterSpacing: '0.08em',
+              textTransform: 'uppercase' as const,
+              textDecoration: 'none',
+              border: 'none',
+              cursor: 'pointer',
+              transition: 'background 0.2s ease, transform 0.1s ease',
+              borderRadius: '2px',
+            }}
+            onMouseEnter={e => {
+              e.currentTarget.style.background = 'var(--accent-dark, #9E2A13)';
+              e.currentTarget.style.transform = 'translateY(-1px)';
+            }}
+            onMouseLeave={e => {
+              e.currentTarget.style.background = 'var(--accent)';
+              e.currentTarget.style.transform = 'translateY(0)';
+            }}
           >
             Request Access
           </a>
@@ -36,47 +128,140 @@ export default function LandingPage() {
       </nav>
 
       {/* Hero */}
-      <section className="max-w-3xl mx-auto px-8 pt-24 pb-20">
-        <h1 className="font-display text-[2.75rem] leading-[1.15] font-bold text-[var(--ink)] hero-headline">
-          South African Political Intelligence{' '}
-          <span className="block mt-1">For Those Who Cannot Afford</span>
-          <span className="block mt-1">to Be Surprised.</span>
+      <section className="max-w-3xl mx-auto px-8 pt-24 pb-20 marketing-container">
+        <h1
+          className="hero-headline fade-up fade-up-1"
+          style={{
+            fontFamily: 'var(--font-display, "Playfair Display", serif)',
+            fontSize: '2.75rem',
+            lineHeight: 1.15,
+            fontWeight: 700,
+            color: 'var(--ink)',
+          }}
+        >
+          South African Politics
+          <span className="block mt-1">Moves Fast.</span>
+          <span className="block mt-1">We Move Faster.</span>
         </h1>
-        <p className="text-lg text-[var(--ink-secondary)] mt-8 leading-relaxed max-w-xl">
-          Real-time media monitoring, narrative tracking, and AI-powered
-          analysis. Built for political parties, NGOs, and communications
-          professionals operating in South Africa.
+        <p
+          className="hero-sub fade-up fade-up-2"
+          style={{
+            fontSize: '1.125rem',
+            color: 'var(--ink-secondary)',
+            marginTop: '2rem',
+            lineHeight: 1.7,
+            maxWidth: '36rem',
+          }}
+        >
+          Every 30 minutes, OpenPulse processes thousands of news
+          articles, social posts, and government communications &mdash;
+          scoring sentiment, detecting narrative shifts, and surfacing
+          risk before it reaches your desk.
         </p>
-        <div className="flex items-center gap-6 mt-10">
-          <ThemeToggle />
+        <div className="hero-ctas fade-up fade-up-3" style={{ display: 'flex', alignItems: 'center', gap: '24px', marginTop: '2.5rem' }}>
           <a
             href="mailto:hello@openpulse.co.za?subject=OpenPulse%20Access%20Request"
-            className="inline-block bg-[var(--accent)] text-white px-6 py-3 text-sm font-medium tracking-[0.08em] hover:bg-[var(--accent-dark)] transition-colors"
+            className="hero-cta-primary"
+            style={{
+              display: 'inline-block',
+              background: 'var(--accent)',
+              color: '#FAFAF8',
+              padding: '14px 32px',
+              fontSize: '13px',
+              letterSpacing: '0.08em',
+              textTransform: 'uppercase' as const,
+              textDecoration: 'none',
+              border: 'none',
+              cursor: 'pointer',
+              transition: 'background 0.2s ease, transform 0.1s ease',
+              borderRadius: '2px',
+            }}
+            onMouseEnter={e => {
+              e.currentTarget.style.background = 'var(--accent-dark, #9E2A13)';
+              e.currentTarget.style.transform = 'translateY(-1px)';
+            }}
+            onMouseLeave={e => {
+              e.currentTarget.style.background = 'var(--accent)';
+              e.currentTarget.style.transform = 'translateY(0)';
+            }}
           >
-            REQUEST ACCESS →
+            REQUEST ACCESS &rarr;
           </a>
-          <a
-            href="#features"
-            className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors"
-          >
-            See How It Works
+          <a href="#features" style={{
+            color: 'var(--ink-secondary)',
+            fontSize: '14px',
+            textDecoration: 'none',
+            borderBottom: '1px solid var(--border)',
+            paddingBottom: '2px',
+          }}>
+            See how it works &rarr;
           </a>
         </div>
       </section>
 
-      {/* Pipeline indicator */}
-      <div className="border-t border-b border-[var(--border)] py-3 px-8">
-        <div className="max-w-6xl mx-auto flex items-center gap-3">
-          <span className="w-1.5 h-1.5 rounded-full bg-[var(--positive)] animate-pulse-dot" />
-          <span className="label-caps">PIPELINE LIVE</span>
-          <span className="label-caps text-[var(--ink-muted)]">
-            · Continuously monitoring SA political discourse
-          </span>
+      {/* Pipeline live bar */}
+      <div style={{
+        borderTop: '1px solid var(--border)',
+        borderBottom: '1px solid var(--border)',
+        padding: '16px 0',
+        margin: '0',
+        background: 'var(--bg-elevated, var(--bg-surface))',
+        overflow: 'hidden',
+      }}>
+        <div className="pipeline-bar fade-up fade-up-4" style={{
+          maxWidth: '1200px',
+          margin: '0 auto',
+          padding: '0 32px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '40px',
+          flexWrap: 'wrap',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span style={{
+              width: '8px',
+              height: '8px',
+              borderRadius: '50%',
+              background: '#10B981',
+              display: 'inline-block',
+              animation: 'pulse 2s infinite',
+            }} />
+            <span style={{
+              fontSize: '11px',
+              letterSpacing: '0.15em',
+              textTransform: 'uppercase' as const,
+              color: 'var(--ink-muted, #8A8580)',
+              fontFamily: 'var(--font-mono, "IBM Plex Mono", monospace)',
+            }}>
+              PIPELINE LIVE
+            </span>
+          </div>
+          {[
+            ['10,000+', 'ARTICLES ANALYSED'],
+            ['126', 'ENTITIES TRACKED'],
+            ['29', 'VIDEO CHANNELS'],
+            ['Every 30 min', 'PIPELINE RUNS'],
+          ].map(([num, label]) => (
+            <div key={label} style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
+              <span style={{
+                fontFamily: 'var(--font-mono, "IBM Plex Mono", monospace)',
+                fontSize: '16px',
+                fontWeight: 500,
+                color: 'var(--ink)',
+              }}>{num}</span>
+              <span style={{
+                fontSize: '10px',
+                letterSpacing: '0.12em',
+                textTransform: 'uppercase' as const,
+                color: 'var(--ink-muted, #8A8580)',
+              }}>{label}</span>
+            </div>
+          ))}
         </div>
       </div>
 
       {/* Features */}
-      <section id="features" className="max-w-6xl mx-auto px-8 py-20">
+      <section id="features" className="max-w-6xl mx-auto px-8 py-20 marketing-container">
         <div className="grid grid-cols-3 gap-12 features-grid">
           <div>
             <h3 className="label-caps text-[var(--ink)] mb-3">MEDIA INTELLIGENCE</h3>
@@ -105,45 +290,68 @@ export default function LandingPage() {
       </section>
 
       {/* Pricing */}
-      <section id="pricing" className="border-t border-[var(--border)] py-20 px-8">
+      <section id="pricing" className="border-t border-[var(--border)] py-20 px-8 marketing-container">
         <div className="max-w-4xl mx-auto">
           <h2 className="font-display text-2xl font-semibold text-[var(--ink)] mb-8">Pricing</h2>
-          <div>
-            <div className="flex items-center border-b border-[var(--border-strong)] pb-3">
-              <span className="label-caps flex-1">TIER</span>
-              <span className="label-caps w-36 text-right">PRICE</span>
-              <span className="label-caps w-24 text-right">ENTITIES</span>
-              <span className="label-caps w-28 text-right">AGENT QUERIES</span>
-              <span className="label-caps w-40 text-right">KEY FEATURE</span>
-              <span className="w-32" />
-            </div>
-            {[
-              { tier: 'Monitor', price: 'R900/month', entities: '8', queries: '5/day', feature: 'Weekly Brief' },
-              { tier: 'Intelligence', price: 'R3,500/month', entities: '20', queries: '20/day', feature: 'Live Dashboard + Agent' },
-              { tier: 'Enterprise', price: 'R15,000/month', entities: 'Unlimited', queries: '100/day', feature: 'Full access + API' },
-            ].map((row) => (
-              <div key={row.tier} className="flex items-center py-4 border-b border-[var(--border)]">
-                <span className="text-sm font-medium text-[var(--ink)] flex-1">{row.tier}</span>
-                <span className="font-mono text-sm text-[var(--ink)] w-36 text-right">{row.price}</span>
-                <span className="font-mono text-sm text-[var(--ink-secondary)] w-24 text-right">{row.entities}</span>
-                <span className="font-mono text-sm text-[var(--ink-secondary)] w-28 text-right">{row.queries}</span>
-                <span className="text-sm text-[var(--ink-secondary)] w-40 text-right">{row.feature}</span>
-                <span className="w-32 text-right">
-                  <a
-                    href="mailto:hello@openpulse.co.za?subject=OpenPulse%20Access%20Request"
-                    className="text-xs font-medium text-[var(--accent)] hover:text-[var(--accent-dark)] tracking-[0.08em] transition-colors"
-                  >
-                    REQUEST ACCESS
-                  </a>
-                </span>
+          <div className="pricing-overflow">
+            <div className="pricing-table">
+              <div className="flex items-center border-b border-[var(--border-strong)] pb-3">
+                <span className="label-caps flex-1">TIER</span>
+                <span className="label-caps w-36 text-right">PRICE</span>
+                <span className="label-caps w-24 text-right">ENTITIES</span>
+                <span className="label-caps w-28 text-right">AGENT QUERIES</span>
+                <span className="label-caps w-40 text-right">KEY FEATURE</span>
+                <span className="w-32" />
               </div>
-            ))}
+              {[
+                { tier: 'Monitor', price: 'R900/month', entities: '8', queries: '5/day', feature: 'Weekly Brief' },
+                { tier: 'Intelligence', price: 'R3,500/month', entities: '20', queries: '20/day', feature: 'Live Dashboard + Agent' },
+                { tier: 'Enterprise', price: 'R15,000/month', entities: 'Unlimited', queries: '100/day', feature: 'Full access + API' },
+              ].map((row) => (
+                <div key={row.tier} className="flex items-center py-4 border-b border-[var(--border)]">
+                  <span className="text-sm font-medium text-[var(--ink)] flex-1">{row.tier}</span>
+                  <span className="font-mono text-sm text-[var(--ink)] w-36 text-right">{row.price}</span>
+                  <span className="font-mono text-sm text-[var(--ink-secondary)] w-24 text-right">{row.entities}</span>
+                  <span className="font-mono text-sm text-[var(--ink-secondary)] w-28 text-right">{row.queries}</span>
+                  <span className="text-sm text-[var(--ink-secondary)] w-40 text-right">{row.feature}</span>
+                  <span className="w-32 text-right">
+                    <a
+                      href="mailto:hello@openpulse.co.za?subject=OpenPulse%20Access%20Request"
+                      style={{
+                        display: 'inline-block',
+                        background: 'var(--accent)',
+                        color: '#FAFAF8',
+                        padding: '14px 32px',
+                        fontSize: '13px',
+                        letterSpacing: '0.08em',
+                        textTransform: 'uppercase' as const,
+                        textDecoration: 'none',
+                        border: 'none',
+                        cursor: 'pointer',
+                        transition: 'background 0.2s ease, transform 0.1s ease',
+                        borderRadius: '2px',
+                      }}
+                      onMouseEnter={e => {
+                        e.currentTarget.style.background = 'var(--accent-dark, #9E2A13)';
+                        e.currentTarget.style.transform = 'translateY(-1px)';
+                      }}
+                      onMouseLeave={e => {
+                        e.currentTarget.style.background = 'var(--accent)';
+                        e.currentTarget.style.transform = 'translateY(0)';
+                      }}
+                    >
+                      REQUEST ACCESS
+                    </a>
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </section>
 
       {/* Contact */}
-      <section id="contact" className="border-t border-[var(--border)] py-16 px-8">
+      <section id="contact" className="border-t border-[var(--border)] py-16 px-8 marketing-container">
         <div className="max-w-3xl mx-auto">
           <h2 className="font-display text-2xl font-semibold text-[var(--ink)] mb-3">Get in touch</h2>
           <p className="text-sm text-[var(--ink-secondary)] mb-6">
@@ -159,10 +367,10 @@ export default function LandingPage() {
       </section>
 
       {/* Footer */}
-      <footer className="border-t border-[var(--border)] py-8 px-8">
+      <footer className="border-t border-[var(--border)] py-8 px-8 marketing-container">
         <div className="max-w-6xl mx-auto flex items-center justify-between">
           <span className="text-sm text-[var(--ink-muted)]">
-            © 2026 OpenPulse Intelligence (Pty) Ltd
+            &copy; 2026 OpenPulse Intelligence (Pty) Ltd
           </span>
           <div className="flex items-center gap-6">
             <span className="text-sm text-[var(--ink-muted)] hover:text-[var(--ink-secondary)] transition-colors cursor-pointer">
