@@ -2,20 +2,19 @@
 
 import { useEffect } from 'react';
 import Link from 'next/link';
+import ThemeToggle from '@/components/ThemeToggle';
 
 export default function LandingPage() {
   // Force light mode on marketing site — dashboard ThemeProvider may have set html.dark
   useEffect(() => {
-    document.documentElement.classList.remove('dark');
+    
   }, []);
 
   return (
     <div className="min-h-screen bg-[var(--bg-base)] text-[var(--ink)]">
       {/* Navigation */}
       <nav className="border-b border-[var(--border)] px-8 py-4 flex items-center justify-between max-w-6xl mx-auto">
-        <span className="font-display text-lg font-semibold text-[var(--accent)] tracking-tight">
-          OPENPULSE
-        </span>
+        <Link href="/" style={{textDecoration:"none"}}><span className="font-display text-lg font-semibold text-[var(--accent)] tracking-tight cursor-pointer">OPENPULSE</span></Link>
         <div className="flex items-center gap-8">
           <a href="#features" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors nav-links">
             Features
@@ -26,6 +25,7 @@ export default function LandingPage() {
           <a href="#contact" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors nav-links">
             Contact
           </a>
+          <ThemeToggle />
           <a
             href="mailto:hello@openpulse.co.za?subject=OpenPulse%20Access%20Request"
             className="text-sm font-medium text-[var(--accent)] hover:text-[var(--accent-dark)] transition-colors tracking-[0.05em]"
@@ -48,6 +48,7 @@ export default function LandingPage() {
           professionals operating in South Africa.
         </p>
         <div className="flex items-center gap-6 mt-10">
+          <ThemeToggle />
           <a
             href="mailto:hello@openpulse.co.za?subject=OpenPulse%20Access%20Request"
             className="inline-block bg-[var(--accent)] text-white px-6 py-3 text-sm font-medium tracking-[0.08em] hover:bg-[var(--accent-dark)] transition-colors"
