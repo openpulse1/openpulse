@@ -115,7 +115,7 @@ export default function LandingPage() {
               display: 'inline-block',
               background: 'var(--accent)',
               color: '#FAFAF8',
-              padding: '14px 32px',
+              padding: '6px 14px',
               fontSize: '13px',
               letterSpacing: '0.08em',
               textTransform: 'uppercase' as const,
@@ -177,7 +177,7 @@ export default function LandingPage() {
               display: 'inline-block',
               background: 'var(--accent)',
               color: '#FAFAF8',
-              padding: '14px 32px',
+              padding: '6px 14px',
               fontSize: '13px',
               letterSpacing: '0.08em',
               textTransform: 'uppercase' as const,
@@ -402,7 +402,7 @@ export default function LandingPage() {
                         display: 'inline-block',
                         background: 'var(--accent)',
                         color: '#FAFAF8',
-                        padding: '14px 32px',
+                        padding: '6px 14px',
                         fontSize: '13px',
                         letterSpacing: '0.08em',
                         textTransform: 'uppercase' as const,
@@ -421,7 +421,7 @@ export default function LandingPage() {
                         e.currentTarget.style.transform = 'translateY(0)';
                       }}
                     >
-                      REQUEST ACCESS
+                      ACCESS →
                     </a>
                   </span>
                 </div>
