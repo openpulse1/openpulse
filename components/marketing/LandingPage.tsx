@@ -5,6 +5,14 @@ import Link from 'next/link';
 
 export default function LandingPage() {
   const [isDark, setIsDark] = useState(false);
+  const [modalOpen, setModalOpen] = React.useState(false);
+  const [formState, setFormState] = React.useState({
+    name: '',
+    organisation: '',
+    email: '',
+  });
+  const [submitting, setSubmitting] = React.useState(false);
+  const [submitted, setSubmitted] = React.useState(false);
 
   useEffect(() => {
     const isDarkMode = document.documentElement.classList.contains('light') === false
@@ -22,6 +30,48 @@ export default function LandingPage() {
       document.documentElement.classList.add('dark');
       setIsDark(true);
     }
+  };
+
+  const handleSubmit = async () => {
+    if (!formState.name || !formState.email) return;
+    setSubmitting(true);
+    const subject = encodeURIComponent('OpenPulse Access Request');
+    const body = encodeURIComponent(
+      `Name: ${formState.name}\nOrganisation: ${formState.organisation}\nEmail: ${formState.email}\n\nI would like to request access to OpenPulse Intelligence.`
+    );
+    window.location.href = `mailto:hello@openpulse.co.za?subject=${subject}&body=${body}`;
+    setSubmitting(false);
+    setSubmitted(true);
+    setTimeout(() => {
+      setModalOpen(false);
+      setSubmitted(false);
+      setFormState({ name: '', organisation: '', email: '' });
+    }, 2000);
+  };
+
+  const requestAccessStyle: React.CSSProperties = {
+    display: 'inline-block',
+    background: 'var(--accent)',
+    color: '#FAFAF8',
+    padding: '6px 14px',
+    fontSize: '13px',
+    letterSpacing: '0.08em',
+    textTransform: 'uppercase',
+    textDecoration: 'none',
+    border: 'none',
+    cursor: 'pointer',
+    transition: 'background 0.2s ease, transform 0.1s ease',
+    borderRadius: '2px',
+    fontFamily: 'inherit',
+  };
+
+  const handleBtnEnter = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.style.background = 'var(--accent-dark, #9E2A13)';
+    e.currentTarget.style.transform = 'translateY(-1px)';
+  };
+  const handleBtnLeave = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.style.background = 'var(--accent)';
+    e.currentTarget.style.transform = 'translateY(0)';
   };
 
   return (
@@ -81,6 +131,8 @@ export default function LandingPage() {
           <a href="#contact" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors">
             Contact
           </a>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <button
             onClick={toggleTheme}
             style={{
@@ -109,33 +161,14 @@ export default function LandingPage() {
           >
             {isDark ? 'LIGHT' : 'DARK'}
           </button>
-          <a
-            href="mailto:hello@openpulse.co.za?subject=OpenPulse%20Access%20Request"
-            style={{
-              display: 'inline-block',
-              background: 'var(--accent)',
-              color: '#FAFAF8',
-              padding: '6px 14px',
-              fontSize: '13px',
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase' as const,
-              textDecoration: 'none',
-              border: 'none',
-              cursor: 'pointer',
-              transition: 'background 0.2s ease, transform 0.1s ease',
-              borderRadius: '2px',
-            }}
-            onMouseEnter={e => {
-              e.currentTarget.style.background = 'var(--accent-dark, #9E2A13)';
-              e.currentTarget.style.transform = 'translateY(-1px)';
-            }}
-            onMouseLeave={e => {
-              e.currentTarget.style.background = 'var(--accent)';
-              e.currentTarget.style.transform = 'translateY(0)';
-            }}
+          <button
+            onClick={() => setModalOpen(true)}
+            style={requestAccessStyle}
+            onMouseEnter={handleBtnEnter}
+            onMouseLeave={handleBtnLeave}
           >
             Request Access
-          </a>
+          </button>
         </div>
       </nav>
 
@@ -170,34 +203,15 @@ export default function LandingPage() {
           risk before it reaches your desk.
         </p>
         <div className="hero-ctas fade-up fade-up-3" style={{ display: 'flex', alignItems: 'center', gap: '24px', marginTop: '2.5rem' }}>
-          <a
-            href="mailto:hello@openpulse.co.za?subject=OpenPulse%20Access%20Request"
+          <button
+            onClick={() => setModalOpen(true)}
             className="hero-cta-primary"
-            style={{
-              display: 'inline-block',
-              background: 'var(--accent)',
-              color: '#FAFAF8',
-              padding: '6px 14px',
-              fontSize: '13px',
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase' as const,
-              textDecoration: 'none',
-              border: 'none',
-              cursor: 'pointer',
-              transition: 'background 0.2s ease, transform 0.1s ease',
-              borderRadius: '2px',
-            }}
-            onMouseEnter={e => {
-              e.currentTarget.style.background = 'var(--accent-dark, #9E2A13)';
-              e.currentTarget.style.transform = 'translateY(-1px)';
-            }}
-            onMouseLeave={e => {
-              e.currentTarget.style.background = 'var(--accent)';
-              e.currentTarget.style.transform = 'translateY(0)';
-            }}
+            style={requestAccessStyle}
+            onMouseEnter={handleBtnEnter}
+            onMouseLeave={handleBtnLeave}
           >
             REQUEST ACCESS &rarr;
-          </a>
+          </button>
           <a href="#features" style={{
             color: 'var(--ink-secondary)',
             fontSize: '14px',
@@ -368,7 +382,39 @@ export default function LandingPage() {
       </section>
 
       {/* Testimonial */}
-      
+      <section style={{
+        padding: '80px 0',
+        borderBottom: '1px solid var(--border)',
+        background: 'var(--bg-elevated, var(--bg-surface))',
+      }}>
+        <div style={{
+          maxWidth: '700px',
+          margin: '0 auto',
+          padding: '0 32px',
+          textAlign: 'center' as const,
+        }}>
+          <blockquote style={{
+            fontFamily: 'var(--font-display, "Playfair Display", serif)',
+            fontSize: '22px',
+            fontStyle: 'italic',
+            fontWeight: 400,
+            lineHeight: 1.6,
+            color: 'var(--ink)',
+            margin: '0 0 24px 0',
+          }}>
+            &ldquo;The kind of political intelligence tool South Africa has been missing.&rdquo;
+          </blockquote>
+          <p style={{
+            fontSize: '11px',
+            letterSpacing: '0.15em',
+            textTransform: 'uppercase' as const,
+            color: 'var(--ink-muted)',
+            fontFamily: 'var(--font-mono, "IBM Plex Mono", monospace)',
+          }}>
+            &mdash; Communications Director, Major SA Political Party
+          </p>
+        </div>
+      </section>
 
       {/* Pricing */}
       <section id="pricing" className="border-t border-[var(--border)] py-20 px-8 marketing-container">
@@ -396,8 +442,8 @@ export default function LandingPage() {
                   <span className="font-mono text-sm text-[var(--ink-secondary)] w-28 text-right">{row.queries}</span>
                   <span className="text-sm text-[var(--ink-secondary)] w-40 text-right">{row.feature}</span>
                   <span className="w-32 text-right">
-                    <a
-                      href="mailto:hello@openpulse.co.za?subject=OpenPulse%20Access%20Request"
+                    <button
+                      onClick={() => setModalOpen(true)}
                       style={{
                         display: 'inline-block',
                         background: 'var(--accent)',
@@ -411,18 +457,13 @@ export default function LandingPage() {
                         cursor: 'pointer',
                         transition: 'background 0.2s ease, transform 0.1s ease',
                         borderRadius: '2px',
+                        fontFamily: 'inherit',
                       }}
-                      onMouseEnter={e => {
-                        e.currentTarget.style.background = 'var(--accent-dark, #9E2A13)';
-                        e.currentTarget.style.transform = 'translateY(-1px)';
-                      }}
-                      onMouseLeave={e => {
-                        e.currentTarget.style.background = 'var(--accent)';
-                        e.currentTarget.style.transform = 'translateY(0)';
-                      }}
+                      onMouseEnter={handleBtnEnter}
+                      onMouseLeave={handleBtnLeave}
                     >
-                      ACCESS →
-                    </a>
+                      ACCESS &rarr;
+                    </button>
                   </span>
                 </div>
               ))}
@@ -466,6 +507,160 @@ export default function LandingPage() {
           </div>
         </div>
       </footer>
+
+      {/* Request Access Modal */}
+      {modalOpen && (
+        <div
+          onClick={() => setModalOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.6)',
+            zIndex: 1000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px',
+          }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border)',
+              padding: '40px',
+              maxWidth: '480px',
+              width: '100%',
+            }}
+          >
+            {submitted ? (
+              <div style={{ textAlign: 'center', padding: '24px 0' }}>
+                <p style={{
+                  fontFamily: 'var(--font-display,"Playfair Display",serif)',
+                  fontSize: '22px',
+                  color: 'var(--ink)',
+                  marginBottom: '8px',
+                }}>Request received.</p>
+                <p style={{ fontSize: '14px', color: 'var(--ink-secondary)' }}>
+                  We will be in touch within 24 hours.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  marginBottom: '32px',
+                }}>
+                  <div>
+                    <p style={{
+                      fontSize: '11px',
+                      letterSpacing: '0.15em',
+                      textTransform: 'uppercase' as const,
+                      color: 'var(--ink-muted)',
+                      fontFamily: 'var(--font-mono,"IBM Plex Mono",monospace)',
+                      marginBottom: '8px',
+                    }}>REQUEST ACCESS</p>
+                    <h2 style={{
+                      fontFamily: 'var(--font-display,"Playfair Display",serif)',
+                      fontSize: '22px',
+                      fontWeight: 600,
+                      color: 'var(--ink)',
+                      margin: 0,
+                    }}>Get started with OpenPulse</h2>
+                  </div>
+                  <button
+                    onClick={() => setModalOpen(false)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: '22px',
+                      color: 'var(--ink-muted)',
+                      lineHeight: 1,
+                      padding: '0 4px',
+                    }}
+                  >&times;</button>
+                </div>
+
+                {[
+                  { key: 'name', label: 'Full name', placeholder: 'Your name', required: true },
+                  { key: 'organisation', label: 'Organisation', placeholder: 'Party, NGO, or firm', required: false },
+                  { key: 'email', label: 'Email address', placeholder: 'you@organisation.com', required: true },
+                ].map(field => (
+                  <div key={field.key} style={{ marginBottom: '20px' }}>
+                    <label style={{
+                      display: 'block',
+                      fontSize: '11px',
+                      letterSpacing: '0.12em',
+                      textTransform: 'uppercase' as const,
+                      color: 'var(--ink-muted)',
+                      fontFamily: 'var(--font-mono,"IBM Plex Mono",monospace)',
+                      marginBottom: '6px',
+                    }}>
+                      {field.label}{field.required && ' *'}
+                    </label>
+                    <input
+                      type={field.key === 'email' ? 'email' : 'text'}
+                      placeholder={field.placeholder}
+                      value={formState[field.key as keyof typeof formState]}
+                      onChange={e => setFormState(prev => ({
+                        ...prev,
+                        [field.key]: e.target.value,
+                      }))}
+                      style={{
+                        width: '100%',
+                        padding: '10px 12px',
+                        background: 'var(--bg-base)',
+                        border: '1px solid var(--border)',
+                        color: 'var(--ink)',
+                        fontSize: '14px',
+                        outline: 'none',
+                        boxSizing: 'border-box' as const,
+                        fontFamily: 'inherit',
+                      }}
+                    />
+                  </div>
+                ))}
+
+                <button
+                  onClick={handleSubmit}
+                  disabled={submitting || !formState.name || !formState.email}
+                  style={{
+                    width: '100%',
+                    padding: '14px',
+                    background: (!formState.name || !formState.email)
+                      ? 'var(--ink-muted)' : 'var(--accent)',
+                    color: '#FAFAF8',
+                    border: 'none',
+                    cursor: (!formState.name || !formState.email)
+                      ? 'not-allowed' : 'pointer',
+                    fontSize: '12px',
+                    letterSpacing: '0.12em',
+                    textTransform: 'uppercase' as const,
+                    fontFamily: 'var(--font-mono,"IBM Plex Mono",monospace)',
+                    transition: 'background 0.2s ease',
+                    marginTop: '8px',
+                  }}
+                >
+                  {submitting ? 'SENDING...' : 'SEND REQUEST'}
+                </button>
+
+                <p style={{
+                  fontSize: '11px',
+                  color: 'var(--ink-muted)',
+                  marginTop: '16px',
+                  textAlign: 'center',
+                }}>
+                  We onboard by invitation only.
+                  Access is granted within 24 hours.
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

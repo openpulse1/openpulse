@@ -31,7 +31,12 @@ export const metadata: Metadata = {
     icon: '/favicon.svg',
     shortcut: '/favicon.svg',
     apple: '/favicon.svg',
+    other: [
+      { rel: 'apple-touch-icon', url: '/favicon.svg' },
+      { rel: 'mask-icon', url: '/favicon.svg', color: '#C8371A' },
+    ],
   },
+  themeColor: '#C8371A',
 };
 
 export default function RootLayout({
