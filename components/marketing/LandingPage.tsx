@@ -86,16 +86,28 @@ export default function LandingPage() {
             style={{
               background: 'none',
               border: '1px solid var(--border)',
-              borderRadius: '4px',
-              padding: '6px 10px',
+              padding: '5px 12px',
               cursor: 'pointer',
-              fontSize: '16px',
+              fontSize: '11px',
+              letterSpacing: '0.12em',
               color: 'var(--ink-secondary)',
-              lineHeight: 1,
+              fontFamily: 'var(--font-mono, "IBM Plex Mono", monospace)',
+              transition: 'all 0.15s ease',
             }}
-            aria-label="Toggle dark mode"
+            onMouseEnter={e => {
+              e.currentTarget.style.borderColor = 'var(--accent)';
+              e.currentTarget.style.color = 'var(--accent)';
+              document.documentElement.classList.toggle('dark');
+              document.documentElement.classList.toggle('light');
+            }}
+            onMouseLeave={e => {
+              e.currentTarget.style.borderColor = 'var(--border)';
+              e.currentTarget.style.color = 'var(--ink-secondary)';
+              document.documentElement.classList.toggle('dark');
+              document.documentElement.classList.toggle('light');
+            }}
           >
-            {isDark ? '\u2600\uFE0F' : '\uD83C\uDF19'}
+            {isDark ? 'LIGHT' : 'DARK'}
           </button>
           <a
             href="mailto:hello@openpulse.co.za?subject=OpenPulse%20Access%20Request"
@@ -139,9 +151,8 @@ export default function LandingPage() {
             color: 'var(--ink)',
           }}
         >
-          South African Politics
-          <span className="block mt-1">Moves Fast.</span>
-          <span className="block mt-1">We Move Faster.</span>
+          Early Signals.
+          <span className="block mt-1">Structured Intelligence.</span>
         </h1>
         <p
           className="hero-sub fade-up fade-up-2"
@@ -260,6 +271,73 @@ export default function LandingPage() {
         </div>
       </div>
 
+      {/* How it works */}
+      <section style={{
+        padding: '80px 0',
+        borderBottom: '1px solid var(--border)',
+      }}>
+        <div className="marketing-container" style={{
+          maxWidth: '1200px',
+          margin: '0 auto',
+          padding: '0 32px',
+        }}>
+          <p style={{
+            fontSize: '11px',
+            letterSpacing: '0.15em',
+            textTransform: 'uppercase' as const,
+            color: 'var(--ink-muted)',
+            marginBottom: '40px',
+            fontFamily: 'var(--font-mono, "IBM Plex Mono", monospace)',
+          }}>HOW IT WORKS</p>
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, 1fr)',
+            gap: '48px',
+          }} className="features-grid">
+            {[
+              {
+                num: '01',
+                title: 'Select your entities',
+                body: 'Choose the political parties, politicians, organisations, and issues that matter to your work. OpenPulse monitors up to 126 entities across the SA political landscape.'
+              },
+              {
+                num: '02',
+                title: 'Pipeline runs continuously',
+                body: 'Every 30 minutes, thousands of articles, social posts, and government communications are classified, scored for sentiment, and tagged for narrative shifts.'
+              },
+              {
+                num: '03',
+                title: 'Intelligence reaches you',
+                body: 'Alerts fire when thresholds are crossed. Your Monday morning brief arrives automatically. Your AI analyst answers questions from live data, any time.'
+              },
+            ].map(step => (
+              <div key={step.num} style={{ borderTop: '2px solid var(--accent)', paddingTop: '24px' }}>
+                <span style={{
+                  fontFamily: 'var(--font-mono, "IBM Plex Mono", monospace)',
+                  fontSize: '12px',
+                  color: 'var(--accent)',
+                  letterSpacing: '0.1em',
+                  display: 'block',
+                  marginBottom: '12px',
+                }}>{step.num}</span>
+                <h3 style={{
+                  fontFamily: 'var(--font-display, "Playfair Display", serif)',
+                  fontSize: '20px',
+                  fontWeight: 600,
+                  color: 'var(--ink)',
+                  marginBottom: '12px',
+                }}>{step.title}</h3>
+                <p style={{
+                  fontSize: '14px',
+                  lineHeight: 1.7,
+                  color: 'var(--ink-secondary)',
+                }}>{step.body}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* Features */}
       <section id="features" className="max-w-6xl mx-auto px-8 py-20 marketing-container">
         <div className="grid grid-cols-3 gap-12 features-grid">
@@ -288,6 +366,9 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
+
+      {/* Testimonial */}
+      
 
       {/* Pricing */}
       <section id="pricing" className="border-t border-[var(--border)] py-20 px-8 marketing-container">
