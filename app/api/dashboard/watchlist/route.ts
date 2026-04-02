@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedClient } from '@/lib/auth/clerk';
 import { createServiceClient } from '@/lib/supabase/server';
-import { getWeightedSentiment } from '@/lib/ai/sentiment';
 
 export async function GET() {
   const authed = await getAuthenticatedClient();
@@ -11,87 +10,98 @@ export async function GET() {
 
   const db = createServiceClient();
 
-  // Get entity IDs from client_watchlist
+  // Step 1: Try client_watchlist for this client
   const { data: watchlistRows } = await db
     .from('client_watchlist')
     .select('entity_id')
     .eq('client_id', authed.clientId);
 
-  // Also get entity IDs from alerts (for backward compat)
-  const { data: alertRows } = await db
-    .from('alerts')
-    .select('entity_id')
-    .eq('client_id', authed.clientId)
-    .eq('is_active', true);
+  let entityIds = (watchlistRows ?? []).map((r) => r.entity_id);
 
-  const entityIds = [
-    ...new Set([
-      ...(watchlistRows ?? []).map((r) => r.entity_id),
-      ...(alertRows ?? []).map((r) => r.entity_id),
-    ]),
-  ];
-
-  // If no watchlist/alert entities, fall back to all entities with recent sentiment data
+  // Step 2: If watchlist is empty, fall back to all active entities (limit 20)
   if (entityIds.length === 0) {
-    // Get most recently scored entity IDs from sentiment_scores
-    const { data: scoredRows } = await db
-      .from('sentiment_scores')
-      .select('entity_id, period_start')
-      .order('period_start', { ascending: false })
-      .limit(200);
+    const { data: allEntities } = await db
+      .from('entities')
+      .select('id, name, type')
+      .eq('active', true)
+      .order('name', { ascending: true })
+      .limit(20);
 
-    // Deduplicate, keeping first occurrence (most recent period_start)
-    const seen = new Set<string>();
-    const uniqueScoredIds: string[] = [];
-    for (const row of scoredRows ?? []) {
-      if (!seen.has(row.entity_id)) {
-        seen.add(row.entity_id);
-        uniqueScoredIds.push(row.entity_id);
-      }
-      if (uniqueScoredIds.length >= 20) break;
-    }
+    const watchlist = await Promise.all(
+      (allEntities ?? []).map(async (entity) => {
+        // Get latest sentiment score
+        const { data: latestScore } = await db
+          .from('sentiment_scores')
+          .select('avg_sentiment, period_end')
+          .eq('entity_id', entity.id)
+          .order('period_end', { ascending: false })
+          .limit(1)
+          .maybeSingle();
 
-    if (uniqueScoredIds.length === 0) {
-      // Last resort: show all active entities
-      const { data: allEntities } = await db
-        .from('entities')
-        .select('id, name, type')
-        .eq('active', true)
-        .order('name')
-        .limit(20);
+        // Get score from 7 days ago for trend
+        const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+        const { data: prevScore } = await db
+          .from('sentiment_scores')
+          .select('avg_sentiment')
+          .eq('entity_id', entity.id)
+          .lte('period_end', sevenDaysAgo)
+          .order('period_end', { ascending: false })
+          .limit(1)
+          .maybeSingle();
 
-      const fallbackWatchlist = (allEntities ?? []).map((entity) => ({
-        entity_id: entity.id,
-        entity_name: entity.name,
-        entity_type: entity.type,
-        weighted_score: 0,
-        trend: 'stable' as const,
-      }));
+        let trend: 'rising' | 'falling' | 'stable' = 'stable';
+        if (latestScore && prevScore) {
+          const delta = Number(latestScore.avg_sentiment) - Number(prevScore.avg_sentiment);
+          if (delta > 0.1) trend = 'rising';
+          else if (delta < -0.1) trend = 'falling';
+        }
 
-      return NextResponse.json({
-        watchlist: fallbackWatchlist,
-        pipeline_stats: await getPipelineStats(db),
-      });
-    }
+        return {
+          entity_id: entity.id,
+          entity_name: entity.name,
+          entity_type: entity.type,
+          current_score: latestScore ? Math.round(Number(latestScore.avg_sentiment) * 100) / 100 : null,
+          trend,
+          last_updated: latestScore?.period_end ?? null,
+        };
+      })
+    );
 
-    entityIds.push(...uniqueScoredIds);
+    return NextResponse.json({
+      watchlist,
+      pipeline_stats: await getPipelineStats(db),
+    });
   }
 
-  // Load entity details
+  // Step 3: Load entity details for watchlist IDs
   const { data: entities } = await db
     .from('entities')
     .select('id, name, type')
     .in('id', entityIds);
 
-  // Get sentiment + trend for each entity
   const watchlist = await Promise.all(
     (entities ?? []).map(async (entity) => {
-      const sentiment = await getWeightedSentiment(entity.id, 7);
-      const prevSentiment = await getWeightedSentiment(entity.id, 14);
+      const { data: latestScore } = await db
+        .from('sentiment_scores')
+        .select('avg_sentiment, period_end')
+        .eq('entity_id', entity.id)
+        .order('period_end', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+      const { data: prevScore } = await db
+        .from('sentiment_scores')
+        .select('avg_sentiment')
+        .eq('entity_id', entity.id)
+        .lte('period_end', sevenDaysAgo)
+        .order('period_end', { ascending: false })
+        .limit(1)
+        .maybeSingle();
 
       let trend: 'rising' | 'falling' | 'stable' = 'stable';
-      if (sentiment.sample_count > 0 && prevSentiment.sample_count > 0) {
-        const delta = sentiment.weighted_score - prevSentiment.weighted_score;
+      if (latestScore && prevScore) {
+        const delta = Number(latestScore.avg_sentiment) - Number(prevScore.avg_sentiment);
         if (delta > 0.1) trend = 'rising';
         else if (delta < -0.1) trend = 'falling';
       }
@@ -100,8 +110,9 @@ export async function GET() {
         entity_id: entity.id,
         entity_name: entity.name,
         entity_type: entity.type,
-        weighted_score: Math.round(sentiment.weighted_score * 100) / 100,
+        current_score: latestScore ? Math.round(Number(latestScore.avg_sentiment) * 100) / 100 : null,
         trend,
+        last_updated: latestScore?.period_end ?? null,
       };
     })
   );

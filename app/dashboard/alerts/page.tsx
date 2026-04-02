@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { Toggle } from '@/components/ui/Toggle';
 
 interface AlertRule {
@@ -18,7 +18,8 @@ interface AlertRule {
 interface WatchlistEntity {
   entity_id: string;
   entity_name: string;
-  weighted_score: number;
+  entity_type?: string;
+  current_score: number | null;
   trend: 'rising' | 'falling' | 'stable';
 }
 
@@ -43,13 +44,16 @@ function statusColor(trend: string): string {
 export default function AlertsPage() {
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [watchlist, setWatchlist] = useState<WatchlistEntity[]>([]);
+  const [entityLimit, setEntityLimit] = useState(20);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchEntity[]>([]);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState(false);
   const [addingId, setAddingId] = useState<string | null>(null);
+  const [addedId, setAddedId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadData = () => {
     setLoading(true);
@@ -81,10 +85,10 @@ export default function AlertsPage() {
     });
   };
 
-  const searchEntities = async (query: string) => {
-    setSearchQuery(query);
+  const doSearch = useCallback(async (query: string) => {
     if (query.length < 2) {
       setSearchResults([]);
+      setSearching(false);
       return;
     }
     setSearching(true);
@@ -96,6 +100,16 @@ export default function AlertsPage() {
       setSearchResults([]);
     }
     setSearching(false);
+  }, []);
+
+  const searchEntities = (query: string) => {
+    setSearchQuery(query);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (query.length < 2) {
+      setSearchResults([]);
+      return;
+    }
+    debounceRef.current = setTimeout(() => doSearch(query), 300);
   };
 
   const addEntity = async (entityId: string) => {
@@ -107,9 +121,10 @@ export default function AlertsPage() {
     });
 
     if (res.ok) {
+      setAddedId(entityId);
+      setTimeout(() => setAddedId(null), 1000);
       setSearchQuery('');
       setSearchResults([]);
-      // Refresh watchlist
       const wlRes = await fetch('/api/dashboard/watchlist');
       const wlData = await wlRes.json();
       setWatchlist(wlData.watchlist ?? []);
@@ -195,7 +210,7 @@ export default function AlertsPage() {
 
       <h2 className="label-caps mb-1">ENTITY WATCHLIST</h2>
       <p className="text-sm text-[var(--ink-muted)] mb-4">
-        {watchlist.length} OF 20 ENTITIES
+        {watchlist.length} OF {entityLimit} ENTITIES
       </p>
 
       <div className="relative mb-6 max-w-md">
@@ -237,25 +252,29 @@ export default function AlertsPage() {
       </div>
 
       <div>
-        {watchlist.map((entity) => (
-          <div key={entity.entity_id} className="flex items-center py-2.5 border-b border-[var(--border)]">
-            <span className="text-sm font-medium text-[var(--ink)] flex-1">{entity.entity_name}</span>
-            <span
-              className="label-caps text-[0.625rem] mr-4"
-              style={{ color: statusColor(entity.trend) }}
-            >
-              {statusLabel(entity.trend)}
-            </span>
-            <button
-              onClick={() => removeEntity(entity.entity_id)}
-              disabled={removingId === entity.entity_id}
-              className="text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors text-sm disabled:opacity-40"
-              title="Remove from watchlist"
-            >
-              ×
-            </button>
-          </div>
-        ))}
+        {watchlist.length === 0 ? (
+          <p className="text-sm text-[var(--ink-muted)] py-4">No entities monitored yet. Search above to add entities.</p>
+        ) : (
+          watchlist.map((entity) => (
+            <div key={entity.entity_id} className="flex items-center py-2.5 border-b border-[var(--border)] group">
+              <span className="text-sm font-medium text-[var(--ink)] flex-1">{entity.entity_name}</span>
+              <span
+                className="label-caps text-[0.625rem] mr-4"
+                style={{ color: statusColor(entity.trend) }}
+              >
+                {statusLabel(entity.trend)}
+              </span>
+              <button
+                onClick={() => removeEntity(entity.entity_id)}
+                disabled={removingId === entity.entity_id}
+                className="text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors text-sm disabled:opacity-40 opacity-0 group-hover:opacity-100"
+                title="Remove from watchlist"
+              >
+                ×
+              </button>
+            </div>
+          ))
+        )}
       </div>
     </div>
   );

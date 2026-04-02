@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { cleanNarrativeLabel } from '@/lib/utils/narratives';
 
 interface NarrativeShift {
   id: string;
@@ -21,20 +22,6 @@ function shiftLabel(type: string): string {
   if (type.includes('recovery')) return 'RECOVERY';
   if (type.includes('decline')) return 'DECLINE';
   return type.replace(/_/g, ' ').toUpperCase();
-}
-
-function cleanNarrativeLabel(label: string): string {
-  const lower = label.toLowerCase();
-  if (lower.includes('spike') && lower.includes('negative')) return 'Negative Sentiment Spike';
-  if (lower.includes('spike') && lower.includes('positive')) return 'Positive Sentiment Surge';
-  if (lower.includes('reversal') && lower.includes('positive')) return 'Positive Reversal';
-  if (lower.includes('reversal') && lower.includes('negative')) return 'Negative Reversal';
-  if (lower.includes('sustained') && lower.includes('decline')) return 'Sustained Decline';
-  if (lower.includes('sustained') && lower.includes('recovery')) return 'Sustained Recovery';
-  return label
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase())
-    .slice(0, 60);
 }
 
 function shiftColor(type: string): string {
