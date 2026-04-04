@@ -82,6 +82,14 @@ function severityColor(sev: string): string {
   return 'var(--ink-muted)';
 }
 
+function classifySignal(score: number): string {
+  if (score > 0.5) return 'BULLISH SENTIMENT';
+  if (score > 0) return 'INFORMATION';
+  if (score > -0.3) return 'NEUTRAL';
+  if (score > -0.6) return 'CAUTIONARY SIGNAL';
+  return 'CRITICAL ALERT';
+}
+
 export default function CommandCenter() {
   const router = useRouter();
   const [watchlist, setWatchlist] = useState<WatchlistEntity[]>([]);
@@ -115,11 +123,29 @@ export default function CommandCenter() {
     setArticlesError(null);
     try {
       const res = await fetch('/api/dashboard/articles');
+      console.log('Articles API status:', res.status);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      setArticles(data.articles ?? []);
+      console.log('Articles received:', data?.length, data?.[0]?.title);
+      const mapped = (data || []).map((a: Record<string, unknown>) => {
+        const mentions = Array.isArray(a.entity_mentions) ? a.entity_mentions as Array<{ sentiment_score: number }> : [];
+        const avg = mentions.length > 0
+          ? mentions.reduce((sum, m) => sum + (m.sentiment_score || 0), 0) / mentions.length
+          : 0;
+        return {
+          id: a.id as string,
+          title: (a.title as string) || '',
+          source_name: (a.source_name as string) || 'Unknown',
+          published_at: a.published_at as string,
+          sentiment_score: Math.round(avg * 100) / 100,
+          signal_type: classifySignal(avg),
+          body_preview: '',
+          tags: [] as string[],
+        };
+      });
+      setArticles(mapped);
     } catch (err) {
-      console.error('Articles fetch failed:', err);
+      console.error('Articles fetch error:', err);
       setArticlesError('Failed to load. Refresh to retry.');
     }
     setArticlesLoading(false);
