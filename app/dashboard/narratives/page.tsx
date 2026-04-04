@@ -16,6 +16,14 @@ interface NarrativeShift {
   source_count: number;
 }
 
+interface NarrativeArticle {
+  id: string;
+  title: string;
+  url: string | null;
+  source_name: string;
+  published_at: string;
+}
+
 function shiftLabel(type: string): string {
   if (type.includes('positive')) return 'POSITIVE';
   if (type.includes('negative')) return 'NEGATIVE';
@@ -39,10 +47,76 @@ function timeAgo(dateStr: string): string {
   return `${Math.floor(hrs / 24)}d ago`;
 }
 
+function getNarrativeDescription(narrative: NarrativeShift): string {
+  const entity = narrative.entity_name || 'This entity';
+  const type = narrative.shift_type || '';
+  const mag = narrative.magnitude?.toFixed(1) || '0.0';
+  const sources = narrative.source_count || 1;
+  const detected = narrative.detected_at
+    ? new Date(narrative.detected_at).toLocaleDateString('en-ZA')
+    : 'recently';
+
+  if (type.includes('negative') || type.includes('decline')) {
+    return `${entity} is experiencing a negative sentiment shift of ${mag}σ magnitude, detected on ${detected}. This signal is driven by ${sources} source${sources > 1 ? 's' : ''} and indicates a significant change in how ${entity} is being covered in South African media.`;
+  }
+  return `${entity} is experiencing a positive sentiment shift of ${mag}σ magnitude, detected on ${detected}. This signal is driven by ${sources} source${sources > 1 ? 's' : ''} and reflects growing positive coverage in South African media.`;
+}
+
+function NarrativeArticles({ entityId }: { entityId: string }) {
+  const [articles, setArticles] = useState<NarrativeArticle[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch(`/api/dashboard/narrative-articles?entity_id=${entityId}`)
+      .then((r) => r.json())
+      .then((data) => { setArticles(data || []); setLoading(false); })
+      .catch(() => setLoading(false));
+  }, [entityId]);
+
+  if (loading) return <p style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>Loading sources...</p>;
+  if (!articles.length) return <p style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>No articles found for this narrative.</p>;
+
+  return (
+    <div>
+      <p style={{
+        fontSize: '10px',
+        letterSpacing: '0.12em',
+        textTransform: 'uppercase',
+        color: 'var(--ink-muted)',
+        marginBottom: '8px',
+      }}>
+        DRIVING ARTICLES
+      </p>
+      {articles.slice(0, 6).map((a) => (
+        <div key={a.id} style={{
+          padding: '8px 0',
+          borderBottom: '1px solid var(--border)',
+        }}>
+          <a href={a.url || '#'} target="_blank" rel="noopener noreferrer" style={{
+            fontSize: '13px',
+            color: 'var(--ink)',
+            textDecoration: 'none',
+            display: 'block',
+            marginBottom: '2px',
+          }}>{a.title}</a>
+          <span style={{
+            fontSize: '11px',
+            color: 'var(--ink-muted)',
+            fontFamily: 'var(--font-mono)',
+          }}>
+            {a.source_name} · {new Date(a.published_at).toLocaleDateString('en-ZA')}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function NarrativesPage() {
   const [narratives, setNarratives] = useState<NarrativeShift[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const loadData = () => {
     setLoading(true);
@@ -94,30 +168,55 @@ export default function NarrativesPage() {
             <span className="label-caps w-24 text-right">DETECTED</span>
           </div>
           {narratives.map((n) => (
-            <div key={n.id} className="flex items-center py-3 border-b border-[var(--border)]">
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-[var(--ink)] truncate">
-                  {cleanNarrativeLabel(n.narrative_tag ?? n.shift_type)}
-                </p>
-              </div>
-              <span className="text-sm text-[var(--ink-secondary)] w-36 truncate">{n.entity_name}</span>
-              <span className="w-28 text-right">
-                <span
-                  className="text-[0.625rem] font-medium tracking-[0.1em] uppercase border px-1.5 py-0.5 inline-block"
-                  style={{ color: shiftColor(n.shift_type), borderColor: shiftColor(n.shift_type), borderRadius: '2px' }}
-                >
-                  {shiftLabel(n.shift_type)}
+            <div key={n.id}>
+              <div
+                onClick={() => setExpandedId(expandedId === n.id ? null : n.id)}
+                style={{ cursor: 'pointer' }}
+                className="flex items-center py-3 border-b border-[var(--border)] hover:bg-[var(--bg-elevated)] transition-colors"
+              >
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-[var(--ink)] truncate">
+                    {cleanNarrativeLabel(n.narrative_tag ?? n.shift_type)}
+                  </p>
+                </div>
+                <span className="text-sm text-[var(--ink-secondary)] w-36 truncate">{n.entity_name}</span>
+                <span className="w-28 text-right">
+                  <span
+                    className="text-[0.625rem] font-medium tracking-[0.1em] uppercase border px-1.5 py-0.5 inline-block"
+                    style={{ color: shiftColor(n.shift_type), borderColor: shiftColor(n.shift_type), borderRadius: '2px' }}
+                  >
+                    {shiftLabel(n.shift_type)}
+                  </span>
                 </span>
-              </span>
-              <span className="font-mono text-sm text-[var(--ink-secondary)] w-20 text-right">
-                {n.magnitude > 0 ? '+' : ''}{n.magnitude.toFixed(1)}&sigma;
-              </span>
-              <span className="font-mono text-sm text-[var(--ink-secondary)] w-20 text-right">
-                {n.source_count}
-              </span>
-              <span className="text-sm text-[var(--ink-muted)] w-24 text-right">
-                {timeAgo(n.detected_at)}
-              </span>
+                <span className="font-mono text-sm text-[var(--ink-secondary)] w-20 text-right">
+                  {n.magnitude > 0 ? '+' : ''}{n.magnitude.toFixed(1)}&sigma;
+                </span>
+                <span className="font-mono text-sm text-[var(--ink-secondary)] w-20 text-right">
+                  {n.source_count}
+                </span>
+                <span className="text-sm text-[var(--ink-muted)] w-24 text-right">
+                  {timeAgo(n.detected_at)}
+                </span>
+              </div>
+              {expandedId === n.id && (
+                <div style={{
+                  padding: '16px 0 24px 0',
+                  borderBottom: '1px solid var(--border)',
+                  background: 'var(--bg-elevated)',
+                }}>
+                  <div style={{ padding: '0 16px' }}>
+                    <p style={{
+                      fontSize: '13px',
+                      color: 'var(--ink-secondary)',
+                      lineHeight: 1.7,
+                      marginBottom: '16px',
+                    }}>
+                      {getNarrativeDescription(n)}
+                    </p>
+                    <NarrativeArticles entityId={n.entity_id} />
+                  </div>
+                </div>
+              )}
             </div>
           ))}
         </div>

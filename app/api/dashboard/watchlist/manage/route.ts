@@ -44,6 +44,26 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  // Auto-create default alert rule
+  const { data: entity } = await supabase
+    .from('entities')
+    .select('name')
+    .eq('id', entity_id)
+    .single();
+  const entityName = entity?.name || 'Entity';
+
+  await supabase
+    .from('alerts')
+    .insert({
+      client_id: client.id,
+      entity_id,
+      alert_type: 'threshold_breach',
+      title: `Sentiment alert for ${entityName}`,
+      condition_type: 'sentiment_drop',
+      threshold_value: -0.5,
+      is_active: true,
+    });
+
   return NextResponse.json({ success: true });
 }
 
