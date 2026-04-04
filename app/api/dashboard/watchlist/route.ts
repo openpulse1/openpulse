@@ -1,79 +1,47 @@
 import { NextResponse } from 'next/server';
-import { getAuthenticatedClient } from '@/lib/auth/clerk';
+import { auth } from '@clerk/nextjs/server';
 import { createServiceClient } from '@/lib/supabase/server';
 
 export async function GET() {
-  const authed = await getAuthenticatedClient();
-  if (!authed) {
+  const { userId } = await auth();
+  if (!userId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const db = createServiceClient();
 
-  // Step 1: Try client_watchlist for this client
+  // Look up client by clerk_user_id
+  const { data: client } = await db
+    .from('clients')
+    .select('id, entity_limit')
+    .eq('clerk_user_id', userId)
+    .single();
+
+  if (!client) {
+    return NextResponse.json({ watchlist: [], total: 0, entity_limit: 20 });
+  }
+
+  const clientId = client.id;
+
+  // Query client_watchlist
   const { data: watchlistRows } = await db
     .from('client_watchlist')
     .select('entity_id')
-    .eq('client_id', authed.clientId);
+    .eq('client_id', clientId);
 
-  let entityIds = (watchlistRows ?? []).map((r) => r.entity_id);
+  const entityIds = (watchlistRows ?? []).map((r) => r.entity_id);
 
-  // Step 2: If watchlist is empty, fall back to all active entities (limit 20)
+  // If empty — return empty array, no fallback
   if (entityIds.length === 0) {
-    const { data: allEntities } = await db
-      .from('entities')
-      .select('id, name, type')
-      .eq('active', true)
-      .order('name', { ascending: true })
-      .limit(20);
-
-    const watchlist = await Promise.all(
-      (allEntities ?? []).map(async (entity) => {
-        // Get latest sentiment score
-        const { data: latestScore } = await db
-          .from('sentiment_scores')
-          .select('avg_sentiment, period_end')
-          .eq('entity_id', entity.id)
-          .order('period_end', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
-        // Get score from 7 days ago for trend
-        const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-        const { data: prevScore } = await db
-          .from('sentiment_scores')
-          .select('avg_sentiment')
-          .eq('entity_id', entity.id)
-          .lte('period_end', sevenDaysAgo)
-          .order('period_end', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
-        let trend: 'rising' | 'falling' | 'stable' = 'stable';
-        if (latestScore && prevScore) {
-          const delta = Number(latestScore.avg_sentiment) - Number(prevScore.avg_sentiment);
-          if (delta > 0.1) trend = 'rising';
-          else if (delta < -0.1) trend = 'falling';
-        }
-
-        return {
-          entity_id: entity.id,
-          entity_name: entity.name,
-          entity_type: entity.type,
-          current_score: latestScore ? Math.round(Number(latestScore.avg_sentiment) * 100) / 100 : null,
-          trend,
-          last_updated: latestScore?.period_end ?? null,
-        };
-      })
-    );
-
     return NextResponse.json({
-      watchlist,
+      watchlist: [],
+      total: 0,
+      entity_limit: client.entity_limit,
       pipeline_stats: await getPipelineStats(db),
     });
   }
 
-  // Step 3: Load entity details for watchlist IDs
+  // Load entity details for watchlist IDs
   const { data: entities } = await db
     .from('entities')
     .select('id, name, type')
@@ -119,6 +87,8 @@ export async function GET() {
 
   return NextResponse.json({
     watchlist,
+    total: watchlist.length,
+    entity_limit: client.entity_limit,
     pipeline_stats: await getPipelineStats(db),
   });
 }

@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 interface WatchlistEntity {
   entity_id: string;
   entity_name: string;
-  weighted_score: number;
+  current_score: number | null;
   trend: 'rising' | 'falling' | 'stable';
 }
 
@@ -30,12 +30,14 @@ interface AlertEvent {
   triggered_at: string;
 }
 
-function formatScore(score: number): string {
+function formatScore(score: number | null): string {
+  if (score === null) return '—';
   const sign = score > 0 ? '+' : '';
   return `${sign}${score.toFixed(2)}`;
 }
 
-function scoreColor(score: number): string {
+function scoreColor(score: number | null): string {
+  if (score === null) return 'var(--ink-muted)';
   if (score > 0.1) return 'var(--positive)';
   if (score < -0.1) return 'var(--negative)';
   return 'var(--ink-secondary)';
@@ -85,34 +87,64 @@ export default function CommandCenter() {
   const [watchlist, setWatchlist] = useState<WatchlistEntity[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
   const [alerts, setAlerts] = useState<AlertEvent[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [watchlistLoading, setWatchlistLoading] = useState(true);
+  const [articlesLoading, setArticlesLoading] = useState(true);
+  const [alertsLoading, setAlertsLoading] = useState(true);
+  const [watchlistError, setWatchlistError] = useState<string | null>(null);
+  const [articlesError, setArticlesError] = useState<string | null>(null);
+  const [alertsError, setAlertsError] = useState<string | null>(null);
   const [expandedArticle, setExpandedArticle] = useState<string | null>(null);
 
-  const loadData = () => {
-    setLoading(true);
-    setError(false);
-    Promise.all([
-      fetch('/api/dashboard/watchlist').then((r) => r.json()),
-      fetch('/api/dashboard/articles').then((r) => r.json()),
-      fetch('/api/dashboard/alerts').then((r) => r.json()),
-    ]).then(([wl, art, al]) => {
-      const entities = wl.watchlist ?? [];
-      if (entities.length === 0) {
-        router.replace('/dashboard/onboarding');
-        return;
-      }
-      setWatchlist(entities);
-      setArticles(art.articles ?? []);
-      setAlerts(al.alerts ?? []);
-      setLoading(false);
-    }).catch(() => {
-      setError(true);
-      setLoading(false);
-    });
+  const loadWatchlist = async () => {
+    setWatchlistLoading(true);
+    setWatchlistError(null);
+    try {
+      const res = await fetch('/api/dashboard/watchlist');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setWatchlist(data.watchlist ?? []);
+    } catch (err) {
+      console.error('Watchlist fetch failed:', err);
+      setWatchlistError('Failed to load. Refresh to retry.');
+    }
+    setWatchlistLoading(false);
   };
 
-  useEffect(() => { loadData(); }, []);
+  const loadArticles = async () => {
+    setArticlesLoading(true);
+    setArticlesError(null);
+    try {
+      const res = await fetch('/api/dashboard/articles');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setArticles(data.articles ?? []);
+    } catch (err) {
+      console.error('Articles fetch failed:', err);
+      setArticlesError('Failed to load. Refresh to retry.');
+    }
+    setArticlesLoading(false);
+  };
+
+  const loadAlerts = async () => {
+    setAlertsLoading(true);
+    setAlertsError(null);
+    try {
+      const res = await fetch('/api/dashboard/alerts');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setAlerts(data.alerts ?? []);
+    } catch (err) {
+      console.error('Alerts fetch failed:', err);
+      setAlertsError('Failed to load. Refresh to retry.');
+    }
+    setAlertsLoading(false);
+  };
+
+  useEffect(() => {
+    loadWatchlist();
+    loadArticles();
+    loadAlerts();
+  }, []);
 
   const today = new Date().toLocaleDateString('en-ZA', {
     day: 'numeric',
@@ -125,18 +157,18 @@ export default function CommandCenter() {
       {/* LEFT: Watchlist */}
       <div className="border-r border-[var(--border)] px-5 pt-6">
         <h2 className="label-caps mb-4">WATCHLIST</h2>
-        {loading ? (
+        {watchlistLoading ? (
           <div className="space-y-3">
             {[1, 2, 3, 4, 5].map((i) => (
               <div key={i} className="skeleton-line w-full" />
             ))}
           </div>
-        ) : error ? (
-          <button onClick={loadData} className="text-sm text-[var(--accent)] hover:underline">
-            Failed to load — click to retry
+        ) : watchlistError ? (
+          <button onClick={loadWatchlist} className="text-sm text-[var(--accent)] hover:underline">
+            {watchlistError}
           </button>
         ) : watchlist.length === 0 ? (
-          <p className="text-sm text-[var(--ink-muted)]">No entities monitored. Add entities from the Alerts screen.</p>
+          <p className="text-sm text-[var(--ink-muted)]">No entities monitored yet. Add entities from the Alerts screen.</p>
         ) : (
           <div>
             {watchlist.map((entity) => (
@@ -150,9 +182,9 @@ export default function CommandCenter() {
                 </span>
                 <span
                   className="font-mono text-sm font-medium ml-3"
-                  style={{ color: scoreColor(entity.weighted_score) }}
+                  style={{ color: scoreColor(entity.current_score) }}
                 >
-                  {formatScore(entity.weighted_score)}
+                  {formatScore(entity.current_score)}
                 </span>
                 <span
                   className="font-mono text-sm ml-2"
@@ -172,7 +204,7 @@ export default function CommandCenter() {
           <h2 className="label-caps">INTELLIGENCE FEED</h2>
           <span className="label-caps">{today}</span>
         </div>
-        {loading ? (
+        {articlesLoading ? (
           <div className="space-y-6">
             {[1, 2, 3].map((i) => (
               <div key={i} className="space-y-2">
@@ -182,6 +214,10 @@ export default function CommandCenter() {
               </div>
             ))}
           </div>
+        ) : articlesError ? (
+          <button onClick={loadArticles} className="text-sm text-[var(--accent)] hover:underline">
+            {articlesError}
+          </button>
         ) : articles.length === 0 ? (
           <p className="text-sm text-[var(--ink-muted)]">No significant coverage in the last 48 hours.</p>
         ) : (
@@ -240,12 +276,16 @@ export default function CommandCenter() {
       {/* RIGHT: Priority Alerts */}
       <div className="border-l border-[var(--border)] px-5 pt-6">
         <h2 className="label-caps mb-4">PRIORITY ALERTS</h2>
-        {loading ? (
+        {alertsLoading ? (
           <div className="space-y-3">
             {[1, 2].map((i) => (
               <div key={i} className="skeleton-line w-full" />
             ))}
           </div>
+        ) : alertsError ? (
+          <button onClick={loadAlerts} className="text-sm text-[var(--accent)] hover:underline">
+            {alertsError}
+          </button>
         ) : alerts.length === 0 ? (
           <p className="text-sm text-[var(--ink-muted)]">No alerts configured. Add entities to create alerts.</p>
         ) : (
