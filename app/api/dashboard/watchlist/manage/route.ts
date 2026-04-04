@@ -8,9 +8,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const body = await request.json();
-  const { entity_id } = body as { entity_id: string };
-
+  const { entity_id } = await request.json();
   if (!entity_id) {
     return NextResponse.json({ error: 'entity_id required' }, { status: 400 });
   }
@@ -27,28 +25,26 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Client not found' }, { status: 404 });
   }
 
-  const clientId = client.id;
-
   // Check current count
-  const { count: current } = await supabase
+  const { count } = await supabase
     .from('client_watchlist')
-    .select('id', { count: 'exact', head: true })
-    .eq('client_id', clientId);
+    .select('*', { count: 'exact', head: true })
+    .eq('client_id', client.id);
 
-  if ((current ?? 0) >= (client.entity_limit ?? 20)) {
+  if ((count || 0) >= client.entity_limit) {
     return NextResponse.json({ error: 'Entity limit reached' }, { status: 403 });
   }
 
-  // Add to client_watchlist
   const { error } = await supabase
     .from('client_watchlist')
-    .upsert({ client_id: clientId, entity_id }, { onConflict: 'client_id,entity_id' });
+    .insert({ client_id: client.id, entity_id });
 
-  if (error) {
+  if (error && error.code !== '23505') {
+    console.error('Insert error:', error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ success: true, entity_id });
+  return NextResponse.json({ success: true });
 }
 
 export async function DELETE(request: NextRequest) {
@@ -57,8 +53,7 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const body = await request.json();
-  const { entity_id } = body as { entity_id: string };
+  const { entity_id } = await request.json();
 
   const supabase = createServiceClient();
 
@@ -72,12 +67,10 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'Client not found' }, { status: 404 });
   }
 
-  const clientId = client.id;
-
   await supabase
     .from('client_watchlist')
     .delete()
-    .eq('client_id', clientId)
+    .eq('client_id', client.id)
     .eq('entity_id', entity_id);
 
   return NextResponse.json({ success: true });

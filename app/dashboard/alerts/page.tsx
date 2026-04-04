@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useState } from 'react';
 import { Toggle } from '@/components/ui/Toggle';
 
 interface AlertRule {
@@ -26,7 +26,7 @@ interface WatchlistEntity {
 interface SearchEntity {
   id: string;
   name: string;
-  entity_type: string;
+  type: string;
 }
 
 function statusLabel(trend: string): string {
@@ -50,10 +50,7 @@ export default function AlertsPage() {
   const [searchResults, setSearchResults] = useState<SearchEntity[]>([]);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState(false);
-  const [addingId, setAddingId] = useState<string | null>(null);
-  const [addedId, setAddedId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadData = () => {
     setLoading(true);
@@ -85,51 +82,45 @@ export default function AlertsPage() {
     });
   };
 
-  const doSearch = useCallback(async (query: string) => {
-    if (query.length < 2) {
+  useEffect(() => {
+    if (searchQuery.length < 1) {
       setSearchResults([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await fetch(`/api/entities/search?q=${encodeURIComponent(searchQuery)}`);
+        const data = await res.json();
+        setSearchResults(data);
+      } catch {
+        setSearchResults([]);
+      }
       setSearching(false);
-      return;
-    }
-    setSearching(true);
-    try {
-      const res = await fetch(`/api/entities/search?q=${encodeURIComponent(query)}`);
-      const data = await res.json();
-      setSearchResults(data.entities ?? []);
-    } catch {
-      setSearchResults([]);
-    }
-    setSearching(false);
-  }, []);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
-  const searchEntities = (query: string) => {
-    setSearchQuery(query);
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (query.length < 2) {
-      setSearchResults([]);
-      return;
-    }
-    debounceRef.current = setTimeout(() => doSearch(query), 300);
-  };
-
-  const addEntity = async (entityId: string) => {
-    setAddingId(entityId);
+  const handleAddEntity = async (entity: SearchEntity) => {
+    setSearchQuery('');
+    setSearchResults([]);
     const res = await fetch('/api/dashboard/watchlist/manage', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: entityId }),
+      body: JSON.stringify({ entity_id: entity.id }),
     });
-
     if (res.ok) {
-      setAddedId(entityId);
-      setTimeout(() => setAddedId(null), 1000);
-      setSearchQuery('');
-      setSearchResults([]);
-      const wlRes = await fetch('/api/dashboard/watchlist');
-      const wlData = await wlRes.json();
-      setWatchlist(wlData.watchlist ?? []);
+      setWatchlist(prev => [...prev, {
+        entity_id: entity.id,
+        entity_name: entity.name,
+        entity_type: entity.type,
+        current_score: null,
+        trend: 'stable' as const,
+      }]);
+    } else {
+      const err = await res.json();
+      console.error('Add failed:', err);
     }
-    setAddingId(null);
   };
 
   const removeEntity = async (entityId: string) => {
@@ -217,29 +208,27 @@ export default function AlertsPage() {
         <input
           type="text"
           value={searchQuery}
-          onChange={(e) => searchEntities(e.target.value)}
+          onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Search entities to add..."
           className="w-full bg-transparent border border-[var(--border-strong)] px-4 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
         />
         {searchResults.length > 0 && (
           <div className="absolute top-full left-0 right-0 bg-[var(--bg-surface)] border border-[var(--border)] shadow-md z-10 mt-1">
-            {searchResults.map((entity) => {
+            {searchResults.map((entity: SearchEntity) => {
               const alreadyWatched = watchlistIds.has(entity.id);
               return (
                 <button
                   key={entity.id}
-                  onClick={() => !alreadyWatched && addEntity(entity.id)}
-                  disabled={alreadyWatched || addingId === entity.id}
+                  onClick={() => !alreadyWatched && handleAddEntity(entity)}
+                  disabled={alreadyWatched}
                   className="w-full text-left px-4 py-2 text-sm hover:bg-[var(--bg-elevated)] transition-colors flex items-center justify-between disabled:opacity-60"
                 >
                   <span className="text-[var(--ink)]">
                     {entity.name}
-                    <span className="label-caps text-[0.5625rem] ml-2">{entity.entity_type?.replace(/_/g, ' ') ?? ''}</span>
+                    <span className="label-caps text-[0.5625rem] ml-2">{entity.type?.replace(/_/g, ' ') ?? ''}</span>
                   </span>
                   {alreadyWatched ? (
                     <span className="label-caps text-[0.5625rem] text-[var(--positive)]">MONITORING</span>
-                  ) : addingId === entity.id ? (
-                    <span className="label-caps text-[0.5625rem]">ADDING...</span>
                   ) : (
                     <span className="label-caps text-[0.5625rem]">ADD TO WATCHLIST</span>
                   )}

@@ -8,29 +8,17 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const q = request.nextUrl.searchParams.get('q');
-  if (!q || q.length < 2) {
-    return NextResponse.json({ entities: [] });
-  }
+  const q = request.nextUrl.searchParams.get('q') || '';
+  if (q.length < 1) return NextResponse.json([]);
 
   const db = createServiceClient();
-  const { data: entities, error } = await db
+  const { data } = await db
     .from('entities')
-    .select('id, name, type')
-    .ilike('name', `%${q}%`)
+    .select('id, name, type, metadata')
+    .or(`name.ilike.%${q}%,slug.ilike.%${q}%`)
     .eq('active', true)
-    .order('name')
+    .order('name', { ascending: true })
     .limit(10);
 
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-
-  return NextResponse.json({
-    entities: (entities ?? []).map((e) => ({
-      id: e.id,
-      name: e.name,
-      entity_type: e.type,
-    })),
-  });
+  return NextResponse.json(data || []);
 }

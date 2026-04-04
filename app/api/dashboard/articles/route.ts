@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getAuthenticatedClient } from '@/lib/auth/clerk';
+import { auth } from '@clerk/nextjs/server';
 import { createServiceClient } from '@/lib/supabase/server';
 
 function classifySignal(score: number): string {
@@ -11,25 +11,42 @@ function classifySignal(score: number): string {
 }
 
 export async function GET() {
-  const authed = await getAuthenticatedClient();
-  if (!authed) {
+  const { userId } = await auth();
+  if (!userId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const db = createServiceClient();
-  const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
 
-  // Query articles with LLM classification from the last 48 hours
-  const { data: articles, error } = await db
+  // Today's articles first
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+
+  let { data: articles, error } = await db
     .from('articles')
     .select('id, title, content, url, source_name, published_at, entity_mentions, dominant_themes')
-    .eq('classifier_stage', 'llm')
-    .gte('created_at', twoDaysAgo)
+    .gte('published_at', todayStart.toISOString())
+    .not('entity_mentions', 'is', null)
     .order('published_at', { ascending: false })
-    .limit(20);
+    .limit(50);
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  // Fallback to 48 hours if today has fewer than 10
+  if ((articles ?? []).length < 10) {
+    const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+    const fallback = await db
+      .from('articles')
+      .select('id, title, content, url, source_name, published_at, entity_mentions, dominant_themes')
+      .gte('published_at', twoDaysAgo)
+      .not('entity_mentions', 'is', null)
+      .order('published_at', { ascending: false })
+      .limit(50);
+    if (!fallback.error && fallback.data) {
+      articles = fallback.data;
+    }
   }
 
   // Get entity names for enrichment
