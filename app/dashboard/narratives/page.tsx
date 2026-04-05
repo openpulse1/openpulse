@@ -117,6 +117,7 @@ export default function NarrativesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<'all' | 'negative' | 'positive' | 'high'>('all');
 
   const loadData = () => {
     setLoading(true);
@@ -138,7 +139,7 @@ export default function NarrativesPage() {
   return (
     <div>
       <h1 className="font-display text-2xl font-semibold text-[var(--ink)] mb-1">Narratives</h1>
-      <p className="text-sm text-[var(--ink-muted)] mb-8">Active narrative shifts detected across monitored entities</p>
+      <p className="text-sm text-[var(--ink-muted)] mb-4">Active narrative shifts detected across monitored entities</p>
 
       {error ? (
         <button onClick={loadData} className="text-sm text-[var(--accent)] hover:underline">
@@ -157,8 +158,78 @@ export default function NarrativesPage() {
             The pipeline monitors for emerging narratives every 2 hours.
           </p>
         </div>
-      ) : (
+      ) : (() => {
+        const negativeCount = narratives.filter((n) =>
+          (n.shift_type || '').toLowerCase().includes('negative') ||
+          (n.shift_type || '').toLowerCase().includes('decline')
+        ).length;
+        const positiveCount = narratives.length - negativeCount;
+        const highMagnitude = narratives.filter((n) => (n.magnitude || 0) >= 1.5).length;
+
+        const filteredNarratives = narratives.filter((n) => {
+          if (filter === 'all') return true;
+          if (filter === 'negative') return (n.shift_type || '').toLowerCase().includes('negative') || (n.shift_type || '').toLowerCase().includes('decline');
+          if (filter === 'positive') return (n.shift_type || '').toLowerCase().includes('positive') || (n.shift_type || '').toLowerCase().includes('recovery');
+          if (filter === 'high') return (n.magnitude || 0) >= 1.5;
+          return true;
+        });
+
+        return (
         <div>
+          {/* Summary stat bar */}
+          <div style={{
+            display: 'flex',
+            gap: '32px',
+            padding: '12px 0',
+            borderBottom: '1px solid var(--border)',
+            marginBottom: '16px',
+          }}>
+            {([
+              [narratives.length, 'ACTIVE SHIFTS'],
+              [negativeCount, 'NEGATIVE'],
+              [positiveCount, 'POSITIVE'],
+              [highMagnitude, 'HIGH MAGNITUDE (\u22651.5\u03C3)'],
+            ] as [number, string][]).map(([val, label]) => (
+              <div key={label}>
+                <span style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '20px',
+                  color: 'var(--ink)',
+                  display: 'block',
+                }}>{val}</span>
+                <span style={{
+                  fontSize: '10px',
+                  letterSpacing: '0.12em',
+                  textTransform: 'uppercase',
+                  color: 'var(--ink-muted)',
+                }}>{label}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* Filter buttons */}
+          <div style={{ display: 'flex', gap: '8px', marginBottom: '24px' }}>
+            {(['all', 'negative', 'positive', 'high'] as const).map((f) => (
+              <button
+                key={f}
+                onClick={() => setFilter(f)}
+                style={{
+                  padding: '4px 12px',
+                  fontSize: '11px',
+                  letterSpacing: '0.1em',
+                  textTransform: 'uppercase',
+                  border: '1px solid var(--border)',
+                  background: filter === f ? 'var(--accent)' : 'transparent',
+                  color: filter === f ? '#FAFAF8' : 'var(--ink-muted)',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                {f === 'high' ? 'HIGH (\u22651.5\u03C3)' : f.toUpperCase()}
+              </button>
+            ))}
+          </div>
+
           <div className="flex items-center border-b border-[var(--border-strong)] pb-2">
             <span className="label-caps flex-1">NARRATIVE</span>
             <span className="label-caps w-36">ENTITY</span>
@@ -167,7 +238,7 @@ export default function NarrativesPage() {
             <span className="label-caps w-20 text-right">SOURCES</span>
             <span className="label-caps w-24 text-right">DETECTED</span>
           </div>
-          {narratives.map((n) => (
+          {filteredNarratives.map((n) => (
             <div key={n.id}>
               <div
                 onClick={() => setExpandedId(expandedId === n.id ? null : n.id)}
@@ -220,7 +291,8 @@ export default function NarrativesPage() {
             </div>
           ))}
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, Cell } from 'recharts';
 
 interface PartyData {
   abbr: string;
@@ -137,6 +138,77 @@ function PartyArticles({ partyName }: { partyName: string }) {
   );
 }
 
+function getProvinceContext(name: string, dominant: string): string {
+  const contexts: Record<string, string> = {
+    'Western Cape': 'The DA stronghold faces growing pressure from coalition negotiations in smaller municipalities. Cape Town metro remains the party\'s most important battleground.',
+    'Gauteng': 'The economic heartland with 11 metros including Johannesburg and Tshwane. Coalition governments have been unstable since 2021. ANC faces significant losses.',
+    'KwaZulu-Natal': 'MK Party\'s dominance is the defining shift of the 2024 election. IFP retains rural strongholds. This province will be the most contested in LGE 2026.',
+    'Eastern Cape': 'Traditional ANC stronghold with high service delivery dissatisfaction. Rise Mzansi targeting youth voters in urban areas.',
+    'Limpopo': 'ANC dominant but facing internal factional battles. Low urban population means ward-level contestation is critical.',
+    'Mpumalanga': 'ANC stronghold with significant mining community presence. EFF has made inroads in Emalahleni and eMakhazeni.',
+    'Free State': 'ANC dominance challenged by service delivery failures. Mangaung metro is the key battleground.',
+    'North West': 'ANC faces significant challenges following years of administration interventions. DA and EFF targeting urban centres.',
+    'Northern Cape': 'Largest province by area, smallest by population. ANC dominant but FF+ competitive in some areas.',
+  };
+  return contexts[name] || `${dominant} is the dominant party in ${name} based on 2024 national election results.`;
+}
+
+function ProvinceArticles({ provinceName }: { provinceName: string }) {
+  const [articles, setArticles] = useState<IECArticle[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch(`/api/dashboard/iec-articles?province=${encodeURIComponent(provinceName)}`)
+      .then((r) => r.json())
+      .then((data) => { setArticles(data || []); setLoading(false); })
+      .catch(() => setLoading(false));
+  }, [provinceName]);
+
+  if (loading) return (
+    <p style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
+      Loading provincial coverage...
+    </p>
+  );
+  if (!articles.length) return (
+    <p style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
+      No recent coverage for {provinceName}.
+    </p>
+  );
+
+  return (
+    <div>
+      <p style={{
+        fontSize: '10px', letterSpacing: '0.12em',
+        textTransform: 'uppercase', color: 'var(--ink-muted)',
+        marginBottom: '8px',
+      }}>
+        RECENT PROVINCIAL COVERAGE
+      </p>
+      {articles.slice(0, 3).map((a) => (
+        <a key={a.id} href={a.url} target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            display: 'block', padding: '8px 0',
+            borderBottom: '1px solid var(--border)',
+            textDecoration: 'none', color: 'var(--ink)', fontSize: '13px',
+          }}
+          onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--accent)'; }}
+          onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--ink)'; }}
+        >
+          {a.title}
+          <span style={{
+            display: 'block', fontSize: '11px',
+            color: 'var(--ink-muted)', fontFamily: 'var(--font-mono)',
+            marginTop: '2px',
+          }}>
+            {a.source_name} · {new Date(a.published_at).toLocaleDateString('en-ZA')}
+          </span>
+        </a>
+      ))}
+    </div>
+  );
+}
+
 export default function IECPage() {
   const [parties, setParties] = useState<PartyData[]>([]);
   const [electionDates, setElectionDates] = useState<ElectionDate[]>([]);
@@ -149,6 +221,8 @@ export default function IECPage() {
   const [error, setError] = useState(false);
   const [expandedParty, setExpandedParty] = useState<string | null>(null);
   const [hoveredParty, setHoveredParty] = useState<string | null>(null);
+  const [expandedProvince, setExpandedProvince] = useState<string | null>(null);
+  const [hoveredProvince, setHoveredProvince] = useState<string | null>(null);
 
   const loadData = () => {
     setLoading(true);
@@ -373,35 +447,98 @@ export default function IECPage() {
                 p.abbr === province.dominant || p.full.includes(province.dominant)
               );
               return (
-                <div
-                  key={province.name}
-                  className="flex items-center py-3 border-b border-[var(--border)]"
-                  style={{ transition: 'background 0.15s ease' }}
-                  onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg-elevated)'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
-                >
-                  <span className="text-sm font-medium text-[var(--ink)] flex-1">{province.name}</span>
-                  <span className="w-28 text-right">
-                    <span style={{
-                      fontSize: '10px', fontFamily: 'var(--font-mono)',
-                      letterSpacing: '0.05em', padding: '2px 6px',
-                      border: '1px solid var(--border)', borderRadius: '2px',
-                      color: 'var(--ink-secondary)',
-                    }}>
-                      {province.dominant}
+                <div key={province.name}>
+                  <div
+                    onClick={() => setExpandedProvince(expandedProvince === province.name ? null : province.name)}
+                    onMouseEnter={() => setHoveredProvince(province.name)}
+                    onMouseLeave={() => setHoveredProvince(null)}
+                    style={{
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                      background: hoveredProvince === province.name ? 'var(--bg-elevated)' : 'transparent',
+                      transform: hoveredProvince === province.name ? 'translateX(2px)' : 'translateX(0)',
+                    }}
+                    className="flex items-center py-3 border-b border-[var(--border)]"
+                  >
+                    <div className="flex-1 flex items-center gap-2">
+                      <span className="text-sm font-medium text-[var(--ink)]">{province.name}</span>
+                      <span style={{
+                        opacity: hoveredProvince === province.name ? 1 : 0,
+                        transition: 'opacity 0.15s ease',
+                        color: 'var(--accent)',
+                        fontSize: '12px',
+                        fontFamily: 'var(--font-mono)',
+                      }}>{'\u2192'}</span>
+                    </div>
+                    <span className="w-28 text-right">
+                      <span style={{
+                        fontSize: '10px', fontFamily: 'var(--font-mono)',
+                        letterSpacing: '0.05em', padding: '2px 6px',
+                        border: '1px solid var(--border)', borderRadius: '2px',
+                        color: 'var(--ink-secondary)',
+                      }}>
+                        {province.dominant}
+                      </span>
                     </span>
-                  </span>
-                  <span className="font-mono text-sm text-[var(--ink-secondary)] w-28 text-right">
-                    {province.municipalities}
-                  </span>
-                  <span className="font-mono text-sm text-[var(--ink-secondary)] w-20 text-right">
-                    {province.wards}
-                  </span>
-                  <span className="font-mono text-sm w-24 text-right font-medium" style={{
-                    color: scoreColor(dominantParty?.sentiment ?? null),
-                  }}>
-                    {formatScore(dominantParty?.sentiment ?? null)}
-                  </span>
+                    <span className="font-mono text-sm text-[var(--ink-secondary)] w-28 text-right">
+                      {province.municipalities}
+                    </span>
+                    <span className="font-mono text-sm text-[var(--ink-secondary)] w-20 text-right">
+                      {province.wards}
+                    </span>
+                    <span className="font-mono text-sm w-24 text-right font-medium" style={{
+                      color: scoreColor(dominantParty?.sentiment ?? null),
+                    }}>
+                      {formatScore(dominantParty?.sentiment ?? null)}
+                    </span>
+                  </div>
+
+                  {expandedProvince === province.name && (
+                    <div style={{
+                      background: 'var(--bg-elevated)',
+                      borderLeft: '3px solid var(--accent)',
+                      padding: '16px',
+                      marginBottom: '4px',
+                    }}>
+                      <div style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(3, 1fr)',
+                        gap: '16px',
+                        marginBottom: '16px',
+                      }}>
+                        <div>
+                          <span style={{ fontSize: '10px', letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--ink-muted)' }}>
+                            DOMINANT PARTY
+                          </span>
+                          <p style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)', margin: '4px 0' }}>
+                            {province.dominant}
+                          </p>
+                        </div>
+                        <div>
+                          <span style={{ fontSize: '10px', letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--ink-muted)' }}>
+                            MUNICIPALITIES
+                          </span>
+                          <p style={{ fontFamily: 'var(--font-mono)', fontSize: '16px', color: 'var(--ink)', margin: '4px 0' }}>
+                            {province.municipalities}
+                          </p>
+                        </div>
+                        <div>
+                          <span style={{ fontSize: '10px', letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--ink-muted)' }}>
+                            WARDS
+                          </span>
+                          <p style={{ fontFamily: 'var(--font-mono)', fontSize: '16px', color: 'var(--ink)', margin: '4px 0' }}>
+                            {province.wards}
+                          </p>
+                        </div>
+                      </div>
+
+                      <p style={{ fontSize: '12px', color: 'var(--ink-secondary)', lineHeight: 1.6, marginBottom: '12px' }}>
+                        {getProvinceContext(province.name, province.dominant)}
+                      </p>
+
+                      <ProvinceArticles provinceName={province.name} />
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -446,6 +583,62 @@ export default function IECPage() {
             <p className="label-caps text-[0.5625rem] text-[var(--ink-muted)] mt-6" style={{ lineHeight: 1.8 }}>
               EXACT POLLING DATE TO BE PROCLAIMED BY MINISTER OF COGTA FOLLOWING JUNE 2026 REGISTRATION WEEKEND
             </p>
+          </div>
+
+          {/* SENTIMENT COMPARISON CHART */}
+          <div style={{
+            padding: '24px 0',
+            borderTop: '1px solid var(--border)',
+            marginTop: '32px',
+          }}>
+            <p style={{
+              fontSize: '11px', letterSpacing: '0.15em',
+              textTransform: 'uppercase', color: 'var(--ink-muted)',
+              marginBottom: '16px',
+            }}>
+              CURRENT PARTY SENTIMENT COMPARISON
+            </p>
+            <p style={{
+              fontSize: '12px', color: 'var(--ink-muted)',
+              marginBottom: '16px',
+            }}>
+              Live sentiment scores — negative indicates negative media coverage
+            </p>
+            <ResponsiveContainer width="100%" height={200}>
+              <BarChart
+                data={parties.map((p) => ({
+                  name: p.abbr,
+                  sentiment: p.sentiment ?? 0,
+                }))}
+                margin={{ top: 0, right: 0, left: -20, bottom: 0 }}
+              >
+                <XAxis
+                  dataKey="name"
+                  tick={{ fontSize: 11, fontFamily: 'IBM Plex Mono', fill: 'var(--ink-muted)' }}
+                />
+                <YAxis
+                  tick={{ fontSize: 10, fontFamily: 'IBM Plex Mono', fill: 'var(--ink-muted)' }}
+                  domain={[-1, 1]}
+                />
+                <Tooltip
+                  contentStyle={{
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border)',
+                    fontSize: '12px',
+                    fontFamily: 'IBM Plex Mono',
+                  }}
+                />
+                <ReferenceLine y={0} stroke="var(--border-bright)" />
+                <Bar dataKey="sentiment">
+                  {parties.map((p, i) => (
+                    <Cell
+                      key={i}
+                      fill={(p.sentiment ?? 0) > 0 ? 'var(--positive)' : 'var(--negative)'}
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         </div>
 
