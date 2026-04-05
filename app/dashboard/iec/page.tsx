@@ -1,55 +1,154 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { SAMap } from '@/components/dashboard/SAMap';
 
 interface PartyData {
-  entity_id: string;
-  name: string;
-  result_2024: string;
-  sentiment: number;
+  abbr: string;
+  full: string;
+  entity_id: string | null;
+  result_2024: number;
+  sentiment: number | null;
   trend: 'rising' | 'falling' | 'stable';
 }
 
-function useCountdown(target: Date) {
-  const [days, setDays] = useState(0);
-
-  useEffect(() => {
-    const update = () => {
-      const diff = target.getTime() - Date.now();
-      setDays(Math.max(0, Math.floor(diff / (1000 * 60 * 60 * 24))));
-    };
-    update();
-    const interval = setInterval(update, 60_000);
-    return () => clearInterval(interval);
-  }, [target]);
-
-  return days;
+interface ElectionDate {
+  date: string;
+  label: string;
+  passed: boolean;
 }
 
-function formatScore(score: number): string {
+interface Province {
+  name: string;
+  dominant: string;
+  municipalities: number;
+  wards: number;
+}
+
+interface IECArticle {
+  id: string;
+  title: string;
+  url: string;
+  source_name: string;
+  published_at: string;
+}
+
+interface ElectionFacts {
+  exact_date_set: boolean;
+  window_start: string;
+  window_end: string;
+  total_wards: number;
+  total_municipalities: number;
+  registered_voters: string;
+}
+
+function formatScore(score: number | null): string {
+  if (score === null) return 'N/A';
   const sign = score > 0 ? '+' : '';
   return `${sign}${score.toFixed(2)}`;
 }
 
-function scoreColor(score: number): string {
+function scoreColor(score: number | null): string {
+  if (score === null) return 'var(--ink-muted)';
   if (score > 0.1) return 'var(--positive)';
   if (score < -0.1) return 'var(--negative)';
   return 'var(--ink-secondary)';
 }
 
 function trendChar(trend: string): string {
-  if (trend === 'rising') return '↑';
-  if (trend === 'falling') return '↓';
-  return '→';
+  if (trend === 'rising') return '\u2191';
+  if (trend === 'falling') return '\u2193';
+  return '\u2192';
+}
+
+function statusLabel(sentiment: number | null): { text: string; color: string } {
+  if (sentiment === null) return { text: 'NO DATA', color: 'var(--ink-muted)' };
+  if (sentiment > 0.2) return { text: 'GAINING', color: 'var(--positive)' };
+  if (sentiment < -0.2) return { text: 'LOSING', color: 'var(--negative)' };
+  return { text: 'STABLE', color: 'var(--ink-muted)' };
+}
+
+function timeAgo(dateStr: string): string {
+  const diff = Date.now() - new Date(dateStr).getTime();
+  const mins = Math.floor(diff / 60_000);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+
+function formatDate(dateStr: string): string {
+  return new Date(dateStr).toLocaleDateString('en-ZA', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+function PartyArticles({ partyName }: { partyName: string }) {
+  const [articles, setArticles] = useState<IECArticle[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch(`/api/dashboard/iec-articles?party=${encodeURIComponent(partyName)}`)
+      .then((r) => r.json())
+      .then((data) => { setArticles(data || []); setLoading(false); })
+      .catch(() => setLoading(false));
+  }, [partyName]);
+
+  if (loading) return (
+    <p style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>Loading coverage...</p>
+  );
+  if (!articles.length) return (
+    <p style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>No recent coverage found for {partyName}.</p>
+  );
+
+  return (
+    <div>
+      <p style={{
+        fontSize: '10px', letterSpacing: '0.12em',
+        textTransform: 'uppercase', color: 'var(--ink-muted)',
+        marginBottom: '8px',
+      }}>
+        RECENT COVERAGE
+      </p>
+      {articles.slice(0, 4).map((a) => (
+        <a key={a.id} href={a.url} target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            display: 'block', padding: '8px 0',
+            borderBottom: '1px solid var(--border)',
+            textDecoration: 'none', color: 'var(--ink)',
+            fontSize: '13px', lineHeight: 1.4,
+          }}
+          onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--accent)'; }}
+          onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--ink)'; }}
+        >
+          {a.title}
+          <span style={{
+            display: 'block', fontSize: '11px',
+            color: 'var(--ink-muted)', fontFamily: 'var(--font-mono)',
+            marginTop: '2px',
+          }}>
+            {a.source_name} · {new Date(a.published_at).toLocaleDateString('en-ZA')}
+          </span>
+        </a>
+      ))}
+    </div>
+  );
 }
 
 export default function IECPage() {
-  const electionDate = new Date('2026-11-02T00:00:00');
-  const daysLeft = useCountdown(electionDate);
   const [parties, setParties] = useState<PartyData[]>([]);
+  const [electionDates, setElectionDates] = useState<ElectionDate[]>([]);
+  const [provinces, setProvinces] = useState<Province[]>([]);
+  const [iecArticles, setIecArticles] = useState<IECArticle[]>([]);
+  const [facts, setFacts] = useState<ElectionFacts | null>(null);
+  const [daysToWindow, setDaysToWindow] = useState(0);
+  const [hoursToWindow, setHoursToWindow] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [expandedParty, setExpandedParty] = useState<string | null>(null);
+  const [hoveredParty, setHoveredParty] = useState<string | null>(null);
 
   const loadData = () => {
     setLoading(true);
@@ -58,6 +157,12 @@ export default function IECPage() {
       .then((r) => r.json())
       .then((data) => {
         setParties(data.parties ?? []);
+        setElectionDates(data.election_dates ?? []);
+        setProvinces(data.provinces ?? []);
+        setIecArticles(data.iec_articles ?? []);
+        setFacts(data.election_facts ?? null);
+        setDaysToWindow(data.days_to_window ?? 0);
+        setHoursToWindow(data.hours_to_window ?? 0);
         setLoading(false);
       })
       .catch(() => {
@@ -68,58 +173,352 @@ export default function IECPage() {
 
   useEffect(() => { loadData(); }, []);
 
+  if (error) {
+    return (
+      <div className="pt-6">
+        <button onClick={loadData} className="text-sm text-[var(--accent)] hover:underline">
+          Failed to load — click to retry
+        </button>
+      </div>
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="space-y-3 pt-6">
+        {[1, 2, 3, 4, 5].map((i) => <div key={i} className="skeleton-line w-2/3" />)}
+      </div>
+    );
+  }
+
   return (
     <div>
-      <h1 className="font-display text-3xl font-bold text-[var(--ink)]">ZA Election Terminal</h1>
-      <p className="label-caps mt-1 mb-2">LOCAL GOVERNMENT ELECTIONS 2026</p>
-      <p className="font-mono text-lg text-[var(--ink-secondary)] mb-8">
-        ELECTION WINDOW OPENS IN <span className="text-[var(--ink)] font-medium">{daysLeft}</span> DAYS
+      <style>{`
+        @keyframes pulse {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0.3; }
+        }
+      `}</style>
+
+      {/* HEADER */}
+      <h1 className="font-display text-3xl font-bold text-[var(--ink)]">
+        ZA ELECTION TERMINAL
+      </h1>
+      <p className="label-caps mt-1 mb-2">
+        LOCAL GOVERNMENT ELECTIONS 2026 / 2027
+      </p>
+      <p className="font-mono text-lg text-[var(--ink)] mb-1">
+        <span className="font-medium">{daysToWindow}</span> DAYS{' '}
+        · <span className="font-medium">{hoursToWindow}</span> HOURS UNTIL ELECTION WINDOW OPENS
+      </p>
+      <p className="text-xs text-[var(--ink-muted)] mb-4">
+        Exact date TBC — Minister of CoGTA to proclaim
+      </p>
+      <p className="label-caps text-[0.5625rem] text-[var(--ink-muted)] mb-8">
+        {facts ? `${facts.total_wards.toLocaleString()} WARDS` : '4,488 WARDS'} · {facts?.total_municipalities ?? 257} MUNICIPALITIES · {facts?.registered_voters ?? '27.6 million'} REGISTERED VOTERS
       </p>
 
       <hr className="border-[var(--border)] mb-8" />
 
-      <div className="grid grid-cols-[1fr_360px] gap-8">
+      {/* Two column layout */}
+      <div style={{ display: 'grid', gridTemplateColumns: '58% 42%', gap: '32px' }}>
+        {/* LEFT COLUMN */}
         <div>
-          <h2 className="label-caps mb-4">PARTY MATRIX</h2>
+          {/* PARTY MATRIX */}
+          <h2 className="label-caps mb-1">PARTY MATRIX</h2>
+          <p className="text-xs text-[var(--ink-muted)] mb-4">2024 National Results vs Current Sentiment</p>
+
           <div className="flex items-center border-b border-[var(--border-strong)] pb-2">
             <span className="label-caps flex-1">PARTY</span>
-            <span className="label-caps w-28 text-right">2024 RESULT</span>
+            <span className="label-caps w-24 text-right">2024 RESULT</span>
             <span className="label-caps w-24 text-right">SENTIMENT</span>
             <span className="label-caps w-16 text-right">TREND</span>
+            <span className="label-caps w-20 text-right">STATUS</span>
           </div>
-          {error ? (
-            <button onClick={loadData} className="text-sm text-[var(--accent)] hover:underline mt-3">
-              Failed to load — click to retry
-            </button>
-          ) : loading ? (
-            <div className="space-y-3 mt-3">
-              {[1, 2, 3, 4, 5].map((i) => <div key={i} className="skeleton-line w-full" />)}
-            </div>
-          ) : (
-            parties.map((party) => (
-              <div key={party.entity_id} className="flex items-center py-3 border-b border-[var(--border)]">
-                <span className="text-sm font-medium text-[var(--ink)] flex-1">{party.name}</span>
-                <span className="font-mono text-sm text-[var(--ink-secondary)] w-28 text-right">{party.result_2024}</span>
-                <span
-                  className="font-mono text-sm w-24 text-right font-medium"
-                  style={{ color: scoreColor(party.sentiment) }}
+
+          {parties.map((party) => {
+            const status = statusLabel(party.sentiment);
+            return (
+              <div key={party.abbr}>
+                <div
+                  onClick={() => setExpandedParty(expandedParty === party.abbr ? null : party.abbr)}
+                  onMouseEnter={() => setHoveredParty(party.abbr)}
+                  onMouseLeave={() => setHoveredParty(null)}
+                  style={{
+                    cursor: 'pointer',
+                    transition: 'all 0.15s ease',
+                    background: hoveredParty === party.abbr ? 'var(--bg-elevated)' : 'transparent',
+                    transform: hoveredParty === party.abbr ? 'translateX(2px)' : 'translateX(0)',
+                  }}
+                  className="flex items-center py-3 border-b border-[var(--border)]"
                 >
-                  {formatScore(party.sentiment)}
-                </span>
-                <span
-                  className="font-mono text-sm w-16 text-right"
-                  style={{ color: scoreColor(party.sentiment) }}
-                >
-                  {trendChar(party.trend)}
-                </span>
+                  <div className="flex-1 flex items-center gap-2">
+                    <span style={{
+                      fontSize: '10px',
+                      fontFamily: 'var(--font-mono)',
+                      letterSpacing: '0.05em',
+                      padding: '2px 6px',
+                      border: '1px solid var(--border)',
+                      borderRadius: '2px',
+                      color: 'var(--ink-secondary)',
+                    }}>
+                      {party.abbr}
+                    </span>
+                    <span className="text-sm font-medium text-[var(--ink)]">{party.full}</span>
+                  </div>
+                  <span className="font-mono text-sm text-[var(--ink-secondary)] w-24 text-right">
+                    {party.result_2024.toFixed(1)}%
+                  </span>
+                  <span className="font-mono text-sm w-24 text-right font-medium" style={{ color: scoreColor(party.sentiment) }}>
+                    {formatScore(party.sentiment)}
+                  </span>
+                  <span className="font-mono text-sm w-16 text-right" style={{ color: scoreColor(party.sentiment) }}>
+                    {trendChar(party.trend)}
+                  </span>
+                  <div className="w-20 flex justify-end items-center gap-1">
+                    <span style={{
+                      fontSize: '10px',
+                      letterSpacing: '0.08em',
+                      color: status.color,
+                      fontWeight: 500,
+                    }}>
+                      {status.text}
+                    </span>
+                    <span style={{
+                      opacity: hoveredParty === party.abbr ? 1 : 0,
+                      transition: 'opacity 0.15s ease',
+                      color: 'var(--accent)',
+                      fontSize: '12px',
+                      fontFamily: 'var(--font-mono)',
+                    }}>{'\u2192'}</span>
+                  </div>
+                </div>
+
+                {expandedParty === party.abbr && (
+                  <div style={{
+                    background: 'var(--bg-elevated)',
+                    borderLeft: '3px solid var(--accent)',
+                    padding: '16px',
+                    marginBottom: '4px',
+                  }}>
+                    <div style={{ display: 'flex', gap: '24px', marginBottom: '12px' }}>
+                      <div>
+                        <span style={{
+                          fontSize: '10px', letterSpacing: '0.12em',
+                          textTransform: 'uppercase', color: 'var(--ink-muted)',
+                        }}>
+                          2024 NATIONAL RESULT
+                        </span>
+                        <p style={{
+                          fontFamily: 'var(--font-mono)', fontSize: '20px',
+                          color: 'var(--ink)', margin: '4px 0',
+                        }}>
+                          {party.result_2024}%
+                        </p>
+                      </div>
+                      <div>
+                        <span style={{
+                          fontSize: '10px', letterSpacing: '0.12em',
+                          textTransform: 'uppercase', color: 'var(--ink-muted)',
+                        }}>
+                          CURRENT SENTIMENT
+                        </span>
+                        <p style={{
+                          fontFamily: 'var(--font-mono)', fontSize: '20px',
+                          color: party.sentiment !== null && party.sentiment > 0 ? 'var(--positive)' : 'var(--negative)',
+                          margin: '4px 0',
+                        }}>
+                          {party.sentiment !== null ? (party.sentiment > 0 ? '+' : '') + party.sentiment.toFixed(2) : 'N/A'}
+                        </p>
+                      </div>
+                      <div>
+                        <span style={{
+                          fontSize: '10px', letterSpacing: '0.12em',
+                          textTransform: 'uppercase', color: 'var(--ink-muted)',
+                        }}>
+                          SIGNAL
+                        </span>
+                        <p style={{
+                          fontSize: '13px', color: 'var(--ink-secondary)',
+                          margin: '4px 0',
+                        }}>
+                          {party.sentiment !== null && party.sentiment > 0.2 ? 'Gaining ground' :
+                           party.sentiment !== null && party.sentiment < -0.2 ? 'Under pressure' :
+                           'Stable coverage'}
+                        </p>
+                      </div>
+                    </div>
+                    <PartyArticles partyName={party.full} />
+                  </div>
+                )}
               </div>
-            ))
-          )}
+            );
+          })}
+
+          {/* PROVINCE TABLE */}
+          <div style={{ marginTop: '32px' }}>
+            <h2 className="label-caps mb-1">PROVINCIAL INTELLIGENCE</h2>
+            <p className="text-xs text-[var(--ink-muted)] mb-4">2024 dominant party · current monitoring</p>
+
+            <div className="flex items-center border-b border-[var(--border-strong)] pb-2">
+              <span className="label-caps flex-1">PROVINCE</span>
+              <span className="label-caps w-28 text-right">DOMINANT</span>
+              <span className="label-caps w-28 text-right">MUNICIPALITIES</span>
+              <span className="label-caps w-20 text-right">WARDS</span>
+              <span className="label-caps w-24 text-right">SENTIMENT</span>
+            </div>
+
+            {provinces.map((province) => {
+              const dominantParty = parties.find((p) =>
+                p.abbr === province.dominant || p.full.includes(province.dominant)
+              );
+              return (
+                <div
+                  key={province.name}
+                  className="flex items-center py-3 border-b border-[var(--border)]"
+                  style={{ transition: 'background 0.15s ease' }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg-elevated)'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+                >
+                  <span className="text-sm font-medium text-[var(--ink)] flex-1">{province.name}</span>
+                  <span className="w-28 text-right">
+                    <span style={{
+                      fontSize: '10px', fontFamily: 'var(--font-mono)',
+                      letterSpacing: '0.05em', padding: '2px 6px',
+                      border: '1px solid var(--border)', borderRadius: '2px',
+                      color: 'var(--ink-secondary)',
+                    }}>
+                      {province.dominant}
+                    </span>
+                  </span>
+                  <span className="font-mono text-sm text-[var(--ink-secondary)] w-28 text-right">
+                    {province.municipalities}
+                  </span>
+                  <span className="font-mono text-sm text-[var(--ink-secondary)] w-20 text-right">
+                    {province.wards}
+                  </span>
+                  <span className="font-mono text-sm w-24 text-right font-medium" style={{
+                    color: scoreColor(dominantParty?.sentiment ?? null),
+                  }}>
+                    {formatScore(dominantParty?.sentiment ?? null)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* ELECTION TIMELINE */}
+          <div style={{ marginTop: '32px' }}>
+            <h2 className="label-caps mb-4">KEY ELECTORAL DATES</h2>
+
+            {electionDates.map((d) => {
+              const isWindow = d.date === '2026-11-02';
+              return (
+                <div key={d.date} style={{
+                  padding: '10px 0',
+                  borderBottom: '1px solid var(--border)',
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '16px',
+                  opacity: d.passed ? 0.5 : 1,
+                }}>
+                  <span style={{
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: isWindow ? '14px' : '12px',
+                    fontWeight: isWindow ? 700 : 400,
+                    color: isWindow ? 'var(--accent)' : 'var(--ink-secondary)',
+                    textDecoration: d.passed ? 'line-through' : 'none',
+                    minWidth: '140px',
+                  }}>
+                    {formatDate(d.date)}
+                  </span>
+                  <span style={{
+                    fontSize: '13px',
+                    color: isWindow ? 'var(--ink)' : 'var(--ink-secondary)',
+                    fontWeight: isWindow ? 500 : 400,
+                  }}>
+                    {d.label}
+                  </span>
+                </div>
+              );
+            })}
+
+            <p className="label-caps text-[0.5625rem] text-[var(--ink-muted)] mt-6" style={{ lineHeight: 1.8 }}>
+              EXACT POLLING DATE TO BE PROCLAIMED BY MINISTER OF COGTA FOLLOWING JUNE 2026 REGISTRATION WEEKEND
+            </p>
+          </div>
         </div>
 
-        <div>
-          <h2 className="label-caps mb-4">PROVINCIAL SENTIMENT</h2>
-          <SAMap parties={parties.map((p) => ({ name: p.name, sentiment: p.sentiment }))} />
+        {/* RIGHT COLUMN: IEC Intelligence Feed */}
+        <div style={{ borderLeft: '1px solid var(--border)', paddingLeft: '24px' }}>
+          <h2 className="label-caps mb-1">IEC INTELLIGENCE FEED</h2>
+          <div className="flex items-center gap-2 mb-6">
+            <span style={{
+              width: '6px', height: '6px', borderRadius: '50%',
+              background: 'var(--positive)',
+              animation: 'pulse 2s ease-in-out infinite',
+              display: 'inline-block',
+            }} />
+            <span className="label-caps text-[0.5625rem] text-[var(--ink-muted)]">
+              LIVE · Updated every 30 minutes
+            </span>
+          </div>
+
+          {iecArticles.length === 0 ? (
+            <p className="text-sm text-[var(--ink-muted)]">
+              No election coverage detected. Pipeline monitors continuously.
+            </p>
+          ) : (
+            iecArticles.map((article) => (
+              <a
+                key={article.id}
+                href={article.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  display: 'block',
+                  padding: '12px 0 12px 12px',
+                  borderBottom: '1px solid var(--border)',
+                  borderLeft: '2px solid transparent',
+                  textDecoration: 'none',
+                  transition: 'all 0.15s ease',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = 'var(--bg-elevated)';
+                  e.currentTarget.style.borderLeft = '2px solid var(--accent)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = 'transparent';
+                  e.currentTarget.style.borderLeft = '2px solid transparent';
+                }}
+              >
+                <span style={{
+                  fontSize: '10px', letterSpacing: '0.1em',
+                  textTransform: 'uppercase', color: 'var(--ink-muted)',
+                }}>
+                  {article.source_name}
+                </span>
+                <h3 className="font-display" style={{
+                  fontSize: '14px', fontWeight: 500,
+                  color: 'var(--ink)', marginTop: '4px',
+                  lineHeight: 1.4,
+                  display: '-webkit-box',
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: 'vertical' as const,
+                  overflow: 'hidden',
+                }}>
+                  {article.title}
+                </h3>
+                <span style={{
+                  fontSize: '11px', color: 'var(--ink-muted)',
+                  fontFamily: 'var(--font-mono)', marginTop: '4px',
+                  display: 'block',
+                }}>
+                  {timeAgo(article.published_at)}
+                </span>
+              </a>
+            ))
+          )}
         </div>
       </div>
     </div>

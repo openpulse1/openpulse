@@ -1,35 +1,41 @@
 import { NextResponse } from 'next/server';
-import { getAuthenticatedClient } from '@/lib/auth/clerk';
 import { createServiceClient } from '@/lib/supabase/server';
-import { getWeightedSentiment } from '@/lib/ai/sentiment';
 
-interface PartyConfig {
-  display_name: string;
-  search: string[];
-  result_2024: number;
-}
+const PARTY_CONFIG = [
+  { abbr: 'ANC', full: 'African National Congress', result_2024: 40.2 },
+  { abbr: 'DA', full: 'Democratic Alliance', result_2024: 21.8 },
+  { abbr: 'MK', full: 'uMkhonto weSizwe Party', result_2024: 14.6 },
+  { abbr: 'EFF', full: 'Economic Freedom Fighters', result_2024: 9.5 },
+  { abbr: 'IFP', full: 'Inkatha Freedom Party', result_2024: 3.8 },
+  { abbr: 'FF+', full: 'Freedom Front Plus', result_2024: 2.4 },
+  { abbr: 'PA', full: 'Patriotic Alliance', result_2024: 2.1 },
+  { abbr: 'ActionSA', full: 'ActionSA', result_2024: 2.2 },
+  { abbr: 'Rise', full: 'Rise Mzansi', result_2024: 1.3 },
+];
 
-const PARTY_CONFIG: PartyConfig[] = [
-  { display_name: 'ANC', search: ['ANC', 'African National Congress'], result_2024: 40.2 },
-  { display_name: 'DA', search: ['DA', 'Democratic Alliance'], result_2024: 21.8 },
-  { display_name: 'MK Party', search: ['MK Party', 'uMkhonto', 'MK'], result_2024: 14.6 },
-  { display_name: 'EFF', search: ['EFF', 'Economic Freedom Fighters'], result_2024: 9.5 },
-  { display_name: 'IFP', search: ['IFP', 'Inkatha'], result_2024: 3.8 },
-  { display_name: 'FF+', search: ['FF+', 'Freedom Front'], result_2024: 2.4 },
-  { display_name: 'ActionSA', search: ['ActionSA', 'Action SA'], result_2024: 2.2 },
-  { display_name: 'Patriotic Alliance', search: ['Patriotic Alliance', 'PA'], result_2024: 2.1 },
-  { display_name: 'Rise Mzansi', search: ['Rise Mzansi'], result_2024: 1.3 },
+const ELECTION_DATES = [
+  { date: '2026-02-01', label: 'Voter registration drive begins', passed: true },
+  { date: '2026-06-20', label: 'Registration weekend 1 (20-21 June)', passed: false },
+  { date: '2026-10-01', label: 'New ward boundaries take effect', passed: false },
+  { date: '2026-11-02', label: 'Election window opens', passed: false },
+  { date: '2027-01-30', label: 'Deadline: elections must be held by', passed: false },
+];
+
+const PROVINCES = [
+  { name: 'Western Cape', dominant: 'DA', municipalities: 30, wards: 444 },
+  { name: 'Gauteng', dominant: 'ANC', municipalities: 11, wards: 529 },
+  { name: 'KwaZulu-Natal', dominant: 'MK Party', municipalities: 54, wards: 762 },
+  { name: 'Eastern Cape', dominant: 'ANC', municipalities: 45, wards: 623 },
+  { name: 'Limpopo', dominant: 'ANC', municipalities: 27, wards: 490 },
+  { name: 'Mpumalanga', dominant: 'ANC', municipalities: 21, wards: 322 },
+  { name: 'Free State', dominant: 'ANC', municipalities: 23, wards: 281 },
+  { name: 'North West', dominant: 'ANC', municipalities: 22, wards: 285 },
+  { name: 'Northern Cape', dominant: 'ANC', municipalities: 32, wards: 188 },
 ];
 
 export async function GET() {
-  const authed = await getAuthenticatedClient();
-  if (!authed) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
   const db = createServiceClient();
 
-  // Get all political party entities to match against aliases
   const { data: allEntities } = await db
     .from('entities')
     .select('id, name')
@@ -39,48 +45,88 @@ export async function GET() {
 
   const parties = await Promise.all(
     PARTY_CONFIG.map(async (config) => {
-      // Find entity matching any of the search aliases (case-insensitive)
       const entity = entityList.find((e) =>
-        config.search.some((alias) => e.name.toLowerCase() === alias.toLowerCase())
+        e.name.toLowerCase().includes(config.abbr.toLowerCase()) ||
+        e.name.toLowerCase().includes(config.full.toLowerCase()) ||
+        config.full.toLowerCase().includes(e.name.toLowerCase())
       );
 
-      if (!entity) {
-        // No entity in DB — show party with null sentiment
-        return {
-          entity_id: null,
-          name: config.display_name,
-          result_2024: `${config.result_2024.toFixed(1)}%`,
-          sentiment: 0,
-          trend: 'stable' as const,
-        };
-      }
-
-      const sentiment = await getWeightedSentiment(entity.id, 7);
-      const prevSentiment = await getWeightedSentiment(entity.id, 14);
-
+      let sentiment: number | null = null;
       let trend: 'rising' | 'falling' | 'stable' = 'stable';
-      if (sentiment.sample_count > 0 && prevSentiment.sample_count > 0) {
-        const delta = sentiment.weighted_score - prevSentiment.weighted_score;
-        if (delta > 0.1) trend = 'rising';
-        else if (delta < -0.1) trend = 'falling';
+
+      if (entity) {
+        const { data: latestScore } = await db
+          .from('sentiment_scores')
+          .select('avg_sentiment, period_end')
+          .eq('entity_id', entity.id)
+          .order('period_end', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (latestScore) {
+          sentiment = Math.round(Number(latestScore.avg_sentiment) * 100) / 100;
+        }
+
+        const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+        const { data: prevScore } = await db
+          .from('sentiment_scores')
+          .select('avg_sentiment')
+          .eq('entity_id', entity.id)
+          .lte('period_end', sevenDaysAgo)
+          .order('period_end', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (latestScore && prevScore) {
+          const delta = Number(latestScore.avg_sentiment) - Number(prevScore.avg_sentiment);
+          if (delta > 0.1) trend = 'rising';
+          else if (delta < -0.1) trend = 'falling';
+        }
       }
 
       return {
-        entity_id: entity.id,
-        name: config.display_name,
-        result_2024: `${config.result_2024.toFixed(1)}%`,
-        sentiment: Math.round(sentiment.weighted_score * 100) / 100,
+        abbr: config.abbr,
+        full: config.full,
+        entity_id: entity?.id ?? null,
+        result_2024: config.result_2024,
+        sentiment,
         trend,
       };
     })
   );
 
-  // Already sorted by result_2024 via PARTY_CONFIG order
+  const windowOpen = new Date('2026-11-02T00:00:00+02:00');
+  const now = new Date();
+  const diff = windowOpen.getTime() - now.getTime();
+  const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+  const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
 
-  // Days to election
-  const electionDate = new Date('2026-11-02');
-  const today = new Date();
-  const days_to_election = Math.floor((electionDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const keywords = ['election', 'LGE', 'municipal', 'IEC', 'ward', 'councillor', 'ballot', 'coalition', 'vote'];
+  const orFilter = keywords.map((k) => `title.ilike.%${k}%`).join(',');
 
-  return NextResponse.json({ parties, days_to_election });
+  const { data: iecArticles } = await db
+    .from('articles')
+    .select('id, title, url, source_name, published_at')
+    .gte('published_at', sevenDaysAgo)
+    .or(orFilter)
+    .order('published_at', { ascending: false })
+    .limit(20);
+
+  return NextResponse.json({
+    parties,
+    days_to_window: days,
+    hours_to_window: hours,
+    election_dates: ELECTION_DATES,
+    provinces: PROVINCES,
+    iec_articles: iecArticles || [],
+    election_facts: {
+      exact_date_set: false,
+      window_start: '2 November 2026',
+      window_end: '30 January 2027',
+      total_wards: 4488,
+      total_municipalities: 257,
+      registered_voters: '27.6 million',
+    },
+  });
 }
