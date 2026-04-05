@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
@@ -114,6 +114,9 @@ export default function CommandCenter() {
   const [expandedArticle, setExpandedArticle] = useState<string | null>(null);
   const [hoveredEntityId, setHoveredEntityId] = useState<string | null>(null);
   const [hoveredWatchlistId, setHoveredWatchlistId] = useState<string | null>(null);
+  const [articlesPage, setArticlesPage] = useState(1);
+  const [hasMoreArticles, setHasMoreArticles] = useState(true);
+  const [loadingMoreArticles, setLoadingMoreArticles] = useState(false);
 
   const loadWatchlist = async (): Promise<string[]> => {
     setWatchlistLoading(true);
@@ -134,39 +137,57 @@ export default function CommandCenter() {
     }
   };
 
-  const loadArticles = async (entityIds: string[] = []) => {
+  const mapArticles = (data: Record<string, unknown>[]): Article[] => {
+    return data.map((a) => {
+      const mentions = Array.isArray(a.entity_mentions) ? a.entity_mentions as Array<{ sentiment_score: number }> : [];
+      const avg = mentions.length > 0
+        ? mentions.reduce((sum, m) => sum + (m.sentiment_score || 0), 0) / mentions.length
+        : 0;
+      return {
+        id: a.id as string,
+        title: (a.title as string) || '',
+        url: (a.url as string) || null,
+        source_name: (a.source_name as string) || 'Unknown',
+        published_at: a.published_at as string,
+        sentiment_score: Math.round(avg * 100) / 100,
+        signal_type: classifySignal(avg),
+        body_preview: '',
+        tags: [] as string[],
+      };
+    });
+  };
+
+  const loadArticles = async () => {
     setArticlesLoading(true);
     setArticlesError(null);
     try {
-      const url = entityIds.length > 0
-        ? `/api/dashboard/articles?entity_ids=${entityIds.join(',')}`
-        : '/api/dashboard/articles';
-      const res = await fetch(url);
+      const res = await fetch('/api/dashboard/articles?page=1');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      const mapped = (data || []).map((a: Record<string, unknown>) => {
-        const mentions = Array.isArray(a.entity_mentions) ? a.entity_mentions as Array<{ sentiment_score: number }> : [];
-        const avg = mentions.length > 0
-          ? mentions.reduce((sum, m) => sum + (m.sentiment_score || 0), 0) / mentions.length
-          : 0;
-        return {
-          id: a.id as string,
-          title: (a.title as string) || '',
-          url: (a.url as string) || null,
-          source_name: (a.source_name as string) || 'Unknown',
-          published_at: a.published_at as string,
-          sentiment_score: Math.round(avg * 100) / 100,
-          signal_type: classifySignal(avg),
-          body_preview: '',
-          tags: [] as string[],
-        };
-      });
-      setArticles(mapped);
+      const { articles: data, hasMore } = await res.json();
+      setArticles(mapArticles(data || []));
+      setHasMoreArticles(hasMore);
+      setArticlesPage(1);
     } catch (err) {
       console.error('Articles fetch error:', err);
       setArticlesError('Failed to load. Refresh to retry.');
     }
     setArticlesLoading(false);
+  };
+
+  const loadMoreArticles = async () => {
+    if (loadingMoreArticles || !hasMoreArticles) return;
+    setLoadingMoreArticles(true);
+    try {
+      const nextPage = articlesPage + 1;
+      const res = await fetch(`/api/dashboard/articles?page=${nextPage}`);
+      const { articles: more, hasMore } = await res.json();
+      setArticles((prev) => [...prev, ...mapArticles(more || [])]);
+      setHasMoreArticles(hasMore);
+      setArticlesPage(nextPage);
+    } catch (err) {
+      console.error('Load more articles error:', err);
+    }
+    setLoadingMoreArticles(false);
   };
 
   const loadAlerts = async () => {
@@ -186,12 +207,25 @@ export default function CommandCenter() {
 
   useEffect(() => {
     const init = async () => {
-      const entityIds = await loadWatchlist();
-      loadArticles(entityIds);
+      await loadWatchlist();
+      loadArticles();
       loadAlerts();
     };
     init();
   }, []);
+
+  const loadMoreRef = useRef(loadMoreArticles);
+  loadMoreRef.current = loadMoreArticles;
+
+  useEffect(() => {
+    const sentinel = document.getElementById('articles-sentinel');
+    if (!sentinel) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[0].isIntersecting) loadMoreRef.current();
+    }, { threshold: 0.1 });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [articlesPage, hasMoreArticles, loadingMoreArticles]);
 
   const today = new Date().toLocaleDateString('en-ZA', {
     day: 'numeric',
@@ -406,6 +440,19 @@ export default function CommandCenter() {
                 )}
               </div>
             ))}
+            <div id="articles-sentinel" style={{ height: '20px' }} />
+            {loadingMoreArticles && (
+              <div style={{
+                textAlign: 'center',
+                padding: '12px',
+                fontSize: '11px',
+                letterSpacing: '0.1em',
+                color: 'var(--ink-muted)',
+                fontFamily: 'var(--font-mono)',
+              }}>
+                LOADING MORE...
+              </div>
+            )}
           </div>
         )}
       </div>

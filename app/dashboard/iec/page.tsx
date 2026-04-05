@@ -623,10 +623,22 @@ export default function IECPage() {
                 <Tooltip
                   contentStyle={{
                     background: 'var(--bg-surface)',
-                    border: '1px solid var(--border)',
+                    border: '1px solid var(--border-bright)',
+                    borderRadius: '2px',
                     fontSize: '12px',
-                    fontFamily: 'IBM Plex Mono',
+                    fontFamily: 'var(--font-mono)',
+                    color: 'var(--ink)',
+                    padding: '8px 12px',
                   }}
+                  labelStyle={{
+                    color: 'var(--ink)',
+                    fontWeight: 600,
+                    marginBottom: '4px',
+                  }}
+                  itemStyle={{
+                    color: 'var(--ink-secondary)',
+                  }}
+                  cursor={{ fill: 'var(--bg-elevated)' }}
                 />
                 <ReferenceLine y={0} stroke="var(--border-bright)" />
                 <Bar dataKey="sentiment">
