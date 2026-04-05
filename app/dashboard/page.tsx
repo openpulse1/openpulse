@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 interface WatchlistEntity {
@@ -13,6 +14,7 @@ interface WatchlistEntity {
 interface Article {
   id: string;
   title: string;
+  url: string | null;
   source_name: string;
   published_at: string;
   sentiment_score: number;
@@ -110,6 +112,8 @@ export default function CommandCenter() {
   const [articlesError, setArticlesError] = useState<string | null>(null);
   const [alertsError, setAlertsError] = useState<string | null>(null);
   const [expandedArticle, setExpandedArticle] = useState<string | null>(null);
+  const [hoveredEntityId, setHoveredEntityId] = useState<string | null>(null);
+  const [hoveredWatchlistId, setHoveredWatchlistId] = useState<string | null>(null);
 
   const loadWatchlist = async (): Promise<string[]> => {
     setWatchlistLoading(true);
@@ -148,6 +152,7 @@ export default function CommandCenter() {
         return {
           id: a.id as string,
           title: (a.title as string) || '',
+          url: (a.url as string) || null,
           source_name: (a.source_name as string) || 'Unknown',
           published_at: a.published_at as string,
           sentiment_score: Math.round(avg * 100) / 100,
@@ -196,8 +201,21 @@ export default function CommandCenter() {
 
   return (
     <div className="grid grid-cols-[260px_1fr_280px] gap-0 -mx-8 -mt-6 min-h-[calc(100vh-3rem)]">
+      <style>{`
+        @keyframes slideIn {
+          from { opacity: 0; transform: translateY(8px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .panel-enter {
+          animation: slideIn 0.3s ease forwards;
+          opacity: 0;
+        }
+        .panel-enter-1 { animation-delay: 0.05s; }
+        .panel-enter-2 { animation-delay: 0.15s; }
+        .panel-enter-3 { animation-delay: 0.25s; }
+      `}</style>
       {/* LEFT: Watchlist */}
-      <div className="border-r border-[var(--border)] px-5 pt-6">
+      <div className="border-r border-[var(--border)] px-5 pt-6 panel-enter panel-enter-1">
         <h2 className="label-caps mb-4">WATCHLIST</h2>
         {watchlistLoading ? (
           <div className="space-y-3">
@@ -214,34 +232,71 @@ export default function CommandCenter() {
         ) : (
           <div>
             {watchlist.map((entity) => (
-              <button
+              <Link
                 key={entity.entity_id}
-                onClick={() => router.push(`/dashboard/entities?id=${entity.entity_id}`)}
-                className="w-full flex items-center justify-between py-2.5 border-b border-[var(--border)] hover:bg-[var(--bg-elevated)] transition-colors text-left px-1"
+                href={`/dashboard/entities?id=${entity.entity_id}`}
+                className="block w-full py-2.5 border-b border-[var(--border)]"
+                style={{
+                  paddingLeft: '8px',
+                  borderLeft: '2px solid transparent',
+                  transition: 'all 0.2s ease',
+                  textDecoration: 'none',
+                }}
+                onMouseEnter={(e) => {
+                  setHoveredWatchlistId(entity.entity_id);
+                  e.currentTarget.style.background = 'var(--bg-elevated)';
+                  e.currentTarget.style.borderLeft = '2px solid var(--accent)';
+                  e.currentTarget.style.transform = 'translateX(2px)';
+                }}
+                onMouseLeave={(e) => {
+                  setHoveredWatchlistId(null);
+                  e.currentTarget.style.background = 'transparent';
+                  e.currentTarget.style.borderLeft = '2px solid transparent';
+                  e.currentTarget.style.transform = 'translateX(0)';
+                }}
               >
-                <span className="text-sm font-medium text-[var(--ink)] truncate flex-1">
-                  {entity.entity_name}
-                </span>
-                <span
-                  className="font-mono text-sm font-medium ml-3"
-                  style={{ color: scoreColor(entity.current_score) }}
-                >
-                  {formatScore(entity.current_score)}
-                </span>
-                <span
-                  className="font-mono text-sm ml-2"
-                  style={{ color: trendColor(entity.trend) }}
-                >
-                  {trendChar(entity.trend)}
-                </span>
-              </button>
+                <div className="flex items-center justify-between">
+                  <div className="flex-1 truncate">
+                    <span className="text-sm font-medium text-[var(--ink)]">
+                      {entity.entity_name}
+                    </span>
+                    {hoveredWatchlistId === entity.entity_id && (
+                      <span style={{
+                        display: 'block',
+                        fontSize: '11px',
+                        fontFamily: 'var(--font-mono)',
+                        color: scoreColor(entity.current_score),
+                        marginTop: '2px',
+                      }}>
+                        {entity.current_score !== null && entity.current_score > 0.3
+                          ? 'Positive trend'
+                          : entity.current_score !== null && entity.current_score < -0.3
+                            ? 'Under pressure'
+                            : 'Stable coverage'}
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className="font-mono text-sm font-medium ml-3"
+                    style={{ color: scoreColor(entity.current_score) }}
+                  >
+                    {formatScore(entity.current_score)}
+                  </span>
+                  <span
+                    className="font-mono text-sm ml-2"
+                    style={{ color: trendColor(entity.trend) }}
+                  >
+                    {trendChar(entity.trend)}
+                  </span>
+                </div>
+              </Link>
             ))}
           </div>
         )}
       </div>
 
       {/* CENTRE: Intelligence Feed */}
-      <div className="px-6 pt-6 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 3rem)' }}>
+      <div className="px-6 pt-6 overflow-y-auto panel-enter panel-enter-2" style={{ maxHeight: 'calc(100vh - 3rem)' }}>
         <div className="flex items-baseline justify-between mb-6">
           <h2 className="label-caps">INTELLIGENCE FEED</h2>
           <span className="label-caps">{today}</span>
@@ -275,19 +330,50 @@ export default function CommandCenter() {
           <div className="space-y-0">
             {articles.map((article) => (
               <div key={article.id}>
-                <button
+                <div
                   onClick={() =>
                     setExpandedArticle(expandedArticle === article.id ? null : article.id)
                   }
-                  className={`w-full text-left py-4 border-b border-[var(--border)] hover:bg-[var(--bg-elevated)] transition-colors pl-4 ${borderClass(article.sentiment_score)}`}
+                  style={{
+                    padding: '16px 16px',
+                    borderBottom: '1px solid var(--border)',
+                    borderLeft: '2px solid transparent',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s ease',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = 'var(--bg-elevated)';
+                    e.currentTarget.style.borderLeft = '2px solid var(--accent)';
+                    e.currentTarget.style.transform = 'translateY(-1px)';
+                    e.currentTarget.style.boxShadow = '0 2px 8px rgba(0,0,0,0.15)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = 'transparent';
+                    e.currentTarget.style.borderLeft = '2px solid transparent';
+                    e.currentTarget.style.transform = 'translateY(0)';
+                    e.currentTarget.style.boxShadow = 'none';
+                  }}
                 >
                   <span className="label-caps text-[0.625rem]">{article.source_name}</span>
-                  <h3 className="font-display text-base font-medium text-[var(--ink)] mt-1 leading-snug line-clamp-2">
-                    {article.title}
-                  </h3>
-                  <p className="text-sm text-[var(--ink-secondary)] mt-1.5 leading-relaxed line-clamp-3">
-                    {article.body_preview}
-                  </p>
+                  {article.url ? (
+                    <a
+                      href={article.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      style={{ textDecoration: 'none', display: 'block' }}
+                      onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--accent)'; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--ink)'; }}
+                    >
+                      <h3 className="font-display text-base font-medium mt-1 leading-snug line-clamp-2" style={{ color: 'inherit' }}>
+                        {article.title}
+                      </h3>
+                    </a>
+                  ) : (
+                    <h3 className="font-display text-base font-medium text-[var(--ink)] mt-1 leading-snug line-clamp-2">
+                      {article.title}
+                    </h3>
+                  )}
                   <div className="flex items-center gap-3 mt-2">
                     {article.tags.slice(0, 3).map((tag) => (
                       <span
@@ -305,7 +391,7 @@ export default function CommandCenter() {
                       {formatScore(article.sentiment_score)}
                     </span>
                   </div>
-                </button>
+                </div>
                 {expandedArticle === article.id && (
                   <div className="bg-[var(--bg-elevated)] px-5 py-4 border-b border-[var(--border)]">
                     <div className="flex items-center gap-4 label-caps text-[0.625rem] mb-2">
@@ -325,7 +411,7 @@ export default function CommandCenter() {
       </div>
 
       {/* RIGHT: Entity Risk */}
-      <div className="border-l border-[var(--border)] px-5 pt-6 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 3rem)' }}>
+      <div className="border-l border-[var(--border)] px-5 pt-6 overflow-y-auto panel-enter panel-enter-3" style={{ maxHeight: 'calc(100vh - 3rem)' }}>
         <h2 className="label-caps mb-4">ENTITY RISK</h2>
         {watchlistLoading ? (
           <div className="space-y-3">
@@ -343,10 +429,33 @@ export default function CommandCenter() {
               const score = entity.current_score;
               const risk = getRiskLevel(score);
               return (
-                <div key={entity.entity_id} style={{
-                  padding: '12px 0',
-                  borderBottom: '1px solid var(--border)',
-                }}>
+                <Link
+                  key={entity.entity_id}
+                  href={`/dashboard/entities?id=${entity.entity_id}`}
+                  style={{
+                    display: 'block',
+                    padding: '12px 12px',
+                    borderBottom: '1px solid var(--border)',
+                    borderLeft: '2px solid transparent',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s ease',
+                    textDecoration: 'none',
+                  }}
+                  onMouseEnter={(e) => {
+                    setHoveredEntityId(entity.entity_id);
+                    e.currentTarget.style.background = 'var(--bg-elevated)';
+                    e.currentTarget.style.borderLeft = '2px solid var(--accent)';
+                    e.currentTarget.style.paddingLeft = '10px';
+                    e.currentTarget.style.transform = 'translateX(2px)';
+                  }}
+                  onMouseLeave={(e) => {
+                    setHoveredEntityId(null);
+                    e.currentTarget.style.background = 'transparent';
+                    e.currentTarget.style.borderLeft = '2px solid transparent';
+                    e.currentTarget.style.paddingLeft = '12px';
+                    e.currentTarget.style.transform = 'translateX(0)';
+                  }}
+                >
                   <div style={{
                     display: 'flex',
                     justifyContent: 'space-between',
@@ -360,14 +469,23 @@ export default function CommandCenter() {
                     }}>
                       {entity.entity_name}
                     </span>
-                    <span style={{
-                      fontSize: '10px',
-                      letterSpacing: '0.1em',
-                      color: risk.color,
-                      fontFamily: 'var(--font-mono)',
-                    }}>
-                      {risk.label}
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <span style={{
+                        fontSize: '10px',
+                        letterSpacing: '0.1em',
+                        color: risk.color,
+                        fontFamily: 'var(--font-mono)',
+                      }}>
+                        {risk.label}
+                      </span>
+                      <span style={{
+                        opacity: hoveredEntityId === entity.entity_id ? 1 : 0,
+                        transition: 'opacity 0.15s ease',
+                        color: 'var(--accent)',
+                        fontSize: '12px',
+                        fontFamily: 'var(--font-mono)',
+                      }}>→</span>
+                    </div>
                   </div>
                   <div style={{
                     display: 'flex',
@@ -398,7 +516,7 @@ export default function CommandCenter() {
                       {formatScore(score)}
                     </span>
                   </div>
-                </div>
+                </Link>
               );
             })}
 
