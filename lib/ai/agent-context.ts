@@ -4,6 +4,120 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { getWeightedSentiment } from '@/lib/ai/sentiment';
 import type { AgentContext, AgentWatchlistEntity } from '@/types';
 
+// ============================================================
+// SESSION & MEMORY FUNCTIONS
+// ============================================================
+
+export async function loadClientMemory(
+  clientId: string,
+  supabase: SupabaseClient
+): Promise<string> {
+  try {
+    const { data: prefs } = await supabase
+      .from('client_preferences')
+      .select('watched_entity_ids, frequently_queried_topics, preferred_entities')
+      .eq('client_id', clientId)
+      .single();
+
+    if (!prefs) return '';
+
+    const lines: string[] = [];
+
+    if (prefs.preferred_entities?.length > 0) {
+      lines.push(`Client focus entities: ${prefs.preferred_entities.join(', ')}`);
+    }
+
+    if (prefs.frequently_queried_topics?.length > 0) {
+      lines.push(`Frequently asked about: ${prefs.frequently_queried_topics.join(', ')}`);
+    }
+
+    return lines.length > 0
+      ? `\n\nCLIENT INTELLIGENCE PROFILE:\n${lines.join('\n')}`
+      : '';
+  } catch {
+    return '';
+  }
+}
+
+export async function loadSessionHistory(
+  clientId: string,
+  sessionId: string,
+  supabase: SupabaseClient
+): Promise<Array<{ role: string; content: string }>> {
+  try {
+    const { data } = await supabase
+      .from('agent_sessions')
+      .select('messages')
+      .eq('client_id', clientId)
+      .eq('session_id', sessionId)
+      .single();
+
+    return data?.messages || [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveAgentSession(
+  clientId: string,
+  sessionId: string,
+  messages: Array<{ role: string; content: string }>,
+  supabase: SupabaseClient
+): Promise<void> {
+  try {
+    const recentMessages = messages.slice(-10);
+    await supabase
+      .from('agent_sessions')
+      .upsert({
+        client_id: clientId,
+        session_id: sessionId,
+        messages: recentMessages,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'client_id,session_id' });
+  } catch (err) {
+    console.error('Failed to save session:', err);
+  }
+}
+
+export async function updateClientPreferences(
+  clientId: string,
+  query: string,
+  entitiesReferenced: string[],
+  supabase: SupabaseClient
+): Promise<void> {
+  try {
+    const { data: existing } = await supabase
+      .from('client_preferences')
+      .select('*')
+      .eq('client_id', clientId)
+      .single();
+
+    const topics: string[] = existing?.frequently_queried_topics || [];
+    const entities: string[] = existing?.preferred_entities || [];
+
+    // Add new entities if not already tracked
+    const updatedEntities = [...new Set([...entities, ...entitiesReferenced])].slice(0, 20);
+
+    // Extract topic from query (simple keyword extraction)
+    const queryWords = query.toLowerCase().split(' ');
+    const topicKeywords = ['sentiment', 'narrative', 'coalition', 'election',
+      'corruption', 'policy', 'leadership', 'protest', 'budget'];
+    const detectedTopics = topicKeywords.filter((k) => queryWords.includes(k));
+    const updatedTopics = [...new Set([...topics, ...detectedTopics])].slice(0, 10);
+
+    await supabase
+      .from('client_preferences')
+      .upsert({
+        client_id: clientId,
+        preferred_entities: updatedEntities,
+        frequently_queried_topics: updatedTopics,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'client_id' });
+  } catch (err) {
+    console.error('Failed to update preferences:', err);
+  }
+}
+
 const CONTEXT_CACHE_TTL = 15 * 60; // 15 minutes
 
 export async function buildAgentContext(

@@ -3,7 +3,7 @@ import Groq from 'groq-sdk';
 import { auth } from '@clerk/nextjs/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { createServiceClient } from '@/lib/supabase/server';
-import { buildAgentContext } from '@/lib/ai/agent-context';
+import { buildAgentContext, loadClientMemory, loadSessionHistory, saveAgentSession, updateClientPreferences } from '@/lib/ai/agent-context';
 import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
 import { requiresKnowledgeBase, searchKnowledgeBase } from '@/lib/ai/knowledge-loader';
 import type { ClientPlan } from '@/types';
@@ -57,6 +57,15 @@ function extractMemories(text: string): Array<{ key: string; value: string }> {
   return memories;
 }
 
+function detectQueryType(query: string): string {
+  const q = query.toLowerCase();
+  if (q.includes('sentiment') || q.includes('score')) return 'sentiment';
+  if (q.includes('narrative') || q.includes('story')) return 'narrative';
+  if (q.includes('compar') || q.includes('vs') || q.includes('versus')) return 'comparison';
+  if (q.includes('brief') || q.includes('summary') || q.includes('overview')) return 'brief';
+  return 'retrieval';
+}
+
 export async function POST(request: NextRequest) {
   // Dual auth: accept either CRON_SECRET (cron jobs) or Clerk session (dashboard users)
   let isAuthorized = false;
@@ -78,11 +87,13 @@ export async function POST(request: NextRequest) {
   const {
     client_id,
     message,
+    session_id,
     request_type = 'query',
     conversation_history = [],
   } = body as {
     client_id: string;
     message: string;
+    session_id?: string;
     request_type: 'query' | 'morning_brief' | 'weekly_summary';
     conversation_history: Array<{ role: 'user' | 'assistant'; content: string }>;
   };
@@ -120,10 +131,19 @@ export async function POST(request: NextRequest) {
     knowledgeChunks = await searchKnowledgeBase(message, 2);
   }
 
-  // Build system prompt
-  const systemPrompt = buildSystemPrompt(context, knowledgeChunks, request_type);
+  // Load client memory and session history
+  const db = createServiceClient();
+  const memoryContext = await loadClientMemory(client_id, db);
+  const sessionHistory = session_id
+    ? await loadSessionHistory(client_id, session_id, db)
+    : [];
+
+  // Build system prompt with memory injection
+  const baseSystemPrompt = buildSystemPrompt(context, knowledgeChunks, request_type);
+  const systemPrompt = baseSystemPrompt + memoryContext;
 
   const messages = [
+    ...sessionHistory.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
     ...conversation_history.map((m) => ({ role: m.role, content: m.content })),
     { role: 'user' as const, content: message },
   ];
@@ -151,7 +171,7 @@ export async function POST(request: NextRequest) {
       stream: true,
     });
 
-    return streamGroqResponse(stream, client_id, message, modelUsed);
+    return streamGroqResponse(stream, client_id, message, modelUsed, session_id);
   } else if (AGENT_MODEL === 'kimi') {
     const apiKey = process.env.KIMI_API_KEY;
     if (!apiKey) {
@@ -241,8 +261,8 @@ export async function POST(request: NextRequest) {
 
   // Stream SSE response (OpenAI-compatible format for kimi/openrouter, Anthropic format for claude)
   return AGENT_MODEL === 'claude'
-    ? streamAnthropicResponse(aiResponse, client_id, message, modelUsed)
-    : streamOpenAIResponse(aiResponse, client_id, message, modelUsed);
+    ? streamAnthropicResponse(aiResponse, client_id, message, modelUsed, session_id)
+    : streamOpenAIResponse(aiResponse, client_id, message, modelUsed, session_id);
 }
 
 // Groq SDK streaming (uses AsyncIterable)
@@ -250,7 +270,8 @@ async function streamGroqResponse(
   stream: AsyncIterable<Groq.Chat.Completions.ChatCompletionChunk>,
   clientId: string,
   queryText: string,
-  modelUsed: string
+  modelUsed: string,
+  sessionId?: string
 ): Promise<Response> {
   const encoder = new TextEncoder();
   let fullText = '';
@@ -277,7 +298,7 @@ async function streamGroqResponse(
         controller.error(err);
       }
 
-      logQuery(clientId, queryText, fullText, tokensUsed, modelUsed);
+      logQuery(clientId, queryText, fullText, tokensUsed, modelUsed, sessionId);
     },
   });
 
@@ -291,7 +312,8 @@ function streamOpenAIResponse(
   aiResponse: Response,
   clientId: string,
   queryText: string,
-  modelUsed: string
+  modelUsed: string,
+  sessionId?: string
 ): Response {
   const encoder = new TextEncoder();
   let fullText = '';
@@ -342,7 +364,7 @@ function streamOpenAIResponse(
         controller.error(err);
       }
 
-      logQuery(clientId, queryText, fullText, tokensUsed, modelUsed);
+      logQuery(clientId, queryText, fullText, tokensUsed, modelUsed, sessionId);
     },
   });
 
@@ -356,7 +378,8 @@ function streamAnthropicResponse(
   aiResponse: Response,
   clientId: string,
   queryText: string,
-  modelUsed: string
+  modelUsed: string,
+  sessionId?: string
 ): Response {
   const encoder = new TextEncoder();
   let fullText = '';
@@ -409,7 +432,7 @@ function streamAnthropicResponse(
         controller.error(err);
       }
 
-      logQuery(clientId, queryText, fullText, tokensUsed, modelUsed);
+      logQuery(clientId, queryText, fullText, tokensUsed, modelUsed, sessionId);
     },
   });
 
@@ -418,8 +441,17 @@ function streamAnthropicResponse(
   });
 }
 
-function logQuery(clientId: string, queryText: string, fullText: string, tokensUsed: number, modelUsed: string) {
+function logQuery(
+  clientId: string,
+  queryText: string,
+  fullText: string,
+  tokensUsed: number,
+  modelUsed: string,
+  sessionId?: string
+) {
   const db = createServiceClient();
+
+  // Log to agent_queries
   Promise.resolve(
     db.from('agent_queries').insert({
       client_id: clientId,
@@ -431,6 +463,35 @@ function logQuery(clientId: string, queryText: string, fullText: string, tokensU
     })
   ).catch((err: unknown) => {
     console.error('[agent/chat] Failed to log query:', err);
+  });
+
+  // Log to agent_query_log with type detection
+  const detectedEntities = extractEntityNames(queryText);
+  Promise.resolve(
+    db.from('agent_query_log').insert({
+      client_id: clientId,
+      query: queryText,
+      query_type: detectQueryType(queryText),
+      entities_referenced: detectedEntities,
+    })
+  ).catch((err: unknown) => {
+    console.error('[agent/chat] Failed to log to query_log:', err);
+  });
+
+  // Save session if session_id provided
+  if (sessionId) {
+    const updatedMessages = [
+      { role: 'user', content: queryText },
+      { role: 'assistant', content: fullText.slice(0, 2000) },
+    ];
+    saveAgentSession(clientId, sessionId, updatedMessages, db).catch((err) => {
+      console.error('[agent/chat] Failed to save session:', err);
+    });
+  }
+
+  // Update client preferences
+  updateClientPreferences(clientId, queryText, detectedEntities, db).catch((err) => {
+    console.error('[agent/chat] Failed to update preferences:', err);
   });
 
   // Extract and save memories
@@ -447,4 +508,14 @@ function logQuery(clientId: string, queryText: string, fullText: string, tokensU
       console.error('[agent/chat] Failed to save memory:', err);
     });
   }
+}
+
+function extractEntityNames(text: string): string[] {
+  const knownEntities = [
+    'ANC', 'DA', 'EFF', 'MK Party', 'ActionSA', 'IFP', 'PA',
+    'FF+', 'Rise Mzansi', 'ATM', 'NFP', 'UDM', 'Patriotic Alliance',
+    'Ramaphosa', 'Steenhuisen', 'Malema', 'Zuma',
+  ];
+  const lower = text.toLowerCase();
+  return knownEntities.filter((e) => lower.includes(e.toLowerCase()));
 }

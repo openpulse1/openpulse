@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { fetchFeed, saveArticle, updateFeedStatus } from '@/lib/ingestion/rss';
 import { checkRateLimit, getClientIp } from '@/lib/redis/rate-limit';
 import { verifyCronSecret } from '@/lib/auth/cron';
+import { classifyWithLLM } from '@/lib/ai/classifier';
 import type { RssFeed } from '@/types';
 
 const CIRCUIT_BREAKER_THRESHOLD = 10;
@@ -58,7 +59,26 @@ export async function GET(request: NextRequest) {
 
       for (const item of items) {
         const result = await saveArticle(item, feed.id, supabase);
-        if (result.saved) saved++;
+        if (result.saved) {
+          saved++;
+          // Fire-and-forget LLM classification for newly saved articles
+          classifyWithLLM(item.title, item.content ?? '').then(async (classification) => {
+            if (classification.entities.length > 0 || classification.isRelevant) {
+              await supabase
+                .from('articles')
+                .update({
+                  dominant_themes: classification.topics,
+                  classifier_stage: 'llm',
+                  classifier_confidence: Math.abs(classification.sentiment),
+                  model_used: 'glm-4-flash',
+                  metadata: { llm_classification: classification },
+                })
+                .eq('url_hash', result.urlHash);
+            }
+          }).catch((err) => {
+            console.error('[rss] LLM classification failed for', item.title, err);
+          });
+        }
       }
 
       await updateFeedStatus(feed.id, true, supabase);

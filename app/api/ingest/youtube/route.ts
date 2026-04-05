@@ -6,7 +6,30 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { YOUTUBE_CHANNELS } from '@/lib/youtube/channels';
 import { youtubeGet, resolveHandle } from '@/lib/youtube/client';
 import { classifyArticle, loadEntities } from '@/lib/ai/keyword-classifier';
+import { classifyWithLLM } from '@/lib/ai/classifier';
 import type { Entity } from '@/types';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+async function matchEntitiesToIds(
+  entityNames: string[],
+  db: SupabaseClient
+): Promise<Array<{ entity_id: string; sentiment_score: number; confidence: number }>> {
+  if (!entityNames.length) return [];
+
+  const { data: entities } = await db
+    .from('entities')
+    .select('id, name, keywords')
+    .eq('active', true);
+
+  return entityNames.flatMap((name) => {
+    const match = (entities ?? []).find((e) =>
+      e.name.toLowerCase().includes(name.toLowerCase()) ||
+      name.toLowerCase().includes(e.name.toLowerCase().split(' ')[0])
+    );
+    if (match) return [{ entity_id: match.id, sentiment_score: 0, confidence: 0.8 }];
+    return [];
+  });
+}
 
 export const maxDuration = 300;
 
@@ -110,6 +133,30 @@ export async function processChannel(
     if (entityMentions.length === 0) continue;
 
     result.videos_matched++;
+
+    // LLM classification for richer entity tagging
+    try {
+      const llmResult = await classifyWithLLM(video.snippet.title, (video.snippet.description ?? '').slice(0, 1500));
+      if (llmResult.entities.length > 0) {
+        const llmMentions = await matchEntitiesToIds(llmResult.entities, db);
+        // Merge LLM mentions with keyword mentions, deduplicating by entity_id
+        const existingIds = new Set(entityMentions.map((m: { entity_id: string }) => m.entity_id));
+        for (const m of llmMentions) {
+          if (!existingIds.has(m.entity_id)) {
+            entityMentions.push({ ...m, sentiment_score: llmResult.sentiment });
+            existingIds.add(m.entity_id);
+          }
+        }
+        // Update sentiment on existing mentions from LLM
+        for (const m of entityMentions) {
+          if (m.sentiment_score === 0) {
+            m.sentiment_score = llmResult.sentiment;
+          }
+        }
+      }
+    } catch (llmErr) {
+      console.error(`[youtube] LLM classification failed for ${videoId}:`, llmErr instanceof Error ? llmErr.message : llmErr);
+    }
 
     // Fetch video details
     let stats: VideoStats = {};
