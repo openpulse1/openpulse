@@ -14,21 +14,25 @@ type AgentModel = 'groq' | 'kimi' | 'openrouter' | 'claude';
 
 const AGENT_MODEL: AgentModel = (process.env.AGENT_MODEL as AgentModel) || 'groq';
 
+const DEFAULT_DAILY_LIMIT = 100;
+
 const DAILY_LIMITS: Record<string, number> = {
   tier1: 5,
   tier2: 20,
-  tier3: 100,
-  internal: 100,
+  tier3: 1000,
+  internal: 1000,
+  enterprise: 1000,
+  intelligence: 20,
+  monitor: 5,
+  trial: 10,
+  pro: 100,
 };
 
 async function checkRateLimit(
   clientId: string,
   plan: ClientPlan
 ): Promise<{ allowed: boolean; reason?: string }> {
-  const limit = DAILY_LIMITS[plan] ?? 0;
-  if (limit === undefined) {
-    return { allowed: false, reason: 'Agent not available on this plan' };
-  }
+  const limit = DAILY_LIMITS[plan] || DEFAULT_DAILY_LIMIT;
 
   const db = createServiceClient();
   const todayStart = new Date();
