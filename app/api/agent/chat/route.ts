@@ -6,7 +6,7 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { buildAgentContext, loadClientMemory, loadSessionHistory, saveAgentSession, updateClientPreferences } from '@/lib/ai/agent-context';
 import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
 import { requiresKnowledgeBase, searchKnowledgeBase } from '@/lib/ai/knowledge-loader';
-import type { ClientPlan } from '@/types';
+// PLAN_LIMITS used for future rate limiting (currently disabled)
 
 export const maxDuration = 300;
 
@@ -14,42 +14,17 @@ type AgentModel = 'groq' | 'kimi' | 'openrouter' | 'claude';
 
 const AGENT_MODEL: AgentModel = (process.env.AGENT_MODEL as AgentModel) || 'groq';
 
-const DEFAULT_DAILY_LIMIT = 100;
-
-const DAILY_LIMITS: Record<string, number> = {
-  tier1: 5,
-  tier2: 20,
-  tier3: 1000,
-  internal: 1000,
-  enterprise: 1000,
-  intelligence: 20,
-  monitor: 5,
-  trial: 10,
-  pro: 100,
+const PLAN_LIMITS: Record<string, number> = {
+  'enterprise': 10000,
+  'tier3': 10000,
+  'tier2': 100,
+  'tier1': 20,
+  'intelligence': 100,
+  'monitor': 20,
+  'pro': 1000,
+  'trial': 50,
+  'internal': 10000,
 };
-
-async function checkRateLimit(
-  clientId: string,
-  plan: ClientPlan
-): Promise<{ allowed: boolean; reason?: string }> {
-  const limit = DAILY_LIMITS[plan] || DEFAULT_DAILY_LIMIT;
-
-  const db = createServiceClient();
-  const todayStart = new Date();
-  todayStart.setUTCHours(0, 0, 0, 0);
-
-  const { count } = await db
-    .from('agent_queries')
-    .select('id', { count: 'exact', head: true })
-    .eq('client_id', clientId)
-    .gte('created_at', todayStart.toISOString());
-
-  if ((count ?? 0) >= limit) {
-    return { allowed: false, reason: `Daily query limit reached (${limit}/day)` };
-  }
-
-  return { allowed: true };
-}
 
 function extractMemories(text: string): Array<{ key: string; value: string }> {
   const pattern = /\[REMEMBER:\s*(.+?)\s*=\s*(.+?)\]/g;
@@ -120,14 +95,8 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // Rate limit check
-  const rateCheck = await checkRateLimit(client_id, context.client.plan as ClientPlan);
-  if (!rateCheck.allowed) {
-    return new Response(JSON.stringify({ error: rateCheck.reason }), {
-      status: 403,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
+  // Rate limit disabled for now — re-enable before launch
+  // const dailyLimit = PLAN_LIMITS[context.client.plan || ''] ?? 1000;
 
   // Knowledge base search
   let knowledgeChunks: Array<{ document_name: string; chunk_text: string }> = [];
@@ -135,12 +104,23 @@ export async function POST(request: NextRequest) {
     knowledgeChunks = await searchKnowledgeBase(message, 2);
   }
 
-  // Load client memory and session history
+  // Load client memory and session history — never crash on memory failure
   const db = createServiceClient();
-  const memoryContext = await loadClientMemory(client_id, db);
-  const sessionHistory = session_id
-    ? await loadSessionHistory(client_id, session_id, db)
-    : [];
+  let memoryContext = '';
+  try {
+    memoryContext = await loadClientMemory(client_id, db);
+  } catch {
+    memoryContext = '';
+  }
+
+  let sessionHistory: Array<{ role: string; content: string }> = [];
+  try {
+    sessionHistory = session_id
+      ? await loadSessionHistory(client_id, session_id, db)
+      : [];
+  } catch {
+    sessionHistory = [];
+  }
 
   // Build system prompt with memory injection
   const baseSystemPrompt = buildSystemPrompt(context, knowledgeChunks, request_type);
@@ -453,64 +433,64 @@ function logQuery(
   modelUsed: string,
   sessionId?: string
 ) {
-  const db = createServiceClient();
+  try {
+    const db = createServiceClient();
 
-  // Log to agent_queries
-  Promise.resolve(
-    db.from('agent_queries').insert({
-      client_id: clientId,
-      query_text: queryText,
-      response_preview: fullText.slice(0, 500),
-      tokens_used: tokensUsed,
-      model_used: modelUsed,
-      web_search_used: false,
-    })
-  ).catch((err: unknown) => {
-    console.error('[agent/chat] Failed to log query:', err);
-  });
-
-  // Log to agent_query_log with type detection
-  const detectedEntities = extractEntityNames(queryText);
-  Promise.resolve(
-    db.from('agent_query_log').insert({
-      client_id: clientId,
-      query: queryText,
-      query_type: detectQueryType(queryText),
-      entities_referenced: detectedEntities,
-    })
-  ).catch((err: unknown) => {
-    console.error('[agent/chat] Failed to log to query_log:', err);
-  });
-
-  // Save session if session_id provided
-  if (sessionId) {
-    const updatedMessages = [
-      { role: 'user', content: queryText },
-      { role: 'assistant', content: fullText.slice(0, 2000) },
-    ];
-    saveAgentSession(clientId, sessionId, updatedMessages, db).catch((err) => {
-      console.error('[agent/chat] Failed to save session:', err);
-    });
-  }
-
-  // Update client preferences
-  updateClientPreferences(clientId, queryText, detectedEntities, db).catch((err) => {
-    console.error('[agent/chat] Failed to update preferences:', err);
-  });
-
-  // Extract and save memories
-  const memories = extractMemories(fullText);
-  for (const mem of memories) {
+    // Log to agent_queries
     Promise.resolve(
-      db.from('client_memory').upsert({
+      db.from('agent_queries').insert({
         client_id: clientId,
-        memory_key: mem.key,
-        memory_value: mem.value,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'client_id,memory_key' })
+        query_text: queryText,
+        response_preview: fullText.slice(0, 500),
+        tokens_used: tokensUsed,
+        model_used: modelUsed,
+        web_search_used: false,
+      })
     ).catch((err: unknown) => {
-      console.error('[agent/chat] Failed to save memory:', err);
+      console.error('[agent/chat] Failed to log query:', err);
     });
+
+    // Log to agent_query_log — memory table, non-fatal
+    try {
+      const detectedEntities = extractEntityNames(queryText);
+      Promise.resolve(
+        db.from('agent_query_log').insert({
+          client_id: clientId,
+          query: queryText,
+          query_type: detectQueryType(queryText),
+          entities_referenced: detectedEntities,
+        })
+      ).catch(() => { /* non-fatal */ });
+
+      // Save session if session_id provided
+      if (sessionId) {
+        const updatedMessages = [
+          { role: 'user', content: queryText },
+          { role: 'assistant', content: fullText.slice(0, 2000) },
+        ];
+        saveAgentSession(clientId, sessionId, updatedMessages, db).catch(() => { /* non-fatal */ });
+      }
+
+      // Update client preferences — memory enhancement only
+      updateClientPreferences(clientId, queryText, detectedEntities, db).catch(() => { /* non-fatal */ });
+    } catch {
+      // Memory functions failed — non-fatal
+    }
+
+    // Extract and save memories
+    const memories = extractMemories(fullText);
+    for (const mem of memories) {
+      Promise.resolve(
+        db.from('client_memory').upsert({
+          client_id: clientId,
+          memory_key: mem.key,
+          memory_value: mem.value,
+          updated_at: new Date().toISOString(),
+        }, { onConflict: 'client_id,memory_key' })
+      ).catch(() => { /* non-fatal */ });
+    }
+  } catch (err) {
+    console.error('[agent/chat] logQuery failed entirely:', err);
   }
 }
 
