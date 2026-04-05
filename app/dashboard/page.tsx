@@ -90,6 +90,14 @@ function classifySignal(score: number): string {
   return 'CRITICAL ALERT';
 }
 
+function getRiskLevel(score: number | null) {
+  if (score === null) return { label: 'NO DATA', color: 'var(--ink-muted)' };
+  if (score <= -0.5) return { label: 'HIGH RISK', color: 'var(--negative)' };
+  if (score <= -0.2) return { label: 'ELEVATED', color: 'var(--warning)' };
+  if (score >= 0.3) return { label: 'POSITIVE', color: 'var(--positive)' };
+  return { label: 'STABLE', color: 'var(--ink-muted)' };
+}
+
 export default function CommandCenter() {
   const router = useRouter();
   const [watchlist, setWatchlist] = useState<WatchlistEntity[]>([]);
@@ -103,30 +111,35 @@ export default function CommandCenter() {
   const [alertsError, setAlertsError] = useState<string | null>(null);
   const [expandedArticle, setExpandedArticle] = useState<string | null>(null);
 
-  const loadWatchlist = async () => {
+  const loadWatchlist = async (): Promise<string[]> => {
     setWatchlistLoading(true);
     setWatchlistError(null);
     try {
       const res = await fetch('/api/dashboard/watchlist');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      setWatchlist(data.watchlist ?? []);
+      const wl = data.watchlist ?? [];
+      setWatchlist(wl);
+      setWatchlistLoading(false);
+      return wl.map((e: WatchlistEntity) => e.entity_id).filter(Boolean);
     } catch (err) {
       console.error('Watchlist fetch failed:', err);
       setWatchlistError('Failed to load. Refresh to retry.');
+      setWatchlistLoading(false);
+      return [];
     }
-    setWatchlistLoading(false);
   };
 
-  const loadArticles = async () => {
+  const loadArticles = async (entityIds: string[] = []) => {
     setArticlesLoading(true);
     setArticlesError(null);
     try {
-      const res = await fetch('/api/dashboard/articles');
-      console.log('Articles API status:', res.status);
+      const url = entityIds.length > 0
+        ? `/api/dashboard/articles?entity_ids=${entityIds.join(',')}`
+        : '/api/dashboard/articles';
+      const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      console.log('Articles received:', data?.length, data?.[0]?.title);
       const mapped = (data || []).map((a: Record<string, unknown>) => {
         const mentions = Array.isArray(a.entity_mentions) ? a.entity_mentions as Array<{ sentiment_score: number }> : [];
         const avg = mentions.length > 0
@@ -167,9 +180,12 @@ export default function CommandCenter() {
   };
 
   useEffect(() => {
-    loadWatchlist();
-    loadArticles();
-    loadAlerts();
+    const init = async () => {
+      const entityIds = await loadWatchlist();
+      loadArticles(entityIds);
+      loadAlerts();
+    };
+    init();
   }, []);
 
   const today = new Date().toLocaleDateString('en-ZA', {
@@ -241,11 +257,20 @@ export default function CommandCenter() {
             ))}
           </div>
         ) : articlesError ? (
-          <button onClick={loadArticles} className="text-sm text-[var(--accent)] hover:underline">
+          <button onClick={() => loadArticles()} className="text-sm text-[var(--accent)] hover:underline">
             {articlesError}
           </button>
         ) : articles.length === 0 ? (
-          <p className="text-sm text-[var(--ink-muted)]">No significant coverage in the last 48 hours.</p>
+          watchlist.length === 0 ? (
+            <div>
+              <p className="text-sm text-[var(--ink-muted)]">Add entities to your watchlist to see relevant articles.</p>
+              <a href="/dashboard/alerts" className="text-sm text-[var(--accent)] hover:underline mt-2 inline-block">
+                Go to Alerts & Watchlist →
+              </a>
+            </div>
+          ) : (
+            <p className="text-sm text-[var(--ink-muted)]">No significant coverage in the last 48 hours.</p>
+          )
         ) : (
           <div className="space-y-0">
             {articles.map((article) => (
@@ -299,45 +324,107 @@ export default function CommandCenter() {
         )}
       </div>
 
-      {/* RIGHT: Priority Alerts */}
-      <div className="border-l border-[var(--border)] px-5 pt-6">
-        <h2 className="label-caps mb-4">PRIORITY ALERTS</h2>
-        {alertsLoading ? (
+      {/* RIGHT: Entity Risk */}
+      <div className="border-l border-[var(--border)] px-5 pt-6 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 3rem)' }}>
+        <h2 className="label-caps mb-4">ENTITY RISK</h2>
+        {watchlistLoading ? (
           <div className="space-y-3">
-            {[1, 2].map((i) => (
+            {[1, 2, 3].map((i) => (
               <div key={i} className="skeleton-line w-full" />
             ))}
           </div>
-        ) : alertsError ? (
-          <button onClick={loadAlerts} className="text-sm text-[var(--accent)] hover:underline">
-            {alertsError}
-          </button>
-        ) : alerts.length === 0 ? (
-          <p className="text-sm text-[var(--ink-muted)]">No alerts configured. Add entities to create alerts.</p>
+        ) : watchlist.length === 0 ? (
+          <p className="text-sm text-[var(--ink-muted)]">
+            Add entities to your watchlist to see risk scores.
+          </p>
         ) : (
           <div>
-            {alerts.map((alert) => (
-              <div
-                key={alert.id}
-                className="py-3 border-b border-[var(--border)]"
-              >
-                <span
-                  className="label-caps text-[0.625rem] font-medium"
-                  style={{ color: severityColor(alert.severity) }}
-                >
-                  {severityLabel(alert.severity)}
-                </span>
-                <p className="text-sm font-medium text-[var(--ink)] mt-1">
-                  {alert.entity_name}
-                </p>
-                <p className="text-xs text-[var(--ink-secondary)] mt-0.5">
-                  {alert.description}
-                </p>
-                <span className="text-[0.625rem] text-[var(--ink-muted)] mt-1 block">
-                  {timeAgo(alert.triggered_at)}
-                </span>
-              </div>
-            ))}
+            {watchlist.map((entity) => {
+              const score = entity.current_score;
+              const risk = getRiskLevel(score);
+              return (
+                <div key={entity.entity_id} style={{
+                  padding: '12px 0',
+                  borderBottom: '1px solid var(--border)',
+                }}>
+                  <div style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'flex-start',
+                    marginBottom: '6px',
+                  }}>
+                    <span style={{
+                      fontSize: '13px',
+                      fontWeight: 500,
+                      color: 'var(--ink)',
+                    }}>
+                      {entity.entity_name}
+                    </span>
+                    <span style={{
+                      fontSize: '10px',
+                      letterSpacing: '0.1em',
+                      color: risk.color,
+                      fontFamily: 'var(--font-mono)',
+                    }}>
+                      {risk.label}
+                    </span>
+                  </div>
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                  }}>
+                    <div style={{
+                      flex: 1,
+                      height: '3px',
+                      background: 'var(--border)',
+                      borderRadius: '2px',
+                      overflow: 'hidden',
+                    }}>
+                      <div style={{
+                        height: '100%',
+                        width: `${Math.min(100, Math.abs(score ?? 0) * 100)}%`,
+                        background: risk.color,
+                        transition: 'width 0.6s ease',
+                      }} />
+                    </div>
+                    <span style={{
+                      fontSize: '12px',
+                      fontFamily: 'var(--font-mono)',
+                      color: risk.color,
+                      minWidth: '40px',
+                      textAlign: 'right' as const,
+                    }}>
+                      {formatScore(score)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Recent Alerts — compact */}
+            <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid var(--border)' }}>
+              <h3 className="label-caps mb-3" style={{ fontSize: '0.5625rem' }}>RECENT ALERTS</h3>
+              {alertsLoading ? (
+                <div className="skeleton-line w-full" />
+              ) : alerts.length === 0 ? (
+                <p style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>No recent alerts</p>
+              ) : (
+                alerts.slice(0, 3).map((alert) => (
+                  <div key={alert.id} style={{
+                    padding: '6px 0',
+                    borderBottom: '1px solid var(--border)',
+                  }}>
+                    <p style={{ fontSize: '12px', color: 'var(--ink)', fontWeight: 500 }}>
+                      {alert.entity_name}
+                    </p>
+                    <p style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>
+                      {alert.condition_type.replace(/_/g, ' ')} · {timeAgo(alert.triggered_at)}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         )}
       </div>
