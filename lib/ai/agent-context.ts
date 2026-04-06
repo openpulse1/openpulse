@@ -170,130 +170,170 @@ export async function buildAgentContext(
   const watchlist: AgentWatchlistEntity[] = [];
 
   for (const entityId of entityIds) {
-    const { data: entity } = await db
-      .from('entities')
-      .select('id, name')
-      .eq('id', entityId)
-      .single();
+    try {
+      const { data: entity } = await db
+        .from('entities')
+        .select('id, name')
+        .eq('id', entityId)
+        .single();
 
-    if (!entity) continue;
+      if (!entity) continue;
 
-    // Get weighted sentiment (7 days)
-    const sentiment = await getWeightedSentiment(entityId, 7);
+      // Get weighted sentiment (7 days) — safe defaults if query fails
+      let sentiment = { weighted_score: 0, raw_score: 0, sample_count: 0, top_sources: [] as string[] };
+      try {
+        sentiment = await getWeightedSentiment(entityId, 7);
+      } catch (err) {
+        console.error(`[agent-context] getWeightedSentiment(${entityId}, 7) failed:`, err);
+      }
 
-    // Get previous period for trend calculation
-    const prevSentiment = await getWeightedSentiment(entityId, 14);
+      // Get previous period for trend calculation
+      let prevSentiment = { weighted_score: 0, raw_score: 0, sample_count: 0, top_sources: [] as string[] };
+      try {
+        prevSentiment = await getWeightedSentiment(entityId, 14);
+      } catch (err) {
+        console.error(`[agent-context] getWeightedSentiment(${entityId}, 14) failed:`, err);
+      }
 
-    let trend: 'rising' | 'falling' | 'stable' = 'stable';
-    if (sentiment.sample_count > 0 && prevSentiment.sample_count > 0) {
-      const delta = sentiment.weighted_score - prevSentiment.weighted_score;
-      if (delta > 0.1) trend = 'rising';
-      else if (delta < -0.1) trend = 'falling';
+      let trend: 'rising' | 'falling' | 'stable' = 'stable';
+      const curScore = sentiment.weighted_score ?? 0;
+      const prevScore = prevSentiment.weighted_score ?? 0;
+      if ((sentiment.sample_count ?? 0) > 0 && (prevSentiment.sample_count ?? 0) > 0) {
+        const delta = curScore - prevScore;
+        if (delta > 0.1) trend = 'rising';
+        else if (delta < -0.1) trend = 'falling';
+      }
+
+      // Get active narrative shifts
+      let active_narratives: string[] = [];
+      try {
+        const { data: shifts } = await db
+          .from('narrative_shifts')
+          .select('narrative_tag, shift_type, magnitude')
+          .eq('entity_id', entityId)
+          .eq('is_active', true);
+
+        active_narratives = (shifts ?? []).map(
+          (s) => `${s.narrative_tag ?? s.shift_type ?? 'unknown'} (${(s.magnitude ?? 0) > 0 ? '+' : ''}${s.magnitude ?? 0}σ)`
+        );
+      } catch (err) {
+        console.error(`[agent-context] narrative_shifts query failed for ${entityId}:`, err);
+      }
+
+      watchlist.push({
+        entity_id: entityId,
+        entity_name: entity.name ?? 'Unknown',
+        weighted_score: Math.round((sentiment.weighted_score ?? 0) * 100) / 100,
+        raw_score: Math.round((sentiment.raw_score ?? 0) * 100) / 100,
+        trend,
+        active_narratives,
+        top_sources: (sentiment.top_sources || []),
+      });
+    } catch (err) {
+      console.error(`[agent-context] Failed to build watchlist entry for entity ${entityId}:`, err);
+      // Skip this entity, continue with the rest
     }
-
-    // Get active narrative shifts
-    const { data: shifts } = await db
-      .from('narrative_shifts')
-      .select('narrative_tag, shift_type, magnitude')
-      .eq('entity_id', entityId)
-      .eq('is_active', true);
-
-    const active_narratives = (shifts ?? []).map(
-      (s) => `${s.narrative_tag ?? s.shift_type} (${s.magnitude > 0 ? '+' : ''}${s.magnitude}σ)`
-    );
-
-    watchlist.push({
-      entity_id: entityId,
-      entity_name: entity.name,
-      weighted_score: Math.round(sentiment.weighted_score * 100) / 100,
-      raw_score: Math.round(sentiment.raw_score * 100) / 100,
-      trend,
-      active_narratives,
-      top_sources: sentiment.top_sources,
-    });
   }
 
   // Recent alert events (7 days)
-  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const clientAlertIds = (alertRows ?? []).map((a) => a.entity_id);
+  let recent_alerts: AgentContext['recent_alerts'] = [];
+  try {
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-  const { data: alertEvents } = await db
-    .from('alert_events')
-    .select('entity_id, condition_type, actual_value, threshold_value, triggered_at')
-    .gte('triggered_at', sevenDaysAgo)
-    .order('triggered_at', { ascending: false })
-    .limit(20);
+    const { data: alertEvents } = await db
+      .from('alert_events')
+      .select('entity_id, condition_type, actual_value, threshold_value, triggered_at')
+      .gte('triggered_at', sevenDaysAgo)
+      .order('triggered_at', { ascending: false })
+      .limit(20);
 
-  // Enrich with entity names
-  const recent_alerts = (alertEvents ?? []).map((e) => {
-    const watched = watchlist.find((w) => w.entity_id === e.entity_id);
-    return {
-      entity_name: watched?.entity_name ?? 'Unknown',
-      condition_type: e.condition_type,
-      actual_value: e.actual_value,
-      threshold_value: e.threshold_value,
-      triggered_at: e.triggered_at,
-    };
-  });
-
-  // Top 10 articles by ABS(sentiment_score) last 48h
-  const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
-  const { data: articleRows } = await db
-    .from('articles')
-    .select('title, source_name, published_at, entity_mentions')
-    .gte('created_at', twoDaysAgo)
-    .eq('classifier_stage', 'llm')
-    .order('created_at', { ascending: false })
-    .limit(50);
-
-  const top_articles = (articleRows ?? [])
-    .map((a) => {
-      const mentions = (a.entity_mentions ?? []) as Array<{ entity_id: string; sentiment_score: number }>;
-      const maxScore = mentions.length > 0
-        ? Math.max(...mentions.map((m) => Math.abs(m.sentiment_score)))
-        : 0;
-      const entityNames = mentions
-        .map((m) => watchlist.find((w) => w.entity_id === m.entity_id)?.entity_name)
-        .filter(Boolean) as string[];
-
+    recent_alerts = (alertEvents ?? []).map((e) => {
+      const watched = watchlist.find((w) => w.entity_id === e.entity_id);
       return {
-        title: (a.title ?? '').slice(0, 100),
-        source: (a.source_name ?? 'Unknown').slice(0, 50),
-        source_type: 'article' as const,
-        published_at: a.published_at,
-        sentiment_score: maxScore,
-        entity_names: entityNames,
+        entity_name: watched?.entity_name ?? 'Unknown',
+        condition_type: e.condition_type ?? 'unknown',
+        actual_value: e.actual_value ?? 0,
+        threshold_value: e.threshold_value ?? 0,
+        triggered_at: e.triggered_at ?? '',
       };
-    })
-    .sort((a, b) => b.sentiment_score - a.sentiment_score)
-    .slice(0, 5);
+    });
+  } catch (err) {
+    console.error('[agent-context] alert_events query failed:', err);
+  }
+
+  // Top 5 articles by ABS(sentiment_score) last 48h
+  let top_articles: AgentContext['top_articles'] = [];
+  try {
+    const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+    const { data: articleRows } = await db
+      .from('articles')
+      .select('title, source_name, published_at, entity_mentions')
+      .gte('created_at', twoDaysAgo)
+      .eq('classifier_stage', 'llm')
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    top_articles = (articleRows ?? [])
+      .map((a) => {
+        const mentions = (Array.isArray(a.entity_mentions) ? a.entity_mentions : []) as Array<{ entity_id: string; sentiment_score: number }>;
+        const maxScore = mentions.length > 0
+          ? Math.max(...mentions.map((m) => Math.abs(m.sentiment_score ?? 0)))
+          : 0;
+        const entityNames = mentions
+          .map((m) => watchlist.find((w) => w.entity_id === m.entity_id)?.entity_name)
+          .filter(Boolean) as string[];
+
+        return {
+          title: ((a.title as string) ?? '').slice(0, 100),
+          source: ((a.source_name as string) ?? 'Unknown').slice(0, 50),
+          source_type: 'article' as const,
+          published_at: (a.published_at as string | null) ?? null,
+          sentiment_score: isNaN(maxScore) ? 0 : maxScore,
+          entity_names: entityNames,
+        };
+      })
+      .sort((a, b) => b.sentiment_score - a.sentiment_score)
+      .slice(0, 5);
+  } catch (err) {
+    console.error('[agent-context] articles query failed:', err);
+  }
 
   // Pipeline stats
-  const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const { count: totalArticles } = await db
-    .from('articles')
-    .select('id', { count: 'exact', head: true });
+  let totalArticles = 0;
+  let articles24h = 0;
+  let activeFeeds = 0;
+  try {
+    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { count: c1 } = await db
+      .from('articles')
+      .select('id', { count: 'exact', head: true });
+    totalArticles = c1 ?? 0;
 
-  const { count: articles24h } = await db
-    .from('articles')
-    .select('id', { count: 'exact', head: true })
-    .gte('created_at', oneDayAgo);
+    const { count: c2 } = await db
+      .from('articles')
+      .select('id', { count: 'exact', head: true })
+      .gte('created_at', oneDayAgo);
+    articles24h = c2 ?? 0;
 
-  const { count: activeFeeds } = await db
-    .from('rss_feeds')
-    .select('id', { count: 'exact', head: true })
-    .eq('active', true);
+    const { count: c3 } = await db
+      .from('rss_feeds')
+      .select('id', { count: 'exact', head: true })
+      .eq('active', true);
+    activeFeeds = c3 ?? 0;
+  } catch (err) {
+    console.error('[agent-context] pipeline stats query failed:', err);
+  }
 
   const context: AgentContext = {
-    client: { id: client.id, name: client.name, plan: client.plan },
+    client: { id: client.id, name: client.name ?? 'Unknown', plan: client.plan ?? 'free' },
     client_memory,
     watchlist,
     recent_alerts,
     top_articles,
     pipeline_stats: {
-      total_articles: totalArticles ?? 0,
-      articles_last_24h: articles24h ?? 0,
-      active_feeds: activeFeeds ?? 0,
+      total_articles: totalArticles,
+      articles_last_24h: articles24h,
+      active_feeds: activeFeeds,
     },
     context_window_date: new Date().toISOString().split('T')[0],
   };
