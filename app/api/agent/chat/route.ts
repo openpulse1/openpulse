@@ -56,7 +56,14 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  const body = await request.json();
+  let body: Record<string, unknown>;
+  try {
+    body = await request.json();
+  } catch (err) {
+    console.error('[agent/chat] request.json() parse failed:', err);
+    body = {};
+  }
+
   const {
     client_id: rawClientId,
     message,
@@ -81,19 +88,30 @@ export async function POST(request: NextRequest) {
   }
 
   // Build context (includes client lookup)
-  let context;
+  let context: Awaited<ReturnType<typeof buildAgentContext>> | null = null;
   try {
     context = await buildAgentContext(client_id);
-  } catch {
+  } catch (err) {
+    console.error('[agent/chat] buildAgentContext failed for client_id:', client_id, err);
     // Fallback: try with default client
     try {
       context = await buildAgentContext(DEFAULT_CLIENT_ID);
     } catch (err2) {
-      return new Response(JSON.stringify({ error: err2 instanceof Error ? err2.message : 'Failed to build context' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      console.error('[agent/chat] buildAgentContext failed for DEFAULT_CLIENT_ID:', err2);
     }
+  }
+
+  // If context build failed entirely, use a minimal fallback
+  if (!context) {
+    context = {
+      client: { id: client_id, name: 'Unknown', plan: 'free' },
+      client_memory: [],
+      watchlist: [],
+      recent_alerts: [],
+      top_articles: [],
+      pipeline_stats: { total_articles: 0, articles_last_24h: 0, active_feeds: 0 },
+      context_window_date: new Date().toISOString().split('T')[0],
+    };
   }
 
   // Knowledge base search
@@ -102,31 +120,47 @@ export async function POST(request: NextRequest) {
     if (requiresKnowledgeBase(message)) {
       knowledgeChunks = await searchKnowledgeBase(message, 2);
     }
-  } catch {
+  } catch (err) {
+    console.error('[agent/chat] searchKnowledgeBase failed:', err);
     knowledgeChunks = [];
   }
 
   // Load client memory and session history — never crash on memory failure
-  const db = createServiceClient();
+  let db: ReturnType<typeof createServiceClient>;
+  try {
+    db = createServiceClient();
+  } catch (err) {
+    console.error('[agent/chat] createServiceClient failed:', err);
+    db = null as unknown as ReturnType<typeof createServiceClient>;
+  }
+
   let memoryContext = '';
   try {
-    memoryContext = await loadClientMemory(client_id, db);
-  } catch {
+    if (db) memoryContext = await loadClientMemory(client_id, db);
+  } catch (err) {
+    console.error('[agent/chat] loadClientMemory failed:', err);
     memoryContext = '';
   }
 
   let sessionHistory: Array<{ role: string; content: string }> = [];
   try {
-    sessionHistory = session_id
-      ? await loadSessionHistory(client_id, session_id, db)
-      : [];
-  } catch {
+    if (db && session_id) {
+      sessionHistory = await loadSessionHistory(client_id, session_id, db);
+    }
+  } catch (err) {
+    console.error('[agent/chat] loadSessionHistory failed:', err);
     sessionHistory = [];
   }
 
   // Build system prompt with memory injection
-  const baseSystemPrompt = buildSystemPrompt(context, knowledgeChunks, request_type);
-  const systemPrompt = baseSystemPrompt + memoryContext;
+  let systemPrompt: string;
+  try {
+    const baseSystemPrompt = buildSystemPrompt(context, knowledgeChunks, request_type);
+    systemPrompt = baseSystemPrompt + memoryContext;
+  } catch (err) {
+    console.error('[agent/chat] buildSystemPrompt failed:', err);
+    systemPrompt = `You are OpenPulse, a South African public sentiment intelligence agent. Today is ${new Date().toISOString().split('T')[0]}. Answer the user's question about South African politics to the best of your ability. If you lack data, say so.`;
+  }
 
   const messages = [
     ...sessionHistory.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
