@@ -211,7 +211,7 @@ export default function AgentPage() {
           {suggestions.map((s, i) => (
             <button
               key={i}
-              onClick={() => sendMessage(s)}
+              onClick={() => { setInput(s); document.getElementById('agent-input')?.focus(); }}
               disabled={streaming || !clientId}
               className="w-full text-left py-2 text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] border-b border-[var(--border)] transition-colors flex items-center justify-between disabled:opacity-40 cursor-pointer"
             >
@@ -271,6 +271,7 @@ export default function AgentPage() {
         {/* Input */}
         <div className="border-t border-[var(--border)] px-8 py-3 flex items-center gap-3">
           <input
+            id="agent-input"
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}

@@ -6,25 +6,11 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { buildAgentContext, loadClientMemory, loadSessionHistory, saveAgentSession, updateClientPreferences } from '@/lib/ai/agent-context';
 import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
 import { requiresKnowledgeBase, searchKnowledgeBase } from '@/lib/ai/knowledge-loader';
-// PLAN_LIMITS used for future rate limiting (currently disabled)
-
 export const maxDuration = 300;
 
 type AgentModel = 'groq' | 'kimi' | 'openrouter' | 'claude';
 
 const AGENT_MODEL: AgentModel = (process.env.AGENT_MODEL as AgentModel) || 'groq';
-
-const PLAN_LIMITS: Record<string, number> = {
-  'enterprise': 10000,
-  'tier3': 10000,
-  'tier2': 100,
-  'tier1': 20,
-  'intelligence': 100,
-  'monitor': 20,
-  'pro': 1000,
-  'trial': 50,
-  'internal': 10000,
-};
 
 function extractMemories(text: string): Array<{ key: string; value: string }> {
   const pattern = /\[REMEMBER:\s*(.+?)\s*=\s*(.+?)\]/g;
@@ -94,9 +80,6 @@ export async function POST(request: NextRequest) {
       headers: { 'Content-Type': 'application/json' },
     });
   }
-
-  // Rate limit disabled for now — re-enable before launch
-  // const dailyLimit = PLAN_LIMITS[context.client.plan || ''] ?? 1000;
 
   // Knowledge base search
   let knowledgeChunks: Array<{ document_name: string; chunk_text: string }> = [];
@@ -425,6 +408,7 @@ function streamAnthropicResponse(
   });
 }
 
+// Fire-and-forget post-response work — memory failures NEVER affect requests
 function logQuery(
   clientId: string,
   queryText: string,
@@ -433,65 +417,64 @@ function logQuery(
   modelUsed: string,
   sessionId?: string
 ) {
-  try {
-    const db = createServiceClient();
-
-    // Log to agent_queries
-    Promise.resolve(
-      db.from('agent_queries').insert({
-        client_id: clientId,
-        query_text: queryText,
-        response_preview: fullText.slice(0, 500),
-        tokens_used: tokensUsed,
-        model_used: modelUsed,
-        web_search_used: false,
-      })
-    ).catch((err: unknown) => {
-      console.error('[agent/chat] Failed to log query:', err);
-    });
-
-    // Log to agent_query_log — memory table, non-fatal
+  ;(async () => {
     try {
-      const detectedEntities = extractEntityNames(queryText);
-      Promise.resolve(
-        db.from('agent_query_log').insert({
+      const db = createServiceClient();
+
+      // Log to agent_queries
+      try {
+        await db.from('agent_queries').insert({
+          client_id: clientId,
+          query_text: queryText,
+          response_preview: fullText.slice(0, 500),
+          tokens_used: tokensUsed,
+          model_used: modelUsed,
+          web_search_used: false,
+        });
+      } catch { /* non-fatal */ }
+
+      // Log to agent_query_log
+      try {
+        const detectedEntities = extractEntityNames(queryText);
+        await db.from('agent_query_log').insert({
           client_id: clientId,
           query: queryText,
           query_type: detectQueryType(queryText),
           entities_referenced: detectedEntities,
-        })
-      ).catch(() => { /* non-fatal */ });
+        });
+      } catch { /* non-fatal */ }
 
-      // Save session if session_id provided
-      if (sessionId) {
-        const updatedMessages = [
-          { role: 'user', content: queryText },
-          { role: 'assistant', content: fullText.slice(0, 2000) },
-        ];
-        saveAgentSession(clientId, sessionId, updatedMessages, db).catch(() => { /* non-fatal */ });
-      }
+      // Save session
+      try {
+        if (sessionId) {
+          await saveAgentSession(clientId, sessionId, [
+            { role: 'user', content: queryText },
+            { role: 'assistant', content: fullText.slice(0, 2000) },
+          ], db);
+        }
+      } catch { /* non-fatal */ }
 
-      // Update client preferences — memory enhancement only
-      updateClientPreferences(clientId, queryText, detectedEntities, db).catch(() => { /* non-fatal */ });
-    } catch {
-      // Memory functions failed — non-fatal
+      // Update client preferences
+      try {
+        await updateClientPreferences(clientId, queryText, extractEntityNames(queryText), db);
+      } catch { /* non-fatal */ }
+
+      // Extract and save memories
+      try {
+        const memories = extractMemories(fullText);
+        for (const mem of memories) {
+          await db.from('client_memory').upsert({
+            client_id: clientId,
+            memory_key: mem.key,
+            memory_value: mem.value,
+            updated_at: new Date().toISOString(),
+          }, { onConflict: 'client_id,memory_key' });
+        }
+      } catch { /* non-fatal */ }
+    } catch (err) {
+      console.error('[agent/chat] Post-response memory save failed:', err);
     }
-
-    // Extract and save memories
-    const memories = extractMemories(fullText);
-    for (const mem of memories) {
-      Promise.resolve(
-        db.from('client_memory').upsert({
-          client_id: clientId,
-          memory_key: mem.key,
-          memory_value: mem.value,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'client_id,memory_key' })
-      ).catch(() => { /* non-fatal */ });
-    }
-  } catch (err) {
-    console.error('[agent/chat] logQuery failed entirely:', err);
-  }
+  })();
 }
 
 function extractEntityNames(text: string): string[] {

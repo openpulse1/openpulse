@@ -57,24 +57,66 @@ export async function GET(request: NextRequest) {
     const result = await collectPosts(entities);
 
     // Save matched posts to social_posts
+    console.log(`[bluesky] Collected ${result.collected} posts, ${result.matched} matched SA filter`);
     let saved = 0;
+    const errors: string[] = [];
     if (result.posts.length > 0) {
       const BATCH = 50;
       for (let i = 0; i < result.posts.length; i += BATCH) {
         const batch = result.posts.slice(i, i + BATCH);
+        console.log(`[bluesky] Inserting batch of ${batch.length} posts`);
         const { data, error } = await supabase
           .from('social_posts')
           .upsert(batch, { onConflict: 'platform,platform_id', ignoreDuplicates: true })
           .select('id');
-        if (!error) saved += data?.length ?? 0;
+        if (error) {
+          console.error('[bluesky] Upsert error:', error.message);
+          errors.push(error.message);
+        } else {
+          saved += data?.length ?? 0;
+          console.log(`[bluesky] Batch saved: ${data?.length ?? 0} posts`);
+        }
       }
     }
+
+    // Also save matched posts as articles for the intelligence feed
+    let articlesSaved = 0;
+    for (const post of result.posts.slice(0, 50)) {
+      try {
+        const urlHash = Buffer.from(post.url ?? '').toString('base64').slice(0, 64);
+        const { error: articleErr } = await supabase
+          .from('articles')
+          .upsert({
+            url: post.url ?? '',
+            url_hash: urlHash,
+            title: (post.content ?? '').slice(0, 120),
+            content: post.content ?? '',
+            source_name: 'Bluesky',
+            published_at: post.posted_at ?? new Date().toISOString(),
+            entity_mentions: post.entity_mentions ?? [],
+            metadata: { platform: 'bluesky', author: post.author_handle },
+            classifier_stage: 'keyword',
+            classifier_confidence: 0.3,
+            model_used: 'keyword-v1',
+            dominant_themes: [],
+            issue_categories: [],
+            processing_error: null,
+            retry_count: 0,
+          }, { onConflict: 'url_hash' });
+        if (!articleErr) articlesSaved++;
+      } catch {
+        // skip individual failures
+      }
+    }
+    console.log(`[bluesky] Articles saved: ${articlesSaved}`);
 
     return NextResponse.json({
       success: true,
       collected: result.collected,
       matched: result.matched,
       saved,
+      articles_saved: articlesSaved,
+      errors: errors.length > 0 ? errors : undefined,
       duration_ms: Date.now() - startTime,
     });
   } catch (err) {
