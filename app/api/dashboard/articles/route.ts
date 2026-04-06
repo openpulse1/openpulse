@@ -12,6 +12,7 @@ export async function GET(request: Request) {
   const { data } = await supabase
     .from('articles')
     .select('id, title, url, source_name, published_at, entity_mentions, metadata')
+    .not('source_name', 'eq', 'Bluesky')
     .order('published_at', { ascending: false })
     .range(offset, offset + pageSize - 1);
 

@@ -87,32 +87,8 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // Build context (includes client lookup)
-  let context: Awaited<ReturnType<typeof buildAgentContext>> | null = null;
-  try {
-    context = await buildAgentContext(client_id);
-  } catch (err) {
-    console.error('[agent/chat] buildAgentContext failed for client_id:', client_id, err);
-    // Fallback: try with default client
-    try {
-      context = await buildAgentContext(DEFAULT_CLIENT_ID);
-    } catch (err2) {
-      console.error('[agent/chat] buildAgentContext failed for DEFAULT_CLIENT_ID:', err2);
-    }
-  }
-
-  // If context build failed entirely, use a minimal fallback
-  if (!context) {
-    context = {
-      client: { id: client_id, name: 'Unknown', plan: 'free' },
-      client_memory: [],
-      watchlist: [],
-      recent_alerts: [],
-      top_articles: [],
-      pipeline_stats: { total_articles: 0, articles_last_24h: 0, active_feeds: 0 },
-      context_window_date: new Date().toISOString().split('T')[0],
-    };
-  }
+  // Build context — buildAgentContext never throws, always returns valid AgentContext
+  const context = await buildAgentContext(client_id);
 
   // Knowledge base search
   let knowledgeChunks: Array<{ document_name: string; chunk_text: string }> = [];
@@ -273,9 +249,17 @@ export async function POST(request: NextRequest) {
   if (!aiResponse.ok) {
     const errorBody = await aiResponse.text();
     console.error(`[agent/chat] ${modelUsed} API error:`, aiResponse.status, errorBody);
-    return new Response(JSON.stringify({ error: 'AI service error' }), {
-      status: 502,
-      headers: { 'Content-Type': 'application/json' },
+    const encoder = new TextEncoder();
+    const errorStream = new ReadableStream({
+      start(controller) {
+        const msg = `I'm having trouble accessing the data right now. Error: ${modelUsed} returned ${aiResponse.status}. Please try again.`;
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', text: msg })}\n\n`));
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: 0 })}\n\n`));
+        controller.close();
+      },
+    });
+    return new Response(errorStream, {
+      headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' },
     });
   }
 
@@ -284,12 +268,13 @@ export async function POST(request: NextRequest) {
     ? streamAnthropicResponse(aiResponse, client_id, message, modelUsed, session_id)
     : streamOpenAIResponse(aiResponse, client_id, message, modelUsed, session_id);
 
-  } catch (err) {
-    console.error('[agent/chat] Top-level error:', err);
+  } catch (err: any) {
+    console.error('[agent/chat] Top-level crash — this is the actual error:', err);
+    const errMsg = err?.message || 'unknown';
     const encoder = new TextEncoder();
     const fallbackStream = new ReadableStream({
       start(controller) {
-        const msg = 'I apologise — the intelligence analyst is temporarily unavailable. Please try again in a moment.';
+        const msg = `I'm having trouble accessing the data right now. Error: ${errMsg}. Please try again.`;
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', text: msg })}\n\n`));
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: 0 })}\n\n`));
         controller.close();
