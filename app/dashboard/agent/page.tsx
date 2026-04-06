@@ -23,9 +23,9 @@ export default function AgentPage() {
       .then((data) => setClientId(data.client_id ?? TEST_CLIENT_ID))
       .catch(() => setClientId(TEST_CLIENT_ID));
 
-    fetch('/api/dashboard/suggestions')
+    fetch('/api/agent/suggestions')
       .then((r) => r.json())
-      .then((data) => setSuggestions(data.suggestions ?? []))
+      .then((data) => setSuggestions(Array.isArray(data) ? data : data.suggestions ?? []))
       .catch(() => {});
   }, []);
 
