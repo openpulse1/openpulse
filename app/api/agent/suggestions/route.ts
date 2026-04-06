@@ -1,6 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
-import { verifyCronSecret } from '@/lib/auth/cron';
 import { createServiceClient } from '@/lib/supabase/server';
 
 const DEFAULT_SUGGESTIONS = [
@@ -9,56 +8,59 @@ const DEFAULT_SUGGESTIONS = [
   'What are the top political stories in the last 48 hours?',
   'What is happening in KwaZulu-Natal politically?',
   'How has coalition politics shifted this week?',
-  'What narratives are building in SA politics today?',
   'Which parties are gaining ground ahead of LGE 2026?',
   'What is the biggest political risk right now?',
+  'What narratives are building in SA politics today?',
 ];
 
-export async function GET(request: NextRequest) {
-  let isAuthorized = false;
-  if (verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
-    isAuthorized = true;
-  }
-  if (!isAuthorized) {
-    const { userId } = await auth();
-    if (userId) isAuthorized = true;
-  }
-  if (!isAuthorized) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  const clientId = request.nextUrl.searchParams.get('client_id');
-  if (!clientId) {
-    return NextResponse.json({ suggestions: DEFAULT_SUGGESTIONS.slice(0, 8) });
-  }
-
+export async function GET() {
   try {
-    const db = createServiceClient();
+    const { userId } = await auth();
+    if (!userId) return NextResponse.json(DEFAULT_SUGGESTIONS);
 
-    const { data: watchlistRows } = await db
+    const supabase = createServiceClient();
+
+    // Get client record
+    const { data: client } = await supabase
+      .from('clients')
+      .select('id')
+      .eq('clerk_user_id', userId)
+      .single();
+
+    const clientId = client?.id ||
+      'fe8a0c7f-d53e-4403-b616-51ad161defc3';
+
+    // Get watchlist entities
+    const { data: watchlist } = await supabase
       .from('client_watchlist')
-      .select('entity_id')
-      .eq('client_id', clientId);
+      .select('entity_id, entities(name)')
+      .eq('client_id', clientId)
+      .limit(5);
 
-    const entityIds = (watchlistRows ?? []).map((r) => r.entity_id);
-
-    if (entityIds.length === 0) {
-      return NextResponse.json({ suggestions: DEFAULT_SUGGESTIONS.slice(0, 8) });
+    if (!watchlist || watchlist.length === 0) {
+      return NextResponse.json(DEFAULT_SUGGESTIONS);
     }
 
-    const { data: entities } = await db
-      .from('entities')
-      .select('id, name')
-      .in('id', entityIds);
+    // Build entity-specific queries
+    const entityQueries = watchlist
+      .map((w: any) => {
+        const name = w.entities?.name;
+        if (!name) return null;
+        return `What narrative is building around ${name}?`;
+      })
+      .filter(Boolean) as string[];
 
-    const entityQueries = (entities ?? []).slice(0, 5).map((e) =>
-      `What narrative is building around ${e.name}?`
-    );
+    // Combine: entity queries first, then defaults to fill to 8
+    const combined = [
+      ...entityQueries,
+      ...DEFAULT_SUGGESTIONS,
+    ];
 
-    const suggestions = [...entityQueries, ...DEFAULT_SUGGESTIONS].slice(0, 8);
+    const unique = [...new Set(combined)].slice(0, 8);
+    return NextResponse.json(unique);
 
-    return NextResponse.json({ suggestions });
-  } catch {
-    return NextResponse.json({ suggestions: DEFAULT_SUGGESTIONS.slice(0, 8) });
+  } catch (err) {
+    console.error('Suggestions error:', err);
+    return NextResponse.json(DEFAULT_SUGGESTIONS);
   }
 }
