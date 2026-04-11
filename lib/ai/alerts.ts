@@ -126,6 +126,7 @@ async function evaluateSingleAlert(
         .from('articles')
         .select('id', { count: 'exact', head: true })
         .gte('created_at', since)
+        .neq('platform', 'bluesky')
         .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entityId }]));
 
       // Get 7-day average volume for this entity
@@ -152,6 +153,7 @@ async function evaluateSingleAlert(
         .from('articles')
         .select('id', { count: 'exact', head: true })
         .gte('created_at', since)
+        .neq('platform', 'bluesky')
         .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entityId }]));
 
       const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -203,6 +205,7 @@ async function evaluateSingleAlert(
         .from('articles')
         .select('source_feed_id')
         .gte('created_at', since)
+        .neq('platform', 'bluesky')
         .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entityId }]));
 
       const feedIds = [...new Set((articles ?? []).map((a) => a.source_feed_id).filter(Boolean))];

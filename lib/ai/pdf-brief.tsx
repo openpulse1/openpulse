@@ -628,6 +628,7 @@ export async function generateClientBrief(
       .select('*')
       .gte('created_at', sevenDaysAgo)
       .eq('classifier_stage', 'llm')
+      .neq('platform', 'bluesky')
       .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entity.id }]))
       .order('created_at', { ascending: false })
       .limit(50);

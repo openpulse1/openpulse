@@ -89,6 +89,7 @@ export async function GET() {
             .from('articles')
             .select('id', { count: 'exact', head: true })
             .gte('published_at', sevenDaysAgoIso)
+            .neq('platform', 'bluesky')
             .not('source_name', 'eq', 'Bluesky')
             .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entity.id }])),
         ]);
@@ -142,6 +143,7 @@ export async function GET() {
     .from('articles')
     .select('id, title, url, source_name, published_at')
     .gte('published_at', sevenDaysAgo)
+    .neq('platform', 'bluesky')
     .not('source_name', 'eq', 'Bluesky')
     .or(orFilter)
     .order('published_at', { ascending: false })

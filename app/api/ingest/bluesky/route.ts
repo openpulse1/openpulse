@@ -106,6 +106,7 @@ export async function GET(request: NextRequest) {
             title: (post.content ?? '').slice(0, 120),
             content: post.content ?? '',
             source_name: 'Bluesky',
+            platform: 'bluesky',
             published_at: post.posted_at ?? new Date().toISOString(),
             entity_mentions: post.entity_mentions ?? [],
             metadata: { platform: 'bluesky', author: post.author_handle },

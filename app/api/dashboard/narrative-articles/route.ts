@@ -13,6 +13,7 @@ export async function GET(request: Request) {
     .from('articles')
     .select('id, title, url, source_name, published_at')
     .gte('published_at', sevenDaysAgo.toISOString())
+    .neq('platform', 'bluesky')
     .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entityId }]))
     .order('published_at', { ascending: false })
     .limit(6);
@@ -22,6 +23,7 @@ export async function GET(request: Request) {
       .from('articles')
       .select('id, title, url, source_name, published_at')
       .gte('published_at', sevenDaysAgo.toISOString())
+      .neq('platform', 'bluesky')
       .order('published_at', { ascending: false })
       .limit(6);
     return NextResponse.json(fallback || []);

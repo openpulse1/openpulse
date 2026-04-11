@@ -31,6 +31,8 @@ export async function GET(request: NextRequest) {
     videos_seen: 0,
     videos_matched: 0,
     videos_saved: 0,
+    videos_classified: 0,
+    videos_classification_failed: 0,
     comments_saved: 0,
     quota_used_estimate: 0,
     quota_exceeded: false,

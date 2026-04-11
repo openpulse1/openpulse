@@ -190,6 +190,7 @@ function makeArticle(overrides: Partial<Article> = {}): Article {
     source_feed_id: 'feed-1',
     source_name: 'Test Feed',
     source_tier: 1,
+    platform: 'rss',
     entity_mentions: [
       { entity_id: 'entity-anc', sentiment_score: 0, confidence: 0.3 },
     ],
@@ -1518,7 +1519,8 @@ describe('YouTube ingest', () => {
     const result = {
       success: true, channels_attempted: 1, channels_resolved: 0,
       channels_failed: [] as string[], videos_seen: 0, videos_matched: 0,
-      videos_saved: 0, comments_saved: 0, quota_used_estimate: 0,
+      videos_saved: 0, videos_classified: 0, videos_classification_failed: 0,
+      comments_saved: 0, quota_used_estimate: 0,
       quota_exceeded: false, duration_ms: 0,
     };
 

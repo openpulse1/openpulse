@@ -74,6 +74,7 @@ export async function saveArticle(
     source_feed_id: feedId,
     source_name: item.source_name,
     source_tier: item.source_tier,
+    platform: 'rss',
     entity_mentions: [],
     dominant_themes: [],
     issue_categories: [],

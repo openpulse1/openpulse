@@ -12,6 +12,7 @@ export async function GET(request: Request) {
   const { data } = await supabase
     .from('articles')
     .select('id, title, url, source_name, published_at, entity_mentions, metadata')
+    .neq('platform', 'bluesky')
     .not('source_name', 'eq', 'Bluesky')
     .not('entity_mentions', 'is', null)
     .neq('entity_mentions', '[]')

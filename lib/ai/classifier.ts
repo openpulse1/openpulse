@@ -6,7 +6,17 @@ const openrouter = new OpenAI({
   baseURL: 'https://openrouter.ai/api/v1/',
 });
 
-export async function classifyWithLLM(title: string, content: string): Promise<{
+type ProviderError = Error & {
+  status?: number;
+  response?: { status?: number; statusText?: string };
+  error?: unknown;
+};
+
+export async function classifyWithLLM(
+  title: string,
+  content: string,
+  articleId?: string
+): Promise<{
   entities: string[];
   sentiment: number;
   topics: string[];
@@ -17,7 +27,9 @@ export async function classifyWithLLM(title: string, content: string): Promise<{
   try {
     return await classifyWithGLM(text);
   } catch (glmError) {
-    console.error('GLM classification failed, falling back to OpenRouter:', glmError);
+    const g = glmError as ProviderError;
+    console.error('[classifier] GLM failed, trying OpenRouter fallback:', g?.message || g?.status || JSON.stringify(g));
+
     try {
       const response = await openrouter.chat.completions.create({
         model: 'mistralai/mistral-7b-instruct:free',
@@ -35,8 +47,10 @@ export async function classifyWithLLM(title: string, content: string): Promise<{
       const responseContent = response.choices[0]?.message?.content || '{}';
       return JSON.parse(responseContent.replace(/```json|```/g, '').trim());
     } catch (fallbackError) {
-      console.error('OpenRouter fallback also failed:', fallbackError);
-      return { entities: [], sentiment: 0, topics: [], isRelevant: false };
+      const f = fallbackError as ProviderError;
+      console.error('[OpenRouter fallback] API error:', f?.message || f?.status || JSON.stringify(f));
+      console.error('[classifier] All providers failed for article:', articleId ?? '(unknown)', 'last error:', f?.message || JSON.stringify(f));
+      throw fallbackError;
     }
   }
 }

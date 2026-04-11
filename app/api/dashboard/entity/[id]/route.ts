@@ -75,6 +75,7 @@ export async function GET(
   const { data: topArticlesRaw } = await db
     .from('articles')
     .select('id, title, source_name, published_at, url, entity_mentions')
+    .neq('platform', 'bluesky')
     .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: id }]))
     .order('published_at', { ascending: false })
     .limit(10);

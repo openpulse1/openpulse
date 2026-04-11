@@ -5,6 +5,12 @@ const glm = new OpenAI({
   baseURL: 'https://open.bigmodel.cn/api/paas/v4/',
 });
 
+type ProviderError = Error & {
+  status?: number;
+  response?: { status?: number; statusText?: string };
+  error?: unknown;
+};
+
 export async function classifyWithGLM(text: string): Promise<{
   entities: string[];
   sentiment: number;
@@ -15,11 +21,12 @@ export async function classifyWithGLM(text: string): Promise<{
     throw new Error('GLM_API_KEY not set');
   }
 
-  const response = await glm.chat.completions.create({
-    model: 'glm-4-flash',
-    messages: [{
-      role: 'system',
-      content: `You are a South African political intelligence classifier.
+  try {
+    const response = await glm.chat.completions.create({
+      model: 'glm-4-flash',
+      messages: [{
+        role: 'system',
+        content: `You are a South African political intelligence classifier.
 Analyse text and return ONLY valid JSON with these fields:
 {
   "entities": ["array of SA political entities mentioned"],
@@ -28,17 +35,22 @@ Analyse text and return ONLY valid JSON with these fields:
   "isRelevant": true/false (is this SA political content?)
 }
 No other text. Only JSON.`,
-    }, {
-      role: 'user',
-      content: text.slice(0, 2000),
-    }],
-    max_tokens: 300,
-    temperature: 0.1,
-  });
+      }, {
+        role: 'user',
+        content: text.slice(0, 2000),
+      }],
+      max_tokens: 300,
+      temperature: 0.1,
+    });
 
-  const content = response.choices[0]?.message?.content || '{}';
-  const cleaned = content.replace(/```json|```/g, '').trim();
-  return JSON.parse(cleaned);
+    const content = response.choices[0]?.message?.content || '{}';
+    const cleaned = content.replace(/```json|```/g, '').trim();
+    return JSON.parse(cleaned);
+  } catch (err) {
+    const e = err as ProviderError;
+    console.error('[GLM] API error:', e?.message || e?.status || JSON.stringify(e));
+    throw err;
+  }
 }
 
 export async function classifyWithGLMVision(

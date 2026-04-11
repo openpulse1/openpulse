@@ -103,6 +103,13 @@ types/
 ## Cost Constraints
 MVP must run at R15-100/month. Do not add paid dependencies without flagging. Groq free tier is 14,400 requests/day — verify at console.groq.com before relying on it.
 
+## Pending DB cleanup
+Run against production when convenient (one-off SQL, no migration needed):
+```sql
+-- Remove duplicate Zululand Observer row (keep lowest id)
+DELETE FROM sources WHERE name = 'Zululand Observer' AND id NOT IN (SELECT MIN(id) FROM sources WHERE name = 'Zululand Observer');
+```
+
 ## Non-negotiables
 - No party-specific logic anywhere
 - No single sentiment score per article — always per-entity JSONB

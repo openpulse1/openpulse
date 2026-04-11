@@ -96,6 +96,7 @@ export interface Article {
   source_feed_id: string | null;
   source_name: string | null;
   source_tier: number | null;
+  platform: string | null;
   entity_mentions: EntityMention[];
   dominant_themes: string[];
   issue_categories: string[];

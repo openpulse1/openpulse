@@ -46,11 +46,12 @@ async function handle(request: NextRequest) {
     return NextResponse.json({ error: 'No active entities' }, { status: 500 });
   }
 
-  // Untagged or empty entity_mentions, newest first
+  // Pull unprocessed + no_match + keyword stages. In-memory skip check handles the
+  // "already tagged" case — PostgREST JSONB .eq.[] filtering is unreliable.
   const { data: articles } = await db
     .from('articles')
-    .select('id, title, summary, content, entity_mentions, published_at')
-    .or('entity_mentions.is.null,entity_mentions.eq.[]')
+    .select('id, title, summary, content, entity_mentions, classifier_stage, published_at')
+    .in('classifier_stage', ['unprocessed', 'no_match', 'keyword'])
     .order('published_at', { ascending: false })
     .range(offset, offset + batchSize - 1);
 
@@ -58,9 +59,21 @@ async function handle(request: NextRequest) {
   let tagged = 0;
   let skipped = 0;
   let llmTagged = 0;
+  let skipLogged = 0;
 
   for (const article of (articles ?? []) as Article[]) {
     processed++;
+
+    // In-memory skip check — article is already tagged
+    const shouldSkip = Array.isArray(article.entity_mentions) && article.entity_mentions.length > 0;
+    if (shouldSkip) {
+      if (skipLogged < 5) {
+        console.log(`[backfill/classify] Skip reason for ${article.id}: entity_mentions =`, JSON.stringify(article.entity_mentions));
+        skipLogged++;
+      }
+      skipped++;
+      continue;
+    }
 
     // Stage 1: keyword classifier
     const kwMentions = classifyArticle(article.title, article.summary, article.content, entities);
@@ -73,7 +86,7 @@ async function handle(request: NextRequest) {
     // Stage 2: LLM fallback for no-match or context-only
     if (kwMentions.length === 0 && contextMatch) {
       try {
-        const llmOut = await classifyWithLLM(article.title ?? '', article.content ?? '');
+        const llmOut = await classifyWithLLM(article.title ?? '', article.content ?? '', article.id);
         if (llmOut.isRelevant && llmOut.entities.length > 0) {
           const llmMentions = await matchLLMEntityNamesToIds(llmOut.entities, entities);
           if (llmMentions.length > 0) {

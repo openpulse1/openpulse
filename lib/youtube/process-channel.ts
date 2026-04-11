@@ -34,6 +34,7 @@ interface VideoSnippet {
   description: string;
   publishedAt: string;
   channelId: string;
+  thumbnails?: { default?: { url?: string }; medium?: { url?: string }; high?: { url?: string } };
 }
 
 interface VideoStats {
@@ -50,6 +51,8 @@ export interface IngestResult {
   videos_seen: number;
   videos_matched: number;
   videos_saved: number;
+  videos_classified: number;
+  videos_classification_failed: number;
   comments_saved: number;
   quota_used_estimate: number;
   quota_exceeded: boolean;
@@ -119,6 +122,7 @@ export async function processChannel(
   }
 
   const videos = searchData?.items ?? [];
+  console.log(`[youtube] Fetched ${videos.length} videos from channel: ${channel.name} (${channelId})`);
 
   for (const video of videos) {
     const videoId = video.id.videoId;
@@ -141,52 +145,14 @@ export async function processChannel(
     const description = video.snippet.description ?? '';
     if (!isSAContent(video.snippet.title, description)) continue;
 
-    const text = `${video.snippet.title} ${description.slice(0, 500)}`;
-    const entityMentions = classifyArticle(video.snippet.title, null, text, entities);
-
-    if (entityMentions.length === 0) continue;
-
-    result.videos_matched++;
-
-    try {
-      const llmResult = await classifyWithLLM(video.snippet.title, description.slice(0, 1500));
-      if (llmResult.entities.length > 0) {
-        const llmMentions = await matchEntitiesToIds(llmResult.entities, db);
-        const existingIds = new Set(entityMentions.map((m: { entity_id: string }) => m.entity_id));
-        for (const m of llmMentions) {
-          if (!existingIds.has(m.entity_id)) {
-            entityMentions.push({ ...m, sentiment_score: llmResult.sentiment });
-            existingIds.add(m.entity_id);
-          }
-        }
-        for (const m of entityMentions) {
-          if (m.sentiment_score === 0) {
-            m.sentiment_score = llmResult.sentiment;
-          }
-        }
-      }
-    } catch (llmErr) {
-      console.error(`[youtube] LLM classification failed for ${videoId}:`, llmErr instanceof Error ? llmErr.message : llmErr);
-    }
-
-    let stats: VideoStats = {};
-    try {
-      const detailData = await youtubeGet('videos', {
-        part: 'snippet,statistics',
-        id: videoId,
-      }) as { items?: Array<{ statistics?: VideoStats }> };
-      quota.used += 1;
-      stats = detailData?.items?.[0]?.statistics ?? {};
-    } catch (err) {
-      if (err instanceof Error && err.message === 'QUOTA_EXCEEDED') {
-        result.quota_exceeded = true;
-        return;
-      }
-      console.error(`[youtube] Video detail failed for ${videoId}:`, err instanceof Error ? err.message : err);
-    }
-
+    // Step 1: Save video immediately — classification runs as best-effort after
     const url = `https://youtube.com/watch?v=${videoId}`;
     const urlHash = createHash('sha256').update(url).digest('hex');
+    const thumbnail =
+      video.snippet.thumbnails?.high?.url ??
+      video.snippet.thumbnails?.medium?.url ??
+      video.snippet.thumbnails?.default?.url ??
+      null;
 
     const { error: insertErr } = await db.from('articles').upsert({
       url,
@@ -199,12 +165,13 @@ export async function processChannel(
       source_feed_id: null,
       source_name: channel.name,
       source_tier: channel.tier,
-      entity_mentions: entityMentions,
+      platform: 'youtube',
+      entity_mentions: null,
       dominant_themes: [],
       issue_categories: [],
-      classifier_stage: 'keyword',
-      classifier_confidence: 0.3,
-      model_used: 'keyword-v1',
+      classifier_stage: 'unprocessed',
+      classifier_confidence: null,
+      model_used: null,
       processing_error: null,
       retry_count: 0,
       last_retry_at: null,
@@ -214,9 +181,7 @@ export async function processChannel(
         channelHandle: channel.handle,
         channelName: channel.name,
         channelTier: channel.tier,
-        viewCount: stats.viewCount ?? null,
-        likeCount: stats.likeCount ?? null,
-        commentCount: stats.commentCount ?? null,
+        thumbnail,
       },
     }, { onConflict: 'url_hash' });
 
@@ -227,6 +192,84 @@ export async function processChannel(
 
     try { await redis.set(dedupKey, '1', { ex: DEDUP_TTL }); } catch { /* non-fatal */ }
     result.videos_saved++;
+
+    // Step 2: Best-effort classification — failure does NOT remove the saved row
+    const text = `${video.snippet.title} ${description.slice(0, 500)}`;
+    let entityMentions = classifyArticle(video.snippet.title, null, text, entities);
+    let classified = entityMentions.length > 0;
+
+    if (classified) {
+      try {
+        const llmResult = await classifyWithLLM(video.snippet.title, description.slice(0, 1500), videoId);
+        if (llmResult.entities.length > 0) {
+          const llmMentions = await matchEntitiesToIds(llmResult.entities, db);
+          const existingIds = new Set(entityMentions.map((m: { entity_id: string }) => m.entity_id));
+          for (const m of llmMentions) {
+            if (!existingIds.has(m.entity_id)) {
+              entityMentions.push({ ...m, sentiment_score: llmResult.sentiment });
+              existingIds.add(m.entity_id);
+            }
+          }
+          for (const m of entityMentions) {
+            if (m.sentiment_score === 0) {
+              m.sentiment_score = llmResult.sentiment;
+            }
+          }
+        }
+      } catch (llmErr) {
+        console.error(`[youtube] LLM classification failed for ${videoId}:`, llmErr instanceof Error ? llmErr.message : llmErr);
+      }
+
+      result.videos_matched++;
+      await db.from('articles')
+        .update({
+          entity_mentions: entityMentions,
+          classifier_stage: 'keyword',
+          classifier_confidence: 0.3,
+          model_used: 'keyword-v1',
+        })
+        .eq('url_hash', urlHash);
+      result.videos_classified++;
+    } else {
+      result.videos_classification_failed++;
+    }
+
+    console.log(`[youtube] Classification result for ${videoId}: ${classified ? 'tagged' : 'skipped (no entity match)'}`);
+
+    // Step 3: Fetch stats + comments (best-effort, after save)
+    let stats: VideoStats = {};
+    try {
+      const detailData = await youtubeGet('videos', {
+        part: 'snippet,statistics',
+        id: videoId,
+      }) as { items?: Array<{ statistics?: VideoStats }> };
+      quota.used += 1;
+      stats = detailData?.items?.[0]?.statistics ?? {};
+
+      if (Object.keys(stats).length > 0) {
+        await db.from('articles')
+          .update({
+            metadata: {
+              videoId,
+              channelId,
+              channelHandle: channel.handle,
+              channelName: channel.name,
+              channelTier: channel.tier,
+              thumbnail,
+              viewCount: stats.viewCount ?? null,
+              likeCount: stats.likeCount ?? null,
+              commentCount: stats.commentCount ?? null,
+            },
+          })
+          .eq('url_hash', urlHash);
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message === 'QUOTA_EXCEEDED') {
+        result.quota_exceeded = true;
+        return;
+      }
+      console.error(`[youtube] Video detail failed for ${videoId}:`, err instanceof Error ? err.message : err);
+    }
 
     const commentCount = parseInt(stats.commentCount ?? '0', 10);
     if (commentCount <= 5 || quota.used >= QUOTA_LIMIT) continue;
@@ -307,5 +350,7 @@ export async function processChannel(
       }
       console.error(`[youtube] Comments failed for ${videoId}:`, err instanceof Error ? err.message : err);
     }
+    // Satisfy linter: `classified` reassignment is intentional
+    void classified;
   }
 }
