@@ -24,6 +24,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ message: 'No active entities', snapshots: 0 });
   }
 
+  console.log(`[SNAPSHOTS] Processing ${entities.length} entities for ${today}`);
+
   let snapshotsCreated = 0;
   let narrativesUpdated = 0;
 
@@ -102,6 +104,8 @@ export async function GET(request: NextRequest) {
       }
     }
   }
+
+  console.log(`[SNAPSHOTS] Wrote ${snapshotsCreated} snapshot rows, updated ${narrativesUpdated} narratives`);
 
   return NextResponse.json({
     date: today,

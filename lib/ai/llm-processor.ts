@@ -3,7 +3,7 @@ import { analyseSentiment } from '@/lib/ai/sentiment';
 import { loadEntities } from '@/lib/ai/keyword-classifier';
 import type { Article, Entity, EntityMention, EntityContext } from '@/types';
 
-const BATCH_SIZE = 25;
+const BATCH_SIZE = 200;
 const MAX_RETRIES = 3;
 const RETRY_COOLDOWN_MINUTES = 15;
 
@@ -74,6 +74,7 @@ export async function processArticle(
   const result = await analyseSentiment(content, 'article', entityContext, article.url_hash);
 
   if (!result) {
+    console.error(`[SENTIMENT] FAILED id=${article.id} error=All AI providers failed`);
     const newRetryCount = article.retry_count + 1;
     await supabase
       .from('articles')
@@ -90,6 +91,10 @@ export async function processArticle(
   }
 
   const finalMentions = mergeEntityMentions(article.entity_mentions, result.entity_mentions);
+  const avgScore = finalMentions.length > 0
+    ? finalMentions.reduce((s, m) => s + m.sentiment_score, 0) / finalMentions.length
+    : 0;
+  console.log(`[SENTIMENT] id=${article.id} entities=${finalMentions.length} model=${result.model_used} score=${avgScore.toFixed(2)}`);
 
   await supabase
     .from('articles')

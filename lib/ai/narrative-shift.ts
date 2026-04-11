@@ -13,6 +13,9 @@ const SUSTAINED_DAYS = 3;
 const REVERSAL_MIN_DAYS = 7;
 const NARRATIVE_CACHE_TTL = 6 * 60 * 60; // 6 hours in seconds
 const MAX_SAMPLE_ARTICLES = 5;
+const MIN_ARTICLES_FOR_SHIFT = 3;
+const MIN_DISTINCT_SOURCES = 2;
+const CURRENT_WINDOW_HOURS = 12;
 
 // ============================================================
 // Function 1: updateBaseline
@@ -106,9 +109,21 @@ export async function detectShifts(
 
   if (stddev === 0) return []; // Not enough variance to detect shifts
 
-  // Get current 24h sentiment
-  const current = await getWeightedSentiment(entityId, 1);
+  // Get current 12h sentiment
+  const current = await getWeightedSentiment(entityId, CURRENT_WINDOW_HOURS / 24);
   if (current.sample_count === 0) return [];
+
+  // Enforce minimum article volume and distinct source diversity in the 12h window
+  const windowStart = new Date(Date.now() - CURRENT_WINDOW_HOURS * 60 * 60 * 1000).toISOString();
+  const { data: windowArticles } = await db
+    .from('articles')
+    .select('source_name')
+    .gte('published_at', windowStart)
+    .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entityId }]));
+  const articleCount = (windowArticles ?? []).length;
+  const distinctSources = new Set((windowArticles ?? []).map((a) => a.source_name).filter(Boolean));
+  if (articleCount < MIN_ARTICLES_FOR_SHIFT) return [];
+  if (distinctSources.size < MIN_DISTINCT_SOURCES) return [];
 
   const currentScore = current.weighted_score;
   const deviation = currentScore - baselineScore;

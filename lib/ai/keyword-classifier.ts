@@ -19,14 +19,26 @@ export const ENTITY_KEYWORDS: Record<string, string[]> = {
 
   "ANC": [
     "ANC", "African National Congress", "Luthuli House",
-    "ANC NEC", "ANC national executive", "ANC NEC member",
+    "ANC NEC", "ANC national executive",
+    "ANC national executive committee",
+    "ANC NEC member",
     "ANC regional chair", "ANC Joburg region", "ANC Johannesburg region",
     "ANC anti-GNU faction", "ANC EFF alignment",
     "ANC provincial conference", "ANC step aside",
-    "Lesufi", "Panyaza Lesufi",
+    "ANC integrity commission", "ANC recall",
+    "cadre deployment", "deployment committee",
+    "ANC secretary general", "ANC SG",
+    "ANC caucus", "ANC MP", "ANC manifesto",
+    "ANC candidate", "ANC coalition", "ANC congress",
+    "ANC conference", "ANC branch", "ANC region",
+    "ANC Gauteng", "ANC KwaZulu", "ANC KZN",
+    "ANC Western Cape", "ANC Free State",
+    "ANC Limpopo", "ANC Mpumalanga", "ANC North West",
+    "ANC Northern Cape",
+    "Lesufi", "Panyaza Lesufi", "Panyaza Lesufi ANC",
     "Thami Ntuli", "KZN premier",
     "Jacob Mamabolo", "Gauteng COGTA",
-    "Luthuli House", "Balaclava faction",
+    "Balaclava faction",
     "Mdumiseni Ntuli", "Khusela Diko", "Xola Nqola",
     "Fikile Mbalula", "Mbalula",
     "Gwede Mantashe", "Paul Mashatile",
@@ -35,19 +47,22 @@ export const ENTITY_KEYWORDS: Record<string, string[]> = {
   ],
 
   "DA": [
-    "DA", "Democratic Alliance",
+    "Democratic Alliance",
+    "DA leader", "DA caucus", "DA MP",
+    "DA candidate", "DA councillor", "DA coalition",
+    "DA congress", "DA manifesto",
     "Steenhuisen", "John Steenhuisen",
-    "Zille", "Helen Zille",
+    "Helen Zille",
     "Msimanga", "Solly Msimanga",
     "Hill-Lewis", "Geordin Hill-Lewis",
     "Winde", "Alan Winde",
-    "Cameron", "Ian Cameron",
+    "Ian Cameron",
     "Breytenbach", "Glynnis Breytenbach",
     "Kohler Barnard", "Dianne Kohler Barnard",
     "Schickerling", "Lisa Schickerling",
     "Whitfield", "Andrew Whitfield",
     "Nyati", "Nicholas Nyati",
-    "Brink", "Cilliers Brink",
+    "Cilliers Brink",
     "Phalatse", "Mpho Phalatse",
     "Echeozonjo", "Belinda Echeozonjo",
     "Odendaal", "Retief Odendaal",
@@ -55,7 +70,8 @@ export const ENTITY_KEYWORDS: Record<string, string[]> = {
     "Yusuf Cassim",
     "DA FLC", "DA Federal Legal Commission",
     "DA credit card", "DA disciplinary",
-    "DA Joburg", "DA Tshwane", "DA Western Cape",
+    "DA Joburg", "DA Tshwane",
+    "DA Western Cape", "DA Gauteng", "DA KZN",
     "DA Eastern Cape", "Cape Town mayor",
     "DA leadership race", "DA federal council",
   ],
@@ -191,6 +207,8 @@ export const ENTITY_KEYWORDS: Record<string, string[]> = {
     "KZN police commissioner", "KZN commissioner",
     "July 6 press conference", "July 6 allegations",
     "Mkhwanazi allegations", "Mkhwanazi cartel",
+    "PKTT", "political killings task team",
+    "kzn commissioner", "ad hoc committee mkhwanazi",
   ],
 
   "Fannie Masemola": [
@@ -202,6 +220,7 @@ export const ENTITY_KEYWORDS: Record<string, string[]> = {
     "Senzo Mchunu", "Mchunu",
     "suspended police minister", "former police minister Mchunu",
     "Mchunu Medicare24", "Mchunu Matlala",
+    "police minister mchunu", "pktt disbandment",
   ],
 
   "Firoz Cachalia": [
@@ -392,11 +411,13 @@ export const ENTITY_KEYWORDS: Record<string, string[]> = {
   "Nhlanhla Lux Dlamini": [
     "Nhlanhla Lux Dlamini", "Nhlanhla Lux", "Lux Dlamini",
     "Operation Dudula founder", "Dudula founder",
+    "put south africans first",
   ],
 
   "Zandile Dabula": [
     "Zandile Dabula", "Dabula",
     "Operation Dudula leader", "Dudula leader",
+    "Abahambe", "Dudula movement",
   ],
 
   "Jacob Khawe": [
@@ -964,6 +985,8 @@ export const CONTEXT_KEYWORDS: string[] = [
 
   // === IMMIGRATION AND BORDER ===
   "March in March", "Operation Dudula",
+  "Dudula movement", "Abahambe",
+  "Put South Africans First", "PSAF",
   "illegal immigrants", "undocumented foreigners",
   "undocumented migrants", "illegal immigration",
   "Border Management Authority", "BMA",

@@ -79,18 +79,18 @@ export async function GET() {
           .from('articles')
           .select('id', { count: 'exact', head: true })
           .gte('published_at', sevenDaysAgoIso)
-          .contains('entity_mentions', [{ entity_id: entity.id }]),
+          .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entity.id }])),
         db
           .from('articles')
           .select('id', { count: 'exact', head: true })
           .gte('published_at', thirtyDaysAgoIso)
-          .contains('entity_mentions', [{ entity_id: entity.id }]),
+          .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entity.id }])),
         db
           .from('articles')
           .select('id', { count: 'exact', head: true })
           .gte('published_at', fourteenDaysAgoIso)
           .lt('published_at', sevenDaysAgoIso)
-          .contains('entity_mentions', [{ entity_id: entity.id }]),
+          .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entity.id }])),
       ]);
 
       const latestScore = latestScoreRes.data;

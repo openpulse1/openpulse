@@ -90,7 +90,7 @@ export async function GET() {
             .select('id', { count: 'exact', head: true })
             .gte('published_at', sevenDaysAgoIso)
             .not('source_name', 'eq', 'Bluesky')
-            .contains('entity_mentions', [{ entity_id: entity.id }]),
+            .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entity.id }])),
         ]);
 
         const latestScore = latestScoreRes.data;
