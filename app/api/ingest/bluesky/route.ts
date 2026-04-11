@@ -12,17 +12,24 @@ const COLLECTION_DURATION_MS = 60_000; // collect for exactly 60s
 const MAX_COLLECTED = 500;
 const JETSTREAM_URL = 'wss://jetstream2.us-east.bsky.network/subscribe?wantedCollections=app.bsky.feed.post';
 
-// SA-relevance pre-filter terms — checked before keyword classifier
-const SA_TERMS = [
-  'south africa', 'suid-afrika', 'anc', 'da ', 'eff ',
-  'ramaphosa', 'steenhuisen', 'malema', 'zuma',
-  'load shed', 'eskom', 'sandf', 'parliament',
-  'lge 2026', 'gauteng', 'western cape', 'kwazulu',
+// SA-relevance pre-filter terms — checked before keyword classifier and before any DB insert
+const SA_POLITICAL_TERMS = [
+  'anc', 'da ', 'democratic alliance', 'eff ', 'economic freedom',
+  'mk party', 'mkhonto', 'ukhonto', 'ramaphosa', 'malema',
+  'steenhuisen', 'zuma', 'saps', 'parliament', 'south africa',
+  'south african', 'lge ', 'local government election',
+  'mchunu', 'mkhwanazi', 'madlanga', 'eskom', 'load shedding',
+  'load-shedding', 'gnu ', 'government of national unity',
+  'joburg', 'johannesburg', 'tshwane', 'pretoria', 'cape town',
+  'durban', 'gqeberha', 'port elizabeth', 'gauteng', 'kwazulu',
+  'western cape', 'eastern cape', 'limpopo', 'mpumalanga',
+  'minister', 'premier', 'mayor', 'municipality', 'metro',
+  'ward', 'councillor', 'iec ', 'election',
 ];
 
 function isSARelevant(text: string): boolean {
   const lower = text.toLowerCase();
-  return SA_TERMS.some((term) => lower.includes(term));
+  return SA_POLITICAL_TERMS.some((term) => lower.includes(term));
 }
 
 interface CollectionResult {
@@ -56,14 +63,21 @@ export async function GET(request: NextRequest) {
     // Bounded collection: connect, collect for 60s, then forcibly close
     const result = await collectPosts(entities);
 
+    // Defensive SA-content gate before any database insert.
+    // Filters out anything that slipped through the stream-side filter.
+    const gatedPosts = result.posts.filter((post) => {
+      const text = (post.content ?? '').toLowerCase();
+      return SA_POLITICAL_TERMS.some((t) => text.includes(t));
+    });
+
     // Save matched posts to social_posts
-    console.log(`[bluesky] Collected ${result.collected} posts, ${result.matched} matched SA filter`);
+    console.log(`[bluesky] Collected ${result.collected} posts, ${result.matched} matched SA filter, ${gatedPosts.length} after defensive gate`);
     let saved = 0;
     const errors: string[] = [];
-    if (result.posts.length > 0) {
+    if (gatedPosts.length > 0) {
       const BATCH = 50;
-      for (let i = 0; i < result.posts.length; i += BATCH) {
-        const batch = result.posts.slice(i, i + BATCH);
+      for (let i = 0; i < gatedPosts.length; i += BATCH) {
+        const batch = gatedPosts.slice(i, i + BATCH);
         console.log(`[bluesky] Inserting batch of ${batch.length} posts`);
         const { data, error } = await supabase
           .from('social_posts')
@@ -81,7 +95,7 @@ export async function GET(request: NextRequest) {
 
     // Also save matched posts as articles for the intelligence feed
     let articlesSaved = 0;
-    for (const post of result.posts.slice(0, 50)) {
+    for (const post of gatedPosts.slice(0, 50)) {
       try {
         const urlHash = Buffer.from(post.url ?? '').toString('base64').slice(0, 64);
         const { error: articleErr } = await supabase

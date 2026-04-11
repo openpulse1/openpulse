@@ -54,36 +54,64 @@ export async function GET() {
       let sentiment: number | null = null;
       let trend: 'rising' | 'falling' | 'stable' = 'stable';
       let momentum: number | null = null;
+      let article_count_7d = 0;
+      let sparkline: Array<{ date: string; score: number }> = [];
 
       if (entity) {
-        const { data: latestScore } = await db
-          .from('sentiment_scores')
-          .select('avg_sentiment, period_end')
-          .eq('entity_id', entity.id)
-          .order('period_end', { ascending: false })
-          .limit(1)
-          .maybeSingle();
+        const sevenDaysAgoIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+        const sevenDaysAgoDate = sevenDaysAgoIso.split('T')[0];
+
+        const [latestScoreRes, prevScoreRes, snapshotsRes, countRes] = await Promise.all([
+          db
+            .from('sentiment_scores')
+            .select('avg_sentiment, period_end')
+            .eq('entity_id', entity.id)
+            .eq('source', 'rss')
+            .order('period_end', { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+          db
+            .from('sentiment_scores')
+            .select('avg_sentiment')
+            .eq('entity_id', entity.id)
+            .eq('source', 'rss')
+            .lte('period_end', sevenDaysAgoIso)
+            .order('period_end', { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+          db
+            .from('entity_daily_snapshots')
+            .select('snapshot_date, avg_sentiment')
+            .eq('entity_id', entity.id)
+            .gte('snapshot_date', sevenDaysAgoDate)
+            .order('snapshot_date', { ascending: true }),
+          db
+            .from('articles')
+            .select('id', { count: 'exact', head: true })
+            .gte('published_at', sevenDaysAgoIso)
+            .not('source_name', 'eq', 'Bluesky')
+            .contains('entity_mentions', [{ entity_id: entity.id }]),
+        ]);
+
+        const latestScore = latestScoreRes.data;
+        const prevScore = prevScoreRes.data;
 
         if (latestScore) {
           sentiment = Math.round(Number(latestScore.avg_sentiment) * 100) / 100;
         }
-
-        const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-        const { data: prevScore } = await db
-          .from('sentiment_scores')
-          .select('avg_sentiment')
-          .eq('entity_id', entity.id)
-          .lte('period_end', sevenDaysAgo)
-          .order('period_end', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
         if (latestScore && prevScore) {
           const delta = Number(latestScore.avg_sentiment) - Number(prevScore.avg_sentiment);
           momentum = Math.round(delta * 100) / 100;
           if (delta > 0.1) trend = 'rising';
           else if (delta < -0.1) trend = 'falling';
         }
+
+        sparkline = (snapshotsRes.data ?? []).map((s: { snapshot_date: string; avg_sentiment: number | string }) => ({
+          date: s.snapshot_date,
+          score: Number(s.avg_sentiment) || 0,
+        }));
+
+        article_count_7d = countRes.count ?? 0;
       }
 
       return {
@@ -94,6 +122,8 @@ export async function GET() {
         sentiment,
         trend,
         momentum,
+        article_count_7d,
+        sparkline,
       };
     })
   );
@@ -112,6 +142,7 @@ export async function GET() {
     .from('articles')
     .select('id, title, url, source_name, published_at')
     .gte('published_at', sevenDaysAgo)
+    .not('source_name', 'eq', 'Bluesky')
     .or(orFilter)
     .order('published_at', { ascending: false })
     .limit(20);

@@ -1,10 +1,8 @@
-import Groq from 'groq-sdk';
 import { createHash } from 'crypto';
 import { getCachedSentiment, setCachedSentiment } from '@/lib/redis/cache';
 import { createServiceClient } from '@/lib/supabase/server';
+import { glm } from '@/lib/ai/glm';
 import type { EntityContext, SentimentResult, EntityMention, IssueCategory, NarrativeShift } from '@/types';
-
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
 const VALID_ISSUES: IssueCategory[] = [
   'electricity', 'water', 'crime', 'housing', 'land', 'unemployment', 'economy',
@@ -88,14 +86,17 @@ function parseResponse(
   }
 }
 
-async function callGroq(
+async function callGLM(
   content: string,
   contentType: string,
   entityContext: EntityContext[]
 ): Promise<SentimentResult | null> {
+  if (!process.env.GLM_API_KEY) {
+    throw new Error('GLM_API_KEY not set');
+  }
   try {
-    const completion = await groq.chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
+    const completion = await glm.chat.completions.create({
+      model: 'glm-4-flash',
       messages: [
         { role: 'system', content: buildSystemPrompt() },
         { role: 'user', content: buildUserPrompt(content, entityContext) },
@@ -106,18 +107,19 @@ async function callGroq(
 
     const raw = completion.choices[0]?.message?.content;
     if (!raw) {
-      console.error('[sentiment][groq] Empty response from Groq. Full completion:', JSON.stringify(completion, null, 2));
+      console.error('[sentiment][glm] Empty response from GLM. Full completion:', JSON.stringify(completion, null, 2));
       return null;
     }
 
-    const result = parseResponse(raw, contentType, 'groq');
+    const cleaned = raw.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
+    const result = parseResponse(cleaned, contentType, 'glm');
     if (!result) {
-      console.error('[sentiment][groq] Failed to parse Groq response. Raw:', raw);
+      console.error('[sentiment][glm] Failed to parse GLM response. Raw:', raw);
     }
     return result;
   } catch (err: unknown) {
     const error = err as Error & { status?: number; error?: unknown; response?: { status: number; statusText: string } };
-    console.error('[sentiment][groq] Groq API error:', {
+    console.error('[sentiment][glm] GLM API error:', {
       message: error.message,
       status: error.status ?? error.response?.status,
       statusText: error.response?.statusText,
@@ -203,12 +205,12 @@ export async function analyseSentiment(
     // Cache miss or Redis error — continue to LLM
   }
 
-  // 2. Try Groq primary
+  // 2. Try GLM primary
   let result: SentimentResult | null = null;
   try {
-    result = await callGroq(content, contentType, entityContext);
+    result = await callGLM(content, contentType, entityContext);
   } catch (err) {
-    console.error(`[sentiment] Groq failed for ${cacheKey}:`, err instanceof Error ? err.message : err);
+    console.error(`[sentiment] GLM failed for ${cacheKey}:`, err instanceof Error ? err.message : err);
   }
 
   // 3. Fallback to OpenRouter

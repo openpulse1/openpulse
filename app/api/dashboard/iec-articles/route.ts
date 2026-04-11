@@ -32,6 +32,7 @@ export async function GET(request: Request) {
       .from('articles')
       .select('id, title, url, source_name, published_at')
       .gte('published_at', thirtyDaysAgo.toISOString())
+      .not('source_name', 'eq', 'Bluesky')
       .ilike('title', `%${province}%`)
       .order('published_at', { ascending: false })
       .limit(20);
@@ -50,6 +51,7 @@ export async function GET(request: Request) {
         .from('articles')
         .select('id, title, url, source_name, published_at')
         .gte('published_at', thirtyDaysAgo.toISOString())
+        .not('source_name', 'eq', 'Bluesky')
         .or('title.ilike.%election%,title.ilike.%municipal%,title.ilike.%LGE%')
         .order('published_at', { ascending: false })
         .limit(6);
@@ -65,6 +67,7 @@ export async function GET(request: Request) {
       .from('articles')
       .select('id, title, url, source_name, published_at')
       .gte('published_at', fourteenDaysAgo.toISOString())
+      .not('source_name', 'eq', 'Bluesky')
       .ilike('title', `%${party.split(' ')[0]}%`)
       .order('published_at', { ascending: false })
       .limit(6);
@@ -84,6 +87,7 @@ export async function GET(request: Request) {
     .from('articles')
     .select('id, title, url, source_name, published_at')
     .gte('published_at', fourteenDaysAgo.toISOString())
+    .not('source_name', 'eq', 'Bluesky')
     .or(`${orFilter},${sourceFilter}`)
     .order('published_at', { ascending: false })
     .limit(30);

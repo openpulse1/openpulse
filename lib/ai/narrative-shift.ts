@@ -1,9 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createHash } from 'crypto';
-import Groq from 'groq-sdk';
 import { Redis } from '@upstash/redis';
 import { createServiceClient } from '@/lib/supabase/server';
 import { getWeightedSentiment } from '@/lib/ai/sentiment';
+import { glm } from '@/lib/ai/glm';
 import type { NarrativeShift, ShiftType } from '@/types';
 
 const BASELINE_WINDOWS = [7, 14, 30];
@@ -310,20 +310,19 @@ ${recentArticleTitles.slice(0, 5).map((t) => `- ${t}`).join('\n')}
 
 Respond with ONLY a 2-4 word narrative tag. No quotes, no explanation. Examples: "Corruption scandal", "Coalition pressure", "Electoral momentum", "Budget fallout"`;
 
-  // Try Groq primary
+  // Try GLM primary
   let tag: string | null = null;
-  if (process.env.GROQ_API_KEY) {
+  if (process.env.GLM_API_KEY) {
     try {
-      const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-      const completion = await groq.chat.completions.create({
-        model: 'llama-3.3-70b-versatile',
+      const completion = await glm.chat.completions.create({
+        model: 'glm-4-flash',
         messages: [{ role: 'user', content: prompt }],
         temperature: 0.3,
         max_tokens: 50,
       });
       tag = completion.choices[0]?.message?.content?.trim() ?? null;
-    } catch {
-      // Fall through to OpenRouter
+    } catch (err) {
+      console.error('[narrative-shift][glm] GLM tag generation failed, falling back to OpenRouter:', err instanceof Error ? err.message : err);
     }
   }
 

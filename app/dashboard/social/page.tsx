@@ -165,16 +165,10 @@ export default function SocialPage() {
               fontFamily: 'var(--font-mono)', fontSize: '11px',
               letterSpacing: '0.15em', color: 'var(--ink-muted)',
             }}>
-              TWITTER / X MONITORING
+              TWITTER / X
             </p>
             <p style={{ fontSize: '13px', color: 'var(--ink-secondary)' }}>
-              Activates May 2026
-            </p>
-            <p style={{
-              fontFamily: 'var(--font-mono)', fontSize: '10px',
-              color: 'var(--ink-muted)',
-            }}>
-              LOAD $15 TWITTER API CREDIT TO ENABLE
+              Coming May 2026
             </p>
           </div>
         </div>

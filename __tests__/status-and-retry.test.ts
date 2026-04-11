@@ -1480,12 +1480,12 @@ describe('searchKnowledgeBase', () => {
 // ============================================================
 
 describe('YouTube ingest', () => {
-  let processChannel: typeof import('@/app/api/ingest/youtube/route').processChannel;
+  let processChannel: typeof import('@/lib/youtube/process-channel').processChannel;
 
   beforeEach(async () => {
     mockSupabaseClient._clearAll();
     vi.clearAllMocks();
-    const mod = await import('@/app/api/ingest/youtube/route');
+    const mod = await import('@/lib/youtube/process-channel');
     processChannel = mod.processChannel;
   }, 15000);
 

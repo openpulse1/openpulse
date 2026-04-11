@@ -13,6 +13,8 @@ export async function GET(request: Request) {
     .from('articles')
     .select('id, title, url, source_name, published_at, entity_mentions, metadata')
     .not('source_name', 'eq', 'Bluesky')
+    .not('entity_mentions', 'is', null)
+    .neq('entity_mentions', '[]')
     .order('published_at', { ascending: false })
     .range(offset, offset + pageSize - 1);
 

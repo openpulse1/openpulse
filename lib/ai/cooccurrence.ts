@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createHash } from 'crypto';
-import Groq from 'groq-sdk';
 import { Redis } from '@upstash/redis';
+import { glm } from '@/lib/ai/glm';
 import { createServiceClient } from '@/lib/supabase/server';
 import type {
   CooccurrenceResult,
@@ -138,13 +138,12 @@ export async function classifyRelationship(
 
   const prompt = buildRelationshipPrompt(entityAName, entityBName, articleText, overallSentiment);
 
-  // Try Groq primary
+  // Try GLM primary
   let result: RelationshipClassification | null = null;
-  if (process.env.GROQ_API_KEY) {
+  if (process.env.GLM_API_KEY) {
     try {
-      const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-      const completion = await groq.chat.completions.create({
-        model: 'llama-3.3-70b-versatile',
+      const completion = await glm.chat.completions.create({
+        model: 'glm-4-flash',
         messages: [{ role: 'user', content: prompt }],
         temperature: 0.1,
         max_tokens: 256,
@@ -152,10 +151,11 @@ export async function classifyRelationship(
       });
       const raw = completion.choices[0]?.message?.content?.trim();
       if (raw) {
-        result = parseRelationshipResponse(raw);
+        const cleaned = raw.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
+        result = parseRelationshipResponse(cleaned);
       }
-    } catch {
-      // Fall through to OpenRouter
+    } catch (err) {
+      console.error('[cooccurrence][glm] GLM classification failed, falling back to OpenRouter:', err instanceof Error ? err.message : err);
     }
   }
 
