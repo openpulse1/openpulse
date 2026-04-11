@@ -7,7 +7,15 @@ import type { Article } from '@/types';
 
 export const maxDuration = 300;
 
+export async function POST(request: NextRequest) {
+  return handle(request);
+}
+
 export async function GET(request: NextRequest) {
+  return handle(request);
+}
+
+async function handle(request: NextRequest) {
   if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }

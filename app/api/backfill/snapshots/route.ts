@@ -6,7 +6,15 @@ export const maxDuration = 300;
 
 // Aggregates entity_daily_snapshots from sentiment_scores for every (entity_id, day)
 // that has a sentiment_scores row but no matching entity_daily_snapshots row.
+export async function POST(request: NextRequest) {
+  return handle(request);
+}
+
 export async function GET(request: NextRequest) {
+  return handle(request);
+}
+
+async function handle(request: NextRequest) {
   if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }

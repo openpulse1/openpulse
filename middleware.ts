@@ -10,6 +10,7 @@ const isPublicRoute = createRouteMatcher([
   '/api/sentiment(.*)',
   '/api/narrative(.*)',
   '/api/alerts/evaluate(.*)',
+  '/api/backfill(.*)',
   '/api/briefs(.*)',
   '/api/admin(.*)',
   '/api/agent(.*)',
