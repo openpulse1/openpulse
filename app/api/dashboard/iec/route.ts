@@ -53,6 +53,7 @@ export async function GET() {
 
       let sentiment: number | null = null;
       let trend: 'rising' | 'falling' | 'stable' = 'stable';
+      let momentum: number | null = null;
 
       if (entity) {
         const { data: latestScore } = await db
@@ -79,6 +80,7 @@ export async function GET() {
 
         if (latestScore && prevScore) {
           const delta = Number(latestScore.avg_sentiment) - Number(prevScore.avg_sentiment);
+          momentum = Math.round(delta * 100) / 100;
           if (delta > 0.1) trend = 'rising';
           else if (delta < -0.1) trend = 'falling';
         }
@@ -91,6 +93,7 @@ export async function GET() {
         result_2024: config.result_2024,
         sentiment,
         trend,
+        momentum,
       };
     })
   );

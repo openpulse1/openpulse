@@ -10,6 +10,7 @@ interface PartyData {
   result_2024: number;
   sentiment: number | null;
   trend: 'rising' | 'falling' | 'stable';
+  momentum: number | null;
 }
 
 interface ElectionDate {
@@ -304,9 +305,10 @@ export default function IECPage() {
 
           <div className="flex items-center border-b border-[var(--border-strong)] pb-2">
             <span className="label-caps flex-1">PARTY</span>
-            <span className="label-caps w-24 text-right">2024 RESULT</span>
-            <span className="label-caps w-24 text-right">SENTIMENT</span>
-            <span className="label-caps w-16 text-right">TREND</span>
+            <span className="label-caps w-20 text-right">2024</span>
+            <span className="label-caps w-20 text-right">SENTIMENT</span>
+            <span className="label-caps w-24 text-right">MOMENTUM 7D</span>
+            <span className="label-caps w-12 text-right">TREND</span>
             <span className="label-caps w-20 text-right">STATUS</span>
           </div>
 
@@ -340,13 +342,35 @@ export default function IECPage() {
                     </span>
                     <span className="text-sm font-medium text-[var(--ink)]">{party.full}</span>
                   </div>
-                  <span className="font-mono text-sm text-[var(--ink-secondary)] w-24 text-right">
+                  <span className="font-mono text-sm text-[var(--ink-secondary)] w-20 text-right">
                     {party.result_2024.toFixed(1)}%
                   </span>
-                  <span className="font-mono text-sm w-24 text-right font-medium" style={{ color: scoreColor(party.sentiment) }}>
+                  <span className="font-mono text-sm w-20 text-right font-medium" style={{ color: scoreColor(party.sentiment) }}>
                     {formatScore(party.sentiment)}
                   </span>
-                  <span className="font-mono text-sm w-16 text-right" style={{ color: scoreColor(party.sentiment) }}>
+                  <span className="w-24 text-right flex items-center justify-end gap-1.5">
+                    {party.momentum !== null ? (
+                      <>
+                        <span style={{
+                          display: 'inline-block',
+                          width: `${Math.min(36, Math.abs(party.momentum) * 120)}px`,
+                          height: '3px',
+                          background: party.momentum > 0.05 ? 'var(--positive)' : party.momentum < -0.05 ? 'var(--negative)' : 'var(--ink-muted)',
+                          borderRadius: '2px',
+                        }} />
+                        <span className="font-mono text-xs font-medium" style={{
+                          color: party.momentum > 0.05 ? 'var(--positive)' : party.momentum < -0.05 ? 'var(--negative)' : 'var(--ink-muted)',
+                        }}>
+                          {party.momentum > 0 ? '+' : ''}{party.momentum.toFixed(2)}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="font-mono text-xs text-[var(--ink-muted)]">—</span>
+                    )}
+                  </span>
+                  <span className="font-mono text-sm w-12 text-right" style={{
+                    color: party.trend === 'rising' ? 'var(--positive)' : party.trend === 'falling' ? 'var(--negative)' : 'var(--ink-muted)',
+                  }}>
                     {trendChar(party.trend)}
                   </span>
                   <div className="w-20 flex justify-end items-center gap-1">

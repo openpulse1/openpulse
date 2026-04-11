@@ -7,6 +7,7 @@ const NAV_ITEMS = [
   { label: 'INTELLIGENCE', href: '/dashboard' },
   { label: 'ENTITIES', href: '/dashboard/entities' },
   { label: 'NARRATIVES', href: '/dashboard/narratives' },
+  { label: 'SOCIAL', href: '/dashboard/social' },
   { label: 'SOURCES', href: '/dashboard/sources' },
   { label: 'IEC / LGE 2026', href: '/dashboard/iec' },
   { label: 'ALERTS', href: '/dashboard/alerts' },

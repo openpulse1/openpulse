@@ -9,6 +9,17 @@ interface WatchlistEntity {
   entity_name: string;
   current_score: number | null;
   trend: 'rising' | 'falling' | 'stable';
+  article_count_7d?: number;
+  article_count_30d?: number;
+  volume_trend?: 'rising' | 'falling' | 'stable';
+}
+
+function volumeLabel(count7d: number | undefined): { label: string; color: string } {
+  const n = count7d ?? 0;
+  if (n >= 20) return { label: 'HIGH VOLUME', color: 'var(--accent)' };
+  if (n >= 5) return { label: 'NORMAL', color: 'var(--ink-secondary)' };
+  if (n > 0) return { label: 'LOW COVERAGE', color: 'var(--ink-muted)' };
+  return { label: 'NO COVERAGE', color: 'var(--ink-muted)' };
 }
 
 interface Article {
@@ -113,7 +124,6 @@ export default function CommandCenter() {
   const [alertsError, setAlertsError] = useState<string | null>(null);
   const [expandedArticle, setExpandedArticle] = useState<string | null>(null);
   const [hoveredEntityId, setHoveredEntityId] = useState<string | null>(null);
-  const [hoveredWatchlistId, setHoveredWatchlistId] = useState<string | null>(null);
   const [articlesPage, setArticlesPage] = useState(1);
   const [hasMoreArticles, setHasMoreArticles] = useState(true);
   const [loadingMoreArticles, setLoadingMoreArticles] = useState(false);
@@ -277,13 +287,11 @@ export default function CommandCenter() {
                   textDecoration: 'none',
                 }}
                 onMouseEnter={(e) => {
-                  setHoveredWatchlistId(entity.entity_id);
                   e.currentTarget.style.background = 'var(--bg-elevated)';
                   e.currentTarget.style.borderLeft = '2px solid var(--accent)';
                   e.currentTarget.style.transform = 'translateX(2px)';
                 }}
                 onMouseLeave={(e) => {
-                  setHoveredWatchlistId(null);
                   e.currentTarget.style.background = 'transparent';
                   e.currentTarget.style.borderLeft = '2px solid transparent';
                   e.currentTarget.style.transform = 'translateX(0)';
@@ -294,21 +302,24 @@ export default function CommandCenter() {
                     <span className="text-sm font-medium text-[var(--ink)]">
                       {entity.entity_name}
                     </span>
-                    {hoveredWatchlistId === entity.entity_id && (
-                      <span style={{
-                        display: 'block',
-                        fontSize: '11px',
-                        fontFamily: 'var(--font-mono)',
-                        color: scoreColor(entity.current_score),
-                        marginTop: '2px',
-                      }}>
-                        {entity.current_score !== null && entity.current_score > 0.3
-                          ? 'Positive trend'
-                          : entity.current_score !== null && entity.current_score < -0.3
-                            ? 'Under pressure'
-                            : 'Stable coverage'}
-                      </span>
-                    )}
+                    <span style={{
+                      display: 'block',
+                      fontSize: '10px',
+                      fontFamily: 'var(--font-mono)',
+                      letterSpacing: '0.08em',
+                      color: volumeLabel(entity.article_count_7d).color,
+                      marginTop: '2px',
+                    }}>
+                      {volumeLabel(entity.article_count_7d).label} · {entity.article_count_7d ?? 0} / 7D
+                      {entity.volume_trend && entity.volume_trend !== 'stable' && (
+                        <span style={{
+                          marginLeft: '4px',
+                          color: entity.volume_trend === 'rising' ? 'var(--accent)' : 'var(--ink-muted)',
+                        }}>
+                          {entity.volume_trend === 'rising' ? '↑' : '↓'}
+                        </span>
+                      )}
+                    </span>
                   </div>
                   <span
                     className="font-mono text-sm font-medium ml-3"

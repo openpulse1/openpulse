@@ -234,7 +234,7 @@ export default function NarrativesPage() {
             <span className="label-caps flex-1">NARRATIVE</span>
             <span className="label-caps w-36">ENTITY</span>
             <span className="label-caps w-28 text-right">TYPE</span>
-            <span className="label-caps w-20 text-right">MAGNITUDE</span>
+            <span className="label-caps w-40 text-right pr-2">MAGNITUDE</span>
             <span className="label-caps w-20 text-right">SOURCES</span>
             <span className="label-caps w-24 text-right">DETECTED</span>
           </div>
@@ -259,9 +259,34 @@ export default function NarrativesPage() {
                     {shiftLabel(n.shift_type)}
                   </span>
                 </span>
-                <span className="font-mono text-sm text-[var(--ink-secondary)] w-20 text-right">
-                  {n.magnitude > 0 ? '+' : ''}{n.magnitude.toFixed(1)}&sigma;
-                </span>
+                <div className="w-40 pr-2 flex items-center justify-end gap-2">
+                  <div style={{
+                    flex: 1,
+                    maxWidth: '80px',
+                    height: '6px',
+                    background: 'var(--border)',
+                    borderRadius: '2px',
+                    overflow: 'hidden',
+                    position: 'relative',
+                  }}>
+                    <div style={{
+                      position: 'absolute',
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      width: `${Math.min(100, (Math.abs(n.magnitude) / 3) * 100)}%`,
+                      background: shiftColor(n.shift_type),
+                      transition: 'width 0.4s ease',
+                    }} />
+                  </div>
+                  <span className="font-mono text-sm font-medium" style={{
+                    color: shiftColor(n.shift_type),
+                    minWidth: '48px',
+                    textAlign: 'right',
+                  }}>
+                    {n.magnitude > 0 ? '+' : ''}{n.magnitude.toFixed(1)}&sigma;
+                  </span>
+                </div>
                 <span className="font-mono text-sm text-[var(--ink-secondary)] w-20 text-right">
                   {n.source_count}
                 </span>
