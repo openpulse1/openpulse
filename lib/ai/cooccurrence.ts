@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createHash } from 'crypto';
 import { Redis } from '@upstash/redis';
-import { glm } from '@/lib/ai/glm';
+import { groq } from '@/lib/ai/glm';
 import { createServiceClient } from '@/lib/supabase/server';
 import type {
   CooccurrenceResult,
@@ -138,12 +138,12 @@ export async function classifyRelationship(
 
   const prompt = buildRelationshipPrompt(entityAName, entityBName, articleText, overallSentiment);
 
-  // Try GLM primary
+  // Try Groq primary
   let result: RelationshipClassification | null = null;
-  if (process.env.GLM_API_KEY) {
+  if (process.env.GROQ_API_KEY) {
     try {
-      const completion = await glm.chat.completions.create({
-        model: 'glm-4-flash',
+      const completion = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
         messages: [{ role: 'user', content: prompt }],
         temperature: 0.1,
         max_tokens: 256,
@@ -155,7 +155,7 @@ export async function classifyRelationship(
         result = parseRelationshipResponse(cleaned);
       }
     } catch (err) {
-      console.error('[cooccurrence][glm] GLM classification failed, falling back to OpenRouter:', err instanceof Error ? err.message : err);
+      console.error('[cooccurrence][groq] Groq classification failed, falling back to OpenRouter:', err instanceof Error ? err.message : err);
     }
   }
 
@@ -170,7 +170,7 @@ export async function classifyRelationship(
           'X-Title': 'OpenPulse',
         },
         body: JSON.stringify({
-          model: 'meta-llama/llama-3.3-70b-instruct:free',
+          model: 'google/gemma-4-31b-it:free',
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.1,
         }),

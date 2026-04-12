@@ -3,7 +3,7 @@ import { createHash } from 'crypto';
 import { Redis } from '@upstash/redis';
 import { createServiceClient } from '@/lib/supabase/server';
 import { getWeightedSentiment } from '@/lib/ai/sentiment';
-import { glm } from '@/lib/ai/glm';
+import { groq } from '@/lib/ai/glm';
 import type { NarrativeShift, ShiftType } from '@/types';
 
 const BASELINE_WINDOWS = [7, 14, 30];
@@ -325,19 +325,19 @@ ${recentArticleTitles.slice(0, 5).map((t) => `- ${t}`).join('\n')}
 
 Respond with ONLY a 2-4 word narrative tag. No quotes, no explanation. Examples: "Corruption scandal", "Coalition pressure", "Electoral momentum", "Budget fallout"`;
 
-  // Try GLM primary
+  // Try Groq primary
   let tag: string | null = null;
-  if (process.env.GLM_API_KEY) {
+  if (process.env.GROQ_API_KEY) {
     try {
-      const completion = await glm.chat.completions.create({
-        model: 'glm-4-flash',
+      const completion = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
         messages: [{ role: 'user', content: prompt }],
         temperature: 0.3,
         max_tokens: 50,
       });
       tag = completion.choices[0]?.message?.content?.trim() ?? null;
     } catch (err) {
-      console.error('[narrative-shift][glm] GLM tag generation failed, falling back to OpenRouter:', err instanceof Error ? err.message : err);
+      console.error('[narrative-shift][groq] Groq tag generation failed, falling back to OpenRouter:', err instanceof Error ? err.message : err);
     }
   }
 
@@ -352,7 +352,7 @@ Respond with ONLY a 2-4 word narrative tag. No quotes, no explanation. Examples:
           'X-Title': 'OpenPulse',
         },
         body: JSON.stringify({
-          model: 'meta-llama/llama-3.3-70b-instruct:free',
+          model: 'google/gemma-4-31b-it:free',
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.3,
         }),

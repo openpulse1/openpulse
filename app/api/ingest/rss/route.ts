@@ -70,7 +70,7 @@ export async function GET(request: NextRequest) {
                   dominant_themes: classification.topics,
                   classifier_stage: 'llm',
                   classifier_confidence: Math.abs(classification.sentiment),
-                  model_used: 'glm-4-flash',
+                  model_used: 'llama-3.3-70b-versatile',
                   metadata: { llm_classification: classification },
                 })
                 .eq('url_hash', result.urlHash);

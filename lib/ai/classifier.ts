@@ -1,16 +1,24 @@
 import OpenAI from 'openai';
-import { classifyWithGLM } from './glm';
+
+const groq = new OpenAI({
+  apiKey: process.env.GROQ_API_KEY,
+  baseURL: 'https://api.groq.com/openai/v1',
+});
 
 const openrouter = new OpenAI({
   apiKey: process.env.OPENROUTER_API_KEY,
   baseURL: 'https://openrouter.ai/api/v1/',
 });
 
-type ProviderError = Error & {
-  status?: number;
-  response?: { status?: number; statusText?: string };
-  error?: unknown;
-};
+const SYSTEM_PROMPT = `You are a South African political intelligence classifier.
+Analyse text and return ONLY valid JSON with these fields:
+{
+  "entities": ["array of SA political entities mentioned"],
+  "sentiment": -1.0 to 1.0 score,
+  "topics": ["array of political topics"],
+  "isRelevant": true/false (is this SA political content?)
+}
+No other text. Only JSON.`;
 
 export async function classifyWithLLM(
   title: string,
@@ -24,33 +32,41 @@ export async function classifyWithLLM(
 }> {
   const text = `Title: ${title}\n\n${content?.slice(0, 1500) || ''}`;
 
+  // Primary: Groq llama-3.3-70b-versatile
   try {
-    return await classifyWithGLM(text);
-  } catch (glmError) {
-    const g = glmError as ProviderError;
-    console.error('[classifier] GLM failed, trying OpenRouter fallback:', g?.message || g?.status || JSON.stringify(g));
+    const response = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: text },
+      ],
+      max_tokens: 300,
+      temperature: 0.1,
+    });
+    const raw = response.choices[0]?.message?.content || '{}';
+    return JSON.parse(raw.replace(/```json|```/g, '').trim());
+  } catch (groqError) {
+    const e = groqError as Error & { status?: number };
+    console.error('[classifier][groq] error:', e?.message || JSON.stringify(e));
 
+    // Fallback: OpenRouter google/gemma-4-31b-it:free
     try {
       const response = await openrouter.chat.completions.create({
-        model: 'mistralai/mistral-7b-instruct:free',
-        messages: [{
-          role: 'system',
-          content: `South African political classifier. Return ONLY JSON:
-{"entities":[],"sentiment":0,"topics":[],"isRelevant":false}`,
-        }, {
-          role: 'user',
-          content: text,
-        }],
-        max_tokens: 200,
+        model: 'google/gemma-4-31b-it:free',
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: text },
+        ],
+        max_tokens: 300,
         temperature: 0.1,
       });
-      const responseContent = response.choices[0]?.message?.content || '{}';
-      return JSON.parse(responseContent.replace(/```json|```/g, '').trim());
-    } catch (fallbackError) {
-      const f = fallbackError as ProviderError;
-      console.error('[OpenRouter fallback] API error:', f?.message || f?.status || JSON.stringify(f));
-      console.error('[classifier] All providers failed for article:', articleId ?? '(unknown)', 'last error:', f?.message || JSON.stringify(f));
-      throw fallbackError;
+      const raw = response.choices[0]?.message?.content || '{}';
+      return JSON.parse(raw.replace(/```json|```/g, '').trim());
+    } catch (orError) {
+      const f = orError as Error & { status?: number };
+      console.error('[classifier][openrouter] error:', f?.message || JSON.stringify(f));
+      console.error('[classifier] All providers failed for article:', articleId ?? '(unknown)');
+      throw orError;
     }
   }
 }
