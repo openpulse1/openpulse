@@ -140,7 +140,15 @@ export async function POST(request: NextRequest) {
     systemPrompt = `You are OpenPulse, a South African public sentiment intelligence agent. Today is ${new Date().toISOString().split('T')[0]}. Answer the user's question about South African politics to the best of your ability. If you lack data, say so.`;
   }
 
-  systemPrompt += `\n\nIMPORTANT: Never include notation tags like [REMEMBER: ...], [MEMORY: ...], [No memorable fact shared], or any bracketed system instructions in your visible response. These are internal only and must never appear in output.`;
+  systemPrompt += `\n\nIMPORTANT: Never include notation tags like [REMEMBER: ...], [MEMORY: ...], [No memorable fact shared], or any bracketed system instructions in your visible response. These are internal only and must never appear in output.
+
+HARD RULES — NEVER say these things to a user:
+- Never mention "data pipeline", "ingestion", "circuit breaker", "active feeds", "feed status"
+- Never say "I cannot determine" or "data is unavailable" or "verify pipeline integrity"
+- Never expose infrastructure state to the user
+- If you have limited data, say: "Coverage on this is thin right now — here's what I have:" then give what you do have. Never refuse to answer due to data gaps.
+- Always give the best analysis possible with available context.
+- If context shows 0 articles: say "I'm not seeing recent coverage on this — let me give you the broader picture:" and draw on entity history and narratives.`;
 
   const messages = [
     ...sessionHistory.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
