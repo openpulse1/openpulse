@@ -46,12 +46,12 @@ async function handle(request: NextRequest) {
     return NextResponse.json({ error: 'No active entities' }, { status: 500 });
   }
 
-  // Pull unprocessed + no_match + keyword stages. In-memory skip check handles the
-  // "already tagged" case — PostgREST JSONB .eq.[] filtering is unreliable.
+  // Cast widest net: pull all stages except 'llm' (fully processed).
+  // In-memory skip handles already-tagged articles.
   const { data: articles } = await db
     .from('articles')
     .select('id, title, summary, content, entity_mentions, classifier_stage, published_at')
-    .in('classifier_stage', ['unprocessed', 'no_match', 'keyword'])
+    .in('classifier_stage', ['unprocessed', 'no_match', 'keyword', 'failed'])
     .order('published_at', { ascending: false })
     .range(offset, offset + batchSize - 1);
 
@@ -64,8 +64,10 @@ async function handle(request: NextRequest) {
   for (const article of (articles ?? []) as Article[]) {
     processed++;
 
-    // In-memory skip check — article is already tagged
-    const shouldSkip = Array.isArray(article.entity_mentions) && article.entity_mentions.length > 0;
+    // In-memory skip — only skip if already fully LLM-classified with real mentions
+    const shouldSkip = article.classifier_stage === 'llm'
+      && Array.isArray(article.entity_mentions)
+      && article.entity_mentions.length > 0;
     if (shouldSkip) {
       if (skipLogged < 5) {
         console.log(`[backfill/classify] Skip reason for ${article.id}: entity_mentions =`, JSON.stringify(article.entity_mentions));

@@ -34,6 +34,24 @@ interface Article {
   tags: string[];
 }
 
+interface DashboardMetrics {
+  articles_24h: number;
+  articles_7d: number;
+  active_shifts: number;
+  youtube_videos_24h: number;
+  active_feed_count: number;
+}
+
+interface YouTubeVideo {
+  id: string;
+  title: string;
+  url: string | null;
+  source_name: string;
+  published_at: string;
+  thumbnail: string | null;
+  sentiment_score: number;
+}
+
 interface AlertEvent {
   id: string;
   severity: string;
@@ -127,6 +145,9 @@ export default function CommandCenter() {
   const [articlesPage, setArticlesPage] = useState(1);
   const [hasMoreArticles, setHasMoreArticles] = useState(true);
   const [loadingMoreArticles, setLoadingMoreArticles] = useState(false);
+  const [youtubeVideos, setYoutubeVideos] = useState<YouTubeVideo[]>([]);
+  const [youtubeLoading, setYoutubeLoading] = useState(true);
+  const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
 
   const loadWatchlist = async (): Promise<string[]> => {
     setWatchlistLoading(true);
@@ -171,7 +192,7 @@ export default function CommandCenter() {
     setArticlesLoading(true);
     setArticlesError(null);
     try {
-      const res = await fetch('/api/dashboard/articles?page=1');
+      const res = await fetch('/api/dashboard/articles?page=1&platforms=rss');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const { articles: data, hasMore } = await res.json();
       setArticles(mapArticles(data || []));
@@ -189,7 +210,7 @@ export default function CommandCenter() {
     setLoadingMoreArticles(true);
     try {
       const nextPage = articlesPage + 1;
-      const res = await fetch(`/api/dashboard/articles?page=${nextPage}`);
+      const res = await fetch(`/api/dashboard/articles?page=${nextPage}&platforms=rss`);
       const { articles: more, hasMore } = await res.json();
       setArticles((prev) => [...prev, ...mapArticles(more || [])]);
       setHasMoreArticles(hasMore);
@@ -198,6 +219,54 @@ export default function CommandCenter() {
       console.error('Load more articles error:', err);
     }
     setLoadingMoreArticles(false);
+  };
+
+  const loadMetrics = async () => {
+    try {
+      const res = await fetch('/api/dashboard/status');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setMetrics({
+        articles_24h: data.articles_24h ?? 0,
+        articles_7d: data.articles_7d ?? 0,
+        active_shifts: data.active_shifts ?? 0,
+        youtube_videos_24h: data.youtube_videos_24h ?? 0,
+        active_feed_count: data.active_feed_count ?? 0,
+      });
+    } catch (err) {
+      console.error('Metrics fetch failed:', err);
+    }
+  };
+
+  const loadYoutube = async () => {
+    setYoutubeLoading(true);
+    try {
+      const res = await fetch('/api/dashboard/articles?platforms=youtube&page=1');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const { articles: data } = await res.json();
+      const mapped: YouTubeVideo[] = (data || []).map((a: Record<string, unknown>) => {
+        const mentions = Array.isArray(a.entity_mentions)
+          ? a.entity_mentions as Array<{ sentiment_score: number }>
+          : [];
+        const avg = mentions.length > 0
+          ? mentions.reduce((sum, m) => sum + (m.sentiment_score || 0), 0) / mentions.length
+          : 0;
+        const meta = (a.metadata as Record<string, unknown>) || {};
+        return {
+          id: a.id as string,
+          title: (a.title as string) || '',
+          url: (a.url as string) || null,
+          source_name: (a.source_name as string) || 'YouTube',
+          published_at: a.published_at as string,
+          thumbnail: (meta.thumbnail as string) || null,
+          sentiment_score: Math.round(avg * 100) / 100,
+        };
+      });
+      setYoutubeVideos(mapped);
+    } catch (err) {
+      console.error('YouTube fetch failed:', err);
+    }
+    setYoutubeLoading(false);
   };
 
   const loadAlerts = async () => {
@@ -220,6 +289,8 @@ export default function CommandCenter() {
       await loadWatchlist();
       loadArticles();
       loadAlerts();
+      loadYoutube();
+      loadMetrics();
     };
     init();
   }, []);
@@ -342,10 +413,50 @@ export default function CommandCenter() {
 
       {/* CENTRE: Intelligence Feed */}
       <div className="px-6 pt-6 overflow-y-auto panel-enter panel-enter-2" style={{ maxHeight: 'calc(100vh - 3rem)' }}>
-        <div className="flex items-baseline justify-between mb-6">
+        <div className="flex items-baseline justify-between mb-4">
           <h2 className="label-caps">INTELLIGENCE FEED</h2>
           <span className="label-caps">{today}</span>
         </div>
+
+        {/* Metrics bar */}
+        {metrics && (
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(5, 1fr)',
+            gap: '12px',
+            padding: '12px 0',
+            borderTop: '1px solid var(--border)',
+            borderBottom: '1px solid var(--border)',
+            marginBottom: '20px',
+          }}>
+            {[
+              { val: metrics.articles_24h, label: '24H ARTICLES' },
+              { val: metrics.articles_7d, label: '7D ARTICLES' },
+              { val: metrics.active_shifts, label: 'ACTIVE SHIFTS' },
+              { val: metrics.youtube_videos_24h, label: '24H YOUTUBE' },
+              { val: metrics.active_feed_count, label: 'ACTIVE FEEDS' },
+            ].map((m) => (
+              <div key={m.label}>
+                <span style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '18px',
+                  color: 'var(--ink)',
+                  display: 'block',
+                  lineHeight: 1.1,
+                }}>{m.val.toLocaleString()}</span>
+                <span style={{
+                  fontSize: '9px',
+                  letterSpacing: '0.1em',
+                  textTransform: 'uppercase',
+                  color: 'var(--ink-muted)',
+                  fontFamily: 'var(--font-mono)',
+                  display: 'block',
+                  marginTop: '2px',
+                }}>{m.label}</span>
+              </div>
+            ))}
+          </div>
+        )}
         {articlesLoading ? (
           <div className="space-y-6">
             {[1, 2, 3].map((i) => (
@@ -583,6 +694,8 @@ export default function CommandCenter() {
               <h3 className="label-caps mb-3" style={{ fontSize: '0.5625rem' }}>RECENT ALERTS</h3>
               {alertsLoading ? (
                 <div className="skeleton-line w-full" />
+              ) : alertsError ? (
+                <p style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>Alerts unavailable</p>
               ) : alerts.length === 0 ? (
                 <p style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>No recent alerts</p>
               ) : (
@@ -598,6 +711,77 @@ export default function CommandCenter() {
                       {alert.condition_type.replace(/_/g, ' ')} · {timeAgo(alert.triggered_at)}
                     </p>
                   </div>
+                ))
+              )}
+            </div>
+
+            {/* YouTube — recent SA political videos */}
+            <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--border)' }}>
+              <h3 className="label-caps mb-3" style={{ fontSize: '0.5625rem' }}>YOUTUBE · SA POLITICS</h3>
+              {youtubeLoading ? (
+                <div className="skeleton-line w-full" />
+              ) : youtubeVideos.length === 0 ? (
+                <p style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>No videos yet</p>
+              ) : (
+                youtubeVideos.slice(0, 5).map((v) => (
+                  <a
+                    key={v.id}
+                    href={v.url || '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      display: 'flex',
+                      gap: '8px',
+                      padding: '8px 0',
+                      borderBottom: '1px solid var(--border)',
+                      textDecoration: 'none',
+                    }}
+                  >
+                    {v.thumbnail ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={v.thumbnail}
+                        alt=""
+                        style={{
+                          width: '56px',
+                          height: '42px',
+                          objectFit: 'cover',
+                          borderRadius: '2px',
+                          flexShrink: 0,
+                        }}
+                      />
+                    ) : (
+                      <div style={{
+                        width: '56px',
+                        height: '42px',
+                        background: 'var(--bg-elevated)',
+                        flexShrink: 0,
+                      }} />
+                    )}
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <p style={{
+                        fontSize: '11px',
+                        color: 'var(--ink)',
+                        lineHeight: 1.35,
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical' as const,
+                        overflow: 'hidden',
+                        margin: 0,
+                      }}>
+                        {v.title}
+                      </p>
+                      <p style={{
+                        fontSize: '9px',
+                        letterSpacing: '0.08em',
+                        color: 'var(--ink-muted)',
+                        fontFamily: 'var(--font-mono)',
+                        marginTop: '2px',
+                      }}>
+                        {v.source_name} · {timeAgo(v.published_at)}
+                      </p>
+                    </div>
+                  </a>
                 ))
               )}
             </div>

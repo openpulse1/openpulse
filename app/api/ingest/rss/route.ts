@@ -7,6 +7,7 @@ import { classifyWithLLM } from '@/lib/ai/classifier';
 import type { RssFeed } from '@/types';
 
 const CIRCUIT_BREAKER_THRESHOLD = 10;
+const CIRCUIT_BREAKER_RESET_HOURS = 6;
 
 export const maxDuration = 300;
 
@@ -45,12 +46,28 @@ export async function GET(request: NextRequest) {
   for (const feed of feeds as RssFeed[]) {
     // Circuit breaker: skip feeds with too many consecutive errors
     if (feed.error_count >= CIRCUIT_BREAKER_THRESHOLD) {
-      results.push({
-        feed: feed.name,
-        status: 'skipped',
-        reason: `Circuit breaker: ${feed.error_count} consecutive errors`,
-      });
-      continue;
+      // Auto-reset: if tripped_at is older than 6 hours, give the feed another chance
+      const trippedAt = feed.circuit_breaker_tripped_at
+        ? new Date(feed.circuit_breaker_tripped_at).getTime()
+        : 0;
+      const hoursSinceTrip = (Date.now() - trippedAt) / (1000 * 60 * 60);
+
+      if (trippedAt > 0 && hoursSinceTrip < CIRCUIT_BREAKER_RESET_HOURS) {
+        results.push({
+          feed: feed.name,
+          status: 'skipped',
+          reason: `Circuit breaker: ${feed.error_count} errors, resets in ${Math.ceil(CIRCUIT_BREAKER_RESET_HOURS - hoursSinceTrip)}h`,
+        });
+        continue;
+      }
+
+      // Auto-reset: clear error state and retry
+      console.log(`[rss] Auto-resetting circuit breaker for ${feed.name} (tripped ${Math.round(hoursSinceTrip)}h ago)`);
+      await supabase
+        .from('rss_feeds')
+        .update({ error_count: 0, last_error: null, circuit_breaker_tripped_at: null })
+        .eq('id', feed.id);
+      feed.error_count = 0;
     }
 
     try {

@@ -3,8 +3,18 @@ import { createServiceClient } from '@/lib/supabase/server';
 
 export async function GET() {
   const db = createServiceClient();
+  const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-  const [totalResult, feedResult, lastIngestResult] = await Promise.all([
+  const [
+    totalResult,
+    feedResult,
+    lastIngestResult,
+    articles24hResult,
+    articles7dResult,
+    activeShiftsResult,
+    youtube24hResult,
+  ] = await Promise.all([
     db.from('articles').select('id', { count: 'exact', head: true }),
     db.from('rss_feeds').select('id', { count: 'exact', head: true }).eq('active', true),
     db.from('rss_feeds')
@@ -12,12 +22,31 @@ export async function GET() {
       .not('last_fetched_at', 'is', null)
       .order('last_fetched_at', { ascending: false })
       .limit(1)
-      .single(),
+      .maybeSingle(),
+    db.from('articles')
+      .select('id', { count: 'exact', head: true })
+      .gte('published_at', since24h)
+      .neq('platform', 'bluesky'),
+    db.from('articles')
+      .select('id', { count: 'exact', head: true })
+      .gte('published_at', since7d)
+      .neq('platform', 'bluesky'),
+    db.from('narrative_shifts')
+      .select('id', { count: 'exact', head: true })
+      .eq('is_active', true),
+    db.from('articles')
+      .select('id', { count: 'exact', head: true })
+      .gte('published_at', since24h)
+      .eq('platform', 'youtube'),
   ]);
 
   return NextResponse.json({
     total_articles: totalResult.count ?? 0,
     active_feed_count: feedResult.count ?? 0,
     last_rss_ingest_time: lastIngestResult.data?.last_fetched_at ?? null,
+    articles_24h: articles24hResult.count ?? 0,
+    articles_7d: articles7dResult.count ?? 0,
+    active_shifts: activeShiftsResult.count ?? 0,
+    youtube_videos_24h: youtube24hResult.count ?? 0,
   });
 }

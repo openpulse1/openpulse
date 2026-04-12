@@ -123,12 +123,20 @@ export async function updateFeedStatus(
       .eq('id', feedId)
       .single();
 
+    const newCount = (data?.error_count ?? 0) + 1;
+    const update: Record<string, unknown> = {
+      error_count: newCount,
+      last_error: errorMessage ?? 'Unknown error',
+    };
+
+    // Record when circuit breaker first trips
+    if (newCount >= 10 && (data?.error_count ?? 0) < 10) {
+      update.circuit_breaker_tripped_at = new Date().toISOString();
+    }
+
     await supabase
       .from('rss_feeds')
-      .update({
-        error_count: (data?.error_count ?? 0) + 1,
-        last_error: errorMessage ?? 'Unknown error',
-      })
+      .update(update)
       .eq('id', feedId);
   }
 }

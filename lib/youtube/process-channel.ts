@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { youtubeGet, resolveHandle } from '@/lib/youtube/client';
 import { classifyArticle } from '@/lib/ai/keyword-classifier';
 import { classifyWithLLM } from '@/lib/ai/classifier';
+import { decodeHtmlEntities } from '@/lib/utils/html';
 import type { Entity } from '@/types';
 
 const DEDUP_TTL = 72 * 3600;
@@ -145,6 +146,9 @@ export async function processChannel(
     const description = video.snippet.description ?? '';
     if (!isSAContent(video.snippet.title, description)) continue;
 
+    // Decode HTML entities in YouTube titles (e.g. &amp; → &, &#39; → ')
+    const cleanTitle = decodeHtmlEntities(video.snippet.title);
+
     // Step 1: Save video immediately — classification runs as best-effort after
     const url = `https://youtube.com/watch?v=${videoId}`;
     const urlHash = createHash('sha256').update(url).digest('hex');
@@ -157,7 +161,7 @@ export async function processChannel(
     const { error: insertErr } = await db.from('articles').upsert({
       url,
       url_hash: urlHash,
-      title: video.snippet.title,
+      title: cleanTitle,
       content: description.slice(0, 2000),
       summary: null,
       author: null,
@@ -194,13 +198,13 @@ export async function processChannel(
     result.videos_saved++;
 
     // Step 2: Best-effort classification — failure does NOT remove the saved row
-    const text = `${video.snippet.title} ${description.slice(0, 500)}`;
-    let entityMentions = classifyArticle(video.snippet.title, null, text, entities);
+    const text = `${cleanTitle} ${description.slice(0, 500)}`;
+    let entityMentions = classifyArticle(cleanTitle, null, text, entities);
     let classified = entityMentions.length > 0;
 
     if (classified) {
       try {
-        const llmResult = await classifyWithLLM(video.snippet.title, description.slice(0, 1500), videoId);
+        const llmResult = await classifyWithLLM(cleanTitle, description.slice(0, 1500), videoId);
         if (llmResult.entities.length > 0) {
           const llmMentions = await matchEntitiesToIds(llmResult.entities, db);
           const existingIds = new Set(entityMentions.map((m: { entity_id: string }) => m.entity_id));
@@ -334,7 +338,7 @@ export async function processChannel(
           posted_at: null,
           metadata: {
             videoId,
-            videoTitle: video.snippet.title,
+            videoTitle: cleanTitle,
             channelName: channel.name,
             likeCount: comment.snippet.likeCount,
           },

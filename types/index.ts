@@ -76,6 +76,7 @@ export interface RssFeed {
   fetch_interval_minutes: number;
   error_count: number;
   last_error: string | null;
+  circuit_breaker_tripped_at: string | null;
   metadata: Record<string, unknown>;
   credibility_tier: number;
   political_lean: number;

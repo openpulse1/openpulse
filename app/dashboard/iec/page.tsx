@@ -1,7 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { LineChart, Line, ResponsiveContainer, ReferenceLine } from 'recharts';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  LineChart,
+  Line,
+  ResponsiveContainer,
+  ReferenceLine,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+  Legend,
+} from 'recharts';
 
 interface SparklinePoint {
   date: string;
@@ -45,10 +55,23 @@ function tier(count: number): { label: string; color: string } {
   return { label: 'LOW', color: 'var(--negative)' };
 }
 
+const PARTY_COLORS: Record<string, string> = {
+  ANC: '#FFD700',
+  DA: '#00A5E5',
+  MK: '#1F7A1F',
+  EFF: '#D2042D',
+  IFP: '#FF6B00',
+  'FF+': '#8B4513',
+  PA: '#9B00FF',
+  ActionSA: '#00CED1',
+  Rise: '#FF1493',
+};
+
 export default function IECPage() {
   const [parties, setParties] = useState<PartyData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [selectedParty, setSelectedParty] = useState<string>('ALL');
 
   const loadData = () => {
     setLoading(true);
@@ -68,6 +91,25 @@ export default function IECPage() {
   useEffect(() => { loadData(); }, []);
 
   const maxCount = parties.reduce((m, p) => Math.max(m, p.article_count_7d), 1);
+
+  // Build merged chart data: one row per date, columns per party
+  const chartData = useMemo(() => {
+    const dateMap = new Map<string, Record<string, number | string>>();
+    for (const p of parties) {
+      for (const pt of p.sparkline) {
+        const row = dateMap.get(pt.date) ?? { date: pt.date };
+        row[p.abbr] = pt.score;
+        dateMap.set(pt.date, row);
+      }
+    }
+    return Array.from(dateMap.values()).sort((a, b) =>
+      String(a.date).localeCompare(String(b.date))
+    );
+  }, [parties]);
+
+  const partiesToRender = selectedParty === 'ALL'
+    ? parties
+    : parties.filter((p) => p.abbr === selectedParty);
 
   return (
     <div>
@@ -266,7 +308,7 @@ export default function IECPage() {
             </div>
           </section>
 
-          {/* SECTION 2 — 7-DAY SPARKLINES */}
+          {/* SECTION 2 — 7-DAY SENTIMENT TRAJECTORY (single large chart) */}
           <section>
             <h2
               style={{
@@ -281,55 +323,102 @@ export default function IECPage() {
               7-DAY SENTIMENT TRAJECTORY
             </h2>
 
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                gap: '16px',
-              }}
-            >
-              {parties.map((party) => {
-                const hasData = party.sparkline.length > 0;
-                const data = hasData
-                  ? party.sparkline
-                  : [{ date: 'a', score: 0 }, { date: 'b', score: 0 }];
+            {/* Party selector tabs */}
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '20px' }}>
+              <button
+                onClick={() => setSelectedParty('ALL')}
+                style={{
+                  padding: '6px 14px',
+                  fontSize: '10px',
+                  letterSpacing: '0.12em',
+                  fontFamily: 'var(--font-mono)',
+                  textTransform: 'uppercase',
+                  border: '1px solid var(--border)',
+                  background: selectedParty === 'ALL' ? 'var(--accent)' : 'transparent',
+                  color: selectedParty === 'ALL' ? '#FAFAF8' : 'var(--ink-muted)',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                ALL
+              </button>
+              {parties.map((p) => {
+                const isActive = selectedParty === p.abbr;
+                const color = PARTY_COLORS[p.abbr] ?? 'var(--accent)';
                 return (
-                  <div
-                    key={party.abbr}
+                  <button
+                    key={p.abbr}
+                    onClick={() => setSelectedParty(p.abbr)}
                     style={{
-                      padding: '12px',
-                      borderBottom: '1px solid var(--border)',
+                      padding: '6px 14px',
+                      fontSize: '10px',
+                      letterSpacing: '0.12em',
+                      fontFamily: 'var(--font-mono)',
+                      textTransform: 'uppercase',
+                      border: `1px solid ${isActive ? color : 'var(--border)'}`,
+                      background: isActive ? color : 'transparent',
+                      color: isActive ? '#0A0A0A' : 'var(--ink-muted)',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
                     }}
                   >
-                    <span
-                      style={{
-                        fontSize: '10px',
-                        letterSpacing: '0.1em',
-                        textTransform: 'uppercase',
-                        color: 'var(--ink-muted)',
-                        fontFamily: 'var(--font-mono)',
-                        display: 'block',
-                        marginBottom: '6px',
-                      }}
-                    >
-                      {party.abbr}
-                    </span>
-                    <ResponsiveContainer width="100%" height={60}>
-                      <LineChart data={data} margin={{ top: 4, right: 4, bottom: 4, left: 4 }}>
-                        <ReferenceLine y={0} stroke="var(--border)" strokeDasharray="2 2" />
-                        <Line
-                          type="monotone"
-                          dataKey="score"
-                          stroke={hasData ? 'var(--accent)' : 'var(--border)'}
-                          strokeWidth={1.5}
-                          dot={false}
-                          isAnimationActive={false}
-                        />
-                      </LineChart>
-                    </ResponsiveContainer>
-                  </div>
+                    {p.abbr}
+                  </button>
                 );
               })}
+            </div>
+
+            {/* Large chart */}
+            <div style={{
+              padding: '20px',
+              border: '1px solid var(--border)',
+              background: 'var(--bg-surface)',
+            }}>
+              {chartData.length === 0 ? (
+                <p style={{ fontSize: '12px', color: 'var(--ink-muted)', textAlign: 'center', padding: '80px 0' }}>
+                  No sentiment data available yet
+                </p>
+              ) : (
+                <ResponsiveContainer width="100%" height={420}>
+                  <LineChart data={chartData} margin={{ top: 16, right: 24, bottom: 8, left: 8 }}>
+                    <CartesianGrid stroke="var(--border)" strokeDasharray="2 4" vertical={false} />
+                    <XAxis
+                      dataKey="date"
+                      tick={{ fontSize: 10, fontFamily: 'var(--font-mono)', fill: 'var(--ink-muted)' }}
+                      stroke="var(--border)"
+                    />
+                    <YAxis
+                      domain={[-1, 1]}
+                      tick={{ fontSize: 10, fontFamily: 'var(--font-mono)', fill: 'var(--ink-muted)' }}
+                      stroke="var(--border)"
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        background: 'var(--bg-surface)',
+                        border: '1px solid var(--border)',
+                        fontSize: '12px',
+                        fontFamily: 'var(--font-mono)',
+                      }}
+                    />
+                    <ReferenceLine y={0} stroke="var(--border)" strokeDasharray="2 2" />
+                    <Legend
+                      wrapperStyle={{ fontSize: '10px', fontFamily: 'var(--font-mono)', letterSpacing: '0.08em' }}
+                    />
+                    {partiesToRender.map((p) => (
+                      <Line
+                        key={p.abbr}
+                        type="monotone"
+                        dataKey={p.abbr}
+                        stroke={PARTY_COLORS[p.abbr] ?? 'var(--accent)'}
+                        strokeWidth={2}
+                        dot={{ r: 3 }}
+                        isAnimationActive={false}
+                        connectNulls
+                      />
+                    ))}
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
             </div>
           </section>
         </>

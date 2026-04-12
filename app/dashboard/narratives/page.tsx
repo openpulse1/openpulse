@@ -1,6 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  BarChart,
+  Bar,
+  ResponsiveContainer,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+  Cell,
+} from 'recharts';
 import { cleanNarrativeLabel } from '@/lib/utils/narratives';
 
 interface NarrativeShift {
@@ -112,6 +122,78 @@ function NarrativeArticles({ entityId }: { entityId: string }) {
   );
 }
 
+function NarrativeVolumeChart({ narratives }: { narratives: NarrativeShift[] }) {
+  const data = useMemo(() => {
+    const counts = new Map<string, { entity: string; negative: number; positive: number }>();
+    for (const n of narratives) {
+      const name = n.entity_name || 'Unknown';
+      const row = counts.get(name) ?? { entity: name, negative: 0, positive: 0 };
+      const type = (n.shift_type || '').toLowerCase();
+      if (type.includes('negative') || type.includes('decline')) row.negative++;
+      else row.positive++;
+      counts.set(name, row);
+    }
+    return Array.from(counts.values())
+      .sort((a, b) => (b.negative + b.positive) - (a.negative + a.positive))
+      .slice(0, 10);
+  }, [narratives]);
+
+  if (data.length === 0) return null;
+
+  return (
+    <div style={{
+      marginBottom: '24px',
+      padding: '16px',
+      border: '1px solid var(--border)',
+      background: 'var(--bg-surface)',
+    }}>
+      <h3 style={{
+        fontSize: '10px',
+        letterSpacing: '0.12em',
+        textTransform: 'uppercase',
+        color: 'var(--ink-muted)',
+        fontFamily: 'var(--font-mono)',
+        marginBottom: '12px',
+      }}>
+        SHIFT VOLUME BY ENTITY (TOP 10)
+      </h3>
+      <ResponsiveContainer width="100%" height={220}>
+        <BarChart data={data} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
+          <CartesianGrid stroke="var(--border)" strokeDasharray="2 4" vertical={false} />
+          <XAxis
+            dataKey="entity"
+            tick={{ fontSize: 10, fontFamily: 'var(--font-mono)', fill: 'var(--ink-muted)' }}
+            stroke="var(--border)"
+            interval={0}
+            angle={-25}
+            textAnchor="end"
+            height={60}
+          />
+          <YAxis
+            allowDecimals={false}
+            tick={{ fontSize: 10, fontFamily: 'var(--font-mono)', fill: 'var(--ink-muted)' }}
+            stroke="var(--border)"
+          />
+          <Tooltip
+            contentStyle={{
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border)',
+              fontSize: '11px',
+              fontFamily: 'var(--font-mono)',
+            }}
+          />
+          <Bar dataKey="negative" stackId="a" fill="var(--negative)">
+            {data.map((_, i) => <Cell key={`n-${i}`} fill="var(--negative)" />)}
+          </Bar>
+          <Bar dataKey="positive" stackId="a" fill="var(--positive)">
+            {data.map((_, i) => <Cell key={`p-${i}`} fill="var(--positive)" />)}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
 export default function NarrativesPage() {
   const [narratives, setNarratives] = useState<NarrativeShift[]>([]);
   const [loading, setLoading] = useState(true);
@@ -206,6 +288,9 @@ export default function NarrativesPage() {
               </div>
             ))}
           </div>
+
+          {/* Volume chart — shifts per entity */}
+          <NarrativeVolumeChart narratives={narratives} />
 
           {/* Filter buttons */}
           <div style={{ display: 'flex', gap: '8px', marginBottom: '24px' }}>
