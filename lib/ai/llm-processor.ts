@@ -3,7 +3,7 @@ import { analyseSentiment } from '@/lib/ai/sentiment';
 import { loadEntities } from '@/lib/ai/keyword-classifier';
 import type { Article, Entity, EntityMention, EntityContext } from '@/types';
 
-const BATCH_SIZE = 200;
+const BATCH_SIZE = 20;
 const MAX_RETRIES = 3;
 const RETRY_COOLDOWN_MINUTES = 15;
 

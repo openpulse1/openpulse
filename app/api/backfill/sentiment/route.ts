@@ -21,7 +21,7 @@ async function handle(request: NextRequest) {
   }
 
   const { searchParams } = new URL(request.url);
-  const batchSize = Math.min(parseInt(searchParams.get('batch_size') ?? '100', 10), 500);
+  const batchSize = Math.min(parseInt(searchParams.get('batch_size') ?? '20', 10), 20);
   const offset = parseInt(searchParams.get('offset') ?? '0', 10);
 
   const db = createServiceClient();
@@ -54,6 +54,9 @@ async function handle(request: NextRequest) {
       console.error(`[backfill/sentiment] FAILED id=${article.id} error=${msg}`);
       errors.push({ article_id: article.id, error: msg });
     }
+
+    // Rate-limit pacing between sentiment API calls
+    await new Promise((resolve) => setTimeout(resolve, 500));
   }
 
   console.log(`[backfill/sentiment] offset=${offset} processed=${processed} scored=${scored} failed=${failed}`);
