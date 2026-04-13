@@ -113,6 +113,19 @@ function classifySignal(score: number): string {
   return 'CRITICAL ALERT';
 }
 
+function getThumb(v: Article): string | null {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const m = (v.metadata as any) || {};
+  return (
+    v.thumbnail_url ??
+    m.thumbnail ??
+    m.thumbnailUrl ??
+    m.thumbnails?.default?.url ??
+    m.thumbnails?.medium?.url ??
+    null
+  );
+}
+
 function getRiskLevel(score: number | null) {
   if (score === null) return { label: 'NO DATA', color: 'var(--ink-muted)' };
   if (score <= -0.5) return { label: 'HIGH RISK', color: 'var(--negative)' };
@@ -140,7 +153,6 @@ export default function CommandCenter() {
   const [ytVideos, setYtVideos] = useState<Article[]>([]);
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const feedRef = useRef<HTMLDivElement | null>(null);
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   const loadWatchlist = async (): Promise<string[]> => {
     setWatchlistLoading(true);
@@ -205,8 +217,9 @@ export default function CommandCenter() {
       const nextPage = articlesPage + 1;
       const res = await fetch(`/api/dashboard/articles?page=${nextPage}&platforms=rss`);
       const { articles: more, hasMore } = await res.json();
-      setArticles((prev) => [...prev, ...mapArticles(more || [])]);
-      setHasMoreArticles(hasMore);
+      const moreArr = more || [];
+      setArticles((prev) => [...prev, ...mapArticles(moreArr)]);
+      setHasMoreArticles(moreArr.length < 20 ? false : hasMore);
       setArticlesPage(nextPage);
     } catch (err) {
       console.error('Load more articles error:', err);
@@ -289,16 +302,12 @@ export default function CommandCenter() {
   const loadMoreRef = useRef(loadMoreArticles);
   loadMoreRef.current = loadMoreArticles;
 
-  useEffect(() => {
-    const sentinel = sentinelRef.current;
-    const root = feedRef.current;
-    if (!sentinel || !root) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting) loadMoreRef.current();
-    }, { root, threshold: 0.1 });
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [articlesPage, hasMoreArticles, loadingMoreArticles]);
+  const handleFeedScroll = useCallback(() => {
+    const el = feedRef.current;
+    if (!el || loadingMoreArticles || !hasMoreArticles) return;
+    const pct = (el.scrollTop + el.clientHeight) / el.scrollHeight;
+    if (pct >= 0.8) loadMoreRef.current();
+  }, [loadingMoreArticles, hasMoreArticles]);
 
   const today = new Date().toLocaleDateString('en-ZA', {
     day: 'numeric',
@@ -307,7 +316,7 @@ export default function CommandCenter() {
   });
 
   return (
-    <div className="-mx-8 -mt-6" style={{ display: 'flex', height: 'calc(100vh - 120px)', overflow: 'hidden' }}>
+    <div style={{ height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
       <style>{`
         @keyframes slideIn {
           from { opacity: 0; transform: translateY(8px); }
@@ -320,13 +329,61 @@ export default function CommandCenter() {
         .panel-enter-1 { animation-delay: 0.05s; }
         .panel-enter-2 { animation-delay: 0.15s; }
         .panel-enter-3 { animation-delay: 0.25s; }
+        .panel-scroll {
+          scrollbar-width: thin;
+          scrollbar-color: rgba(255,255,255,0.2) transparent;
+        }
+        .panel-scroll::-webkit-scrollbar {
+          width: 4px;
+          transition: width 200ms ease;
+        }
+        .panel-scroll::-webkit-scrollbar-track {
+          background: transparent;
+        }
+        .panel-scroll::-webkit-scrollbar-thumb {
+          background: rgba(255,255,255,0.2);
+          border-radius: 4px;
+          transition: background 200ms ease;
+        }
+        .panel-scroll:hover::-webkit-scrollbar {
+          width: 8px;
+        }
+        .panel-scroll:hover::-webkit-scrollbar-thumb {
+          background: #dc2626;
+        }
+        .panel-sticky-header {
+          position: sticky;
+          top: 0;
+          z-index: 10;
+          background: var(--background, #0a0a0a);
+          padding-bottom: 8px;
+        }
+        .panel-header-text {
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 0.12em;
+          color: #ffffff;
+          text-transform: uppercase;
+        }
       `}</style>
+      <div className="-mx-8 -mt-6" style={{ display: 'flex', flex: 1, overflow: 'hidden', minHeight: 0 }}>
       {/* LEFT: Watchlist */}
       <div
-        className="border-r border-[var(--border)] px-5 pt-6 panel-enter panel-enter-1"
-        style={{ width: '260px', minWidth: '260px', height: '100%', overflowY: 'auto' }}
+        className="panel-scroll panel-enter panel-enter-1 px-5"
+        style={{
+          width: '260px',
+          minWidth: '260px',
+          height: '100%',
+          minHeight: 0,
+          overflowY: 'auto',
+          position: 'relative',
+          borderRight: '1px solid rgba(255,255,255,0.08)',
+          paddingTop: '24px',
+          paddingBottom: 0,
+          marginBottom: 0,
+        }}
       >
-        <h2 className="label-caps mb-4">WATCHLIST</h2>
+        <h2 className="panel-sticky-header panel-header-text" style={{ marginBottom: '16px' }}>WATCHLIST</h2>
         {watchlistLoading ? (
           <div className="space-y-3">
             {[1, 2, 3, 4, 5].map((i) => (
@@ -409,11 +466,29 @@ export default function CommandCenter() {
       {/* CENTRE: Intelligence Feed */}
       <div
         ref={feedRef}
-        className="px-6 pt-6 panel-enter panel-enter-2"
-        style={{ flex: 1, height: '100%', overflowY: 'auto' }}
+        onScroll={handleFeedScroll}
+        className="panel-scroll panel-enter panel-enter-2 px-6"
+        style={{
+          flex: 1,
+          height: '100%',
+          minHeight: 0,
+          overflowY: 'auto',
+          position: 'relative',
+          paddingTop: '24px',
+          paddingBottom: 0,
+          marginBottom: 0,
+        }}
       >
-        <div className="flex items-baseline justify-between mb-4">
-          <h2 className="label-caps">INTELLIGENCE FEED</h2>
+        <div
+          className="panel-sticky-header"
+          style={{
+            display: 'flex',
+            alignItems: 'baseline',
+            justifyContent: 'space-between',
+            marginBottom: '16px',
+          }}
+        >
+          <h2 className="panel-header-text">INTELLIGENCE FEED</h2>
           <span className="label-caps">{today}</span>
         </div>
 
@@ -561,7 +636,6 @@ export default function CommandCenter() {
                 )}
               </div>
             ))}
-            <div ref={sentinelRef} style={{ height: '1px' }} />
             {loadingMoreArticles && (
               <div style={{
                 textAlign: 'center',
@@ -580,33 +654,30 @@ export default function CommandCenter() {
 
       {/* RIGHT: Latest YouTube Videos */}
       <div
-        className="panel-enter panel-enter-3"
+        className="panel-scroll panel-enter panel-enter-3"
         style={{
           width: '280px',
           minWidth: '280px',
           height: '100%',
+          minHeight: 0,
           overflowY: 'auto',
-          borderLeft: '1px solid var(--border)',
+          position: 'relative',
+          borderLeft: '1px solid rgba(255,255,255,0.08)',
           paddingLeft: '16px',
           paddingRight: '16px',
           paddingTop: '24px',
+          paddingBottom: 0,
+          marginBottom: 0,
         }}
       >
-        <div style={{
-          fontSize: '11px',
-          fontWeight: 600,
-          letterSpacing: '0.08em',
-          color: 'var(--ink-muted)',
-          marginBottom: '12px',
-          textTransform: 'uppercase' as const,
-        }}>
+        <div className="panel-sticky-header panel-header-text" style={{ marginBottom: '12px' }}>
           LATEST VIDEOS
         </div>
         {ytVideos.length === 0 && (
           <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>No videos yet</div>
         )}
         {ytVideos.map((v) => {
-          const thumb = v.thumbnail_url || ((v.metadata as Record<string, unknown> | null)?.thumbnail as string | undefined) || null;
+          const thumb = getThumb(v);
           return (
             <a
               key={v.id}
@@ -668,6 +739,7 @@ export default function CommandCenter() {
             </a>
           );
         })}
+      </div>
       </div>
     </div>
   );
