@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -15,7 +16,11 @@ export default function AgentPage() {
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [visibleIndices, setVisibleIndices] = useState<number[]>([0, 1, 2, 3, 4, 5]);
+  const [nextIndex, setNextIndex] = useState(6);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const searchParams = useSearchParams();
+  const entityIdParam = searchParams?.get('entityId') ?? null;
 
   useEffect(() => {
     fetch('/api/dashboard/me')
@@ -23,11 +28,19 @@ export default function AgentPage() {
       .then((data) => setClientId(data.client_id ?? TEST_CLIENT_ID))
       .catch(() => setClientId(TEST_CLIENT_ID));
 
-    fetch('/api/agent/suggestions')
+    const url = entityIdParam
+      ? `/api/agent/suggestions?entityId=${encodeURIComponent(entityIdParam)}`
+      : '/api/agent/suggestions';
+    fetch(url)
       .then((r) => r.json())
-      .then((data) => setSuggestions(Array.isArray(data) ? data : data.suggestions ?? []))
+      .then((data) => {
+        const list = Array.isArray(data) ? data : data.suggestions ?? [];
+        setSuggestions(list);
+        setVisibleIndices([0, 1, 2, 3, 4, 5]);
+        setNextIndex(6);
+      })
       .catch(() => {});
-  }, []);
+  }, [entityIdParam]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
@@ -208,17 +221,30 @@ export default function AgentPage() {
 
         <h3 className="label-caps mb-3">SUGGESTED QUERIES</h3>
         <div className="space-y-0">
-          {suggestions.map((s, i) => (
-            <button
-              key={i}
-              onClick={() => { setInput(s); document.getElementById('agent-input')?.focus(); }}
-              disabled={streaming || !clientId}
-              className="w-full text-left py-2 text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] border-b border-[var(--border)] transition-colors flex items-center justify-between disabled:opacity-40 cursor-pointer"
-            >
-              <span className="line-clamp-2">{s}</span>
-              <span className="text-[var(--ink-muted)] ml-2 shrink-0">→</span>
-            </button>
-          ))}
+          {visibleIndices.map((sugIdx, slotIdx) => {
+            const s = suggestions[sugIdx];
+            if (!s) return null;
+            return (
+              <button
+                key={`${slotIdx}-${sugIdx}`}
+                onClick={() => {
+                  sendMessage(s);
+                  if (nextIndex < suggestions.length) {
+                    const rotateTo = nextIndex;
+                    setVisibleIndices((prev) =>
+                      prev.map((v, i) => (i === slotIdx ? rotateTo : v))
+                    );
+                    setNextIndex((n) => n + 1);
+                  }
+                }}
+                disabled={streaming || !clientId}
+                className="w-full text-left py-2 text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] border-b border-[var(--border)] transition-colors flex items-center justify-between disabled:opacity-40 cursor-pointer"
+              >
+                <span className="line-clamp-2">{s}</span>
+                <span className="text-[var(--ink-muted)] ml-2 shrink-0">→</span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="mt-auto pb-6">
