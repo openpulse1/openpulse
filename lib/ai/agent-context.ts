@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
+import { searchKnowledgeBase } from '@/lib/knowledge/search';
 import type { AgentContext, AgentWatchlistEntity } from '@/types';
 
 // ============================================================
@@ -116,7 +117,13 @@ export async function updateClientPreferences(
   }
 }
 
-export async function buildAgentContext(clientId: string, _supabase?: SupabaseClient): Promise<AgentContext> {
+export async function buildAgentContext(
+  clientId: string,
+  userQueryOrSupabase?: string | SupabaseClient,
+  _supabase?: SupabaseClient
+): Promise<AgentContext> {
+  const userQuery = typeof userQueryOrSupabase === 'string' ? userQueryOrSupabase : undefined;
+
   const fallback: AgentContext = {
     client: { id: clientId, name: 'Client', plan: 'free' },
     client_memory: [],
@@ -125,6 +132,7 @@ export async function buildAgentContext(clientId: string, _supabase?: SupabaseCl
     top_articles: [],
     pipeline_stats: { total_articles: 0, articles_last_24h: 0, active_feeds: 0 },
     context_window_date: new Date().toISOString().split('T')[0],
+    knowledge_chunks: [],
   };
 
   try {
@@ -187,6 +195,17 @@ export async function buildAgentContext(clientId: string, _supabase?: SupabaseCl
       };
     });
 
+    let knowledge_chunks: Array<{ document_name: string; chunk_text: string }> = [];
+    try {
+      const kbResults = await searchKnowledgeBase(userQuery ?? 'South Africa politics', 5);
+      knowledge_chunks = kbResults.map((r) => ({
+        document_name: r.source,
+        chunk_text: r.content,
+      }));
+    } catch {
+      knowledge_chunks = [];
+    }
+
     return {
       client: { id: clientId, name: client?.name || 'Client', plan: client?.plan || 'free' },
       client_memory: (memoryRows as Array<{ memory_key: string; memory_value: string }>),
@@ -195,6 +214,7 @@ export async function buildAgentContext(clientId: string, _supabase?: SupabaseCl
       top_articles,
       pipeline_stats: { total_articles: total, articles_last_24h: 0, active_feeds: 0 },
       context_window_date: new Date().toISOString().split('T')[0],
+      knowledge_chunks,
     };
   } catch (err) {
     console.error('[agent-context] buildAgentContext failed completely, using fallback:', err);

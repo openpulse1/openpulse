@@ -93,7 +93,7 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  const context = await buildAgentContext(client_id);
+  const context = await buildAgentContext(client_id, message);
 
   let knowledgeChunks: Array<{ document_name: string; chunk_text: string }> = [];
   try {

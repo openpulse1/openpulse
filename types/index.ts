@@ -551,4 +551,5 @@ export interface AgentContext {
     active_feeds: number;
   };
   context_window_date: string;
+  knowledge_chunks?: Array<{ document_name: string; chunk_text: string }>;
 }

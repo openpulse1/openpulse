@@ -98,10 +98,14 @@ ${articlesList.length > 0
 ${context.client_memory.map((m) => `- ${m.memory_key}: ${m.memory_value}`).join('\n')}`;
   }
 
-  // Inject knowledge chunks
-  if (knowledgeChunks.length > 0) {
+  // Merge vector-search chunks from context with legacy FTS chunks
+  const mergedChunks = [
+    ...knowledgeChunks,
+    ...(context.knowledge_chunks ?? []),
+  ];
+  if (mergedChunks.length > 0) {
     prompt += `\n\nREFERENCE KNOWLEDGE:
-${knowledgeChunks.map((c) => `[${c.document_name}]: ${c.chunk_text}`).join('\n\n')}`;
+${mergedChunks.map((c) => `[${c.document_name}]: ${c.chunk_text}`).join('\n\n')}`;
   }
 
   // Request-type-specific instructions
