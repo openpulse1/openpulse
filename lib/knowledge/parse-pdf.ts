@@ -1,5 +1,3 @@
-import pdfParse from 'pdf-parse';
-
 export interface ParsedDocument {
   text: string;
   pageCount: number;
@@ -7,6 +5,7 @@ export interface ParsedDocument {
 }
 
 export async function parsePDF(buffer: Buffer): Promise<ParsedDocument> {
+  const pdfParse = (await import('pdf-parse')).default;
   const data = await pdfParse(buffer);
   return {
     text: data.text,
