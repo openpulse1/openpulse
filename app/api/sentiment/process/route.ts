@@ -47,9 +47,6 @@ export async function GET(request: NextRequest) {
       failed++;
       errors.push({ article_id: article.id, error: result.error ?? 'Unknown' });
     }
-
-    // Rate-limit pacing between sentiment API calls
-    await new Promise((resolve) => setTimeout(resolve, 500));
   }
 
   // Post-processing: detect co-occurrences for multi-entity articles

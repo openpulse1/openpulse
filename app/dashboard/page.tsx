@@ -113,17 +113,16 @@ function classifySignal(score: number): string {
   return 'CRITICAL ALERT';
 }
 
-function getThumb(v: Article): string | null {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const m = (v.metadata as any) || {};
-  return (
-    v.thumbnail_url ??
-    m.thumbnail ??
-    m.thumbnailUrl ??
-    m.thumbnails?.default?.url ??
-    m.thumbnails?.medium?.url ??
-    null
-  );
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function getThumb(v: any): string {
+  if (v.thumbnail_url) return v.thumbnail_url;
+  if (v.metadata?.thumbnail) return v.metadata.thumbnail;
+  if (v.metadata?.thumbnailUrl) return v.metadata.thumbnailUrl;
+  if (v.metadata?.thumbnails?.medium?.url) return v.metadata.thumbnails.medium.url;
+  if (v.metadata?.thumbnails?.default?.url) return v.metadata.thumbnails.default.url;
+  const videoId = v.metadata?.videoId;
+  if (videoId) return `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`;
+  return '';
 }
 
 function getRiskLevel(score: number | null) {

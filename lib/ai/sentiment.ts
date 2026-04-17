@@ -1,17 +1,71 @@
-import { createHash } from 'crypto';
-import OpenAI from 'openai';
-import { getCachedSentiment, setCachedSentiment } from '@/lib/redis/cache';
+import Sentiment from 'sentiment';
 import { createServiceClient } from '@/lib/supabase/server';
-import type { EntityContext, SentimentResult, EntityMention, IssueCategory, NarrativeShift } from '@/types';
+import type { EntityContext, SentimentResult, NarrativeShift } from '@/types';
 
-const groq = new OpenAI({
-  apiKey: process.env.GROQ_API_KEY,
-  baseURL: 'https://api.groq.com/openai/v1',
-});
+const analyzer = new Sentiment();
 
-const VALID_ISSUES: IssueCategory[] = [
-  'electricity', 'water', 'crime', 'housing', 'land', 'unemployment', 'economy',
-];
+// SA political vocabulary extras layered on top of AFINN-165
+const SA_EXTRAS: Record<string, number> = {
+  corrupt: -4,
+  corruption: -5,
+  corrupted: -4,
+  looting: -4,
+  looted: -4,
+  'state capture': -5,
+  loadshedding: -3,
+  'load-shedding': -3,
+  'load shedding': -3,
+  blackout: -3,
+  blackouts: -3,
+  grift: -3,
+  gangsterism: -4,
+  cadre: -2,
+  cadres: -2,
+  tenderpreneur: -4,
+  kleptocracy: -5,
+  unaccountable: -3,
+  xenophobia: -4,
+  xenophobic: -4,
+  mismanagement: -3,
+  sabotage: -4,
+  collapse: -3,
+  crisis: -3,
+  scandal: -4,
+  allegation: -2,
+  allegations: -2,
+  implicated: -3,
+  arrested: -2,
+  convicted: -3,
+  fraud: -4,
+  bribery: -4,
+  embezzlement: -4,
+  assassination: -5,
+  killed: -3,
+  murdered: -4,
+  protest: -1,
+  protests: -1,
+  riot: -3,
+  riots: -3,
+  unrest: -3,
+  reformed: 2,
+  reform: 2,
+  reforms: 2,
+  transparent: 3,
+  transparency: 3,
+  accountable: 3,
+  accountability: 3,
+  growth: 2,
+  stability: 3,
+  stable: 2,
+  delivered: 2,
+  delivery: 2,
+  investment: 2,
+  investing: 1,
+  breakthrough: 3,
+  cooperation: 2,
+  unity: 2,
+  progress: 2,
+};
 
 const CONFIDENCE_CAPS: Record<string, number> = {
   article: 0.95,
@@ -19,227 +73,75 @@ const CONFIDENCE_CAPS: Record<string, number> = {
   youtube_transcript: 0.40,
 };
 
-function buildSystemPrompt(): string {
-  return `You are a South African political sentiment analyst. Return only valid JSON. No markdown, no explanation, no code fences.
-
-Your response must be a single JSON object with this exact structure:
-{
-  "entity_mentions": [{"entity_id": "string", "sentiment_score": number, "confidence": number}],
-  "dominant_themes": ["string"],
-  "issue_categories": ["string"],
-  "classifier_confidence": number
+function scoreText(text: string): number {
+  const result = analyzer.analyze(text, { extras: SA_EXTRAS });
+  // Clamp comparative score to [-1, 1]; boost by 5 so typical political text spans a realistic range
+  const boosted = result.comparative * 5;
+  return Math.max(-1, Math.min(1, boosted));
 }
 
-Rules:
-- entity_mentions: array of objects for each entity detected in the content. sentiment_score ranges from -1.0 (maximally negative) to 1.0 (maximally positive). confidence ranges from 0.0 to 1.0.
-- dominant_themes: up to 5 key themes from the content.
-- issue_categories: only from this list: electricity, water, crime, housing, land, unemployment, economy. Empty array if none apply.
-- classifier_confidence: your overall confidence in this analysis, 0.0 to 1.0.
-- Only include entities that are actually mentioned or clearly referenced in the content.`;
+function labelFor(score: number): 'positive' | 'negative' | 'neutral' {
+  if (score > 0.1) return 'positive';
+  if (score < -0.1) return 'negative';
+  return 'neutral';
 }
 
-function buildUserPrompt(content: string, entityContext: EntityContext[]): string {
-  const entities = entityContext.map((e) =>
-    `{ id: "${e.entity_id}", name: "${e.name}", keywords: [${e.keywords.map((k) => `"${k}"`).join(', ')}] }`
-  ).join('\n');
-
-  return `Analyse sentiment toward each mentioned entity in this content.
-
-Content:
-${content.slice(0, 4000)}
-
-Known entities:
-${entities}`;
+function confidenceFor(score: number, cap: number): number {
+  return Math.min(cap, 0.5 + Math.abs(score) * 0.5);
 }
 
-function contentHash(content: string): string {
-  return createHash('md5').update(content).digest('hex');
+export interface AfinnResult {
+  score: number;
+  label: 'positive' | 'negative' | 'neutral';
+  confidence: number;
 }
 
-function clampConfidence(mentions: EntityMention[], cap: number): EntityMention[] {
-  return mentions.map((m) => ({
-    ...m,
-    confidence: Math.min(m.confidence, cap),
-  }));
+export function analyzeSentiment(headline: string, content?: string): AfinnResult {
+  const text = [headline, content].filter(Boolean).join(' ').trim();
+  const score = text ? scoreText(text) : 0;
+  return {
+    score,
+    label: labelFor(score),
+    confidence: confidenceFor(score, 0.95),
+  };
 }
 
-function validateIssues(issues: string[]): IssueCategory[] {
-  return issues.filter((i): i is IssueCategory =>
-    VALID_ISSUES.includes(i as IssueCategory)
-  );
+export async function scoreSentiment(headline: string, content?: string): Promise<AfinnResult> {
+  return analyzeSentiment(headline, content);
 }
 
-function parseResponse(
-  raw: string,
-  contentType: string,
-  modelUsed: string
-): SentimentResult | null {
-  try {
-    const parsed = JSON.parse(raw);
-    const cap = CONFIDENCE_CAPS[contentType] ?? 0.95;
-
-    return {
-      entity_mentions: clampConfidence(parsed.entity_mentions ?? [], cap),
-      dominant_themes: (parsed.dominant_themes ?? []).slice(0, 5),
-      issue_categories: validateIssues(parsed.issue_categories ?? []),
-      classifier_confidence: Math.min(parsed.classifier_confidence ?? 0, cap),
-      model_used: modelUsed,
-      cached: false,
-    };
-  } catch {
-    return null;
-  }
+export async function scoreSentimentBatch(
+  items: Array<{ headline: string; content?: string }>
+): Promise<AfinnResult[]> {
+  return items.map((i) => analyzeSentiment(i.headline, i.content));
 }
 
-async function callGroq(
-  content: string,
-  contentType: string,
-  entityContext: EntityContext[]
-): Promise<SentimentResult | null> {
-  if (!process.env.GROQ_API_KEY) {
-    throw new Error('GROQ_API_KEY not set');
-  }
-  try {
-    const completion = await groq.chat.completions.create({
-      model: 'llama-3.1-8b-instant',
-      messages: [
-        { role: 'system', content: buildSystemPrompt() },
-        { role: 'user', content: buildUserPrompt(content, entityContext) },
-      ],
-      temperature: 0.1,
-      response_format: { type: 'json_object' },
-    });
-
-    const raw = completion.choices[0]?.message?.content;
-    if (!raw) {
-      console.error('[sentiment][groq] Empty response. Full completion:', JSON.stringify(completion, null, 2));
-      return null;
-    }
-
-    const cleaned = raw.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
-    const result = parseResponse(cleaned, contentType, 'groq');
-    if (!result) {
-      console.error('[sentiment][groq] Failed to parse response. Raw:', raw);
-    }
-    return result;
-  } catch (err: unknown) {
-    const error = err as Error & { status?: number; error?: unknown; response?: { status: number; statusText: string } };
-    console.error('[sentiment][groq] API error:', {
-      message: error.message,
-      status: error.status ?? error.response?.status,
-      statusText: error.response?.statusText,
-      errorBody: error.error,
-    });
-    throw err;
-  }
-}
-
-async function callOpenRouter(
-  content: string,
-  contentType: string,
-  entityContext: EntityContext[]
-): Promise<SentimentResult | null> {
-  try {
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${process.env.OPENROUTER_API_KEY}`,
-        'X-Title': 'OpenPulse',
-      },
-      body: JSON.stringify({
-        model: 'google/gemma-4-31b-it:free',
-        messages: [
-          { role: 'system', content: buildSystemPrompt() },
-          { role: 'user', content: buildUserPrompt(content, entityContext) },
-        ],
-        temperature: 0.1,
-      }),
-    });
-
-    if (!response.ok) {
-      const errorBody = await response.text();
-      console.error('[sentiment][openrouter] OpenRouter API error:', {
-        status: response.status,
-        statusText: response.statusText,
-        body: errorBody,
-      });
-      return null;
-    }
-
-    const data = await response.json();
-    const raw = data.choices?.[0]?.message?.content;
-    if (!raw) {
-      console.error('[sentiment][openrouter] Empty response from OpenRouter. Full response:', JSON.stringify(data, null, 2));
-      return null;
-    }
-
-    // Strip markdown fences if present (some models wrap JSON)
-    const cleaned = raw.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '');
-    const result = parseResponse(cleaned, contentType, 'openrouter');
-    if (!result) {
-      console.error('[sentiment][openrouter] Failed to parse OpenRouter response. Raw:', raw);
-    }
-    return result;
-  } catch (err: unknown) {
-    const error = err as Error;
-    console.error('[sentiment][openrouter] OpenRouter fetch error:', {
-      message: error.message,
-      stack: error.stack,
-    });
-    throw err;
-  }
-}
-
+// Backward-compat wrapper — preserves llm-processor.ts contract.
+// Applies AFINN score uniformly to every entity already matched by the keyword stage.
 export async function analyseSentiment(
   content: string,
   contentType: 'article' | 'social_post' | 'youtube_transcript',
   entityContext: EntityContext[],
-  urlHash?: string
+  _urlHash?: string
 ): Promise<SentimentResult | null> {
-  const cacheKey = urlHash ?? contentHash(content);
+  const cap = CONFIDENCE_CAPS[contentType] ?? 0.95;
+  const score = content ? scoreText(content) : 0;
+  const confidence = confidenceFor(score, cap);
 
-  // 1. Check Redis cache
-  try {
-    const cached = await getCachedSentiment(cacheKey);
-    if (cached) {
-      return { ...cached, model_used: 'cached', cached: true };
-    }
-  } catch {
-    // Cache miss or Redis error — continue to LLM
-  }
+  const entity_mentions = entityContext.map((e) => ({
+    entity_id: e.entity_id,
+    sentiment_score: score,
+    confidence,
+  }));
 
-  // 2. Try Groq primary
-  let result: SentimentResult | null = null;
-  try {
-    result = await callGroq(content, contentType, entityContext);
-  } catch (err) {
-    console.error(`[sentiment] Groq failed for ${cacheKey}:`, err instanceof Error ? err.message : err);
-  }
-
-  // 3. Fallback to OpenRouter
-  if (!result) {
-    try {
-      result = await callOpenRouter(content, contentType, entityContext);
-    } catch (err) {
-      console.error(`[sentiment] OpenRouter failed for ${cacheKey}:`, err instanceof Error ? err.message : err);
-    }
-  }
-
-  // 4. All providers failed
-  if (!result) {
-    console.error(`[sentiment] All providers failed for content hash ${cacheKey}`);
-    return null;
-  }
-
-  // 5. Cache successful result
-  try {
-    await setCachedSentiment(cacheKey, result);
-  } catch {
-    // Non-fatal — result still valid
-  }
-
-  return result;
+  return {
+    entity_mentions,
+    dominant_themes: [],
+    issue_categories: [],
+    classifier_confidence: confidence,
+    model_used: 'afinn',
+    cached: false,
+  };
 }
 
 export interface WeightedSentimentResult {
@@ -317,7 +219,6 @@ export async function getSentimentTrajectory(
   const supabase = createServiceClient();
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 
-  // Get daily scores
   const { data: scores } = await supabase
     .from('sentiment_scores')
     .select('period_start, avg_sentiment, weight')
@@ -336,7 +237,6 @@ export async function getSentimentTrajectory(
     weightedScores.push(Number(row.avg_sentiment) * w);
   }
 
-  // Get 7-day baseline
   const { data: baseline } = await supabase
     .from('temporal_baselines')
     .select('avg_sentiment, stddev_score, std_sentiment')
@@ -345,7 +245,6 @@ export async function getSentimentTrajectory(
     .eq('source', 'rss')
     .single();
 
-  // Get active shifts
   const { data: shifts } = await supabase
     .from('narrative_shifts')
     .select('*')

@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
-import { loadEntities } from '@/lib/ai/keyword-classifier';
-import { processArticle } from '@/lib/ai/llm-processor';
-import type { Article } from '@/types';
+import { analyzeSentiment } from '@/lib/ai/sentiment';
+import type { Article, EntityMention } from '@/types';
 
 export const maxDuration = 300;
 
@@ -21,16 +20,14 @@ async function handle(request: NextRequest) {
   }
 
   const { searchParams } = new URL(request.url);
-  const batchSize = Math.min(parseInt(searchParams.get('batch_size') ?? '20', 10), 20);
+  const batchSize = Math.min(parseInt(searchParams.get('batch_size') ?? '100', 10), 100);
   const offset = parseInt(searchParams.get('offset') ?? '0', 10);
 
   const db = createServiceClient();
-  const entities = await loadEntities(db);
 
-  // Fetch keyword-tagged articles NOT yet at llm stage, ordered newest first
   const { data: articles } = await db
     .from('articles')
-    .select('*')
+    .select('id, title, content, entity_mentions, url_hash')
     .eq('classifier_stage', 'keyword')
     .not('entity_mentions', 'is', null)
     .neq('entity_mentions', '[]')
@@ -39,33 +36,39 @@ async function handle(request: NextRequest) {
 
   let processed = 0;
   let scored = 0;
-  let failed = 0;
-  const errors: Array<{ article_id: string; error: string }> = [];
 
   for (const article of (articles ?? []) as Article[]) {
     processed++;
-    try {
-      const result = await processArticle(article, entities, db);
-      if (result.success) scored++;
-      else { failed++; errors.push({ article_id: article.id, error: result.error ?? 'unknown' }); }
-    } catch (err) {
-      failed++;
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error(`[backfill/sentiment] FAILED id=${article.id} error=${msg}`);
-      errors.push({ article_id: article.id, error: msg });
-    }
+    const result = analyzeSentiment(article.title ?? '', article.content ?? '');
 
-    // Rate-limit pacing between sentiment API calls
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    const mentions: EntityMention[] = (article.entity_mentions ?? []).map((m) => ({
+      entity_id: m.entity_id,
+      sentiment_score: result.score,
+      confidence: Math.max(m.confidence ?? 0, result.confidence),
+    }));
+
+    await db
+      .from('articles')
+      .update({
+        entity_mentions: mentions,
+        classifier_stage: 'llm',
+        classifier_confidence: result.confidence,
+        model_used: 'afinn',
+        processing_error: null,
+        retry_count: 0,
+        last_retry_at: null,
+      })
+      .eq('id', article.id);
+
+    scored++;
   }
 
-  console.log(`[backfill/sentiment] offset=${offset} processed=${processed} scored=${scored} failed=${failed}`);
+  console.log(`[backfill/sentiment] offset=${offset} processed=${processed} scored=${scored}`);
 
   return NextResponse.json({
     processed,
     scored,
-    failed,
+    failed: 0,
     offset_next: offset + batchSize,
-    errors: errors.slice(0, 10),
   });
 }

@@ -152,11 +152,7 @@ export async function processChannel(
     // Step 1: Save video immediately — classification runs as best-effort after
     const url = `https://youtube.com/watch?v=${videoId}`;
     const urlHash = createHash('sha256').update(url).digest('hex');
-    const thumbnail =
-      video.snippet.thumbnails?.high?.url ??
-      video.snippet.thumbnails?.medium?.url ??
-      video.snippet.thumbnails?.default?.url ??
-      null;
+    const thumbnail = `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`;
 
     const { error: insertErr } = await db.from('articles').upsert({
       url,
