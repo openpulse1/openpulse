@@ -145,7 +145,7 @@ export async function buildAgentContext(
       supabase.from('client_watchlist').select('entity_id, entities(id, name)').eq('client_id', clientId).limit(20),
       // Feed agent all recent articles regardless of classification status (limit 50).
       // Excludes only Bluesky noise — LLM can reason over unclassified content too.
-      supabase.from('articles').select('title, source_name, published_at, entity_mentions, classifier_stage').neq('platform', 'bluesky').order('published_at', { ascending: false }).limit(50),
+      supabase.from('articles').select('id, title, source_name, published_at, url, entity_mentions, platform').neq('platform', 'bluesky').order('published_at', { ascending: false }).limit(50),
       supabase.from('alert_events').select('entity_id, condition_type, actual_value, threshold_value, triggered_at').order('triggered_at', { ascending: false }).limit(20),
       supabase.from('client_memory').select('memory_key, memory_value').eq('client_id', clientId),
       supabase.from('articles').select('id', { count: 'exact', head: true }),

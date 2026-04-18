@@ -54,28 +54,28 @@ export async function POST(request: NextRequest) {
 
   let systemPrompt = buildSystemPrompt(context, knowledgeChunks, 'morning_brief');
 
-  // Directly query last-24h articles — brief must reflect actual coverage,
+  // Directly query last-24h articles — brief must ALWAYS generate,
   // never gate on feed-status or active_feeds counts.
   try {
-    const db = createServiceClient();
+    const supabase = createServiceClient();
     const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const { data: recent } = await db
+    const { data: recentArticles } = await supabase
       .from('articles')
-      .select('title, source_name, published_at, entity_mentions, platform')
+      .select('title, source_name, published_at, entity_mentions, url')
       .neq('platform', 'bluesky')
       .gte('published_at', twentyFourHoursAgo)
       .order('published_at', { ascending: false })
-      .limit(30);
+      .limit(40);
 
-    const recentArr = (recent || []) as Array<{ title: string; source_name: string; published_at: string }>;
+    const arr = (recentArticles ?? []) as Array<{ title: string; source_name: string }>;
 
-    if (recentArr.length > 0) {
-      const coverage = recentArr
-        .map((a) => `- [${a.source_name}] ${a.title}`)
-        .join('\n');
-      systemPrompt += `\n\nTODAY'S COVERAGE (${recentArr.length} articles in last 24h):\n${coverage}\n\nLead with the single most significant story above.`;
+    if (arr.length > 0) {
+      const coverage =
+        `COVERAGE TODAY (${arr.length} articles):\n` +
+        arr.map((a) => `- [${a.source_name}] ${a.title}`).join('\n');
+      systemPrompt += `\n\n${coverage}\n\nLead with the single most significant story above.`;
     } else {
-      systemPrompt += `\n\nTODAY'S COVERAGE: Coverage is light this morning — here's the standing picture. Do NOT say "no feeds active" or "pipeline failure". Instead open with: "Coverage is light this morning — here's the standing picture:" and draw on watchlist/alerts/knowledge.`;
+      systemPrompt += `\n\nCoverage is light this morning.`;
     }
   } catch (err) {
     console.error('[morning-brief] failed to load recent articles:', err);
