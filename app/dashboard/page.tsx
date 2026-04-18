@@ -315,7 +315,15 @@ export default function CommandCenter() {
   });
 
   return (
-    <div style={{ height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+    <div
+      className="-mx-8 -mt-6"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: 'calc(100vh - 72px)',
+        overflow: 'hidden',
+      }}
+    >
       <style>{`
         @keyframes slideIn {
           from { opacity: 0; transform: translateY(8px); }
@@ -328,36 +336,6 @@ export default function CommandCenter() {
         .panel-enter-1 { animation-delay: 0.05s; }
         .panel-enter-2 { animation-delay: 0.15s; }
         .panel-enter-3 { animation-delay: 0.25s; }
-        .panel-scroll {
-          scrollbar-width: thin;
-          scrollbar-color: rgba(255,255,255,0.2) transparent;
-        }
-        .panel-scroll::-webkit-scrollbar {
-          width: 4px;
-          transition: width 200ms ease;
-        }
-        .panel-scroll::-webkit-scrollbar-track {
-          background: transparent;
-        }
-        .panel-scroll::-webkit-scrollbar-thumb {
-          background: rgba(255,255,255,0.2);
-          border-radius: 4px;
-          transition: background 200ms ease;
-        }
-        .panel-scroll:hover::-webkit-scrollbar {
-          width: 8px;
-        }
-        .panel-scroll:hover::-webkit-scrollbar-thumb {
-          background: #dc2626;
-        }
-        .panel-sticky-header {
-          position: sticky;
-          top: 0;
-          z-index: 10;
-          background-color: #141210;
-          padding-top: 16px;
-          padding-bottom: 8px;
-        }
         .panel-header-text {
           font-size: 11px;
           font-weight: 700;
@@ -366,25 +344,78 @@ export default function CommandCenter() {
           text-transform: uppercase;
         }
       `}</style>
-      <div className="-mx-8 -mt-6" style={{ display: 'flex', flex: 1, overflow: 'hidden', minHeight: 0 }}>
+
+      {/* Metrics bar — sits above the three-column layout */}
+      {metrics && (
+        <div
+          style={{
+            flexShrink: 0,
+            display: 'grid',
+            gridTemplateColumns: 'repeat(5, 1fr)',
+            gap: '12px',
+            padding: '12px 32px',
+            borderBottom: '1px solid var(--border)',
+            background: 'var(--background)',
+          }}
+        >
+          {[
+            { val: metrics.articles_24h, label: '24H ARTICLES' },
+            { val: metrics.articles_7d, label: '7D ARTICLES' },
+            { val: metrics.active_shifts, label: 'ACTIVE SHIFTS' },
+            { val: metrics.youtube_videos_24h, label: '24H YOUTUBE' },
+            { val: metrics.active_feed_count, label: 'ACTIVE FEEDS' },
+          ].map((m) => (
+            <div key={m.label}>
+              <span style={{
+                fontFamily: 'var(--font-mono)',
+                fontSize: '18px',
+                color: 'var(--ink)',
+                display: 'block',
+                lineHeight: 1.1,
+              }}>{m.val.toLocaleString()}</span>
+              <span style={{
+                fontSize: '9px',
+                letterSpacing: '0.1em',
+                textTransform: 'uppercase',
+                color: 'var(--ink-muted)',
+                fontFamily: 'var(--font-mono)',
+                display: 'block',
+                marginTop: '2px',
+              }}>{m.label}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', flex: 1, overflow: 'hidden', minHeight: 0, gap: 0 }}>
       {/* LEFT: Watchlist */}
       <div
-        className="panel-scroll panel-enter panel-enter-1 px-5"
+        className="panel-enter panel-enter-1"
         style={{
+          display: 'flex',
+          flexDirection: 'column',
           width: '260px',
           minWidth: '260px',
           height: '100%',
-          minHeight: 0,
-          overflowY: 'auto',
-          position: 'relative',
+          overflow: 'hidden',
           borderRight: '1px solid rgba(255,255,255,0.08)',
-          paddingTop: 0,
-          marginTop: 0,
-          paddingBottom: 0,
-          marginBottom: 0,
         }}
       >
-        <h2 className="panel-sticky-header panel-header-text" style={{ marginBottom: '16px' }}>WATCHLIST</h2>
+        <div
+          className="panel-header-text"
+          style={{
+            flexShrink: 0,
+            padding: '16px 20px 10px',
+            borderBottom: '1px solid rgba(255,255,255,0.06)',
+            background: 'var(--background)',
+          }}
+        >
+          WATCHLIST
+        </div>
+        <div
+          className="panel-scroll"
+          style={{ flex: 1, overflowY: 'auto', minHeight: 0, padding: '12px 20px' }}
+        >
         {watchlistLoading ? (
           <div className="space-y-3">
             {[1, 2, 3, 4, 5].map((i) => (
@@ -462,77 +493,40 @@ export default function CommandCenter() {
             ))}
           </div>
         )}
+        </div>
       </div>
 
       {/* CENTRE: Intelligence Feed */}
       <div
-        ref={feedRef}
-        onScroll={handleFeedScroll}
-        className="panel-scroll panel-enter panel-enter-2 px-6"
+        className="panel-enter panel-enter-2"
         style={{
+          display: 'flex',
+          flexDirection: 'column',
           flex: 1,
           height: '100%',
-          minHeight: 0,
-          overflowY: 'auto',
-          position: 'relative',
-          paddingTop: 0,
-          marginTop: 0,
-          paddingBottom: 0,
-          marginBottom: 0,
+          overflow: 'hidden',
         }}
       >
         <div
-          className="panel-sticky-header"
           style={{
+            flexShrink: 0,
             display: 'flex',
             alignItems: 'baseline',
             justifyContent: 'space-between',
-            marginBottom: '16px',
+            padding: '16px 24px 10px',
+            borderBottom: '1px solid rgba(255,255,255,0.06)',
+            background: 'var(--background)',
           }}
         >
           <h2 className="panel-header-text">INTELLIGENCE FEED</h2>
           <span className="label-caps">{today}</span>
         </div>
-
-        {/* Metrics bar */}
-        {metrics && (
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(5, 1fr)',
-            gap: '12px',
-            padding: '12px 0',
-            borderTop: '1px solid var(--border)',
-            borderBottom: '1px solid var(--border)',
-            marginBottom: '20px',
-          }}>
-            {[
-              { val: metrics.articles_24h, label: '24H ARTICLES' },
-              { val: metrics.articles_7d, label: '7D ARTICLES' },
-              { val: metrics.active_shifts, label: 'ACTIVE SHIFTS' },
-              { val: metrics.youtube_videos_24h, label: '24H YOUTUBE' },
-              { val: metrics.active_feed_count, label: 'ACTIVE FEEDS' },
-            ].map((m) => (
-              <div key={m.label}>
-                <span style={{
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: '18px',
-                  color: 'var(--ink)',
-                  display: 'block',
-                  lineHeight: 1.1,
-                }}>{m.val.toLocaleString()}</span>
-                <span style={{
-                  fontSize: '9px',
-                  letterSpacing: '0.1em',
-                  textTransform: 'uppercase',
-                  color: 'var(--ink-muted)',
-                  fontFamily: 'var(--font-mono)',
-                  display: 'block',
-                  marginTop: '2px',
-                }}>{m.label}</span>
-              </div>
-            ))}
-          </div>
-        )}
+        <div
+          ref={feedRef}
+          onScroll={handleFeedScroll}
+          className="panel-scroll"
+          style={{ flex: 1, overflowY: 'auto', minHeight: 0, padding: '16px 24px' }}
+        >
         {articlesLoading ? (
           <div className="space-y-6">
             {[1, 2, 3].map((i) => (
@@ -652,30 +646,37 @@ export default function CommandCenter() {
             )}
           </div>
         )}
+        </div>
       </div>
 
       {/* RIGHT: Latest YouTube Videos */}
       <div
-        className="panel-scroll panel-enter panel-enter-3"
+        className="panel-enter panel-enter-3"
         style={{
+          display: 'flex',
+          flexDirection: 'column',
           width: '280px',
           minWidth: '280px',
           height: '100%',
-          minHeight: 0,
-          overflowY: 'auto',
-          position: 'relative',
+          overflow: 'hidden',
           borderLeft: '1px solid rgba(255,255,255,0.08)',
-          paddingLeft: '16px',
-          paddingRight: '16px',
-          paddingTop: 0,
-          marginTop: 0,
-          paddingBottom: 0,
-          marginBottom: 0,
         }}
       >
-        <div className="panel-sticky-header panel-header-text" style={{ marginBottom: '12px' }}>
+        <div
+          className="panel-header-text"
+          style={{
+            flexShrink: 0,
+            padding: '16px 16px 10px',
+            borderBottom: '1px solid rgba(255,255,255,0.06)',
+            background: 'var(--background)',
+          }}
+        >
           LATEST VIDEOS
         </div>
+        <div
+          className="panel-scroll"
+          style={{ flex: 1, overflowY: 'auto', minHeight: 0, padding: '8px 16px' }}
+        >
         {ytVideos.length === 0 && (
           <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>No videos yet</div>
         )}
@@ -742,6 +743,7 @@ export default function CommandCenter() {
             </a>
           );
         })}
+        </div>
       </div>
       </div>
     </div>

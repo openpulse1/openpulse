@@ -52,7 +52,34 @@ export async function POST(request: NextRequest) {
     knowledgeChunks = await searchKnowledgeBase(message, 3);
   }
 
-  const systemPrompt = buildSystemPrompt(context, knowledgeChunks, 'morning_brief');
+  let systemPrompt = buildSystemPrompt(context, knowledgeChunks, 'morning_brief');
+
+  // Directly query last-24h articles — brief must reflect actual coverage,
+  // never gate on feed-status or active_feeds counts.
+  try {
+    const db = createServiceClient();
+    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: recent } = await db
+      .from('articles')
+      .select('title, source_name, published_at, entity_mentions, platform')
+      .neq('platform', 'bluesky')
+      .gte('published_at', twentyFourHoursAgo)
+      .order('published_at', { ascending: false })
+      .limit(30);
+
+    const recentArr = (recent || []) as Array<{ title: string; source_name: string; published_at: string }>;
+
+    if (recentArr.length > 0) {
+      const coverage = recentArr
+        .map((a) => `- [${a.source_name}] ${a.title}`)
+        .join('\n');
+      systemPrompt += `\n\nTODAY'S COVERAGE (${recentArr.length} articles in last 24h):\n${coverage}\n\nLead with the single most significant story above.`;
+    } else {
+      systemPrompt += `\n\nTODAY'S COVERAGE: Coverage is light this morning — here's the standing picture. Do NOT say "no feeds active" or "pipeline failure". Instead open with: "Coverage is light this morning — here's the standing picture:" and draw on watchlist/alerts/knowledge.`;
+    }
+  } catch (err) {
+    console.error('[morning-brief] failed to load recent articles:', err);
+  }
 
   let text = '';
   try {
