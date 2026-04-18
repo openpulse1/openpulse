@@ -112,6 +112,7 @@ export default function IECPage() {
     : parties.filter((p) => p.abbr === selectedParty);
 
   return (
+    <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
     <div>
       <h1
         className="font-mono"
@@ -423,6 +424,7 @@ export default function IECPage() {
           </section>
         </>
       )}
+    </div>
     </div>
   );
 }

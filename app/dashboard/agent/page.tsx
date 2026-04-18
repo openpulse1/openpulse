@@ -212,6 +212,7 @@ export default function AgentPage() {
   };
 
   return (
+    <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
     <div className="grid grid-cols-[240px_1fr] gap-0 -mx-8 -mt-6 min-h-[calc(100vh-3rem)]">
       {/* Left context panel */}
       <div className="border-r border-[var(--border)] px-5 pt-6 flex flex-col">
@@ -320,6 +321,7 @@ export default function AgentPage() {
           </button>
         </div>
       </div>
+    </div>
     </div>
   );
 }

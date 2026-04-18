@@ -156,6 +156,7 @@ export default function AlertsPage() {
   const watchlistIds = new Set(watchlist.map((e) => e.entity_id));
 
   return (
+    <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
     <div>
       <h1 className="font-display text-2xl font-semibold text-[var(--ink)] mb-1">Alerts & Watchlist</h1>
       <p className="text-sm text-[var(--ink-muted)] mb-8">Manage alert rules and tracked entities</p>
@@ -265,6 +266,7 @@ export default function AlertsPage() {
           ))
         )}
       </div>
+    </div>
     </div>
   );
 }

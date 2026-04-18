@@ -45,6 +45,7 @@ export default function SocialPage() {
   }, []);
 
   return (
+    <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
     <div>
       <h1 className="font-display text-2xl font-semibold text-[var(--ink)] mb-1">
         Social Intelligence
@@ -173,6 +174,7 @@ export default function SocialPage() {
           </div>
         </div>
       </div>
+    </div>
     </div>
   );
 }
