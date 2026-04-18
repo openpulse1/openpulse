@@ -1,5 +1,4 @@
 import { NextRequest } from 'next/server';
-import Groq from 'groq-sdk';
 import { auth } from '@clerk/nextjs/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { createServiceClient } from '@/lib/supabase/server';
@@ -158,83 +157,18 @@ HARD RULES — NEVER say these things to a user:
 
   const userMessageText = messages.map((m) => `${m.role}: ${m.content}`).join('\n');
 
-  // ===== MODEL CHAIN: Gemini → Groq → OpenRouter =====
-
-  // 1. Try Gemini primary
-  if (process.env.GEMINI_API_KEY) {
-    try {
-      const rawResponse = await callGemini(systemPrompt, userMessageText);
-      const fullText = stripMemoryNotation(rawResponse);
-      return streamBufferedResponse(fullText, client_id, message, 'gemini-2.5-flash', session_id);
-    } catch (err) {
-      console.error('[agent][gemini] error:', err instanceof Error ? err.message : err);
-    }
+  // Gemini only — no fallback
+  let responseText: string;
+  try {
+    responseText = await callGemini(systemPrompt, userMessageText);
+  } catch (geminiError) {
+    const msg = geminiError instanceof Error ? geminiError.message : String(geminiError);
+    console.error('[agent] Gemini failed:', msg);
+    responseText = "I'm having a brief connection issue. Please try again in a moment.";
   }
 
-  // 2. Groq fallback (streaming)
-  if (process.env.GROQ_API_KEY) {
-    try {
-      const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-      const stream = await groq.chat.completions.create({
-        model: 'llama-3.3-70b-versatile',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          ...messages,
-        ],
-        max_tokens: 1024,
-        stream: true,
-      });
-      return streamGroqResponse(stream, client_id, message, 'groq', session_id);
-    } catch (err) {
-      console.error('[agent][groq] error:', err instanceof Error ? err.message : err);
-    }
-  }
-
-  // 3. OpenRouter final fallback
-  if (process.env.OPENROUTER_API_KEY) {
-    try {
-      const aiResponse = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${process.env.OPENROUTER_API_KEY}`,
-          'X-Title': 'OpenPulse',
-        },
-        body: JSON.stringify({
-          model: 'google/gemma-4-31b-it:free',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            ...messages,
-          ],
-          max_tokens: 1024,
-          stream: true,
-        }),
-      });
-
-      if (!aiResponse.ok) {
-        const errorBody = await aiResponse.text();
-        console.error('[agent][openrouter] API error:', aiResponse.status, errorBody);
-      } else {
-        return streamOpenAIResponse(aiResponse, client_id, message, 'openrouter', session_id);
-      }
-    } catch (err) {
-      console.error('[agent][openrouter] error:', err instanceof Error ? err.message : err);
-    }
-  }
-
-  // All failed
-  const encoder = new TextEncoder();
-  const errorStream = new ReadableStream({
-    start(controller) {
-      const msg = 'All AI providers failed. Please try again shortly.';
-      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', text: msg })}\n\n`));
-      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: 0 })}\n\n`));
-      controller.close();
-    },
-  });
-  return new Response(errorStream, {
-    headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' },
-  });
+  const fullText = stripMemoryNotation(responseText);
+  return streamBufferedResponse(fullText, client_id, message, 'gemini-2.5-flash', session_id);
 
   } catch (err: any) {
     console.error('[agent/chat] Top-level crash:', err);
@@ -270,112 +204,6 @@ function streamBufferedResponse(
       controller.close();
 
       logQuery(clientId, queryText, fullText, 0, modelUsed, sessionId);
-    },
-  });
-
-  return new Response(readable, {
-    headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' },
-  });
-}
-
-// Groq SDK streaming — buffer, strip, then stream
-async function streamGroqResponse(
-  stream: AsyncIterable<Groq.Chat.Completions.ChatCompletionChunk>,
-  clientId: string,
-  queryText: string,
-  modelUsed: string,
-  sessionId?: string
-): Promise<Response> {
-  const encoder = new TextEncoder();
-  let rawText = '';
-  let tokensUsed = 0;
-
-  const readable = new ReadableStream({
-    async start(controller) {
-      try {
-        for await (const chunk of stream) {
-          const text = chunk.choices[0]?.delta?.content;
-          if (text) rawText += text;
-          if (chunk.x_groq?.usage) {
-            tokensUsed = (chunk.x_groq.usage.prompt_tokens ?? 0) + (chunk.x_groq.usage.completion_tokens ?? 0);
-          }
-        }
-
-        const fullText = stripMemoryNotation(rawText);
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', text: fullText })}\n\n`));
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: tokensUsed })}\n\n`));
-        controller.close();
-      } catch (err) {
-        console.error('[agent/chat] Groq stream error:', err);
-        controller.error(err);
-      }
-
-      logQuery(clientId, queryText, stripMemoryNotation(rawText), tokensUsed, modelUsed, sessionId);
-    },
-  });
-
-  return new Response(readable, {
-    headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' },
-  });
-}
-
-// OpenAI-compatible streaming — buffer, strip, then stream
-function streamOpenAIResponse(
-  aiResponse: Response,
-  clientId: string,
-  queryText: string,
-  modelUsed: string,
-  sessionId?: string
-): Response {
-  const encoder = new TextEncoder();
-  let rawText = '';
-  let tokensUsed = 0;
-
-  const readable = new ReadableStream({
-    async start(controller) {
-      const reader = aiResponse.body?.getReader();
-      if (!reader) { controller.close(); return; }
-
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
-
-          for (const line of lines) {
-            if (!line.startsWith('data: ')) continue;
-            const data = line.slice(6).trim();
-            if (data === '[DONE]') continue;
-
-            try {
-              const event = JSON.parse(data);
-              const text = event.choices?.[0]?.delta?.content;
-              if (text) rawText += text;
-              if (event.usage) {
-                tokensUsed = (event.usage.prompt_tokens ?? 0) + (event.usage.completion_tokens ?? 0);
-              }
-            } catch {
-              // Skip unparseable
-            }
-          }
-        }
-
-        const fullText = stripMemoryNotation(rawText);
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', text: fullText })}\n\n`));
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: tokensUsed })}\n\n`));
-        controller.close();
-      } catch (err) {
-        console.error(`[agent/chat] ${modelUsed} stream error:`, err);
-        controller.error(err);
-      }
-
-      logQuery(clientId, queryText, stripMemoryNotation(rawText), tokensUsed, modelUsed, sessionId);
     },
   });
 

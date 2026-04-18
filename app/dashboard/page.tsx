@@ -271,7 +271,7 @@ export default function CommandCenter() {
   useEffect(() => {
     const loadYtVideos = async () => {
       try {
-        const res = await fetch('/api/dashboard/articles?platforms=youtube&limit=12&offset=0');
+        const res = await fetch('/api/dashboard/articles?platforms=youtube&limit=20&offset=0&orderBy=published_at');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const { articles: data } = await res.json();
         const mapped: Article[] = (data || []).map((a: Record<string, unknown>) => {
@@ -354,7 +354,8 @@ export default function CommandCenter() {
           position: sticky;
           top: 0;
           z-index: 10;
-          background: var(--background, #0a0a0a);
+          background-color: #141210;
+          padding-top: 16px;
           padding-bottom: 8px;
         }
         .panel-header-text {
@@ -377,7 +378,8 @@ export default function CommandCenter() {
           overflowY: 'auto',
           position: 'relative',
           borderRight: '1px solid rgba(255,255,255,0.08)',
-          paddingTop: '24px',
+          paddingTop: 0,
+          marginTop: 0,
           paddingBottom: 0,
           marginBottom: 0,
         }}
@@ -473,7 +475,8 @@ export default function CommandCenter() {
           minHeight: 0,
           overflowY: 'auto',
           position: 'relative',
-          paddingTop: '24px',
+          paddingTop: 0,
+          marginTop: 0,
           paddingBottom: 0,
           marginBottom: 0,
         }}
@@ -664,7 +667,8 @@ export default function CommandCenter() {
           borderLeft: '1px solid rgba(255,255,255,0.08)',
           paddingLeft: '16px',
           paddingRight: '16px',
-          paddingTop: '24px',
+          paddingTop: 0,
+          marginTop: 0,
           paddingBottom: 0,
           marginBottom: 0,
         }}

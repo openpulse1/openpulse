@@ -1,5 +1,4 @@
 import { NextRequest } from 'next/server';
-import Groq from 'groq-sdk';
 import { auth } from '@clerk/nextjs/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { buildAgentContext } from '@/lib/ai/agent-context';
@@ -9,19 +8,6 @@ import { requiresKnowledgeBase, searchKnowledgeBase } from '@/lib/ai/knowledge-l
 import { createServiceClient } from '@/lib/supabase/server';
 
 export const maxDuration = 300;
-
-async function callGroqFallback(systemPrompt: string, userMessage: string): Promise<string> {
-  const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-  const completion = await groq.chat.completions.create({
-    model: 'llama-3.3-70b-versatile',
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userMessage },
-    ],
-    max_tokens: 1024,
-  });
-  return completion.choices[0]?.message?.content ?? '';
-}
 
 export async function POST(request: NextRequest) {
   let isAuthorized = false;
@@ -69,21 +55,11 @@ export async function POST(request: NextRequest) {
   const systemPrompt = buildSystemPrompt(context, knowledgeChunks, 'morning_brief');
 
   let text = '';
-  let modelUsed = 'gemini';
   try {
     text = await callGemini(systemPrompt, message);
   } catch (geminiErr) {
     console.error('[morning-brief] Gemini failed:', geminiErr);
-    try {
-      text = await callGroqFallback(systemPrompt, message);
-      modelUsed = 'groq';
-    } catch (groqErr) {
-      console.error('[morning-brief] Groq fallback failed:', groqErr);
-      return new Response(JSON.stringify({ error: 'AI service error' }), {
-        status: 502,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
+    text = "I'm having a brief connection issue. Please try again in a moment.";
   }
 
   const encoder = new TextEncoder();
@@ -117,7 +93,7 @@ export async function POST(request: NextRequest) {
           query_text: message,
           response_preview: fullText.slice(0, 500),
           tokens_used: 0,
-          model_used: modelUsed,
+          model_used: 'gemini-2.5-flash',
           web_search_used: false,
         })
       ).catch((err: unknown) => {
