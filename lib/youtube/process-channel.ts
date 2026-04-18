@@ -108,7 +108,7 @@ export async function processChannel(
       part: 'snippet',
       channelId,
       order: 'date',
-      maxResults: '10',
+      maxResults: '50',
       type: 'video',
     }) as typeof searchData;
     quota.used += 100;
@@ -123,7 +123,15 @@ export async function processChannel(
   }
 
   const videos = searchData?.items ?? [];
-  console.log(`[youtube] Fetched ${videos.length} videos from channel: ${channel.name} (${channelId})`);
+  console.log(`[youtube][${channel.name}] API returned ${videos.length} videos`);
+
+  // Channels coming from YOUTUBE_CHANNELS are pre-vetted SA political sources.
+  // Every video from them is relevant by definition — bypass keyword gate.
+  const isRegisteredChannel = true;
+
+  let gatePassed = 0;
+  let newCount = 0;
+  let savedCount = 0;
 
   for (const video of videos) {
     const videoId = video.id.videoId;
@@ -133,18 +141,27 @@ export async function processChannel(
 
     if (quota.used >= QUOTA_LIMIT) {
       result.quota_exceeded = true;
-      return;
+      break;
     }
 
+    console.log(`[youtube][${channel.name}] Checking video: "${video.snippet.title}" (${videoId})`);
+
+    // SA gate — bypassed for registered channels (all channels in YOUTUBE_CHANNELS)
+    const description = video.snippet.description ?? '';
+    const passedGate = isRegisteredChannel || isSAContent(video.snippet.title, description);
+    console.log(`[youtube][${channel.name}] SA gate: ${passedGate ? 'PASS' : 'FAIL'} — "${video.snippet.title}"`);
+    if (!passedGate) continue;
+    gatePassed++;
+
     const dedupKey = `youtube:video:${videoId}`;
+    let alreadyExists = false;
     try {
       const seen = await redis.get(dedupKey);
-      if (seen) continue;
+      alreadyExists = !!seen;
     } catch { /* proceed if Redis fails */ }
-
-    // Defensive SA gate on title + description
-    const description = video.snippet.description ?? '';
-    if (!isSAContent(video.snippet.title, description)) continue;
+    console.log(`[youtube][${channel.name}] Dedup: ${alreadyExists ? 'DUPLICATE SKIP' : 'NEW — will save'} — ${videoId}`);
+    if (alreadyExists) continue;
+    newCount++;
 
     // Decode HTML entities in YouTube titles (e.g. &amp; → &, &#39; → ')
     const cleanTitle = decodeHtmlEntities(video.snippet.title);
@@ -186,12 +203,14 @@ export async function processChannel(
     }, { onConflict: 'url_hash' });
 
     if (insertErr) {
-      console.error(`[youtube] Article insert failed for ${videoId}:`, insertErr.message);
+      console.error(`[youtube][${channel.name}] Insert FAILED: ${videoId} — ${insertErr?.message}`);
       continue;
     }
 
     try { await redis.set(dedupKey, '1', { ex: DEDUP_TTL }); } catch { /* non-fatal */ }
     result.videos_saved++;
+    savedCount++;
+    console.log(`[youtube][${channel.name}] Saved: ${videoId} "${cleanTitle}"`);
 
     // Step 2: Best-effort classification — failure does NOT remove the saved row
     const text = `${cleanTitle} ${description.slice(0, 500)}`;
@@ -353,4 +372,8 @@ export async function processChannel(
     // Satisfy linter: `classified` reassignment is intentional
     void classified;
   }
+
+  console.log(
+    `[youtube][${channel.name}] Summary: fetched=${videos.length} gate_passed=${gatePassed} new=${newCount} saved=${savedCount}`
+  );
 }
