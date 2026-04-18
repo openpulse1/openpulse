@@ -108,7 +108,7 @@ export async function processChannel(
       part: 'snippet',
       channelId,
       order: 'date',
-      maxResults: '50',
+      maxResults: '25',
       type: 'video',
     }) as typeof searchData;
     quota.used += 100;

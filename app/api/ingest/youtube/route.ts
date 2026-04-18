@@ -39,15 +39,19 @@ export async function GET(request: NextRequest) {
     duration_ms: 0,
   };
 
-  for (const channel of YOUTUBE_CHANNELS) {
+  // Process channels in parallel batches of 5 to cut wall-clock time.
+  const BATCH_SIZE = 5;
+  for (let i = 0; i < YOUTUBE_CHANNELS.length; i += BATCH_SIZE) {
     if (result.quota_exceeded) break;
-
-    try {
-      await processChannel(channel, entities, redis, db, quota, result);
-    } catch (err) {
-      console.error(`[youtube] Channel ${channel.name} failed:`, err instanceof Error ? err.message : err);
-      result.channels_failed.push(channel.handle);
-    }
+    const batch = YOUTUBE_CHANNELS.slice(i, i + BATCH_SIZE);
+    await Promise.all(
+      batch.map((channel) =>
+        processChannel(channel, entities, redis, db, quota, result).catch((err) => {
+          console.error(`[youtube] Channel ${channel.name} failed:`, err instanceof Error ? err.message : err);
+          result.channels_failed.push(channel.handle);
+        })
+      )
+    );
   }
 
   result.quota_used_estimate = quota.used;
