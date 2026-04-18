@@ -76,7 +76,7 @@ export default function SocialPage() {
               No Bluesky posts ingested yet. The pipeline monitors the firehose continuously.
             </p>
           ) : (
-            <div style={{ maxHeight: 'calc(100vh - 220px)', overflowY: 'auto' }}>
+            <div className="panel-scroll" style={{ maxHeight: 'calc(100vh - 220px)', overflowY: 'auto' }}>
               {posts.map((post) => {
                 const badge = sentimentBadge(post.entity_mentions);
                 const isExpanded = expandedId === post.id;

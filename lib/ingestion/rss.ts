@@ -10,6 +10,29 @@ const parser = new Parser({
   },
 });
 
+const DISCARD_TERMS = [
+  'LeBron James', 'NBA', 'soccer', 'football', 'Premier League',
+  'World Cup', 'cricket', 'rugby', 'tennis', 'golf tournament',
+  'Springbok', 'Bafana Bafana', 'PSL', 'Kaizer Chiefs', 'Orlando Pirates',
+  'celebrity', 'album', 'music video', 'box office', 'Oscar',
+  'mindful eating', 'recipe', 'fashion', 'lifestyle',
+];
+
+const POLITICAL_TERMS = [
+  'ANC', 'DA', 'EFF', 'MK', 'PAC', 'IFP', 'COPE', 'ActionSA',
+  'parliament', 'minister', 'cabinet', 'election', 'IEC', 'LGE',
+  'Ramaphosa', 'Malema', 'Steenhuisen', 'Zuma', 'GNU', 'municipality',
+  'SAPS', 'Hawks', 'NPA', 'Zondo', 'EMPD', 'government', 'policy',
+  'constitution', 'court', 'presidency', 'budget', 'corruption',
+];
+
+export function shouldDiscardArticle(title: string, content?: string | null): boolean {
+  const text = `${title} ${content ?? ''}`.toLowerCase();
+  const hasDiscard = DISCARD_TERMS.some((t) => text.includes(t.toLowerCase()));
+  const hasPolitical = POLITICAL_TERMS.some((t) => text.includes(t.toLowerCase()));
+  return hasDiscard && !hasPolitical;
+}
+
 export async function fetchFeed(feed: RssFeed): Promise<RssItem[]> {
   // SSRF guard: only allow http(s) schemes, block internal/cloud metadata IPs
   const feedUrl = new URL(feed.url);
@@ -60,6 +83,11 @@ export async function saveArticle(
 
   const isDuplicate = await isArticleDuplicate(urlHash, supabase);
   if (isDuplicate) {
+    return { saved: false, urlHash };
+  }
+
+  if (shouldDiscardArticle(item.title, item.content)) {
+    console.log('[rss] Discarded non-political:', item.title);
     return { saved: false, urlHash };
   }
 

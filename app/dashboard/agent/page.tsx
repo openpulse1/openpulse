@@ -262,7 +262,7 @@ export default function AgentPage() {
       <div className="flex flex-col">
         <div
           ref={scrollRef}
-          className="flex-1 overflow-y-auto px-8 py-6 space-y-6"
+          className="panel-scroll flex-1 overflow-y-auto px-8 py-6 space-y-6"
           style={{ maxHeight: 'calc(100vh - 3rem - 56px)' }}
         >
           {messages.length === 0 && (

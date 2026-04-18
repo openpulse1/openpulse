@@ -4,21 +4,26 @@ import { auth } from '@clerk/nextjs/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { buildAgentContext } from '@/lib/ai/agent-context';
 import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
+import { callGemini } from '@/lib/ai/gemini';
 import { requiresKnowledgeBase, searchKnowledgeBase } from '@/lib/ai/knowledge-loader';
 import { createServiceClient } from '@/lib/supabase/server';
 
 export const maxDuration = 300;
 
-export async function POST(request: NextRequest) {
-  if (!process.env.GROQ_API_KEY) {
-    console.error('[agent/morning-brief] GROQ_API_KEY is not set');
-    return new Response(JSON.stringify({ error: 'AI service not configured. GROQ_API_KEY missing.' }), {
-      status: 503,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
+async function callGroqFallback(systemPrompt: string, userMessage: string): Promise<string> {
+  const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+  const completion = await groq.chat.completions.create({
+    model: 'llama-3.3-70b-versatile',
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userMessage },
+    ],
+    max_tokens: 1024,
+  });
+  return completion.choices[0]?.message?.content ?? '';
+}
 
-  // Dual auth: accept either CRON_SECRET (cron jobs) or Clerk session (dashboard users)
+export async function POST(request: NextRequest) {
   let isAuthorized = false;
   if (verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
     isAuthorized = true;
@@ -48,7 +53,7 @@ export async function POST(request: NextRequest) {
 
   let context;
   try {
-    context = await buildAgentContext(client_id);
+    context = await buildAgentContext(client_id, message);
   } catch (err) {
     return new Response(JSON.stringify({ error: err instanceof Error ? err.message : 'Failed to build context' }), {
       status: 404,
@@ -56,7 +61,6 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // Knowledge base search
   let knowledgeChunks: Array<{ document_name: string; chunk_text: string }> = [];
   if (requiresKnowledgeBase(message)) {
     knowledgeChunks = await searchKnowledgeBase(message, 3);
@@ -64,61 +68,56 @@ export async function POST(request: NextRequest) {
 
   const systemPrompt = buildSystemPrompt(context, knowledgeChunks, 'morning_brief');
 
-  const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-
-  let groqStream;
+  let text = '';
+  let modelUsed = 'gemini';
   try {
-    groqStream = await groq.chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: message },
-      ],
-      max_tokens: 1024,
-      stream: true,
-    });
-  } catch (err) {
-    console.error('[agent/morning-brief] Groq API error:', err);
-    return new Response(JSON.stringify({ error: 'AI service error' }), {
-      status: 502,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    text = await callGemini(systemPrompt, message);
+  } catch (geminiErr) {
+    console.error('[morning-brief] Gemini failed:', geminiErr);
+    try {
+      text = await callGroqFallback(systemPrompt, message);
+      modelUsed = 'groq';
+    } catch (groqErr) {
+      console.error('[morning-brief] Groq fallback failed:', groqErr);
+      return new Response(JSON.stringify({ error: 'AI service error' }), {
+        status: 502,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
   }
 
   const encoder = new TextEncoder();
-  let fullText = '';
-  let tokensUsed = 0;
+  const fullText = text;
 
   const stream = new ReadableStream({
     async start(controller) {
       try {
-        for await (const chunk of groqStream) {
-          const text = chunk.choices[0]?.delta?.content;
-          if (text) {
-            fullText += text;
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', text })}\n\n`));
-          }
-          if (chunk.x_groq?.usage) {
-            tokensUsed = (chunk.x_groq.usage.prompt_tokens ?? 0) + (chunk.x_groq.usage.completion_tokens ?? 0);
+        // Chunk the response into word-level SSE events for a streaming feel
+        const words = fullText.split(/(\s+)/);
+        for (const word of words) {
+          if (word) {
+            controller.enqueue(
+              encoder.encode(`data: ${JSON.stringify({ type: 'text', text: word })}\n\n`)
+            );
           }
         }
-
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: tokensUsed })}\n\n`));
+        controller.enqueue(
+          encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: 0 })}\n\n`)
+        );
         controller.close();
       } catch (err) {
         console.error('[agent/morning-brief] Stream error:', err);
         controller.error(err);
       }
 
-      // Fire-and-forget: log query
       const db = createServiceClient();
       Promise.resolve(
         db.from('agent_queries').insert({
           client_id,
           query_text: message,
           response_preview: fullText.slice(0, 500),
-          tokens_used: tokensUsed,
-          model_used: 'groq',
+          tokens_used: 0,
+          model_used: modelUsed,
           web_search_used: false,
         })
       ).catch((err: unknown) => {
