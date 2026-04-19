@@ -153,21 +153,26 @@ export async function processChannel(
     if (!passedGate) continue;
     gatePassed++;
 
-    const dedupKey = `youtube:video:${videoId}`;
-    let alreadyExists = false;
-    try {
-      const seen = await redis.get(dedupKey);
-      alreadyExists = !!seen;
-    } catch { /* proceed if Redis fails */ }
-    console.log(`[youtube][${channel.name}] Dedup: ${alreadyExists ? 'DUPLICATE SKIP' : 'NEW — will save'} — ${videoId}`);
-    if (alreadyExists) continue;
-    newCount++;
-
     // Decode HTML entities in YouTube titles (e.g. &amp; → &, &#39; → ')
     const cleanTitle = decodeHtmlEntities(video.snippet.title);
 
-    // Step 1: Save video immediately — classification runs as best-effort after
+    // DB-only dedup: check articles table for existing YouTube row.
+    // Redis dedup was removed — keys never expired and permanently blocked new videos.
     const url = `https://youtube.com/watch?v=${videoId}`;
+    const { data: existing } = await db
+      .from('articles')
+      .select('id')
+      .eq('platform', 'youtube')
+      .eq('url', url)
+      .maybeSingle();
+
+    if (existing) {
+      console.log(`[youtube][${channel.name}] skipped duplicate: ${cleanTitle}`);
+      continue;
+    }
+    newCount++;
+
+    // Step 1: Save video immediately — classification runs as best-effort after
     const urlHash = createHash('sha256').update(url).digest('hex');
     const thumbnail = `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`;
 
@@ -207,10 +212,9 @@ export async function processChannel(
       continue;
     }
 
-    try { await redis.set(dedupKey, '1', { ex: DEDUP_TTL }); } catch { /* non-fatal */ }
     result.videos_saved++;
     savedCount++;
-    console.log(`[youtube][${channel.name}] Saved: ${videoId} "${cleanTitle}"`);
+    console.log(`[youtube][${channel.name}] new video saved: ${cleanTitle}`);
 
     // Step 2: Best-effort classification — failure does NOT remove the saved row
     const text = `${cleanTitle} ${description.slice(0, 500)}`;
