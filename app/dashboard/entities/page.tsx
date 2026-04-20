@@ -164,36 +164,6 @@ export default function EntitiesPage() {
       });
   };
 
-  // Most recent triggered-at per entity_id (from alert rules list)
-  const lastAlertByEntity = new Map<string, string>();
-  for (const rule of alertRules) {
-    if (!rule.last_triggered_at) continue;
-    const existing = lastAlertByEntity.get(rule.entity_id);
-    if (!existing || new Date(rule.last_triggered_at) > new Date(existing)) {
-      lastAlertByEntity.set(rule.entity_id, rule.last_triggered_at);
-    }
-  }
-
-  const renderAlertBadge = (entityId: string) => {
-    const lastTriggered = lastAlertByEntity.get(entityId);
-    if (!lastTriggered) return null;
-    const ageMs = Date.now() - new Date(lastTriggered).getTime();
-    const hours = ageMs / (1000 * 60 * 60);
-    const isRecent = hours < 24;
-    const days = Math.max(1, Math.floor(hours / 24));
-    const label = isRecent ? 'ALERT' : `LAST: ${days}d ago`;
-    const style: React.CSSProperties = {
-      fontFamily: 'var(--font-ibm-plex-mono), monospace',
-      fontSize: '9px',
-      letterSpacing: '0.1em',
-      padding: '2px 6px',
-      borderRadius: '2px',
-      background: isRecent ? 'rgba(220,38,38,0.15)' : 'rgba(255,255,255,0.06)',
-      color: isRecent ? '#dc2626' : '#555',
-    };
-    return <span style={style}>{label}</span>;
-  };
-
   useEffect(() => { loadWatchlist(); }, []);
 
   useEffect(() => {
@@ -254,7 +224,6 @@ export default function EntitiesPage() {
             <span className="label-caps flex-1">ENTITY</span>
             <span className="label-caps w-24 text-right">SCORE</span>
             <span className="label-caps w-16 text-right">TREND</span>
-            <span className="label-caps w-28 text-right">ALERT</span>
           </div>
           {watchlist.map((entity) => (
             <button
@@ -283,9 +252,6 @@ export default function EntitiesPage() {
                 style={{ color: trendColor(entity.trend) }}
               >
                 {trendChar(entity.trend)}
-              </span>
-              <span className="w-28 flex justify-end">
-                {renderAlertBadge(entity.entity_id)}
               </span>
             </button>
           ))}
@@ -516,63 +482,71 @@ export default function EntitiesPage() {
           .filter((e) => e.entity_name === detail.entity.name)
           .sort((a, b) => new Date(b.triggered_at).getTime() - new Date(a.triggered_at).getTime());
 
+        if (rulesForEntity.length === 0 && eventsForEntity.length === 0) {
+          return (
+            <div>
+              <p className="text-sm text-[var(--ink-muted)]">No alerts configured for this entity.</p>
+            </div>
+          );
+        }
+
         return (
           <div>
-            <h2 className="label-caps mb-4">ALERT RULES</h2>
-            {rulesForEntity.length === 0 ? (
-              <p className="text-sm text-[var(--ink-muted)] mb-8">No alert rules configured for this entity.</p>
-            ) : (
-              <div className="mb-8">
-                <div className="flex items-center border-b border-[var(--border-strong)] pb-2">
-                  <span className="label-caps flex-1">CONDITION</span>
-                  <span className="label-caps w-24 text-right">THRESHOLD</span>
-                  <span className="label-caps w-32 text-right">LAST TRIGGERED</span>
-                  <span className="label-caps w-20 text-right">STATUS</span>
-                </div>
-                {rulesForEntity.map((rule) => (
-                  <div key={rule.id} className="flex items-center py-3 border-b border-[var(--border)]">
-                    <span className="text-sm text-[var(--ink)] flex-1">
-                      {rule.condition_type.replace(/_/g, ' ')}
-                    </span>
-                    <span className="font-mono text-sm text-[var(--ink-secondary)] w-24 text-right">
-                      {rule.threshold_value}
-                    </span>
-                    <span className="text-sm text-[var(--ink-muted)] w-32 text-right">
-                      {rule.last_triggered_at
-                        ? timeAgo(rule.last_triggered_at)
-                        : '—'}
-                    </span>
-                    <span
-                      className="label-caps text-[0.5625rem] w-20 text-right"
-                      style={{ color: rule.is_active ? 'var(--positive)' : 'var(--ink-muted)' }}
-                    >
-                      {rule.is_active ? 'ACTIVE' : 'PAUSED'}
-                    </span>
+            {rulesForEntity.length > 0 && (
+              <>
+                <h2 className="label-caps mb-4">ALERT RULES</h2>
+                <div className="mb-8">
+                  <div className="flex items-center border-b border-[var(--border-strong)] pb-2">
+                    <span className="label-caps flex-1">CONDITION</span>
+                    <span className="label-caps w-24 text-right">THRESHOLD</span>
+                    <span className="label-caps w-32 text-right">LAST TRIGGERED</span>
+                    <span className="label-caps w-20 text-right">STATUS</span>
                   </div>
-                ))}
-              </div>
-            )}
-
-            <h2 className="label-caps mb-4">RECENT TRIGGERS</h2>
-            {eventsForEntity.length === 0 ? (
-              <p className="text-sm text-[var(--ink-muted)]">No recent alert triggers for this entity.</p>
-            ) : (
-              <div>
-                {eventsForEntity.map((e) => (
-                  <div key={e.id} className="py-3 border-b border-[var(--border)]">
-                    <p className="text-sm text-[var(--ink)]">{e.description}</p>
-                    <div className="flex items-center gap-3 mt-1">
-                      <span className="label-caps text-[0.5625rem]">{e.condition_type.replace(/_/g, ' ')}</span>
-                      <span className="label-caps text-[0.5625rem]" style={{ color: 'var(--negative)' }}>
-                        {e.severity.toUpperCase()}
+                  {rulesForEntity.map((rule) => (
+                    <div key={rule.id} className="flex items-center py-3 border-b border-[var(--border)]">
+                      <span className="text-sm text-[var(--ink)] flex-1">
+                        {rule.condition_type.replace(/_/g, ' ')}
                       </span>
-                      <span className="font-mono text-xs text-[var(--ink-muted)]">
-                        {timeAgo(e.triggered_at)}
+                      <span className="font-mono text-sm text-[var(--ink-secondary)] w-24 text-right">
+                        {rule.threshold_value}
+                      </span>
+                      <span className="text-sm text-[var(--ink-muted)] w-32 text-right">
+                        {rule.last_triggered_at
+                          ? timeAgo(rule.last_triggered_at)
+                          : '—'}
+                      </span>
+                      <span
+                        className="label-caps text-[0.5625rem] w-20 text-right"
+                        style={{ color: rule.is_active ? 'var(--positive)' : 'var(--ink-muted)' }}
+                      >
+                        {rule.is_active ? 'ACTIVE' : 'PAUSED'}
                       </span>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {eventsForEntity.length > 0 && (
+              <>
+                <h2 className="label-caps mb-4">RECENT TRIGGERS</h2>
+                <div>
+                  {eventsForEntity.map((e) => (
+                    <div key={e.id} className="py-3 border-b border-[var(--border)]">
+                      <p className="text-sm text-[var(--ink)]">{e.description}</p>
+                      <div className="flex items-center gap-3 mt-1">
+                        <span className="label-caps text-[0.5625rem]">{e.condition_type.replace(/_/g, ' ')}</span>
+                        <span className="label-caps text-[0.5625rem]" style={{ color: 'var(--negative)' }}>
+                          {e.severity.toUpperCase()}
+                        </span>
+                        <span className="font-mono text-xs text-[var(--ink-muted)]">
+                          {timeAgo(e.triggered_at)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
             )}
           </div>
         );
