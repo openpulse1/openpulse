@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>SA Province Map — Preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0;
+    padding: 40px;
+    background: #0a0a0a;
+    color: #fafaf8;
+    font-family: 'IBM Plex Mono', monospace;
+  }
+  h1 {
+    font-family: 'Playfair Display', serif;
+    font-weight: 700;
+    font-size: 22px;
+    margin: 0 0 4px;
+  }
+  .sub {
+    font-size: 11px;
+    color: #888;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin: 0 0 24px;
+  }
+  .panel {
+    padding: 20px;
+    border: 1px solid #222;
+    background: #121212;
+    max-width: 900px;
+  }
+  .legend {
+    margin-top: 16px;
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    font-size: 10px;
+    color: #888;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .swatch { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: middle; border-radius: 2px; }
+  .wrap { position: relative; width: 100%; height: 520px; }
+  svg path { cursor: pointer; transition: opacity 0.15s ease; }
+  .dim { opacity: 0.6; }
+  .tooltip {
+    position: absolute;
+    background: #111;
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 4px;
+    padding: 10px 14px;
+    pointer-events: none;
+    z-index: 10;
+    min-width: 140px;
+    display: none;
+  }
+  .tt-name  { font-family: 'Playfair Display', serif; font-size: 14px; font-weight: 700; color: #fff; }
+  .tt-party { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #888; margin-top: 4px; }
+  .tt-score { font-family: 'IBM Plex Mono', monospace; font-size: 13px; margin-top: 4px; }
+  .tt-count { font-size: 10px; color: #555; margin-top: 4px; }
+</style>
+</head>
+<body>
+  <h1>Regional Sentiment</h1>
+  <p class="sub">SA Province Map — Preview</p>
+
+  <div class="panel">
+    <div class="wrap" id="wrap">
+      <svg id="map" viewBox="0 0 800 600" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style="display:block;"></svg>
+      <div class="tooltip" id="tt">
+        <div class="tt-name"  id="tt-name"></div>
+        <div class="tt-party" id="tt-party"></div>
+        <div class="tt-score" id="tt-score"></div>
+        <div class="tt-count" id="tt-count"></div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><span class="swatch" style="background:#15803d"></span>&gt; +0.30</span>
+      <span><span class="swatch" style="background:#166534"></span>&gt; +0.10</span>
+      <span><span class="swatch" style="background:#374151"></span>neutral</span>
+      <span><span class="swatch" style="background:#7f1d1d"></span>&lt; -0.10</span>
+      <span><span class="swatch" style="background:#dc2626"></span>&lt; -0.30</span>
+      <span><span class="swatch" style="background:#1a1a1a;border:1px solid #333"></span>no data</span>
+    </div>
+  </div>
+
+<script>
+const PATHS = {
+  'Western Cape':   'M 140 420 L 220 380 L 280 400 L 300 480 L 240 520 L 160 500 Z',
+  'Northern Cape':  'M 100 200 L 280 180 L 320 280 L 300 380 L 220 380 L 140 420 L 100 380 Z',
+  'Eastern Cape':   'M 280 400 L 380 360 L 460 380 L 480 460 L 380 500 L 300 480 Z',
+  'Free State':     'M 280 280 L 420 260 L 460 320 L 460 380 L 380 360 L 280 380 L 280 300 Z',
+  'KwaZulu-Natal':  'M 460 280 L 560 260 L 600 320 L 580 400 L 480 460 L 460 380 L 460 300 Z',
+  'Gauteng':        'M 380 220 L 440 210 L 460 260 L 420 280 L 380 270 Z',
+  'North West':     'M 240 180 L 360 170 L 380 220 L 380 270 L 300 280 L 240 260 Z',
+  'Limpopo':        'M 300 80 L 520 80 L 560 160 L 520 220 L 460 220 L 380 200 L 300 180 Z',
+  'Mpumalanga':     'M 440 180 L 560 160 L 600 240 L 560 280 L 460 280 L 440 220 Z',
+};
+
+const LABELS = {
+  'Western Cape':  [200, 470],
+  'Northern Cape': [185, 300],
+  'Eastern Cape':  [370, 440],
+  'Free State':    [360, 330],
+  'KwaZulu-Natal': [530, 360],
+  'Gauteng':       [415, 250],
+  'North West':    [300, 225],
+  'Limpopo':       [420, 140],
+  'Mpumalanga':    [510, 225],
+};
+
+const DATA = [
+  { province: 'Western Cape',  dominantParty: 'DA',       sentimentScore:  0.12, articleCount:  84 },
+  { province: 'Gauteng',       dominantParty: 'ANC',      sentimentScore: -0.28, articleCount: 210 },
+  { province: 'KwaZulu-Natal', dominantParty: 'MK Party', sentimentScore: -0.55, articleCount: 143 },
+  { province: 'Eastern Cape',  dominantParty: 'ANC',      sentimentScore: -0.31, articleCount:  67 },
+  { province: 'Free State',    dominantParty: 'ANC',      sentimentScore: -0.22, articleCount:  45 },
+  { province: 'Limpopo',       dominantParty: 'ANC',      sentimentScore: -0.18, articleCount:  52 },
+  { province: 'Mpumalanga',    dominantParty: 'ANC',      sentimentScore: -0.35, articleCount:  38 },
+  { province: 'North West',    dominantParty: 'ANC',      sentimentScore: -0.41, articleCount:  29 },
+  { province: 'Northern Cape', dominantParty: 'ANC',      sentimentScore: -0.09, articleCount:  18 },
+];
+
+const byProv = new Map(DATA.map(d => [d.province, d]));
+
+function fillFor(score) {
+  if (score === undefined) return '#1a1a1a';
+  if (score >  0.3)  return '#15803d';
+  if (score >  0.1)  return '#166534';
+  if (score > -0.1)  return '#374151';
+  if (score > -0.3)  return '#7f1d1d';
+  return '#dc2626';
+}
+function scoreColor(s) {
+  if (s >  0.1) return '#22c55e';
+  if (s < -0.1) return '#ef4444';
+  return '#9ca3af';
+}
+function fmt(s) { return (s > 0 ? '+' : '') + s.toFixed(2); }
+
+const svg = document.getElementById('map');
+const NS = 'http://www.w3.org/2000/svg';
+
+for (const [name, d] of Object.entries(PATHS)) {
+  const pd = byProv.get(name);
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', d);
+  path.setAttribute('fill', fillFor(pd && pd.sentimentScore));
+  path.setAttribute('stroke', '#0a0a0a');
+  path.setAttribute('stroke-width', '1');
+  path.dataset.province = name;
+  svg.appendChild(path);
+}
+for (const [name, [x, y]] of Object.entries(LABELS)) {
+  const t = document.createElementNS(NS, 'text');
+  t.setAttribute('x', x);
+  t.setAttribute('y', y);
+  t.setAttribute('font-family', "'IBM Plex Mono', monospace");
+  t.setAttribute('font-size', '10');
+  t.setAttribute('fill', '#555');
+  t.setAttribute('text-anchor', 'middle');
+  t.setAttribute('pointer-events', 'none');
+  t.textContent = name;
+  svg.appendChild(t);
+}
+
+const wrap = document.getElementById('wrap');
+const tt = document.getElementById('tt');
+const ttName = document.getElementById('tt-name');
+const ttParty = document.getElementById('tt-party');
+const ttScore = document.getElementById('tt-score');
+const ttCount = document.getElementById('tt-count');
+
+function dim(exceptName) {
+  svg.querySelectorAll('path').forEach(p => {
+    p.classList.toggle('dim', exceptName !== null && p.dataset.province !== exceptName);
+  });
+}
+
+svg.addEventListener('mousemove', (e) => {
+  const target = e.target.closest('path');
+  if (!target) { tt.style.display = 'none'; dim(null); return; }
+  const name = target.dataset.province;
+  const pd = byProv.get(name);
+  const rect = wrap.getBoundingClientRect();
+  tt.style.left = (e.clientX - rect.left + 14) + 'px';
+  tt.style.top  = (e.clientY - rect.top  + 14) + 'px';
+  if (!pd) {
+    ttName.textContent = name;
+    ttParty.textContent = '—';
+    ttScore.textContent = 'no data';
+    ttScore.style.color = '#888';
+    ttCount.textContent = '';
+  } else {
+    ttName.textContent = pd.province;
+    ttParty.textContent = pd.dominantParty;
+    ttScore.textContent = fmt(pd.sentimentScore);
+    ttScore.style.color = scoreColor(pd.sentimentScore);
+    ttCount.textContent = pd.articleCount + ' articles';
+  }
+  tt.style.display = 'block';
+  dim(name);
+});
+svg.addEventListener('mouseleave', () => { tt.style.display = 'none'; dim(null); });
+</script>
+</body>
+</html>

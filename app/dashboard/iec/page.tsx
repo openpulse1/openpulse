@@ -12,6 +12,19 @@ import {
   CartesianGrid,
   Legend,
 } from 'recharts';
+import SAProvinceMap, { ProvinceData } from '@/components/SAProvinceMap';
+
+const provinceData: ProvinceData[] = [
+  { province: 'Western Cape', dominantParty: 'DA', sentimentScore: 0.12, articleCount: 84 },
+  { province: 'Gauteng', dominantParty: 'ANC', sentimentScore: -0.28, articleCount: 210 },
+  { province: 'KwaZulu-Natal', dominantParty: 'MK Party', sentimentScore: -0.55, articleCount: 143 },
+  { province: 'Eastern Cape', dominantParty: 'ANC', sentimentScore: -0.31, articleCount: 67 },
+  { province: 'Free State', dominantParty: 'ANC', sentimentScore: -0.22, articleCount: 45 },
+  { province: 'Limpopo', dominantParty: 'ANC', sentimentScore: -0.18, articleCount: 52 },
+  { province: 'Mpumalanga', dominantParty: 'ANC', sentimentScore: -0.35, articleCount: 38 },
+  { province: 'North West', dominantParty: 'ANC', sentimentScore: -0.41, articleCount: 29 },
+  { province: 'Northern Cape', dominantParty: 'ANC', sentimentScore: -0.09, articleCount: 18 },
+];
 
 interface SparklinePoint {
   date: string;
@@ -420,6 +433,31 @@ export default function IECPage() {
                   </LineChart>
                 </ResponsiveContainer>
               )}
+            </div>
+          </section>
+
+          {/* SECTION 3 — REGIONAL SENTIMENT */}
+          <section style={{ marginTop: '40px' }}>
+            <h2
+              style={{
+                fontSize: '10px',
+                letterSpacing: '0.15em',
+                textTransform: 'uppercase',
+                color: 'var(--ink-muted)',
+                fontFamily: 'var(--font-mono)',
+                marginBottom: '16px',
+              }}
+            >
+              REGIONAL SENTIMENT
+            </h2>
+            <div
+              style={{
+                padding: '20px',
+                border: '1px solid var(--border)',
+                background: 'var(--bg-surface)',
+              }}
+            >
+              <SAProvinceMap data={provinceData} height={520} />
             </div>
           </section>
         </>
