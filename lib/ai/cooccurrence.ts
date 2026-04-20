@@ -1,7 +1,4 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { createHash } from 'crypto';
-import { Redis } from '@upstash/redis';
-import { groq } from '@/lib/ai/glm';
 import { createServiceClient } from '@/lib/supabase/server';
 import type {
   CooccurrenceResult,
@@ -11,13 +8,6 @@ import type {
   RelationshipMatrix,
   EntityMention,
 } from '@/types';
-
-const RELATIONSHIP_CACHE_TTL = 2 * 60 * 60; // 2 hours in seconds
-const VALID_RELATIONSHIP_TYPES: RelationshipType[] = [
-  'allied', 'opposed', 'neutral', 'attacking', 'defending',
-  'compared', 'coalition', 'competitive',
-];
-const VALID_ROLES = ['actor', 'target', 'mentioned'] as const;
 
 // ============================================================
 // Function 1: detectCooccurrences
@@ -114,179 +104,26 @@ export async function detectCooccurrences(
 // ============================================================
 // Function 2: classifyRelationship
 // ============================================================
+// Deterministic: no LLM, no network. Co-occurrence is purely a pair count —
+// we only write neutral/mentioned placeholders so the existing DB columns
+// (which are NOT NULL) still accept the insert.
 
 export async function classifyRelationship(
-  entityAName: string,
-  entityBName: string,
-  articleText: string,
+  _entityAName: string,
+  _entityBName: string,
+  _articleText: string,
   overallSentiment: number,
-  sourceId: string
+  _sourceId: string
 ): Promise<RelationshipClassification> {
-  const cacheKey = relationshipCacheKey(sourceId, entityAName, entityBName);
-
-  // Check Redis cache
-  try {
-    const redis = new Redis({
-      url: process.env.UPSTASH_REDIS_REST_URL!,
-      token: process.env.UPSTASH_REDIS_REST_TOKEN!,
-    });
-    const cached = await redis.get<RelationshipClassification>(`cooccur:${cacheKey}`);
-    if (cached) return cached;
-  } catch {
-    // Cache miss or unavailable
-  }
-
-  const prompt = buildRelationshipPrompt(entityAName, entityBName, articleText, overallSentiment);
-
-  // Try Groq primary
-  let result: RelationshipClassification | null = null;
-  if (process.env.GROQ_API_KEY) {
-    try {
-      const completion = await groq.chat.completions.create({
-        model: 'llama-3.3-70b-versatile',
-        messages: [{ role: 'user', content: prompt }],
-        temperature: 0.1,
-        max_tokens: 256,
-        response_format: { type: 'json_object' },
-      });
-      const raw = completion.choices[0]?.message?.content?.trim();
-      if (raw) {
-        const cleaned = raw.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
-        result = parseRelationshipResponse(cleaned);
-      }
-    } catch (err) {
-      console.error('[cooccurrence][groq] Groq classification failed, falling back to OpenRouter:', err instanceof Error ? err.message : err);
-    }
-  }
-
-  // Fallback to OpenRouter
-  if (!result && process.env.OPENROUTER_API_KEY) {
-    try {
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${process.env.OPENROUTER_API_KEY}`,
-          'X-Title': 'OpenPulse',
-        },
-        body: JSON.stringify({
-          model: 'google/gemma-4-31b-it:free',
-          messages: [{ role: 'user', content: prompt }],
-          temperature: 0.1,
-        }),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        const raw = data.choices?.[0]?.message?.content?.trim();
-        if (raw) {
-          const cleaned = raw.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '');
-          result = parseRelationshipResponse(cleaned);
-        }
-      }
-    } catch {
-      // All providers failed
-    }
-  }
-
-  // Fallback to heuristic
-  if (!result) {
-    result = heuristicClassification(overallSentiment);
-  }
-
-  // Cache the result
-  try {
-    const redis = new Redis({
-      url: process.env.UPSTASH_REDIS_REST_URL!,
-      token: process.env.UPSTASH_REDIS_REST_TOKEN!,
-    });
-    await redis.set(`cooccur:${cacheKey}`, result, { ex: RELATIONSHIP_CACHE_TTL });
-  } catch {
-    // Non-fatal
-  }
-
-  return result;
-}
-
-function buildRelationshipPrompt(
-  entityAName: string,
-  entityBName: string,
-  articleText: string,
-  overallSentiment: number
-): string {
-  return `Analyse the relationship between two South African entities in this article. Return only valid JSON. No markdown, no explanation.
-
-Entity A: ${entityAName}
-Entity B: ${entityBName}
-Overall article sentiment: ${overallSentiment.toFixed(2)}
-
-Article text (truncated):
-${articleText.slice(0, 3000)}
-
-Return a JSON object with this exact structure:
-{
-  "relationship_type": "allied|opposed|neutral|attacking|defending|compared|coalition|competitive",
-  "entity_a_sentiment": number (-1.0 to 1.0),
-  "entity_b_sentiment": number (-1.0 to 1.0),
-  "entity_a_role": "actor|target|mentioned",
-  "entity_b_role": "actor|target|mentioned",
-  "confidence": number (0.0 to 1.0)
-}
-
-Rules:
-- relationship_type: describes how A and B relate in this article
-- "attacking": A is criticising/opposing B. "defending": A is supporting/protecting B
-- "allied"/"coalition": acting together. "opposed"/"competitive": acting against each other
-- "compared": article compares the two. "neutral": mentioned together without clear relationship
-- entity_X_role: "actor" if taking action, "target" if receiving action, "mentioned" if just referenced
-- sentiment: -1.0 = maximally negative, 0.0 = neutral, 1.0 = maximally positive`;
-}
-
-function parseRelationshipResponse(raw: string): RelationshipClassification | null {
-  try {
-    const cleaned = raw.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '');
-    const parsed = JSON.parse(cleaned);
-
-    const relType = VALID_RELATIONSHIP_TYPES.includes(parsed.relationship_type)
-      ? parsed.relationship_type
-      : 'neutral';
-
-    const roleA = VALID_ROLES.includes(parsed.entity_a_role) ? parsed.entity_a_role : 'mentioned';
-    const roleB = VALID_ROLES.includes(parsed.entity_b_role) ? parsed.entity_b_role : 'mentioned';
-
-    return {
-      relationship_type: relType,
-      entity_a_sentiment: Math.max(-1, Math.min(1, Number(parsed.entity_a_sentiment) || 0)),
-      entity_b_sentiment: Math.max(-1, Math.min(1, Number(parsed.entity_b_sentiment) || 0)),
-      entity_a_role: roleA,
-      entity_b_role: roleB,
-      confidence: Math.max(0, Math.min(1, Number(parsed.confidence) || 0.5)),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function heuristicClassification(overallSentiment: number): RelationshipClassification {
-  const relType: RelationshipType = overallSentiment < -0.3
-    ? 'opposed'
-    : overallSentiment > 0.3
-      ? 'allied'
-      : 'neutral';
-
+  const relType: RelationshipType = 'neutral';
   return {
     relationship_type: relType,
     entity_a_sentiment: overallSentiment,
     entity_b_sentiment: overallSentiment,
     entity_a_role: 'mentioned',
     entity_b_role: 'mentioned',
-    confidence: 0.3,
+    confidence: 1.0,
   };
-}
-
-function relationshipCacheKey(sourceId: string, entityAName: string, entityBName: string): string {
-  const content = `${sourceId}:${entityAName}:${entityBName}`;
-  return createHash('md5').update(content).digest('hex');
 }
 
 // ============================================================

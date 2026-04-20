@@ -1,9 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { createHash } from 'crypto';
-import { Redis } from '@upstash/redis';
 import { createServiceClient } from '@/lib/supabase/server';
 import { getWeightedSentiment } from '@/lib/ai/sentiment';
-import { groq } from '@/lib/ai/glm';
 import type { NarrativeShift, ShiftType } from '@/types';
 
 const BASELINE_WINDOWS = [7, 14, 30];
@@ -11,7 +8,6 @@ const DEFAULT_SHIFT_THRESHOLD = 1.5;
 const SPIKE_THRESHOLD_MULTIPLIER = 2.0;
 const SUSTAINED_DAYS = 3;
 const REVERSAL_MIN_DAYS = 7;
-const NARRATIVE_CACHE_TTL = 6 * 60 * 60; // 6 hours in seconds
 const MAX_SAMPLE_ARTICLES = 5;
 const MIN_ARTICLES_FOR_SHIFT = 3;
 const MIN_DISTINCT_SOURCES = 2;
@@ -295,105 +291,16 @@ async function resolveActiveShifts(
 // ============================================================
 
 export async function classifyNarrative(
-  entityName: string,
-  recentArticleTitles: string[],
+  _entityName: string,
+  _recentArticleTitles: string[],
   shiftType: string,
   sentimentDelta: number
 ): Promise<string> {
-  const cacheKey = narrativeCacheKey(entityName, recentArticleTitles);
-
-  // Check Redis cache
-  try {
-    const redis = new Redis({
-      url: process.env.UPSTASH_REDIS_REST_URL!,
-      token: process.env.UPSTASH_REDIS_REST_TOKEN!,
-    });
-    const cached = await redis.get<string>(`narrative:${cacheKey}`);
-    if (cached) return cached;
-  } catch {
-    // Cache miss or unavailable
-  }
-
-  const prompt = `Given this South African political entity and recent news, provide a 2-4 word narrative tag.
-
-Entity: ${entityName}
-Shift type: ${shiftType}
-Sentiment change: ${sentimentDelta > 0 ? '+' : ''}${sentimentDelta.toFixed(2)}
-
-Recent article titles:
-${recentArticleTitles.slice(0, 5).map((t) => `- ${t}`).join('\n')}
-
-Respond with ONLY a 2-4 word narrative tag. No quotes, no explanation. Examples: "Corruption scandal", "Coalition pressure", "Electoral momentum", "Budget fallout"`;
-
-  // Try Groq primary
-  let tag: string | null = null;
-  if (process.env.GROQ_API_KEY) {
-    try {
-      const completion = await groq.chat.completions.create({
-        model: 'llama-3.3-70b-versatile',
-        messages: [{ role: 'user', content: prompt }],
-        temperature: 0.3,
-        max_tokens: 50,
-      });
-      tag = completion.choices[0]?.message?.content?.trim() ?? null;
-    } catch (err) {
-      console.error('[narrative-shift][groq] Groq tag generation failed, falling back to OpenRouter:', err instanceof Error ? err.message : err);
-    }
-  }
-
-  // Fallback to OpenRouter
-  if (!tag && process.env.OPENROUTER_API_KEY) {
-    try {
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${process.env.OPENROUTER_API_KEY}`,
-          'X-Title': 'OpenPulse',
-        },
-        body: JSON.stringify({
-          model: 'google/gemma-4-31b-it:free',
-          messages: [{ role: 'user', content: prompt }],
-          temperature: 0.3,
-        }),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        const raw = data.choices?.[0]?.message?.content?.trim();
-        if (raw) {
-          tag = raw.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
-        }
-      }
-    } catch {
-      // Both failed
-    }
-  }
-
-  // Fallback to generic tag
-  if (!tag) {
-    const direction = sentimentDelta > 0 ? 'positive' : 'negative';
-    tag = `${shiftType.replace('_', ' ')} ${direction}`;
-  }
-
-  // Truncate to reasonable length
-  tag = tag.replace(/["']/g, '').slice(0, 50);
-
-  // Cache the result
-  try {
-    const redis = new Redis({
-      url: process.env.UPSTASH_REDIS_REST_URL!,
-      token: process.env.UPSTASH_REDIS_REST_TOKEN!,
-    });
-    await redis.set(`narrative:${cacheKey}`, tag, { ex: NARRATIVE_CACHE_TTL });
-  } catch {
-    // Non-fatal
-  }
-
-  return tag;
-}
-
-function narrativeCacheKey(entityName: string, titles: string[]): string {
-  const content = `${entityName}:${titles.slice(0, 5).join('|')}`;
-  return createHash('md5').update(content).digest('hex');
+  const direction = sentimentDelta > 0.3
+    ? 'positive'
+    : sentimentDelta < -0.3
+      ? 'negative'
+      : 'stable';
+  const tag = `${shiftType.replace(/_/g, ' ')} ${direction}`;
+  return tag.slice(0, 50);
 }
