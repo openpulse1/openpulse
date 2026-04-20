@@ -7,7 +7,7 @@ export async function GET(request: Request) {
   if (!entityId) return NextResponse.json([]);
 
   const supabase = createServiceClient();
-  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const sevenDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
   const { data } = await supabase
     .from('articles')
