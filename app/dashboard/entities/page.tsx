@@ -160,18 +160,22 @@ export default function EntitiesPage() {
 
   if (error) {
     return (
-      <div className="pt-6">
-        <button onClick={loadWatchlist} className="text-sm text-[var(--accent)] hover:underline">
-          Failed to load — click to retry
-        </button>
+      <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
+        <div className="pt-6">
+          <button onClick={loadWatchlist} className="text-sm text-[var(--accent)] hover:underline">
+            Failed to load — click to retry
+          </button>
+        </div>
       </div>
     );
   }
 
   if (loading) {
     return (
-      <div className="space-y-3 pt-6">
-        {[1, 2, 3, 4].map((i) => <div key={i} className="skeleton-line w-1/2" />)}
+      <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
+        <div className="space-y-3 pt-6">
+          {[1, 2, 3, 4].map((i) => <div key={i} className="skeleton-line w-1/2" />)}
+        </div>
       </div>
     );
   }
@@ -179,6 +183,7 @@ export default function EntitiesPage() {
   // STATE A — Entity list
   if (!selectedEntityId) {
     return (
+      <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
       <div>
         <h1 className="font-display text-2xl font-semibold text-[var(--ink)] mb-1">Entities</h1>
         <p className="text-sm text-[var(--ink-muted)] mb-6">
@@ -224,36 +229,42 @@ export default function EntitiesPage() {
           )}
         </div>
       </div>
+      </div>
     );
   }
 
   // STATE B — Entity detail
   if (detailLoading) {
     return (
-      <div className="space-y-3 pt-6">
-        {[1, 2, 3].map((i) => <div key={i} className="skeleton-line w-2/3" />)}
+      <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
+        <div className="space-y-3 pt-6">
+          {[1, 2, 3].map((i) => <div key={i} className="skeleton-line w-2/3" />)}
+        </div>
       </div>
     );
   }
 
   if (detailError || !detail) {
     return (
-      <div className="pt-6">
-        <button
-          onClick={() => {
-            setSelectedEntityId(null);
-            router.push('/dashboard/entities');
-          }}
-          className="text-sm text-[var(--ink-muted)] hover:text-[var(--ink)] mb-4 block tracking-[0.08em]"
-        >
-          ← ALL ENTITIES
-        </button>
-        <p className="text-sm text-[var(--accent)]">Failed to load entity data. The entity may not exist.</p>
+      <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
+        <div className="pt-6">
+          <button
+            onClick={() => {
+              setSelectedEntityId(null);
+              router.push('/dashboard/entities');
+            }}
+            className="text-sm text-[var(--ink-muted)] hover:text-[var(--ink)] mb-4 block tracking-[0.08em]"
+          >
+            ← ALL ENTITIES
+          </button>
+          <p className="text-sm text-[var(--accent)]">Failed to load entity data. The entity may not exist.</p>
+        </div>
       </div>
     );
   }
 
   return (
+    <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
     <div>
       <button
         onClick={() => {
@@ -407,6 +418,7 @@ export default function EntitiesPage() {
           </div>
         )}
       </div>
+    </div>
     </div>
   );
 }
