@@ -431,8 +431,8 @@ export default function LandingPage() {
                 <span className="w-32" />
               </div>
               {[
-                { tier: 'Monitor', price: 'R900/month', entities: '8', queries: '5/day', feature: 'Weekly Brief' },
-                { tier: 'Intelligence', price: 'R3,500/month', entities: '20', queries: '20/day', feature: 'Live Dashboard + Agent' },
+                { tier: 'Monitor', price: 'R900/month', entities: '30', queries: '5/day', feature: 'Weekly Brief' },
+                { tier: 'Intelligence', price: 'R3,500/month', entities: '80', queries: '20/day', feature: 'Live Dashboard + Agent' },
                 { tier: 'Enterprise', price: 'R15,000/month', entities: 'Unlimited', queries: '100/day', feature: 'Full access + API' },
               ].map((row) => (
                 <div key={row.tier} className="flex items-center py-4 border-b border-[var(--border)]">
@@ -469,6 +469,15 @@ export default function LandingPage() {
               ))}
             </div>
           </div>
+          <p style={{
+            fontSize: '12px',
+            color: 'var(--ink-muted)',
+            marginTop: '16px',
+            fontFamily: 'var(--font-mono, "IBM Plex Mono", monospace)',
+            letterSpacing: '0.05em'
+          }}>
+            * Early access pricing. Entity limits will be reviewed post-launch.
+          </p>
         </div>
       </section>
 
