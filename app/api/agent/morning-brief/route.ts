@@ -1,6 +1,4 @@
-import { NextRequest } from 'next/server';
-import { auth } from '@clerk/nextjs/server';
-import { verifyCronSecret } from '@/lib/auth/cron';
+import { getCurrentClientOrThrow, handleAuthError, type CurrentClient } from '@/lib/auth/get-client';
 import { buildAgentContext } from '@/lib/ai/agent-context';
 import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
 import { callGemini } from '@/lib/ai/gemini';
@@ -9,37 +7,21 @@ import { createServiceClient } from '@/lib/supabase/server';
 
 export const maxDuration = 300;
 
-export async function POST(request: NextRequest) {
-  let isAuthorized = false;
-  if (verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
-    isAuthorized = true;
-  }
-  if (!isAuthorized) {
-    const { userId } = await auth();
-    if (userId) isAuthorized = true;
-  }
-  if (!isAuthorized) {
-    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-      status: 401,
-      headers: { 'Content-Type': 'application/json' },
-    });
+export async function POST() {
+  let client: CurrentClient;
+  try {
+    client = await getCurrentClientOrThrow();
+  } catch (err) {
+    return handleAuthError(err);
   }
 
-  const body = await request.json();
-  const { client_id } = body as { client_id: string };
-
-  if (!client_id) {
-    return new Response(JSON.stringify({ error: 'client_id required' }), {
-      status: 400,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
+  const clientId = client.id;
 
   const message = 'Generate my morning intelligence brief';
 
   let context;
   try {
-    context = await buildAgentContext(client_id, message);
+    context = await buildAgentContext(clientId, message);
   } catch (err) {
     return new Response(JSON.stringify({ error: err instanceof Error ? err.message : 'Failed to build context' }), {
       status: 404,
@@ -116,7 +98,7 @@ export async function POST(request: NextRequest) {
       const db = createServiceClient();
       Promise.resolve(
         db.from('agent_queries').insert({
-          client_id,
+          client_id: clientId,
           query_text: message,
           response_preview: fullText.slice(0, 500),
           tokens_used: 0,

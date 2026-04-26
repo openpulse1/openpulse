@@ -1,6 +1,5 @@
 import { NextRequest } from 'next/server';
-import { auth } from '@clerk/nextjs/server';
-import { verifyCronSecret } from '@/lib/auth/cron';
+import { getCurrentClientOrThrow, handleAuthError, type CurrentClient } from '@/lib/auth/get-client';
 import { createServiceClient } from '@/lib/supabase/server';
 import { buildAgentContext, loadClientMemory, loadSessionHistory, saveAgentSession, updateClientPreferences } from '@/lib/ai/agent-context';
 import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
@@ -38,108 +37,92 @@ function detectQueryType(query: string): string {
   return 'retrieval';
 }
 
-const DEFAULT_CLIENT_ID = 'fe8a0c7f-d53e-4403-b616-51ad161defc3';
-
 export async function POST(request: NextRequest) {
+  let client: CurrentClient;
   try {
-  let isAuthorized = false;
-  if (verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
-    isAuthorized = true;
+    client = await getCurrentClientOrThrow();
+  } catch (err) {
+    return handleAuthError(err);
   }
-  if (!isAuthorized) {
+
+  try {
+    let body: Record<string, unknown>;
     try {
-      const { userId } = await auth();
-      if (userId) isAuthorized = true;
-    } catch {
-      isAuthorized = true;
+      body = await request.json();
+    } catch (err) {
+      console.error('[agent/chat] request.json() parse failed:', err);
+      body = {};
     }
-  }
-  if (!isAuthorized) {
-    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-      status: 401,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
 
-  let body: Record<string, unknown>;
-  try {
-    body = await request.json();
-  } catch (err) {
-    console.error('[agent/chat] request.json() parse failed:', err);
-    body = {};
-  }
+    const {
+      message,
+      session_id,
+      request_type = 'query',
+      conversation_history = [],
+    } = body as {
+      message: string;
+      session_id?: string;
+      request_type: 'query' | 'morning_brief' | 'weekly_summary';
+      conversation_history: Array<{ role: 'user' | 'assistant'; content: string }>;
+    };
 
-  const {
-    client_id: rawClientId,
-    message,
-    session_id,
-    request_type = 'query',
-    conversation_history = [],
-  } = body as {
-    client_id: string;
-    message: string;
-    session_id?: string;
-    request_type: 'query' | 'morning_brief' | 'weekly_summary';
-    conversation_history: Array<{ role: 'user' | 'assistant'; content: string }>;
-  };
+    const clientId = client.id;
 
-  const client_id = rawClientId || DEFAULT_CLIENT_ID;
-
-  if (!message) {
-    return new Response(JSON.stringify({ error: 'message required' }), {
-      status: 400,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
-
-  const context = await buildAgentContext(client_id, message);
-
-  let knowledgeChunks: Array<{ document_name: string; chunk_text: string }> = [];
-  try {
-    if (requiresKnowledgeBase(message)) {
-      knowledgeChunks = await searchKnowledgeBase(message, 2);
+    if (!message) {
+      return new Response(JSON.stringify({ error: 'message required' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
-  } catch (err) {
-    console.error('[agent/chat] searchKnowledgeBase failed:', err);
-    knowledgeChunks = [];
-  }
 
-  let db: ReturnType<typeof createServiceClient>;
-  try {
-    db = createServiceClient();
-  } catch (err) {
-    console.error('[agent/chat] createServiceClient failed:', err);
-    db = null as unknown as ReturnType<typeof createServiceClient>;
-  }
+    const context = await buildAgentContext(clientId, message);
 
-  let memoryContext = '';
-  try {
-    if (db) memoryContext = await loadClientMemory(client_id, db);
-  } catch (err) {
-    console.error('[agent/chat] loadClientMemory failed:', err);
-    memoryContext = '';
-  }
-
-  let sessionHistory: Array<{ role: string; content: string }> = [];
-  try {
-    if (db && session_id) {
-      sessionHistory = await loadSessionHistory(client_id, session_id, db);
+    let knowledgeChunks: Array<{ document_name: string; chunk_text: string }> = [];
+    try {
+      if (requiresKnowledgeBase(message)) {
+        knowledgeChunks = await searchKnowledgeBase(message, 2);
+      }
+    } catch (err) {
+      console.error('[agent/chat] searchKnowledgeBase failed:', err);
+      knowledgeChunks = [];
     }
-  } catch (err) {
-    console.error('[agent/chat] loadSessionHistory failed:', err);
-    sessionHistory = [];
-  }
 
-  let systemPrompt: string;
-  try {
-    const baseSystemPrompt = buildSystemPrompt(context, knowledgeChunks, request_type);
-    systemPrompt = baseSystemPrompt + memoryContext;
-  } catch (err) {
-    console.error('[agent/chat] buildSystemPrompt failed:', err);
-    systemPrompt = `You are OpenPulse, a South African public sentiment intelligence agent. Today is ${new Date().toISOString().split('T')[0]}. Answer the user's question about South African politics to the best of your ability. If you lack data, say so.`;
-  }
+    let db: ReturnType<typeof createServiceClient> | null;
+    try {
+      db = createServiceClient();
+    } catch (err) {
+      console.error('[agent/chat] createServiceClient failed:', err);
+      db = null;
+    }
 
-  systemPrompt += `\n\nIMPORTANT: Never include notation tags like [REMEMBER: ...], [MEMORY: ...], [No memorable fact shared], or any bracketed system instructions in your visible response. These are internal only and must never appear in output.
+    let memoryContext = '';
+    try {
+      if (db) memoryContext = await loadClientMemory(clientId, db);
+    } catch (err) {
+      console.error('[agent/chat] loadClientMemory failed:', err);
+      memoryContext = '';
+    }
+
+    let sessionHistory: Array<{ role: string; content: string }> = [];
+    try {
+      if (db && session_id) {
+        sessionHistory = await loadSessionHistory(clientId, session_id, db);
+      }
+    } catch (err) {
+      console.error('[agent/chat] loadSessionHistory failed:', err);
+      sessionHistory = [];
+    }
+
+    let systemPrompt: string;
+    try {
+      const baseSystemPrompt = buildSystemPrompt(context, knowledgeChunks, request_type);
+      systemPrompt = baseSystemPrompt + memoryContext;
+    } catch (err) {
+      console.error('[agent/chat] buildSystemPrompt failed:', err);
+      systemPrompt = `You are OpenPulse, a South African public sentiment intelligence agent. Today is ${new Date().toISOString().split('T')[0]}. Answer the user's question about South African politics to the best of your ability. If you lack data, say so.`;
+    }
+
+    systemPrompt += `\n\nIMPORTANT: Never include notation tags like [REMEMBER: ...], [MEMORY: ...], [No memorable fact shared], or any bracketed system instructions in your visible response. These are internal only and must never appear in output.
 
 HARD RULES — NEVER say these things to a user:
 - Never mention "data pipeline", "ingestion", "circuit breaker", "active feeds", "feed status"
@@ -149,30 +132,30 @@ HARD RULES — NEVER say these things to a user:
 - Always give the best analysis possible with available context.
 - If context shows 0 articles: say "I'm not seeing recent coverage on this — let me give you the broader picture:" and draw on entity history and narratives.`;
 
-  const messages = [
-    ...sessionHistory.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
-    ...conversation_history.map((m) => ({ role: m.role, content: m.content })),
-    { role: 'user' as const, content: message },
-  ];
+    const messages = [
+      ...sessionHistory.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
+      ...conversation_history.map((m) => ({ role: m.role, content: m.content })),
+      { role: 'user' as const, content: message },
+    ];
 
-  const userMessageText = messages.map((m) => `${m.role}: ${m.content}`).join('\n');
+    const userMessageText = messages.map((m) => `${m.role}: ${m.content}`).join('\n');
 
-  // Gemini only — no fallback
-  let responseText: string;
-  try {
-    responseText = await callGemini(systemPrompt, userMessageText);
-  } catch (geminiError) {
-    const msg = geminiError instanceof Error ? geminiError.message : String(geminiError);
-    console.error('[agent] Gemini failed:', msg);
-    responseText = "I'm having a brief connection issue. Please try again in a moment.";
-  }
+    // Gemini only — no fallback
+    let responseText: string;
+    try {
+      responseText = await callGemini(systemPrompt, userMessageText);
+    } catch (geminiError) {
+      const msg = geminiError instanceof Error ? geminiError.message : String(geminiError);
+      console.error('[agent] Gemini failed:', msg);
+      responseText = "I'm having a brief connection issue. Please try again in a moment.";
+    }
 
-  const fullText = stripMemoryNotation(responseText);
-  return streamBufferedResponse(fullText, client_id, message, 'gemini-2.5-flash', session_id);
+    const fullText = stripMemoryNotation(responseText);
+    return streamBufferedResponse(fullText, clientId, message, 'gemini-2.5-flash', session_id);
 
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[agent/chat] Top-level crash:', err);
-    const errMsg = err?.message || 'unknown';
+    const errMsg = err instanceof Error ? err.message : 'unknown';
     const encoder = new TextEncoder();
     const fallbackStream = new ReadableStream({
       start(controller) {

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@clerk/nextjs/server';
+import { getCurrentClientOrThrow, handleAuthError, type CurrentClient } from '@/lib/auth/get-client';
 import { createServiceClient } from '@/lib/supabase/server';
 
 const GENERIC_SUGGESTIONS = [
@@ -39,12 +39,16 @@ function fallback(): string[] {
 }
 
 export async function GET(request: NextRequest) {
+  let client: CurrentClient;
   try {
-    const { userId } = await auth();
+    client = await getCurrentClientOrThrow();
+  } catch (err) {
+    return handleAuthError(err);
+  }
+
+  try {
     const { searchParams } = new URL(request.url);
     const entityId = searchParams.get('entityId');
-
-    if (!userId) return NextResponse.json(fallback());
 
     const supabase = createServiceClient();
 
@@ -66,18 +70,10 @@ export async function GET(request: NextRequest) {
     }
 
     // Default mode — per-watchlist-entity narrative queries + generic
-    const { data: client } = await supabase
-      .from('clients')
-      .select('id')
-      .eq('clerk_user_id', userId)
-      .single();
-
-    const clientId = client?.id || 'fe8a0c7f-d53e-4403-b616-51ad161defc3';
-
     const { data: watchlist } = await supabase
       .from('client_watchlist')
       .select('entity_id, entities(name)')
-      .eq('client_id', clientId)
+      .eq('client_id', client.id)
       .limit(10);
 
     const entityQueries = (watchlist ?? [])

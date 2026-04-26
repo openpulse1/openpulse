@@ -10,27 +10,32 @@ const parser = new Parser({
   },
 });
 
-const DISCARD_TERMS = [
-  'LeBron James', 'NBA', 'soccer', 'football', 'Premier League',
-  'World Cup', 'cricket', 'rugby', 'tennis', 'golf tournament',
-  'Springbok', 'Bafana Bafana', 'PSL', 'Kaizer Chiefs', 'Orlando Pirates',
-  'celebrity', 'album', 'music video', 'box office', 'Oscar',
-  'mindful eating', 'recipe', 'fashion', 'lifestyle',
+const HARD_DISCARD = [
+  'nba', 'nfl', 'premier league', 'champions league',
+  'kaizer chiefs', 'orlando pirates', 'bafana bafana',
+  'springboks', 'lebron james', 'box office', 'album release',
+  'recipe', 'fashion week', 'celebrity gossip',
 ];
 
-const POLITICAL_TERMS = [
-  'ANC', 'DA', 'EFF', 'MK', 'PAC', 'IFP', 'COPE', 'ActionSA',
-  'parliament', 'minister', 'cabinet', 'election', 'IEC', 'LGE',
-  'Ramaphosa', 'Malema', 'Steenhuisen', 'Zuma', 'GNU', 'municipality',
-  'SAPS', 'Hawks', 'NPA', 'Zondo', 'EMPD', 'government', 'policy',
-  'constitution', 'court', 'presidency', 'budget', 'corruption',
+const POLITICAL_SIGNAL = [
+  'anc', 'da ', 'eff ', 'mk party', 'parliament', 'minister',
+  'government', 'election', 'ramaphosa', 'malema', 'steenhuisen',
+  'municipality', 'police', 'court', 'commission', 'budget',
+  'corruption', 'south africa', 'gauteng', 'cape town',
+  'johannesburg', 'durban', 'pretoria', 'lge', 'iec',
+  'saps', 'hawks', 'npa', 'zondo', 'empd', 'president',
+  'premier', 'mayoral', 'ward', 'coalition', 'gnu',
 ];
 
 export function shouldDiscardArticle(title: string, content?: string | null): boolean {
-  const text = `${title} ${content ?? ''}`.toLowerCase();
-  const hasDiscard = DISCARD_TERMS.some((t) => text.includes(t.toLowerCase()));
-  const hasPolitical = POLITICAL_TERMS.some((t) => text.includes(t.toLowerCase()));
-  return hasDiscard && !hasPolitical;
+  const text = `${title} ${content?.slice(0, 200) ?? ''}`.toLowerCase();
+
+  const hasHardDiscard = HARD_DISCARD.some((t) => text.includes(t));
+  const hasPoliticalSignal = POLITICAL_SIGNAL.some((t) => text.includes(t));
+
+  if (hasPoliticalSignal) return false;
+  if (hasHardDiscard) return true;
+  return false;
 }
 
 export async function fetchFeed(feed: RssFeed): Promise<RssItem[]> {
@@ -78,17 +83,17 @@ export async function saveArticle(
   item: RssItem,
   feedId: string,
   supabase: SupabaseClient
-): Promise<{ saved: boolean; urlHash: string }> {
+): Promise<{ saved: boolean; urlHash: string; reason?: 'duplicate' | 'discarded' }> {
   const urlHash = generateUrlHash(item.url);
 
   const isDuplicate = await isArticleDuplicate(urlHash, supabase);
   if (isDuplicate) {
-    return { saved: false, urlHash };
+    return { saved: false, urlHash, reason: 'duplicate' };
   }
 
   if (shouldDiscardArticle(item.title, item.content)) {
     console.log('[rss] Discarded non-political:', item.title);
-    return { saved: false, urlHash };
+    return { saved: false, urlHash, reason: 'discarded' };
   }
 
   const article: ArticleInsert = {
@@ -120,7 +125,7 @@ export async function saveArticle(
   if (error) {
     // Unique constraint violation = duplicate, not a real error
     if (error.code === '23505') {
-      return { saved: false, urlHash };
+      return { saved: false, urlHash, reason: 'duplicate' };
     }
     throw error;
   }

@@ -73,6 +73,7 @@ export async function GET(request: NextRequest) {
     try {
       const items = await fetchFeed(feed);
       let saved = 0;
+      let discarded = 0;
 
       for (const item of items) {
         const result = await saveArticle(item, feed.id, supabase);
@@ -95,8 +96,12 @@ export async function GET(request: NextRequest) {
           }).catch((err) => {
             console.error('[rss] LLM classification failed for', item.title, err);
           });
+        } else if (result.reason === 'discarded') {
+          discarded++;
         }
       }
+
+      console.log(`[rss] Feed complete: fetched=${items.length} saved=${saved} discarded=${discarded}`);
 
       await updateFeedStatus(feed.id, true, supabase);
 

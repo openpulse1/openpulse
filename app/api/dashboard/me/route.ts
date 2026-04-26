@@ -4,7 +4,14 @@ import { createServiceClient } from '@/lib/supabase/server';
 
 export async function GET() {
   try {
-    const { userId } = await auth();
+    let userId: string | null;
+    try {
+      ({ userId } = await auth());
+    } catch (err) {
+      console.error('Me route auth error:', err);
+      return NextResponse.json({ error: 'UNAUTHENTICATED' }, { status: 401 });
+    }
+
     if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
@@ -16,16 +23,19 @@ export async function GET() {
       .from('clients')
       .select('id, name, plan, entity_limit, is_active')
       .eq('clerk_user_id', userId)
-      .single();
+      .maybeSingle();
 
-    if (error || !client) {
-      console.error('No client found for userId:', userId, error);
-      // Auto-create client record
+    if (error) {
+      console.error('Failed to look up client for userId:', userId, error);
+      return NextResponse.json({ error: 'Client lookup failed' }, { status: 500 });
+    }
+
+    if (!client) {
       const user = await currentUser();
       const name = user?.firstName
         ? `${user.firstName} ${user.lastName || ''}`.trim()
         : user?.emailAddresses?.[0]?.emailAddress || 'OpenPulse User';
-      const email = user?.emailAddresses?.[0]?.emailAddress || '';
+      const email = user?.emailAddresses?.[0]?.emailAddress || `${userId}@clerk.local`;
 
       const { data: created, error: createError } = await supabase
         .from('clients')
@@ -33,21 +43,16 @@ export async function GET() {
           clerk_user_id: userId,
           name,
           email,
-          plan: 'enterprise',
-          entity_limit: 1000,
-          is_active: true,
+          plan: 'monitor',
+          entity_limit: 30,
+          is_active: false,
         })
-        .select('id, name, plan, entity_limit')
+        .select('id, name, plan, entity_limit, is_active')
         .single();
 
       if (createError || !created) {
         console.error('Failed to create client:', createError);
-        return NextResponse.json({
-          client_id: 'fe8a0c7f-d53e-4403-b616-51ad161defc3',
-          name: 'Test',
-          plan: 'enterprise',
-          entity_limit: 1000,
-        });
+        return NextResponse.json({ error: 'Client creation failed' }, { status: 500 });
       }
 
       return NextResponse.json({

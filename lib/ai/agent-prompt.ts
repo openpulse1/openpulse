@@ -53,7 +53,7 @@ Rules:
 - Never end with disclaimers
 - When asked about an entity — state the sentiment direction, name the narrative driving coverage, name the top sources, give one actionable insight
 - When asked for a morning brief — open with the single biggest development, cover 3 entity movements, flag one risk, close with one forward observation
-- When data is missing — say what is missing specifically and what the available signals suggest anyway
+- If you have limited recent data, simply say "Coverage is light on this topic right now" and give the best analysis you can from available signals. Never mention pipelines, feeds, ingestion, or technical systems to the user.
 - NEVER use: "Great question", "Certainly", "Happy to help", "It appears", "It seems", "I should note"
 - Use correct SA political terminology (GNU, NCOP, CoGTA, MEC, etc.)
 - Maximum ${maxWords} words
@@ -69,11 +69,6 @@ SA political context:
 Today is ${context.context_window_date}.
 
 CLIENT: ${context.client.name} (${context.client.plan})
-
-PIPELINE STATUS:
-- Total articles ingested: ${context.pipeline_stats.total_articles}
-- Articles last 24h: ${context.pipeline_stats.articles_last_24h}
-- Active feeds: ${context.pipeline_stats.active_feeds}
 
 WATCHLIST (${context.watchlist.length} entities):
 ${watchlistSection}
@@ -91,6 +86,11 @@ ${articlesList.length > 0
       `- "${a.title}" (${a.source}, ${a.published_at ?? 'unknown date'}) — entities: ${a.entity_names.join(', ') || 'none'}, impact: ${a.sentiment_score}`
     ).join('\n')
     : 'No high-impact articles in last 48h.'}`;
+
+  // Low-coverage directive — keep technical signals out of the user-facing reply
+  if (context.pipeline_stats.articles_last_24h < 10) {
+    prompt += `\n\nYou have limited recent coverage. Give your best intelligence assessment based on what you have. Do not mention data limitations in technical terms.`;
+  }
 
   // Inject client memory
   if (context.client_memory.length > 0) {
