@@ -8,10 +8,8 @@ interface Message {
   content: string;
 }
 
-const TEST_CLIENT_ID = 'fe8a0c7f-d53e-4403-b616-51ad161defc3';
-
 export default function AgentPage() {
-  const [clientId, setClientId] = useState<string | null>(null);
+  const [clientReady, setClientReady] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -25,8 +23,8 @@ export default function AgentPage() {
   useEffect(() => {
     fetch('/api/dashboard/me')
       .then((r) => r.json())
-      .then((data) => setClientId(data.client_id ?? TEST_CLIENT_ID))
-      .catch(() => setClientId(TEST_CLIENT_ID));
+      .then((data) => setClientReady(Boolean(data.client_id)))
+      .catch(() => setClientReady(false));
 
     const url = entityIdParam
       ? `/api/agent/suggestions?entityId=${encodeURIComponent(entityIdParam)}`
@@ -47,7 +45,7 @@ export default function AgentPage() {
   }, [messages]);
 
   const sendMessage = async (text: string) => {
-    if (!text.trim() || streaming || !clientId) return;
+    if (!text.trim() || streaming || !clientReady) return;
 
     const userMsg: Message = { role: 'user', content: text.trim() };
     const updatedMessages = [...messages, userMsg];
@@ -65,7 +63,6 @@ export default function AgentPage() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          client_id: clientId,
           message: text.trim(),
           request_type: 'query',
           conversation_history: messages.map((m) => ({ role: m.role, content: m.content })),
@@ -147,7 +144,6 @@ export default function AgentPage() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ client_id: clientId }),
       });
 
       if (!res.ok) {
@@ -238,7 +234,7 @@ export default function AgentPage() {
                     setNextIndex((n) => n + 1);
                   }
                 }}
-                disabled={streaming || !clientId}
+                disabled={streaming || !clientReady}
                 className="w-full text-left py-2 text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] border-b border-[var(--border)] transition-colors flex items-center justify-between disabled:opacity-40 cursor-pointer"
               >
                 <span className="line-clamp-2">{s}</span>
@@ -314,7 +310,7 @@ export default function AgentPage() {
           />
           <button
             onClick={() => sendMessage(input)}
-            disabled={streaming || !input.trim() || !clientId}
+            disabled={streaming || !input.trim() || !clientReady}
             className="text-sm font-medium text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors disabled:opacity-30 tracking-[0.08em]"
           >
             SEND
