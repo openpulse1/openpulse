@@ -442,7 +442,12 @@ export async function buildAgentContext(
       };
     });
 
-    let knowledge_chunks: Array<{ document_name: string; chunk_text: string }> = [];
+    let knowledge_chunks: Array<{
+      document_name: string;
+      chunk_text: string;
+      source_type?: string;
+      section?: string;
+    }> = [];
     try {
       const kbResults = await searchKnowledgeBase(userQuery ?? 'South Africa politics', 5);
       knowledge_chunks = kbResults.map((r) => ({

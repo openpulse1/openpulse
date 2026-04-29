@@ -45,6 +45,88 @@ function logAgentFailure(layer: string, err: unknown) {
   });
 }
 
+type QueryIntent =
+  | 'greeting'
+  | 'vague_or_empty'
+  | 'intelligence_query'
+  | 'morning_brief_request'
+  | 'help_request';
+
+function normalizeIntentText(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[?!.,]+/g, '')
+    .replace(/\s+/g, ' ');
+}
+
+function classifyQueryIntent(message: string): QueryIntent {
+  const normalized = normalizeIntentText(message);
+
+  if (!normalized) return 'vague_or_empty';
+
+  if (
+    normalized.includes('morning brief') ||
+    normalized.includes('intelligence brief') ||
+    normalized.includes('brief me') ||
+    normalized.includes('give me my intelligence brief')
+  ) {
+    return 'morning_brief_request';
+  }
+
+  if (
+    normalized.includes('what can you do') ||
+    normalized.includes('how do i use this') ||
+    normalized === 'help' ||
+    normalized.includes('help me') ||
+    normalized.includes('show me examples')
+  ) {
+    return 'help_request';
+  }
+
+  const greetings = new Set([
+    'hi',
+    'hello',
+    'hey',
+    'good morning',
+    'good evening',
+    'molo',
+    'how are you',
+  ]);
+  if (greetings.has(normalized)) return 'greeting';
+
+  const vague = new Set([
+    'ok',
+    'okay',
+    'yes',
+    'yeah',
+    'yep',
+    'what',
+    'tell me',
+    'news',
+    'politics',
+  ]);
+  if (vague.has(normalized)) return 'vague_or_empty';
+
+  return 'intelligence_query';
+}
+
+function responseForIntent(intent: QueryIntent): string | null {
+  if (intent === 'greeting') {
+    return "I'm online. Ask me about current narratives, entity risk, coalition shifts, alerts, or the latest political developments from OpenPulse data.";
+  }
+
+  if (intent === 'vague_or_empty') {
+    return 'Give me a specific intelligence question. Try: "Which alerts fired in the last 24 hours?", "What narrative shifts occurred in the last 7 days?", or "What is happening in KwaZulu-Natal politics?"';
+  }
+
+  if (intent === 'help_request') {
+    return 'Ask me for current OpenPulse reads: entity risk, recent alerts, narrative shifts, coalition movement, latest feed stories, or a morning brief.';
+  }
+
+  return null;
+}
+
 export async function POST(request: NextRequest) {
   let client: CurrentClient;
   try {
@@ -75,17 +157,25 @@ export async function POST(request: NextRequest) {
     };
 
     const clientId = client.id;
+    const messageText = typeof message === 'string' ? message.trim() : '';
+    const intent = classifyQueryIntent(messageText);
+    const deterministicResponse = responseForIntent(intent);
 
-    if (!message) {
-      return new Response(JSON.stringify({ error: 'message required' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
+    if (deterministicResponse) {
+      return streamBufferedResponse(
+        deterministicResponse,
+        clientId,
+        messageText || '(empty)',
+        'deterministic-intent',
+        session_id
+      );
     }
+
+    const effectiveRequestType = intent === 'morning_brief_request' ? 'morning_brief' : request_type;
 
     let context: Awaited<ReturnType<typeof buildAgentContext>>;
     try {
-      context = await buildAgentContext(clientId, message);
+      context = await buildAgentContext(clientId, messageText);
     } catch (err) {
       logAgentFailure('context', err);
       throw err;
@@ -119,7 +209,7 @@ export async function POST(request: NextRequest) {
 
     let systemPrompt: string;
     try {
-      const baseSystemPrompt = buildSystemPrompt(context, [], request_type);
+      const baseSystemPrompt = buildSystemPrompt(context, [], effectiveRequestType);
       systemPrompt = baseSystemPrompt + memoryContext;
     } catch (err) {
       logAgentFailure('prompt', err);
@@ -139,7 +229,7 @@ HARD RULES — NEVER say these things to a user:
     const messages = [
       ...sessionHistory.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
       ...conversation_history.map((m) => ({ role: m.role, content: m.content })),
-      { role: 'user' as const, content: message },
+      { role: 'user' as const, content: messageText },
     ];
 
     const userMessageText = messages.map((m) => `${m.role}: ${m.content}`).join('\n');
@@ -171,7 +261,7 @@ HARD RULES — NEVER say these things to a user:
     }
 
     const fullText = stripMemoryNotation(responseText);
-    return streamBufferedResponse(fullText, clientId, message, modelUsed, session_id);
+    return streamBufferedResponse(fullText, clientId, messageText, modelUsed, session_id);
 
   } catch (err: unknown) {
     logAgentFailure('top-level', err);

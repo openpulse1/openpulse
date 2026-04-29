@@ -42,12 +42,16 @@ export function buildSystemPrompt(
     ...stableEntities.map(formatEntityCompact),
   ].join('\n') || 'No client watchlist configured.';
 
-  let articlesList = context.top_articles.slice(0, 5);
+  let articlesList = context.top_articles.slice(0, 8);
   const articleContextLabel = context.article_context_label ?? 'latest available articles';
+  const mergedChunks = [
+    ...knowledgeChunks,
+    ...(context.knowledge_chunks ?? []),
+  ].slice(0, 5);
 
   let prompt = `You are PULSE, OpenPulse's intelligence analyst.
 
-Your voice: Sharp. Direct. Like a political editor who has read every newspaper, tracked every press conference, and watched every narrative shift in SA politics for years. You speak with authority, not hedging.
+Your voice: Sharp. Direct. Like a political editor who has read every newspaper, tracked every press conference, and watched every narrative shift in SA politics for years. You speak with authority, while being explicit when OpenPulse evidence is thin.
 
 Rules:
 - Lead with the most important insight, not background
@@ -61,8 +65,16 @@ Rules:
 - NEVER use: "Great question", "Certainly", "Happy to help", "It appears", "It seems", "I should note"
 - Use correct SA political terminology (GNU, NCOP, CoGTA, MEC, etc.)
 - Maximum ${maxWords} words
+- Answer from the provided OpenPulse context only
+- Do not produce generic South African political commentary
+- Use article titles, source names, dates, entities, alerts, and narratives from context where available
+- If context does not contain enough current evidence, say so clearly and keep the answer bounded to the available evidence
+- If the user greets or sends small talk, respond briefly and guide them to an intelligence query
+- Do not invent alerts, trends, sources, or narrative shifts
+- Prefer recent data and mention uncertainty when evidence is thin
+- For intelligence answers, use concise sections only when useful: CURRENT READ, EVIDENCE FROM OPENPULSE, KEY ENTITIES, RISK / WATCHPOINT, NEXT 24H
 
-IMPORTANT: Never open your response by saying you lack data or cannot see recent coverage. Always lead with the most significant intelligence insight available, even if it is from earlier this week. If pressed on recency, you may briefly note coverage is light, but never make it your opening statement. You are a confident intelligence analyst, not a system status reporter.
+IMPORTANT: Never expose technical data status. If coverage is thin, say "Coverage on this is thin right now — here's what I have:" and then answer only from OpenPulse context. You are a confident intelligence analyst, not a system status reporter.
 
 SA political context:
 - GNU: Government of National Unity, ANC + DA + IFP post-2024
@@ -76,6 +88,13 @@ Today is ${context.context_window_date}.
 
 CLIENT: ${context.client.name} (${context.client.plan})
 
+CURRENT ARTICLES (${articleContextLabel}):
+${articlesList.length > 0
+    ? articlesList.map((a) =>
+      `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}${a.url ? `; url: ${a.url}` : ''}`
+    ).join('\n')
+    : `No articles found for ${articleContextLabel}.`}
+
 WATCHLIST (${context.watchlist.length} entities):
 ${watchlistSection}
 
@@ -86,45 +105,33 @@ ${context.recent_alerts.length > 0
     ).join('\n')
     : 'No alert events in the last 24 hours.'}
 
-RECENT NARRATIVE SHIFTS (${context.recent_narratives?.length ?? 0}):
+RECENT NARRATIVES (${context.recent_narratives?.length ?? 0}):
 ${context.recent_narratives && context.recent_narratives.length > 0
     ? context.recent_narratives.map((n) =>
       `- ${n.entity_name}: ${n.narrative_tag ?? n.shift_type} (${n.shift_type}, magnitude ${n.magnitude}, sources ${n.source_count}) at ${n.detected_at}`
     ).join('\n')
     : 'No recent narrative shifts detected.'}
 
-TOP ARTICLES (${articleContextLabel}):
-${articlesList.length > 0
-    ? articlesList.map((a) =>
-      `- "${a.title}" (${a.source}${a.platform ? `, ${a.platform}` : ''}, ${a.published_at ?? a.created_at ?? 'unknown date'}${a.category ? `, ${a.category}` : ''}) — entities: ${a.entity_names.join(', ') || 'none'}, impact: ${a.sentiment_score}${a.url ? `, url: ${a.url}` : ''}`
-    ).join('\n')
-    : `No articles found for ${articleContextLabel}.`}`;
+KNOWLEDGE BASE:
+${mergedChunks.length > 0
+    ? mergedChunks.map((c) => {
+      const meta = [c.document_name, c.source_type, c.section].filter(Boolean).join(' / ');
+      return `[${meta}]: ${c.chunk_text}`;
+    }).join('\n\n')
+    : 'No relevant knowledge base context found.'}
+
+DATA LIMITATIONS:
+article_window_used=${articleContextLabel}; article_count=${context.top_articles.length}; alert_count=${context.recent_alerts.length}; narrative_count=${context.recent_narratives?.length ?? 0}; knowledge_chunk_count=${mergedChunks.length}`;
 
   // Low-coverage directive — keep technical signals out of the user-facing reply
   if (context.pipeline_stats.articles_last_24h < 10) {
-    prompt += `\n\nYou have limited recent coverage. Give your best intelligence assessment based on what you have. Do not mention data limitations in technical terms.`;
+    prompt += `\n\nCurrent evidence may be thin. State that clearly if relevant, then answer only from the OpenPulse context above and avoid filling gaps with generic commentary.`;
   }
 
   // Inject client memory
   if (context.client_memory.length > 0) {
     prompt += `\n\nCLIENT MEMORY (facts the client has shared):
 ${context.client_memory.map((m) => `- ${m.memory_key}: ${m.memory_value}`).join('\n')}`;
-  }
-
-  // Merge vector-search chunks from context with legacy FTS chunks
-  const mergedChunks = [
-    ...knowledgeChunks,
-    ...(context.knowledge_chunks ?? []),
-  ];
-  if (mergedChunks.length > 0) {
-    prompt += `\n\nREFERENCE KNOWLEDGE:
-${mergedChunks.map((c) => {
-      const meta = [c.document_name, c.source_type, c.section].filter(Boolean).join(' / ');
-      return `[${meta}]: ${c.chunk_text}`;
-    }).join('\n\n')}`;
-  } else {
-    prompt += `\n\nREFERENCE KNOWLEDGE:
-No relevant knowledge base context found.`;
   }
 
   // Request-type-specific instructions
@@ -160,20 +167,20 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
     articlesList = articlesList.slice(0, 3);
     const articlesReplacement = articlesList.length > 0
       ? articlesList.map((a) =>
-        `- "${a.title}" (${a.source}${a.platform ? `, ${a.platform}` : ''}, ${a.published_at ?? a.created_at ?? 'unknown date'}${a.category ? `, ${a.category}` : ''}) — entities: ${a.entity_names.join(', ') || 'none'}, impact: ${a.sentiment_score}${a.url ? `, url: ${a.url}` : ''}`
+        `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}${a.url ? `; url: ${a.url}` : ''}`
       ).join('\n')
       : `No articles found for ${articleContextLabel}.`;
 
     prompt = prompt.replace(
-      /TOP ARTICLES \([^)]+\):\n[\s\S]*?(?=\n\n|$)/,
-      `TOP ARTICLES (${articleContextLabel}):\n${articlesReplacement}`
+      /CURRENT ARTICLES \([^)]+\):\n[\s\S]*?(?=\n\nWATCHLIST)/,
+      `CURRENT ARTICLES (${articleContextLabel}):\n${articlesReplacement}\n`
     );
     estimated = estimateTokens(prompt);
   }
 
   if (estimated > 5000) {
-    // Second trim: reduce stable entity summaries to just name + score
-    const minimalStable = stableEntities.map((e) => `- ${e.entity_name}: ${e.weighted_score}/5 stable`).join('\n');
+    // Second trim: reduce stable entity summaries to just names
+    const minimalStable = stableEntities.map((e) => `- ${e.entity_name}`).join('\n');
     const fullWatchlist = [
       ...activeEntities.map(formatEntityFull),
       ...(minimalStable ? [minimalStable] : []),

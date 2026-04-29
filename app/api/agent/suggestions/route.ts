@@ -5,28 +5,28 @@ import { createServiceClient } from '@/lib/supabase/server';
 const GENERIC_SUGGESTIONS = [
   'Give me my morning intelligence brief',
   'Which entities have the highest risk score today?',
-  'What are the top political stories in the last 48 hours?',
-  'What narrative shifts have occurred this week?',
-  'What should I be watching in the next 24 hours?',
-  'What is happening in KwaZulu-Natal politically?',
+  'What are the top political stories in the latest OpenPulse feed?',
+  'What narrative shifts occurred in the last 7 days?',
+  'Which alerts fired in the last 24 hours?',
+  'What should I watch in KwaZulu-Natal politics over the next 24 hours?',
   'How has coalition politics shifted this week?',
   'Which parties are gaining ground ahead of LGE 2026?',
-  'What is the biggest political risk right now?',
-  'What narratives are building in SA politics today?',
-  'What are the top corruption stories this week?',
-  'Which provinces show the most political volatility?',
+  'Which entities are showing unusual media momentum today?',
+  'What are the strongest narratives in the current OpenPulse feed?',
+  'Which provinces show the most political volatility right now?',
+  'What is the biggest watchpoint for the next 24 hours?',
 ];
 
 function entityFocusedQueries(name: string): string[] {
   return [
-    `What narrative is building around ${name}?`,
-    `What is ${name}'s current risk profile?`,
-    `What are the top stories involving ${name} today?`,
+    `What is the current OpenPulse read on ${name}?`,
+    `Which recent articles are driving risk around ${name}?`,
+    `What narrative shifts mention ${name} in the last 7 days?`,
+    `Which alerts involving ${name} fired in the last 24 hours?`,
     `How is ${name} positioned ahead of LGE 2026?`,
-    `What are the latest developments on ${name}?`,
-    `How has sentiment toward ${name} shifted in the last week?`,
-    `What internal tensions are affecting ${name}?`,
-    `Who are ${name}'s main allies and rivals right now?`,
+    `What should I watch around ${name} over the next 24 hours?`,
+    `Which sources are shaping coverage of ${name}?`,
+    `What are the latest developments involving ${name}?`,
   ];
 }
 
