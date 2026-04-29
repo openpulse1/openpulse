@@ -541,15 +541,33 @@ export interface AgentContext {
     title: string;
     source: string;
     source_type: string;
+    platform?: string | null;
     published_at: string | null;
+    created_at?: string | null;
+    category?: string | null;
+    url?: string | null;
     sentiment_score: number;
     entity_names: string[];
+  }>;
+  recent_narratives?: Array<{
+    entity_name: string;
+    shift_type: string;
+    magnitude: number;
+    narrative_tag: string | null;
+    source_count: number;
+    detected_at: string;
   }>;
   pipeline_stats: {
     total_articles: number;
     articles_last_24h: number;
     active_feeds: number;
   };
+  article_context_label?: string;
   context_window_date: string;
-  knowledge_chunks?: Array<{ document_name: string; chunk_text: string }>;
+  knowledge_chunks?: Array<{
+    document_name: string;
+    chunk_text: string;
+    source_type?: string;
+    section?: string;
+  }>;
 }

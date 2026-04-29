@@ -8,15 +8,19 @@ function hasRecentAlert(entity: AgentWatchlistEntity, alerts: AgentContext['rece
 }
 
 function isEntityActive(entity: AgentWatchlistEntity, alerts: AgentContext['recent_alerts']): boolean {
-  return entity.trend !== 'stable' || entity.active_narratives.length > 0 || hasRecentAlert(entity, alerts);
+  return entity.active_narratives.length > 0 || entity.top_sources.length > 0 || hasRecentAlert(entity, alerts);
 }
 
 function formatEntityFull(e: AgentWatchlistEntity): string {
-  return `- ${e.entity_name}: score ${e.weighted_score} (raw ${e.raw_score}), trend ${e.trend}, sources: ${e.top_sources.join(', ') || 'none'}${e.active_narratives.length > 0 ? `, narratives: ${e.active_narratives.join('; ')}` : ''}`;
+  const details = [
+    e.top_sources.length > 0 ? `sources: ${e.top_sources.join(', ')}` : null,
+    e.active_narratives.length > 0 ? `narratives: ${e.active_narratives.join('; ')}` : null,
+  ].filter(Boolean);
+  return details.length > 0 ? `- ${e.entity_name}: ${details.join(', ')}` : `- ${e.entity_name}`;
 }
 
 function formatEntityCompact(e: AgentWatchlistEntity): string {
-  return `- ${e.entity_name}: score ${e.weighted_score}/5 — stable, no alerts`;
+  return `- ${e.entity_name}`;
 }
 
 function estimateTokens(text: string): number {
@@ -25,7 +29,7 @@ function estimateTokens(text: string): number {
 
 export function buildSystemPrompt(
   context: AgentContext,
-  knowledgeChunks: Array<{ document_name: string; chunk_text: string }>,
+  knowledgeChunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string }>,
   requestType: 'query' | 'morning_brief' | 'weekly_summary'
 ): string {
   const maxWords = requestType === 'query' ? 300 : 500;
@@ -36,9 +40,10 @@ export function buildSystemPrompt(
   const watchlistSection = [
     ...activeEntities.map(formatEntityFull),
     ...stableEntities.map(formatEntityCompact),
-  ].join('\n');
+  ].join('\n') || 'No client watchlist configured.';
 
   let articlesList = context.top_articles.slice(0, 5);
+  const articleContextLabel = context.article_context_label ?? 'latest available articles';
 
   let prompt = `You are PULSE, OpenPulse's intelligence analyst.
 
@@ -53,10 +58,11 @@ Rules:
 - Never end with disclaimers
 - When asked about an entity — state the sentiment direction, name the narrative driving coverage, name the top sources, give one actionable insight
 - When asked for a morning brief — open with the single biggest development, cover 3 entity movements, flag one risk, close with one forward observation
-- If you have limited recent data, simply say "Coverage is light on this topic right now" and give the best analysis you can from available signals. Never mention pipelines, feeds, ingestion, or technical systems to the user.
 - NEVER use: "Great question", "Certainly", "Happy to help", "It appears", "It seems", "I should note"
 - Use correct SA political terminology (GNU, NCOP, CoGTA, MEC, etc.)
 - Maximum ${maxWords} words
+
+IMPORTANT: Never open your response by saying you lack data or cannot see recent coverage. Always lead with the most significant intelligence insight available, even if it is from earlier this week. If pressed on recency, you may briefly note coverage is light, but never make it your opening statement. You are a confident intelligence analyst, not a system status reporter.
 
 SA political context:
 - GNU: Government of National Unity, ANC + DA + IFP post-2024
@@ -78,14 +84,21 @@ ${context.recent_alerts.length > 0
     ? context.recent_alerts.map((a) =>
       `- ${a.entity_name}: ${a.condition_type} (actual: ${a.actual_value}, threshold: ${a.threshold_value}) at ${a.triggered_at}`
     ).join('\n')
-    : 'None fired in last 7 days.'}
+    : 'No alert events in the last 24 hours.'}
 
-TOP ARTICLES (last 48h):
+RECENT NARRATIVE SHIFTS (${context.recent_narratives?.length ?? 0}):
+${context.recent_narratives && context.recent_narratives.length > 0
+    ? context.recent_narratives.map((n) =>
+      `- ${n.entity_name}: ${n.narrative_tag ?? n.shift_type} (${n.shift_type}, magnitude ${n.magnitude}, sources ${n.source_count}) at ${n.detected_at}`
+    ).join('\n')
+    : 'No recent narrative shifts detected.'}
+
+TOP ARTICLES (${articleContextLabel}):
 ${articlesList.length > 0
     ? articlesList.map((a) =>
-      `- "${a.title}" (${a.source}, ${a.published_at ?? 'unknown date'}) — entities: ${a.entity_names.join(', ') || 'none'}, impact: ${a.sentiment_score}`
+      `- "${a.title}" (${a.source}${a.platform ? `, ${a.platform}` : ''}, ${a.published_at ?? a.created_at ?? 'unknown date'}${a.category ? `, ${a.category}` : ''}) — entities: ${a.entity_names.join(', ') || 'none'}, impact: ${a.sentiment_score}${a.url ? `, url: ${a.url}` : ''}`
     ).join('\n')
-    : 'No high-impact articles in last 48h.'}`;
+    : `No articles found for ${articleContextLabel}.`}`;
 
   // Low-coverage directive — keep technical signals out of the user-facing reply
   if (context.pipeline_stats.articles_last_24h < 10) {
@@ -105,7 +118,13 @@ ${context.client_memory.map((m) => `- ${m.memory_key}: ${m.memory_value}`).join(
   ];
   if (mergedChunks.length > 0) {
     prompt += `\n\nREFERENCE KNOWLEDGE:
-${mergedChunks.map((c) => `[${c.document_name}]: ${c.chunk_text}`).join('\n\n')}`;
+${mergedChunks.map((c) => {
+      const meta = [c.document_name, c.source_type, c.section].filter(Boolean).join(' / ');
+      return `[${meta}]: ${c.chunk_text}`;
+    }).join('\n\n')}`;
+  } else {
+    prompt += `\n\nREFERENCE KNOWLEDGE:
+No relevant knowledge base context found.`;
   }
 
   // Request-type-specific instructions
@@ -141,13 +160,13 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
     articlesList = articlesList.slice(0, 3);
     const articlesReplacement = articlesList.length > 0
       ? articlesList.map((a) =>
-        `- "${a.title}" (${a.source}, ${a.published_at ?? 'unknown date'}) — entities: ${a.entity_names.join(', ') || 'none'}, impact: ${a.sentiment_score}`
+        `- "${a.title}" (${a.source}${a.platform ? `, ${a.platform}` : ''}, ${a.published_at ?? a.created_at ?? 'unknown date'}${a.category ? `, ${a.category}` : ''}) — entities: ${a.entity_names.join(', ') || 'none'}, impact: ${a.sentiment_score}${a.url ? `, url: ${a.url}` : ''}`
       ).join('\n')
-      : 'No high-impact articles in last 48h.';
+      : `No articles found for ${articleContextLabel}.`;
 
     prompt = prompt.replace(
-      /TOP ARTICLES \(last 48h\):\n[\s\S]*?(?=\n\n|$)/,
-      `TOP ARTICLES (last 48h):\n${articlesReplacement}`
+      /TOP ARTICLES \([^)]+\):\n[\s\S]*?(?=\n\n|$)/,
+      `TOP ARTICLES (${articleContextLabel}):\n${articlesReplacement}`
     );
     estimated = estimateTokens(prompt);
   }

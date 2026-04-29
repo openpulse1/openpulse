@@ -3,9 +3,8 @@ import { getCurrentClientOrThrow, handleAuthError, type CurrentClient } from '@/
 import { createServiceClient } from '@/lib/supabase/server';
 import { buildAgentContext, loadClientMemory, loadSessionHistory, saveAgentSession, updateClientPreferences } from '@/lib/ai/agent-context';
 import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
-import { requiresKnowledgeBase, searchKnowledgeBase } from '@/lib/ai/knowledge-loader';
-import { callGemini, isRetryableGeminiError } from '@/lib/ai/gemini';
-import { callGroqFallback, GROQ_FALLBACK_MODEL } from '@/lib/ai/groq';
+import { callGroq, GROQ_MODEL, isRetryableGroqError } from '@/lib/ai/groq';
+import { callOpenRouterFallback, OPENROUTER_MODEL } from '@/lib/ai/openrouter';
 export const maxDuration = 300;
 
 function extractMemories(text: string): Array<{ key: string; value: string }> {
@@ -92,16 +91,6 @@ export async function POST(request: NextRequest) {
       throw err;
     }
 
-    let knowledgeChunks: Array<{ document_name: string; chunk_text: string }> = [];
-    try {
-      if (requiresKnowledgeBase(message)) {
-        knowledgeChunks = await searchKnowledgeBase(message, 2);
-      }
-    } catch (err) {
-      console.error('[agent/chat] searchKnowledgeBase failed:', err);
-      knowledgeChunks = [];
-    }
-
     let db: ReturnType<typeof createServiceClient> | null;
     try {
       db = createServiceClient();
@@ -130,7 +119,7 @@ export async function POST(request: NextRequest) {
 
     let systemPrompt: string;
     try {
-      const baseSystemPrompt = buildSystemPrompt(context, knowledgeChunks, request_type);
+      const baseSystemPrompt = buildSystemPrompt(context, [], request_type);
       systemPrompt = baseSystemPrompt + memoryContext;
     } catch (err) {
       logAgentFailure('prompt', err);
@@ -155,24 +144,24 @@ HARD RULES — NEVER say these things to a user:
 
     const userMessageText = messages.map((m) => `${m.role}: ${m.content}`).join('\n');
 
-    // Gemini primary, Groq fallback for temporary provider failures.
+    // Groq primary, OpenRouter fallback for temporary provider failures.
     let responseText: string;
-    let modelUsed = 'gemini-2.5-flash';
+    let modelUsed = GROQ_MODEL;
     try {
-      responseText = await callGemini(systemPrompt, userMessageText);
-    } catch (geminiError) {
-      logAgentFailure('gemini', geminiError);
-      if (isRetryableGeminiError(geminiError)) {
-        console.error('[agent/chat] Gemini failed, trying Groq fallback', {
-          message: geminiError instanceof Error ? geminiError.message : String(geminiError),
+      responseText = await callGroq(systemPrompt, userMessageText);
+    } catch (groqError) {
+      logAgentFailure('groq', groqError);
+      if (isRetryableGroqError(groqError)) {
+        console.error('[agent/provider] Groq failed, trying OpenRouter fallback', {
+          message: groqError instanceof Error ? groqError.message : String(groqError),
         });
         try {
-          responseText = await callGroqFallback(systemPrompt, userMessageText);
-          modelUsed = GROQ_FALLBACK_MODEL;
-        } catch (groqError) {
-          console.error('[agent/chat] Groq fallback failed', {
-            message: groqError instanceof Error ? groqError.message : String(groqError),
-            stack: groqError instanceof Error ? groqError.stack : undefined,
+          responseText = await callOpenRouterFallback(systemPrompt, userMessageText);
+          modelUsed = OPENROUTER_MODEL;
+        } catch (openRouterError) {
+          console.error('[agent/provider] OpenRouter fallback failed', {
+            message: openRouterError instanceof Error ? openRouterError.message : String(openRouterError),
+            stack: openRouterError instanceof Error ? openRouterError.stack : undefined,
           });
           responseText = "I'm having a brief connection issue. Please try again in a moment.";
         }
@@ -201,7 +190,7 @@ HARD RULES — NEVER say these things to a user:
   }
 }
 
-// Buffer full response (Gemini), strip memory tags, then stream as SSE
+// Buffer full response, strip memory tags, then stream as SSE
 function streamBufferedResponse(
   fullText: string,
   clientId: string,

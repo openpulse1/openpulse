@@ -1,9 +1,8 @@
 import { getCurrentClientOrThrow, handleAuthError, type CurrentClient } from '@/lib/auth/get-client';
 import { buildAgentContext } from '@/lib/ai/agent-context';
 import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
-import { callGemini, isRetryableGeminiError } from '@/lib/ai/gemini';
-import { callGroqFallback, GROQ_FALLBACK_MODEL } from '@/lib/ai/groq';
-import { requiresKnowledgeBase, searchKnowledgeBase } from '@/lib/ai/knowledge-loader';
+import { callGroq, GROQ_MODEL, isRetryableGroqError } from '@/lib/ai/groq';
+import { callOpenRouterFallback, OPENROUTER_MODEL } from '@/lib/ai/openrouter';
 import { createServiceClient } from '@/lib/supabase/server';
 
 export const maxDuration = 300;
@@ -30,61 +29,29 @@ export async function POST() {
     });
   }
 
-  let knowledgeChunks: Array<{ document_name: string; chunk_text: string }> = [];
-  if (requiresKnowledgeBase(message)) {
-    knowledgeChunks = await searchKnowledgeBase(message, 3);
-  }
-
-  let systemPrompt = buildSystemPrompt(context, knowledgeChunks, 'morning_brief');
-
-  // Directly query last-24h articles — brief must ALWAYS generate,
-  // never gate on feed-status or active_feeds counts.
-  try {
-    const supabase = createServiceClient();
-    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const { data: recentArticles } = await supabase
-      .from('articles')
-      .select('title, source_name, published_at, entity_mentions, url')
-      .neq('platform', 'bluesky')
-      .gte('published_at', twentyFourHoursAgo)
-      .order('published_at', { ascending: false })
-      .limit(40);
-
-    const arr = (recentArticles ?? []) as Array<{ title: string; source_name: string }>;
-
-    if (arr.length > 0) {
-      const coverage =
-        `COVERAGE TODAY (${arr.length} articles):\n` +
-        arr.map((a) => `- [${a.source_name}] ${a.title}`).join('\n');
-      systemPrompt += `\n\n${coverage}\n\nLead with the single most significant story above.`;
-    } else {
-      systemPrompt += `\n\nCoverage is light this morning.`;
-    }
-  } catch (err) {
-    console.error('[morning-brief] failed to load recent articles:', err);
-  }
+  const systemPrompt = buildSystemPrompt(context, [], 'morning_brief');
 
   let text = '';
-  let modelUsed = 'gemini-2.5-flash';
+  let modelUsed = GROQ_MODEL;
   try {
-    text = await callGemini(systemPrompt, message);
-  } catch (geminiErr) {
-    if (isRetryableGeminiError(geminiErr)) {
-      console.error('[morning-brief] Gemini failed, trying Groq fallback', {
-        message: geminiErr instanceof Error ? geminiErr.message : String(geminiErr),
+    text = await callGroq(systemPrompt, message);
+  } catch (groqErr) {
+    if (isRetryableGroqError(groqErr)) {
+      console.error('[agent/provider] Groq failed, trying OpenRouter fallback', {
+        message: groqErr instanceof Error ? groqErr.message : String(groqErr),
       });
       try {
-        text = await callGroqFallback(systemPrompt, message);
-        modelUsed = GROQ_FALLBACK_MODEL;
-      } catch (groqErr) {
-        console.error('[morning-brief] Groq fallback failed', {
-          message: groqErr instanceof Error ? groqErr.message : String(groqErr),
-          stack: groqErr instanceof Error ? groqErr.stack : undefined,
+        text = await callOpenRouterFallback(systemPrompt, message);
+        modelUsed = OPENROUTER_MODEL;
+      } catch (openRouterErr) {
+        console.error('[agent/provider] OpenRouter fallback failed', {
+          message: openRouterErr instanceof Error ? openRouterErr.message : String(openRouterErr),
+          stack: openRouterErr instanceof Error ? openRouterErr.stack : undefined,
         });
         text = "I'm having a brief connection issue. Please try again in a moment.";
       }
     } else {
-      console.error('[morning-brief] Gemini failed:', geminiErr);
+      console.error('[morning-brief] Groq failed:', groqErr);
       text = "I'm having a brief connection issue. Please try again in a moment.";
     }
   }
