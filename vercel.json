@@ -1,13 +1,13 @@
 {
   "crons": [
-    { "path": "/api/ingest/rss", "schedule": "*/30 * * * *" },
-    { "path": "/api/classify/keyword", "schedule": "5,35 * * * *" },
-    { "path": "/api/sentiment/process", "schedule": "15,45 * * * *" },
-    { "path": "/api/ingest/bluesky", "schedule": "*/30 * * * *" },
-    { "path": "/api/ingest/scrapers", "schedule": "0 6 * * *" },
-    { "path": "/api/narrative/detect", "schedule": "0 */2 * * *" },
-    { "path": "/api/alerts/evaluate", "schedule": "0 */2 * * *" },
-    { "path": "/api/ingest/youtube", "schedule": "0 */6 * * *" },
+    { "path": "/api/ingest/rss", "schedule": "0 6 * * *" },
+    { "path": "/api/classify/keyword", "schedule": "0 7 * * *" },
+    { "path": "/api/sentiment/process", "schedule": "0 8 * * *" },
+    { "path": "/api/ingest/bluesky", "schedule": "0 9 * * *" },
+    { "path": "/api/ingest/scrapers", "schedule": "0 10 * * *" },
+    { "path": "/api/narrative/detect", "schedule": "0 11 * * *" },
+    { "path": "/api/alerts/evaluate", "schedule": "0 12 * * *" },
+    { "path": "/api/ingest/youtube", "schedule": "0 13 * * *" },
     { "path": "/api/briefs/generate-all", "schedule": "0 21 * * 0" },
     { "path": "/api/cron/daily-snapshots", "schedule": "55 21 * * *" }
   ],
