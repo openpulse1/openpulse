@@ -37,6 +37,14 @@ function detectQueryType(query: string): string {
   return 'retrieval';
 }
 
+function logAgentFailure(layer: string, err: unknown) {
+  console.error('[agent/chat] failed', {
+    layer,
+    message: err instanceof Error ? err.message : String(err),
+    stack: err instanceof Error ? err.stack : undefined,
+  });
+}
+
 export async function POST(request: NextRequest) {
   let client: CurrentClient;
   try {
@@ -75,7 +83,13 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const context = await buildAgentContext(clientId, message);
+    let context: Awaited<ReturnType<typeof buildAgentContext>>;
+    try {
+      context = await buildAgentContext(clientId, message);
+    } catch (err) {
+      logAgentFailure('context', err);
+      throw err;
+    }
 
     let knowledgeChunks: Array<{ document_name: string; chunk_text: string }> = [];
     try {
@@ -118,7 +132,7 @@ export async function POST(request: NextRequest) {
       const baseSystemPrompt = buildSystemPrompt(context, knowledgeChunks, request_type);
       systemPrompt = baseSystemPrompt + memoryContext;
     } catch (err) {
-      console.error('[agent/chat] buildSystemPrompt failed:', err);
+      logAgentFailure('prompt', err);
       systemPrompt = `You are OpenPulse, a South African public sentiment intelligence agent. Today is ${new Date().toISOString().split('T')[0]}. Answer the user's question about South African politics to the best of your ability. If you lack data, say so.`;
     }
 
@@ -145,8 +159,7 @@ HARD RULES — NEVER say these things to a user:
     try {
       responseText = await callGemini(systemPrompt, userMessageText);
     } catch (geminiError) {
-      const msg = geminiError instanceof Error ? geminiError.message : String(geminiError);
-      console.error('[agent] Gemini failed:', msg);
+      logAgentFailure('gemini', geminiError);
       responseText = "I'm having a brief connection issue. Please try again in a moment.";
     }
 
@@ -154,12 +167,11 @@ HARD RULES — NEVER say these things to a user:
     return streamBufferedResponse(fullText, clientId, message, 'gemini-2.5-flash', session_id);
 
   } catch (err: unknown) {
-    console.error('[agent/chat] Top-level crash:', err);
-    const errMsg = err instanceof Error ? err.message : 'unknown';
+    logAgentFailure('top-level', err);
     const encoder = new TextEncoder();
     const fallbackStream = new ReadableStream({
       start(controller) {
-        const msg = `I'm having trouble accessing the data right now. Error: ${errMsg}. Please try again.`;
+        const msg = "I'm having trouble accessing the data right now. Please try again.";
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', text: msg })}\n\n`));
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: 0 })}\n\n`));
         controller.close();
