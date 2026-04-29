@@ -4,7 +4,8 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { buildAgentContext, loadClientMemory, loadSessionHistory, saveAgentSession, updateClientPreferences } from '@/lib/ai/agent-context';
 import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
 import { requiresKnowledgeBase, searchKnowledgeBase } from '@/lib/ai/knowledge-loader';
-import { callGemini } from '@/lib/ai/gemini';
+import { callGemini, isRetryableGeminiError } from '@/lib/ai/gemini';
+import { callGroqFallback, GROQ_FALLBACK_MODEL } from '@/lib/ai/groq';
 export const maxDuration = 300;
 
 function extractMemories(text: string): Array<{ key: string; value: string }> {
@@ -154,17 +155,34 @@ HARD RULES — NEVER say these things to a user:
 
     const userMessageText = messages.map((m) => `${m.role}: ${m.content}`).join('\n');
 
-    // Gemini only — no fallback
+    // Gemini primary, Groq fallback for temporary provider failures.
     let responseText: string;
+    let modelUsed = 'gemini-2.5-flash';
     try {
       responseText = await callGemini(systemPrompt, userMessageText);
     } catch (geminiError) {
       logAgentFailure('gemini', geminiError);
-      responseText = "I'm having a brief connection issue. Please try again in a moment.";
+      if (isRetryableGeminiError(geminiError)) {
+        console.error('[agent/chat] Gemini failed, trying Groq fallback', {
+          message: geminiError instanceof Error ? geminiError.message : String(geminiError),
+        });
+        try {
+          responseText = await callGroqFallback(systemPrompt, userMessageText);
+          modelUsed = GROQ_FALLBACK_MODEL;
+        } catch (groqError) {
+          console.error('[agent/chat] Groq fallback failed', {
+            message: groqError instanceof Error ? groqError.message : String(groqError),
+            stack: groqError instanceof Error ? groqError.stack : undefined,
+          });
+          responseText = "I'm having a brief connection issue. Please try again in a moment.";
+        }
+      } else {
+        responseText = "I'm having a brief connection issue. Please try again in a moment.";
+      }
     }
 
     const fullText = stripMemoryNotation(responseText);
-    return streamBufferedResponse(fullText, clientId, message, 'gemini-2.5-flash', session_id);
+    return streamBufferedResponse(fullText, clientId, message, modelUsed, session_id);
 
   } catch (err: unknown) {
     logAgentFailure('top-level', err);
