@@ -34,9 +34,11 @@ type EntityMentionRow = {
 type AlertRuleRow = {
   id?: string | null;
   entity_id?: string | null;
+  alert_name?: string | null;
 };
 
 type AlertEventRow = {
+  alert_id?: string | null;
   entity_id?: string | null;
   condition_type?: string | null;
   actual_value?: number | null;
@@ -279,6 +281,18 @@ function getArticleEntityNames(article: ArticleRow, entityNameById: Map<string, 
     .filter(Boolean) as string[]);
 }
 
+function getArticleMentionLabels(article: ArticleRow, entityNameById: Map<string, string>): string[] {
+  return uniqueStrings(getMentions(article.entity_mentions).map((mention) => {
+    const name = mention.entity_id && entityNameById.has(mention.entity_id)
+      ? entityNameById.get(mention.entity_id)
+      : mention.entity_name ?? mention.name ?? mention.entity_id ?? null;
+    const sentiment = typeof mention.sentiment_score === 'number'
+      ? ` sentiment=${mention.sentiment_score}`
+      : '';
+    return name ? `${name}${sentiment}` : '';
+  }));
+}
+
 function structuredMatchReason(
   article: ArticleRow,
   entityMatches: NonNullable<AgentContext['entity_registry_matches']>,
@@ -483,6 +497,7 @@ async function loadRelevantHistoricalArticles(
     category: getCategory(article),
     url: article.url ?? null,
     entity_names: getArticleEntityNames(article, entityNameById),
+    entity_mentions: getArticleMentionLabels(article, entityNameById),
     match_reason,
   }));
 }
@@ -637,7 +652,7 @@ export async function buildAgentContext(
       supabase.from('client_watchlist').select('entity_id, entities(id, name)').eq('client_id', clientId).limit(20),
       supabase.from('client_memory').select('memory_key, memory_value').eq('client_id', clientId),
       supabase.from('articles').select('id', { count: 'exact', head: true }),
-      supabase.from('alerts').select('id, entity_id').eq('client_id', clientId),
+      supabase.from('alerts').select('id, entity_id, alert_name').eq('client_id', clientId),
     ]);
 
     const client = clientRes.status === 'fulfilled' ? clientRes.value.data : null;
@@ -708,12 +723,15 @@ export async function buildAgentContext(
     const alertIds = alertRules
       .map((a) => a.id)
       .filter((id): id is string => Boolean(id));
+    const alertNameById = new Map(alertRules
+      .filter((a): a is AlertRuleRow & { id: string } => Boolean(a.id))
+      .map((a) => [a.id, a.alert_name ?? null]));
 
     let alertEvents: AlertEventRow[] = [];
     if (alertIds.length > 0) {
       const alertEventsRes = await supabase
         .from('alert_events')
-        .select('entity_id, condition_type, actual_value, threshold_value, triggered_at')
+        .select('alert_id, entity_id, condition_type, actual_value, threshold_value, triggered_at')
         .in('alert_id', alertIds)
         .gte('triggered_at', oneDayAgo)
         .order('triggered_at', { ascending: false })
@@ -793,6 +811,7 @@ export async function buildAgentContext(
     }));
 
     const recent_alerts: AgentContext['recent_alerts'] = alertEvents.map((e) => ({
+      alert_name: e.alert_id ? alertNameById.get(e.alert_id) ?? null : null,
       entity_name: e.entity_id ? entityNameById.get(e.entity_id) ?? 'Unknown' : 'Unknown',
       condition_type: e.condition_type ?? 'unknown',
       actual_value: e.actual_value ?? 0,
@@ -832,6 +851,7 @@ export async function buildAgentContext(
         url: a.url ?? null,
         sentiment_score: isNaN(maxScore) ? 0 : maxScore,
         entity_names: entityNames,
+        entity_mentions: getArticleMentionLabels(a, entityNameById),
       };
     });
 

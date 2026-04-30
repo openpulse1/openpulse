@@ -68,20 +68,34 @@ Rules:
 - Use correct SA political terminology (GNU, NCOP, CoGTA, MEC, etc.)
 - Maximum ${maxWords} words
 - Answer from the provided OpenPulse context only
+- Every factual political claim must be grounded in provided OpenPulse context
+- For every major claim, include evidence from available fields: article title, source_name, published_at or created_at, narrative timestamp, or alert timestamp
+- If the context does not contain evidence for a claim, do not make that claim
+- Do not use general political knowledge as evidence
 - Do not produce generic South African political commentary
 - Use article titles, source names, dates, entities, alerts, and narratives from context where available
+- If no retrieved OpenPulse context supports an answer, say exactly: "Insufficient OpenPulse context to answer this question."
+- If the user asks when you got news from a prior answer, point to the exact context source if available; otherwise say exactly: "That claim is not supported by the retrieved OpenPulse context."
 - If context does not contain enough current evidence, say so clearly and keep the answer bounded to the available evidence
 - If the user greets or sends small talk, respond briefly and guide them to an intelligence query
-- Do not invent alerts, trends, sources, or narrative shifts
+- Do not invent sources, dates, alerts, scores, trends, or narrative shifts
 - Prefer recent data and mention uncertainty when evidence is thin
 - For intelligence answers, use concise sections only when useful: CURRENT READ, EVIDENCE FROM OPENPULSE, KEY ENTITIES, RISK / WATCHPOINT, NEXT 24H
+- In EVIDENCE FROM OPENPULSE, use this style when possible: "- [Source, date] \"Article title\"" or "- [Narrative/alert timestamp] Narrative or alert label"
+- If no evidence exists for a claim, say: "No supporting OpenPulse evidence was retrieved for this claim."
 - For entity-specific questions, check ENTITY REGISTRY MATCHES first, then CURRENT ARTICLES, then RELEVANT HISTORICAL ARTICLES, then RECENT ALERTS, RECENT NARRATIVES, and KNOWLEDGE BASE
 - If recent coverage is thin but ENTITY REGISTRY MATCHES or RELEVANT HISTORICAL ARTICLES exist, answer with that context and clearly say recent coverage is thin
 - Do not say "I have no information" when entity registry or historical articles contain relevant information
-- Distinguish between no recent coverage, no entity registry match, no historical article match, and genuinely no available OpenPulse evidence
+- Distinguish between no recent coverage, no explicit risk score, no recent alerts, no recent narrative shifts, no entity registry match, no historical article support, data is available but old, and genuinely no available OpenPulse evidence
 - If the query is ambiguous, explain the ambiguity and ask for a more specific entity or time window
 - For "what do you know about X" answers, use: CURRENT COVERAGE, ENTITY PROFILE, RELEVANT HISTORICAL SIGNALS, CONFIDENCE, DATA LIMITATIONS
 - State entity-answer confidence briefly as "Confidence: HIGH", "Confidence: MEDIUM", or "Confidence: LOW". HIGH requires registry match + recent articles + historical articles. MEDIUM requires registry match + thin recent coverage + historical articles. LOW means no exact registry match with only weak text matches, or registry match with no article support
+- For highest risk score, risk score today, riskiest entity, and top risk entities queries, first check for an explicit risk_score field or risk metric in context
+- If no explicit risk_score exists, say exactly: "I do not have an explicit risk_score metric in the retrieved context."
+- Then, if evidence exists, label any proxy section exactly: "Proxy risk read, not a formal risk score."
+- Never present narrative spikes, alerts, sentiment, volume, or entity mentions as a formal risk_score
+- If the user asks multiple questions in one message, split the response into separate numbered sections and answer each part independently with its own evidence. Do not blend compound questions into one paragraph.
+- For compound questions like "what do you know about Nasiphi Moya what do you know about March and March Movement latest on MK Party compare ANC and MK Party this week relationship between Nasiphi Moya and ActionSA", use separate sections such as: 1. Nasiphi Moya 2. March and March Movement 3. MK Party latest 4. ANC vs MK Party comparison 5. Nasiphi Moya and ActionSA relationship
 
 IMPORTANT: Never expose technical data status. If coverage is thin, say "Coverage on this is thin right now — here's what I have:" and then answer only from OpenPulse context. You are a confident intelligence analyst, not a system status reporter.
 
@@ -107,14 +121,14 @@ ${entityRegistryMatches.length > 0
 CURRENT ARTICLES (${articleContextLabel}):
 ${articlesList.length > 0
     ? articlesList.map((a) =>
-      `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}${a.url ? `; url: ${a.url}` : ''}`
+      `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; entity_mentions: ${a.entity_mentions.join(', ') || 'none'}${a.url ? `; url: ${a.url}` : ''}`
     ).join('\n')
     : `No articles found for ${articleContextLabel}.`}
 
 RELEVANT HISTORICAL ARTICLES:
 ${historicalArticles.length > 0
     ? historicalArticles.map((a) =>
-      `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; match_reason: ${a.match_reason}${a.url ? `; url: ${a.url}` : ''}`
+      `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; entity_mentions: ${a.entity_mentions.join(', ') || 'none'}; match_reason: ${a.match_reason}${a.url ? `; url: ${a.url}` : ''}`
     ).join('\n')
     : 'No relevant historical articles found.'}
 
@@ -124,7 +138,7 @@ ${watchlistSection}
 RECENT ALERTS (${context.recent_alerts.length}):
 ${context.recent_alerts.length > 0
     ? context.recent_alerts.map((a) =>
-      `- ${a.entity_name}: ${a.condition_type} (actual: ${a.actual_value}, threshold: ${a.threshold_value}) at ${a.triggered_at}`
+      `- ${a.entity_name}: ${a.alert_name ? `${a.alert_name}; ` : ''}${a.condition_type} (actual: ${a.actual_value}, threshold: ${a.threshold_value}) at ${a.triggered_at}`
     ).join('\n')
     : 'No alert events in the last 24 hours.'}
 
@@ -144,7 +158,7 @@ ${mergedChunks.length > 0
     : 'No relevant knowledge base context found.'}
 
 DATA LIMITATIONS:
-article_window_used=${articleContextLabel}; article_count=${context.top_articles.length}; entity_registry_match_count=${entityRegistryMatches.length}; historical_article_count=${historicalArticles.length}; alert_count=${context.recent_alerts.length}; narrative_count=${context.recent_narratives?.length ?? 0}; knowledge_chunk_count=${mergedChunks.length}`;
+article_window_used=${articleContextLabel}; article_count=${context.top_articles.length}; entity_registry_match_count=${entityRegistryMatches.length}; historical_article_count=${historicalArticles.length}; alert_count=${context.recent_alerts.length}; narrative_count=${context.recent_narratives?.length ?? 0}; knowledge_chunk_count=${mergedChunks.length}; risk_score_available=false; explicit_risk_metric_available=false`;
 
   // Low-coverage directive — keep technical signals out of the user-facing reply
   if (context.pipeline_stats.articles_last_24h < 10) {
@@ -160,17 +174,25 @@ ${context.client_memory.map((m) => `- ${m.memory_key}: ${m.memory_value}`).join(
   // Request-type-specific instructions
   if (requestType === 'morning_brief') {
     prompt += `\n\nSTRUCTURE YOUR RESPONSE EXACTLY AS:
-1. OVERNIGHT SUMMARY (3 sentences max)
-2. HIGHEST RISK ENTITY (1 entity, 2 sentences)
-3. ACTIVE NARRATIVES (bullet list)
-4. ALERTS FIRED (bullet list or 'None')
-5. RECOMMENDED ACTIONS (2-3 bullets)`;
+1. OVERNIGHT SUMMARY (3 sentences max; each claim must cite article source/date/title from CURRENT ARTICLES or RELEVANT HISTORICAL ARTICLES)
+2. PROXY RISK ENTITY (use this label unless an explicit risk_score exists; do not invent a formal risk score)
+3. ACTIVE NARRATIVES (use only RECENT NARRATIVES or say "No recent narrative shifts detected.")
+4. ALERTS FIRED (use only RECENT ALERTS or say "No alert events in the last 24 hours.")
+5. RECOMMENDED ACTIONS (2-3 bullets tied directly to evidence already listed)
+
+Morning brief grounding:
+- Do not include claims unless they are present in CURRENT ARTICLES, RECENT ALERTS, RECENT NARRATIVES, RELEVANT HISTORICAL ARTICLES, or KNOWLEDGE BASE
+- OVERNIGHT SUMMARY must cite source/date/title
+- If no explicit risk_score exists, call the risk section a proxy risk entity and say it is not a formal risk score
+- ACTIVE NARRATIVES must come from RECENT NARRATIVES only
+- ALERTS FIRED must come from RECENT ALERTS only
+- RECOMMENDED ACTIONS must be tied to evidence already listed`;
   }
 
   if (requestType === 'weekly_summary') {
     prompt += `\n\nSTRUCTURE YOUR RESPONSE AS A WEEKLY INTELLIGENCE DIGEST:
 1. WEEK OVERVIEW (3-4 sentences)
-2. ENTITY-BY-ENTITY ANALYSIS (for each watched entity: score, trend, key events)
+2. ENTITY-BY-ENTITY ANALYSIS (for each watched entity: include scores only if explicit metrics exist in context; otherwise use cited evidence only)
 3. NARRATIVE SHIFTS (any detected shifts with context)
 4. RISK ASSESSMENT (entities requiring attention)
 5. FORWARD LOOK (2-3 bullets on what to watch next week)`;
@@ -190,7 +212,7 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
     articlesList = articlesList.slice(0, 3);
     const articlesReplacement = articlesList.length > 0
       ? articlesList.map((a) =>
-        `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}${a.url ? `; url: ${a.url}` : ''}`
+        `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; entity_mentions: ${a.entity_mentions.join(', ') || 'none'}${a.url ? `; url: ${a.url}` : ''}`
       ).join('\n')
       : `No articles found for ${articleContextLabel}.`;
 

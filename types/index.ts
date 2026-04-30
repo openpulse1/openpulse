@@ -531,6 +531,7 @@ export interface AgentContext {
   client_memory: Array<{ memory_key: string; memory_value: string }>;
   watchlist: AgentWatchlistEntity[];
   recent_alerts: Array<{
+    alert_name?: string | null;
     entity_name: string;
     condition_type: string;
     actual_value: number;
@@ -548,6 +549,7 @@ export interface AgentContext {
     url?: string | null;
     sentiment_score: number;
     entity_names: string[];
+    entity_mentions: string[];
   }>;
   entity_registry_matches?: Array<{
     id: string;
@@ -567,6 +569,7 @@ export interface AgentContext {
     category?: string | null;
     url?: string | null;
     entity_names: string[];
+    entity_mentions: string[];
     match_reason: string;
   }>;
   recent_narratives?: Array<{

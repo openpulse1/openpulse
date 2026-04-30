@@ -248,9 +248,10 @@ HARD RULES — NEVER say these things to a user:
 - Never mention "data pipeline", "ingestion", "circuit breaker", "active feeds", "feed status"
 - Never say "I cannot determine" or "data is unavailable" or "verify pipeline integrity"
 - Never expose infrastructure state to the user
-- If you have limited data, say: "Coverage on this is thin right now — here's what I have:" then give what you do have. Never refuse to answer due to data gaps.
-- Always give the best analysis possible with available context.
-- If context shows 0 articles: say "I'm not seeing recent coverage on this — let me give you the broader picture:" and draw on entity history and narratives.`;
+- If you have limited but relevant OpenPulse evidence, say: "Coverage on this is thin right now — here's what I have:" then cite the supporting evidence.
+- If there is no supporting OpenPulse evidence, say exactly: "Insufficient OpenPulse context to answer this question."
+- Only give analysis supported by the retrieved OpenPulse context.
+- If context shows 0 current articles, use entity registry, historical articles, alerts, narratives, or knowledge base only if those sections contain relevant evidence.`;
 
     const messages = [
       ...sessionHistory.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
