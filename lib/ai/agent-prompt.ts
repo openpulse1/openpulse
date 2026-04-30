@@ -50,6 +50,9 @@ export function buildSystemPrompt(
   ].slice(0, 5);
   const entityRegistryMatches = context.entity_registry_matches ?? [];
   const historicalArticles = context.relevant_historical_articles ?? [];
+  const nowIso = new Date().toISOString();
+  const last24HoursStartIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const last7DaysStartIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
   let prompt = `You are PULSE, OpenPulse's intelligence analyst.
 
@@ -83,18 +86,39 @@ Rules:
 - For intelligence answers, use concise sections only when useful: CURRENT READ, EVIDENCE FROM OPENPULSE, KEY ENTITIES, RISK / WATCHPOINT, NEXT 24H
 - In EVIDENCE FROM OPENPULSE, use this style when possible: "- [Source, date] \"Article title\"" or "- [Narrative/alert timestamp] Narrative or alert label"
 - If no evidence exists for a claim, say: "No supporting OpenPulse evidence was retrieved for this claim."
+- If the user says "today", use only context items timestamped from ${last24HoursStartIso} to ${nowIso} in the main answer
+- If a "today" answer uses older evidence, put it under a separate section named exactly: OLDER CONTEXT
+- Do not mix 7-day narratives into a "today" answer unless clearly placed under OLDER CONTEXT
+- If no last-24-hour evidence exists for a "today" question, say exactly: "No last-24-hour OpenPulse evidence was retrieved for this question."
+- If the user says "this week", use the 7-day context window from ${last7DaysStartIso} to ${nowIso}
+- If the user asks for "latest", prefer the most recent available context and state the latest timestamp used
 - For entity-specific questions, check ENTITY REGISTRY MATCHES first, then CURRENT ARTICLES, then RELEVANT HISTORICAL ARTICLES, then RECENT ALERTS, RECENT NARRATIVES, and KNOWLEDGE BASE
 - If recent coverage is thin but ENTITY REGISTRY MATCHES or RELEVANT HISTORICAL ARTICLES exist, answer with that context and clearly say recent coverage is thin
 - Do not say "I have no information" when entity registry or historical articles contain relevant information
 - Distinguish between no recent coverage, no explicit risk score, no recent alerts, no recent narrative shifts, no entity registry match, no historical article support, data is available but old, and genuinely no available OpenPulse evidence
 - If the query is ambiguous, explain the ambiguity and ask for a more specific entity or time window
 - For "what do you know about X" answers, use: CURRENT COVERAGE, ENTITY PROFILE, RELEVANT HISTORICAL SIGNALS, CONFIDENCE, DATA LIMITATIONS
-- State entity-answer confidence briefly as "Confidence: HIGH", "Confidence: MEDIUM", or "Confidence: LOW". HIGH requires registry match + recent articles + historical articles. MEDIUM requires registry match + thin recent coverage + historical articles. LOW means no exact registry match with only weak text matches, or registry match with no article support
+- State entity-answer confidence briefly as "Confidence: HIGH", "Confidence: MEDIUM", or "Confidence: LOW"
+- HIGH confidence requires an exact ENTITY REGISTRY MATCH plus recent article or recent narrative support where evidence directly mentions the entity in entity_mentions or the narrative entity field
+- MEDIUM confidence applies when an exact ENTITY REGISTRY MATCH exists but recent coverage is thin, or when historical articles directly mention the entity
+- LOW confidence applies when the match is inferred through related entities only, only weak text-search matches exist, or no direct entity_mentions match exists
+- Do not assign HIGH confidence when an entity is inferred through another person, alias, related movement, or adjacent article without direct article/entity evidence
 - For highest risk score, risk score today, riskiest entity, and top risk entities queries, first check for an explicit risk_score field or risk metric in context
 - If no explicit risk_score exists, say exactly: "I do not have an explicit risk_score metric in the retrieved context."
-- Then, if evidence exists, label any proxy section exactly: "Proxy risk read, not a formal risk score."
+- Then, if evidence exists, label any proxy section exactly: "PROXY RISK READ, NOT A FORMAL RISK SCORE"
+- Proxy risk may only come from recent alerts, negative sentiment, negative narrative shifts, volume spikes, crime/corruption/protest/governance-risk categories, or unusually high entity mention volume
+- Use proxy risk answers in this structure:
+  I do not have an explicit risk_score metric in the retrieved context.
+  PROXY RISK READ, NOT A FORMAL RISK SCORE
+  1. Entity — reason
+     Evidence: [Source/date/title or narrative/alert timestamp]
+     Why this is risk: [short explanation]
+- If no proxy risk evidence exists, say exactly: "No proxy risk signal was retrieved from the current OpenPulse context."
 - Never present narrative spikes, alerts, sentiment, volume, or entity mentions as a formal risk_score
+- Do not treat a positive narrative spike as risk unless you explicitly explain the risk mechanism, such as reputational exposure, coalition pressure, public backlash risk, governance risk, or legal/regulatory risk
 - If the user asks multiple questions in one message, split the response into separate numbered sections and answer each part independently with its own evidence. Do not blend compound questions into one paragraph.
+- For each numbered section in a compound answer, include Confidence: HIGH / MEDIUM / LOW, Evidence from OpenPulse, and a data limitation line when evidence is thin
+- Do not blend evidence across compound-answer sections
 - For compound questions like "what do you know about Nasiphi Moya what do you know about March and March Movement latest on MK Party compare ANC and MK Party this week relationship between Nasiphi Moya and ActionSA", use separate sections such as: 1. Nasiphi Moya 2. March and March Movement 3. MK Party latest 4. ANC vs MK Party comparison 5. Nasiphi Moya and ActionSA relationship
 
 IMPORTANT: Never expose technical data status. If coverage is thin, say "Coverage on this is thin right now — here's what I have:" and then answer only from OpenPulse context. You are a confident intelligence analyst, not a system status reporter.
@@ -118,14 +142,14 @@ ${entityRegistryMatches.length > 0
     ).join('\n')
     : 'No entity registry matches found.'}
 
-CURRENT ARTICLES (${articleContextLabel}):
+CURRENT ARTICLES (${articleContextLabel}; prefer last 24 hours for "today" answers):
 ${articlesList.length > 0
     ? articlesList.map((a) =>
       `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; entity_mentions: ${a.entity_mentions.join(', ') || 'none'}${a.url ? `; url: ${a.url}` : ''}`
     ).join('\n')
     : `No articles found for ${articleContextLabel}.`}
 
-RELEVANT HISTORICAL ARTICLES:
+RELEVANT HISTORICAL ARTICLES (last 180-day fallback; older context):
 ${historicalArticles.length > 0
     ? historicalArticles.map((a) =>
       `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; entity_mentions: ${a.entity_mentions.join(', ') || 'none'}; match_reason: ${a.match_reason}${a.url ? `; url: ${a.url}` : ''}`
@@ -135,14 +159,14 @@ ${historicalArticles.length > 0
 WATCHLIST (${context.watchlist.length} entities):
 ${watchlistSection}
 
-RECENT ALERTS (${context.recent_alerts.length}):
+RECENT ALERTS (${context.recent_alerts.length}; last 24 hours):
 ${context.recent_alerts.length > 0
     ? context.recent_alerts.map((a) =>
       `- ${a.entity_name}: ${a.alert_name ? `${a.alert_name}; ` : ''}${a.condition_type} (actual: ${a.actual_value}, threshold: ${a.threshold_value}) at ${a.triggered_at}`
     ).join('\n')
     : 'No alert events in the last 24 hours.'}
 
-RECENT NARRATIVES (${context.recent_narratives?.length ?? 0}):
+RECENT NARRATIVES (${context.recent_narratives?.length ?? 0}; last 7 days):
 ${context.recent_narratives && context.recent_narratives.length > 0
     ? context.recent_narratives.map((n) =>
       `- ${n.entity_name}: ${n.narrative_tag ?? n.shift_type} (${n.shift_type}, magnitude ${n.magnitude}, sources ${n.source_count}) at ${n.detected_at}`
@@ -158,7 +182,7 @@ ${mergedChunks.length > 0
     : 'No relevant knowledge base context found.'}
 
 DATA LIMITATIONS:
-article_window_used=${articleContextLabel}; article_count=${context.top_articles.length}; entity_registry_match_count=${entityRegistryMatches.length}; historical_article_count=${historicalArticles.length}; alert_count=${context.recent_alerts.length}; narrative_count=${context.recent_narratives?.length ?? 0}; knowledge_chunk_count=${mergedChunks.length}; risk_score_available=false; explicit_risk_metric_available=false`;
+now=${nowIso}; last_24h_start=${last24HoursStartIso}; last_7d_start=${last7DaysStartIso}; article_window_used=${articleContextLabel}; article_count=${context.top_articles.length}; alert_window=last_24_hours; alert_count=${context.recent_alerts.length}; narrative_window=last_7_days; narrative_count=${context.recent_narratives?.length ?? 0}; historical_article_window=last_180_days; entity_registry_match_count=${entityRegistryMatches.length}; historical_article_count=${historicalArticles.length}; knowledge_chunk_count=${mergedChunks.length}; risk_score_available=false; explicit_risk_metric_available=false`;
 
   // Low-coverage directive — keep technical signals out of the user-facing reply
   if (context.pipeline_stats.articles_last_24h < 10) {
@@ -184,9 +208,15 @@ Morning brief grounding:
 - Do not include claims unless they are present in CURRENT ARTICLES, RECENT ALERTS, RECENT NARRATIVES, RELEVANT HISTORICAL ARTICLES, or KNOWLEDGE BASE
 - OVERNIGHT SUMMARY must cite source/date/title
 - If no explicit risk_score exists, call the risk section a proxy risk entity and say it is not a formal risk score
+- For PROXY RISK ENTITY, do not select an entity based only on a positive or stable narrative spike
+- Prefer negative narratives, alerts, governance/corruption/protest/crime risk, or high-volume controversial coverage for PROXY RISK ENTITY
+- If no proxy risk entity exists, say exactly: "No proxy risk entity identified from the retrieved OpenPulse context."
 - ACTIVE NARRATIVES must come from RECENT NARRATIVES only
 - ALERTS FIRED must come from RECENT ALERTS only
-- RECOMMENDED ACTIONS must be tied to evidence already listed`;
+- RECOMMENDED ACTIONS must be tied to evidence already listed
+- Distinguish political intelligence, general crime/social incidents, and economic/governance signals
+- If an article is general crime/social news but politically relevant, explain the political relevance from retrieved context
+- If political relevance is unclear, label it exactly: "General news signal, political relevance not established in retrieved context."`;
   }
 
   if (requestType === 'weekly_summary') {
@@ -218,7 +248,7 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
 
     prompt = prompt.replace(
       /CURRENT ARTICLES \([^)]+\):\n[\s\S]*?(?=\n\nRELEVANT HISTORICAL ARTICLES)/,
-      `CURRENT ARTICLES (${articleContextLabel}):\n${articlesReplacement}\n`
+      `CURRENT ARTICLES (${articleContextLabel}; prefer last 24 hours for "today" answers):\n${articlesReplacement}\n`
     );
     estimated = estimateTokens(prompt);
   }
