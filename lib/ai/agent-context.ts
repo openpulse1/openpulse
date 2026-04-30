@@ -13,6 +13,7 @@ type WatchlistRow = {
 type ArticleRow = {
   id?: string | null;
   title?: string | null;
+  content?: string | null;
   source_name?: string | null;
   platform?: string | null;
   published_at?: string | null;
@@ -51,6 +52,43 @@ type NarrativeRow = {
   narrative_tag?: string | null;
   source_count?: number | null;
 };
+
+type EntityRegistryRow = {
+  id?: string | null;
+  name?: string | null;
+  slug?: string | null;
+  type?: string | null;
+  keywords?: unknown;
+  metadata?: unknown;
+};
+
+type HistoricalArticleCandidate = {
+  article: ArticleRow;
+  match_reason: string;
+  match_rank: number;
+};
+
+const QUERY_STOPWORDS = new Set([
+  'what',
+  'who',
+  'how',
+  'is',
+  'are',
+  'the',
+  'about',
+  'tell',
+  'me',
+  'know',
+  'latest',
+  'coverage',
+  'explain',
+  'compare',
+  'relationship',
+  'between',
+  'connected',
+  'with',
+  'and',
+]);
 
 function getRelatedEntity(value: WatchlistRow['entities']): RelatedEntity {
   return Array.isArray(value) ? value[0] ?? null : value ?? null;
@@ -98,6 +136,125 @@ function getCategory(article: ArticleRow): string | null {
   return text || null;
 }
 
+function getMetadata(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function asStringArray(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+  }
+  return typeof value === 'string' && value.trim().length > 0 ? [value] : [];
+}
+
+function uniqueStrings(values: string[]): string[] {
+  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+}
+
+function getEntityAliases(entity: EntityRegistryRow): string[] {
+  const metadata = getMetadata(entity.metadata);
+  return uniqueStrings([
+    ...asStringArray(entity.keywords),
+    ...asStringArray(metadata.aliases),
+    ...asStringArray(metadata.alias),
+  ]).slice(0, 8);
+}
+
+function getEntityDescription(entity: EntityRegistryRow): string | null {
+  const metadata = getMetadata(entity.metadata);
+  const description = metadata.description ?? metadata.summary ?? metadata.bio;
+  return typeof description === 'string' && description.trim().length > 0
+    ? description.trim().slice(0, 300)
+    : null;
+}
+
+function normalizeSearchText(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[-_/]+/g, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripEntityLookupPrefix(query: string): string {
+  return query
+    .trim()
+    .replace(/^(what do you know about|tell me about|who is|what is|coverage on|latest on|explain)\s+/i, '')
+    .replace(/^compare\s+/i, '')
+    .replace(/^relationship between\s+/i, '')
+    .replace(/^how is\s+/i, '')
+    .replace(/\s+connected to\s+/i, ' ')
+    .trim();
+}
+
+function getQuerySearchTerms(query?: string): string[] {
+  if (!query?.trim()) return [];
+
+  const stripped = stripEntityLookupPrefix(query);
+  const normalizedQuery = normalizeSearchText(query);
+  const normalizedStripped = normalizeSearchText(stripped);
+  const tokens = normalizedStripped
+    .split(' ')
+    .filter((token) => token.length >= 3 && !QUERY_STOPWORDS.has(token));
+
+  return uniqueStrings([
+    normalizedStripped,
+    normalizedQuery,
+    ...tokens,
+  ]).filter((term) => term.length >= 3).slice(0, 12);
+}
+
+function isEntitySpecificQuery(query?: string): boolean {
+  if (!query?.trim()) return false;
+  const normalized = normalizeSearchText(query);
+
+  return (
+    /^(what do you know about|tell me about|who is|what is|coverage on|latest on|explain)\s+\S+/.test(normalized) ||
+    /^compare\s+\S+/.test(normalized) ||
+    /^relationship between\s+\S+/.test(normalized) ||
+    /^how is\s+\S+\s+connected to\s+\S+/.test(normalized)
+  );
+}
+
+function queryAllowsSocial(query?: string): boolean {
+  const normalized = normalizeSearchText(query ?? '');
+  return /\b(bluesky|social|twitter|x post|posts|post)\b/.test(normalized);
+}
+
+function scoreEntityMatch(entity: EntityRegistryRow, terms: string[]): number {
+  if (terms.length === 0) return 0;
+
+  const fields = [
+    { value: entity.name ?? '', weight: 100 },
+    { value: entity.slug?.replace(/-/g, ' ') ?? '', weight: 90 },
+    ...getEntityAliases(entity).map((alias) => ({ value: alias, weight: 70 })),
+    { value: getEntityDescription(entity) ?? '', weight: 35 },
+  ]
+    .map((field) => ({ ...field, value: normalizeSearchText(field.value) }))
+    .filter((field) => field.value.length >= 3);
+
+  let score = 0;
+  for (const term of terms) {
+    const normalizedTerm = normalizeSearchText(term);
+    if (normalizedTerm.length < 3) continue;
+
+    for (const field of fields) {
+      if (field.value === normalizedTerm) {
+        score += field.weight;
+      } else if (field.value.includes(normalizedTerm)) {
+        score += Math.round(field.weight * 0.8);
+      } else if (normalizedTerm.includes(field.value) && field.value.length >= 4) {
+        score += Math.round(field.weight * 0.7);
+      }
+    }
+  }
+
+  return score;
+}
+
 function topSourcesForEntity(entityId: string, articles: ArticleRow[]): string[] {
   const counts = new Map<string, number>();
   for (const article of articles) {
@@ -111,6 +268,223 @@ function topSourcesForEntity(entityId: string, articles: ArticleRow[]): string[]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3)
     .map(([source]) => source);
+}
+
+function getArticleEntityNames(article: ArticleRow, entityNameById: Map<string, string>): string[] {
+  return uniqueStrings(getMentions(article.entity_mentions)
+    .map((mention) => {
+      if (mention.entity_id && entityNameById.has(mention.entity_id)) return entityNameById.get(mention.entity_id);
+      return mention.entity_name ?? mention.name ?? null;
+    })
+    .filter(Boolean) as string[]);
+}
+
+function structuredMatchReason(
+  article: ArticleRow,
+  entityMatches: NonNullable<AgentContext['entity_registry_matches']>,
+  terms: string[]
+): string | null {
+  const entityNameByRegistryId = new Map(entityMatches.map((entity) => [entity.id, entity.name]));
+  const mentions = getMentions(article.entity_mentions);
+
+  for (const mention of mentions) {
+    if (mention.entity_id && entityNameByRegistryId.has(mention.entity_id)) {
+      return `entity_mentions match: ${entityNameByRegistryId.get(mention.entity_id)}`;
+    }
+
+    const mentionName = normalizeSearchText(mention.entity_name ?? mention.name ?? '');
+    if (mentionName && terms.some((term) => mentionName.includes(term) || term.includes(mentionName))) {
+      return `entity_mentions match: ${mention.entity_name ?? mention.name}`;
+    }
+  }
+
+  return null;
+}
+
+function textMatchReason(article: ArticleRow, terms: string[]): string | null {
+  const title = normalizeSearchText(article.title ?? '');
+  const content = normalizeSearchText(article.content ?? '');
+  const source = normalizeSearchText(article.source_name ?? '');
+
+  for (const term of terms) {
+    if (title.includes(term)) return 'title match';
+    if (content.includes(term)) return 'content match';
+    if (source.includes(term)) return 'source_name match';
+  }
+
+  return null;
+}
+
+function sanitizeIlikeTerm(term: string): string {
+  return term.replace(/[%_,()]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function dedupeHistoricalCandidates(
+  candidates: HistoricalArticleCandidate[],
+  limit: number
+): HistoricalArticleCandidate[] {
+  const byKey = new Map<string, HistoricalArticleCandidate>();
+  for (const candidate of candidates) {
+    const key = candidate.article.id ?? candidate.article.url ?? candidate.article.title ?? '';
+    if (!key) continue;
+    const existing = byKey.get(key);
+    if (!existing || candidate.match_rank < existing.match_rank) {
+      byKey.set(key, candidate);
+    }
+  }
+
+  return [...byKey.values()]
+    .sort((a, b) => a.match_rank - b.match_rank || getArticleTimeMs(b.article) - getArticleTimeMs(a.article))
+    .slice(0, limit);
+}
+
+async function loadEntityRegistryMatches(
+  supabase: SupabaseClient,
+  userQuery?: string
+): Promise<NonNullable<AgentContext['entity_registry_matches']>> {
+  const terms = getQuerySearchTerms(userQuery);
+  if (terms.length === 0) return [];
+
+  const { data, error } = await supabase
+    .from('entities')
+    .select('id, name, slug, type, keywords, metadata')
+    .eq('active', true)
+    .limit(1000);
+
+  if (error || !data) return [];
+
+  return (data as EntityRegistryRow[])
+    .map((entity) => ({
+      entity,
+      score: scoreEntityMatch(entity, terms),
+    }))
+    .filter((item) => item.score > 0 && item.entity.id && item.entity.name && item.entity.slug)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5)
+    .map(({ entity }) => ({
+      id: entity.id as string,
+      name: entity.name as string,
+      type: entity.type ?? 'unknown',
+      slug: entity.slug as string,
+      aliases: getEntityAliases(entity),
+      description: getEntityDescription(entity),
+    }));
+}
+
+async function loadRelevantHistoricalArticles(
+  supabase: SupabaseClient,
+  userQuery: string | undefined,
+  entityMatches: NonNullable<AgentContext['entity_registry_matches']>,
+  cutoffIso: string,
+  entityNameById: Map<string, string>
+): Promise<NonNullable<AgentContext['relevant_historical_articles']>> {
+  if (!userQuery?.trim()) return [];
+  if (!isEntitySpecificQuery(userQuery) && entityMatches.length === 0) return [];
+
+  const terms = getQuerySearchTerms(userQuery);
+  if (terms.length === 0) return [];
+
+  const historicalArticleFields = 'id, title, content, source_name, platform, published_at, created_at, issue_categories, dominant_themes, entity_mentions, url';
+  const allowSocial = queryAllowsSocial(userQuery);
+  const cutoffMs = Date.parse(cutoffIso);
+  const candidates: HistoricalArticleCandidate[] = [];
+
+  for (const entity of entityMatches) {
+    let query = supabase
+      .from('articles')
+      .select(historicalArticleFields)
+      .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entity.id }]))
+      .order('published_at', { ascending: false, nullsFirst: false })
+      .order('created_at', { ascending: false })
+      .limit(15);
+
+    if (!allowSocial) {
+      query = query.neq('platform', 'bluesky');
+    }
+
+    const { data, error } = await query;
+    if (error || !data) continue;
+
+    for (const article of data as ArticleRow[]) {
+      if (getArticleTimeMs(article) < cutoffMs) continue;
+      candidates.push({
+        article,
+        match_reason: `entity_mentions match: ${entity.name}`,
+        match_rank: 0,
+      });
+    }
+  }
+
+  const structuredEntityNames = uniqueStrings(entityMatches.flatMap((entity) => [entity.name, ...entity.aliases])).slice(0, 10);
+  for (const entityName of structuredEntityNames) {
+    let query = supabase
+      .from('articles')
+      .select(historicalArticleFields)
+      .filter('entity_mentions', 'cs', JSON.stringify([{ entity_name: entityName }]))
+      .order('published_at', { ascending: false, nullsFirst: false })
+      .order('created_at', { ascending: false })
+      .limit(10);
+
+    if (!allowSocial) {
+      query = query.neq('platform', 'bluesky');
+    }
+
+    const { data, error } = await query;
+    if (error || !data) continue;
+
+    for (const article of data as ArticleRow[]) {
+      if (getArticleTimeMs(article) < cutoffMs) continue;
+      candidates.push({
+        article,
+        match_reason: `entity_mentions match: ${entityName}`,
+        match_rank: 0,
+      });
+    }
+  }
+
+  if (candidates.length === 0) {
+    console.log('[agent/context] entity_mentions fallback: text search used');
+
+    for (const term of terms.map(sanitizeIlikeTerm).filter((term) => term.length >= 3).slice(0, 4)) {
+      let query = supabase
+        .from('articles')
+        .select(historicalArticleFields)
+        .or(`title.ilike.%${term}%,content.ilike.%${term}%,source_name.ilike.%${term}%`)
+        .order('published_at', { ascending: false, nullsFirst: false })
+        .order('created_at', { ascending: false })
+        .limit(15);
+
+      if (!allowSocial) {
+        query = query.neq('platform', 'bluesky');
+      }
+
+      const { data, error } = await query;
+      if (error || !data) continue;
+
+      for (const article of data as ArticleRow[]) {
+        if (getArticleTimeMs(article) < cutoffMs) continue;
+        const structuredReason = structuredMatchReason(article, entityMatches, terms);
+        candidates.push({
+          article,
+          match_reason: structuredReason ?? textMatchReason(article, terms) ?? 'title/content/source text match',
+          match_rank: structuredReason ? 0 : 1,
+        });
+      }
+    }
+  }
+
+  return dedupeHistoricalCandidates(candidates, 10).map(({ article, match_reason }) => ({
+    title: (article.title || '').slice(0, 140),
+    source: (article.source_name || 'Unknown').slice(0, 50),
+    source_type: 'article',
+    platform: article.platform ?? null,
+    published_at: article.published_at || null,
+    created_at: article.created_at || null,
+    category: getCategory(article),
+    url: article.url ?? null,
+    entity_names: getArticleEntityNames(article, entityNameById),
+    match_reason,
+  }));
 }
 
 // ============================================================
@@ -237,6 +611,7 @@ export async function buildAgentContext(
   const oneDayAgo = new Date(now - 24 * 60 * 60 * 1000).toISOString();
   const twoDaysAgo = new Date(now - 48 * 60 * 60 * 1000).toISOString();
   const sevenDaysAgo = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const oneEightyDaysAgo = new Date(now - 180 * 24 * 60 * 60 * 1000).toISOString();
 
   const fallback: AgentContext = {
     client: { id: clientId, name: 'Client', plan: 'free' },
@@ -244,6 +619,8 @@ export async function buildAgentContext(
     watchlist: [],
     recent_alerts: [],
     top_articles: [],
+    entity_registry_matches: [],
+    relevant_historical_articles: [],
     recent_narratives: [],
     pipeline_stats: { total_articles: 0, articles_last_24h: 0, active_feeds: 0 },
     article_context_label: 'latest available articles',
@@ -268,6 +645,9 @@ export async function buildAgentContext(
     const memoryRows = memoryRes.status === 'fulfilled' ? memoryRes.value.data || [] : [];
     const total = statsRes.status === 'fulfilled' ? statsRes.value.count || 0 : 0;
     const alertRules = (alertRulesRes.status === 'fulfilled' ? alertRulesRes.value.data || [] : []) as AlertRuleRow[];
+
+    const entity_registry_matches = await loadEntityRegistryMatches(supabase, userQuery);
+    console.log('[agent/context] entity registry match count', { count: entity_registry_matches.length });
 
     const articleFields = 'id, title, source_name, platform, published_at, created_at, issue_categories, dominant_themes, entity_mentions, url';
     const [recentPublishedRes, recentCreatedRes] = await Promise.all([
@@ -321,6 +701,9 @@ export async function buildAgentContext(
         entityNameById.set(entityId, entity.name);
       }
     }
+    for (const entity of entity_registry_matches) {
+      entityNameById.set(entity.id, entity.name);
+    }
 
     const alertIds = alertRules
       .map((a) => a.id)
@@ -362,6 +745,7 @@ export async function buildAgentContext(
     for (const rule of alertRules) if (rule.entity_id) extraEntityIds.add(rule.entity_id);
     for (const event of alertEvents) if (event.entity_id) extraEntityIds.add(event.entity_id);
     for (const shift of narrativeRows) if (shift.entity_id) extraEntityIds.add(shift.entity_id);
+    for (const entity of entity_registry_matches) extraEntityIds.add(entity.id);
     for (const article of articles) {
       for (const mention of getMentions(article.entity_mentions)) {
         if (mention.entity_id) extraEntityIds.add(mention.entity_id);
@@ -380,6 +764,15 @@ export async function buildAgentContext(
         }
       }
     }
+
+    const relevant_historical_articles = await loadRelevantHistoricalArticles(
+      supabase,
+      userQuery,
+      entity_registry_matches,
+      oneEightyDaysAgo,
+      entityNameById
+    );
+    console.log('[agent/context] relevant historical article count', { count: relevant_historical_articles.length });
 
     const narrativesByEntity = new Map<string, string[]>();
     for (const shift of narrativeRows) {
@@ -472,6 +865,8 @@ export async function buildAgentContext(
       watchlist,
       recent_alerts,
       top_articles,
+      entity_registry_matches,
+      relevant_historical_articles,
       recent_narratives,
       pipeline_stats: { total_articles: total, articles_last_24h: articlesLast24h, active_feeds: 0 },
       article_context_label: articleContextLabel,

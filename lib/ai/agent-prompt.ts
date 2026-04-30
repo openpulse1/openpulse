@@ -48,6 +48,8 @@ export function buildSystemPrompt(
     ...knowledgeChunks,
     ...(context.knowledge_chunks ?? []),
   ].slice(0, 5);
+  const entityRegistryMatches = context.entity_registry_matches ?? [];
+  const historicalArticles = context.relevant_historical_articles ?? [];
 
   let prompt = `You are PULSE, OpenPulse's intelligence analyst.
 
@@ -73,6 +75,13 @@ Rules:
 - Do not invent alerts, trends, sources, or narrative shifts
 - Prefer recent data and mention uncertainty when evidence is thin
 - For intelligence answers, use concise sections only when useful: CURRENT READ, EVIDENCE FROM OPENPULSE, KEY ENTITIES, RISK / WATCHPOINT, NEXT 24H
+- For entity-specific questions, check ENTITY REGISTRY MATCHES first, then CURRENT ARTICLES, then RELEVANT HISTORICAL ARTICLES, then RECENT ALERTS, RECENT NARRATIVES, and KNOWLEDGE BASE
+- If recent coverage is thin but ENTITY REGISTRY MATCHES or RELEVANT HISTORICAL ARTICLES exist, answer with that context and clearly say recent coverage is thin
+- Do not say "I have no information" when entity registry or historical articles contain relevant information
+- Distinguish between no recent coverage, no entity registry match, no historical article match, and genuinely no available OpenPulse evidence
+- If the query is ambiguous, explain the ambiguity and ask for a more specific entity or time window
+- For "what do you know about X" answers, use: CURRENT COVERAGE, ENTITY PROFILE, RELEVANT HISTORICAL SIGNALS, CONFIDENCE, DATA LIMITATIONS
+- State entity-answer confidence briefly as "Confidence: HIGH", "Confidence: MEDIUM", or "Confidence: LOW". HIGH requires registry match + recent articles + historical articles. MEDIUM requires registry match + thin recent coverage + historical articles. LOW means no exact registry match with only weak text matches, or registry match with no article support
 
 IMPORTANT: Never expose technical data status. If coverage is thin, say "Coverage on this is thin right now — here's what I have:" and then answer only from OpenPulse context. You are a confident intelligence analyst, not a system status reporter.
 
@@ -88,12 +97,26 @@ Today is ${context.context_window_date}.
 
 CLIENT: ${context.client.name} (${context.client.plan})
 
+ENTITY REGISTRY MATCHES:
+${entityRegistryMatches.length > 0
+    ? entityRegistryMatches.map((entity) =>
+      `- name: ${entity.name}; type: ${entity.type}; slug: ${entity.slug}; aliases: ${entity.aliases.join(', ') || 'none'}${entity.description ? `; description: ${entity.description}` : ''}`
+    ).join('\n')
+    : 'No entity registry matches found.'}
+
 CURRENT ARTICLES (${articleContextLabel}):
 ${articlesList.length > 0
     ? articlesList.map((a) =>
       `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}${a.url ? `; url: ${a.url}` : ''}`
     ).join('\n')
     : `No articles found for ${articleContextLabel}.`}
+
+RELEVANT HISTORICAL ARTICLES:
+${historicalArticles.length > 0
+    ? historicalArticles.map((a) =>
+      `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; match_reason: ${a.match_reason}${a.url ? `; url: ${a.url}` : ''}`
+    ).join('\n')
+    : 'No relevant historical articles found.'}
 
 WATCHLIST (${context.watchlist.length} entities):
 ${watchlistSection}
@@ -121,7 +144,7 @@ ${mergedChunks.length > 0
     : 'No relevant knowledge base context found.'}
 
 DATA LIMITATIONS:
-article_window_used=${articleContextLabel}; article_count=${context.top_articles.length}; alert_count=${context.recent_alerts.length}; narrative_count=${context.recent_narratives?.length ?? 0}; knowledge_chunk_count=${mergedChunks.length}`;
+article_window_used=${articleContextLabel}; article_count=${context.top_articles.length}; entity_registry_match_count=${entityRegistryMatches.length}; historical_article_count=${historicalArticles.length}; alert_count=${context.recent_alerts.length}; narrative_count=${context.recent_narratives?.length ?? 0}; knowledge_chunk_count=${mergedChunks.length}`;
 
   // Low-coverage directive — keep technical signals out of the user-facing reply
   if (context.pipeline_stats.articles_last_24h < 10) {
@@ -172,7 +195,7 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
       : `No articles found for ${articleContextLabel}.`;
 
     prompt = prompt.replace(
-      /CURRENT ARTICLES \([^)]+\):\n[\s\S]*?(?=\n\nWATCHLIST)/,
+      /CURRENT ARTICLES \([^)]+\):\n[\s\S]*?(?=\n\nRELEVANT HISTORICAL ARTICLES)/,
       `CURRENT ARTICLES (${articleContextLabel}):\n${articlesReplacement}\n`
     );
     estimated = estimateTokens(prompt);

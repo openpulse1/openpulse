@@ -60,6 +60,28 @@ function normalizeIntentText(text: string): string {
     .replace(/\s+/g, ' ');
 }
 
+function hasEntityLookupIntent(normalized: string): boolean {
+  const lookupPrefixes = [
+    'what do you know about ',
+    'tell me about ',
+    'who is ',
+    'what is ',
+    'coverage on ',
+    'latest on ',
+    'explain ',
+  ];
+
+  if (lookupPrefixes.some((prefix) => normalized.startsWith(prefix) && normalized.slice(prefix.length).trim().length > 0)) {
+    return true;
+  }
+
+  return (
+    /^compare\s+\S+/.test(normalized) ||
+    /^relationship between\s+\S+/.test(normalized) ||
+    /^how is\s+\S+\s+connected to\s+\S+/.test(normalized)
+  );
+}
+
 function classifyQueryIntent(message: string): QueryIntent {
   const normalized = normalizeIntentText(message);
 
@@ -82,6 +104,10 @@ function classifyQueryIntent(message: string): QueryIntent {
     normalized.includes('show me examples')
   ) {
     return 'help_request';
+  }
+
+  if (hasEntityLookupIntent(normalized)) {
+    return 'intelligence_query';
   }
 
   const greetings = new Set([

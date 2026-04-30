@@ -549,6 +549,26 @@ export interface AgentContext {
     sentiment_score: number;
     entity_names: string[];
   }>;
+  entity_registry_matches?: Array<{
+    id: string;
+    name: string;
+    type: string;
+    slug: string;
+    aliases: string[];
+    description: string | null;
+  }>;
+  relevant_historical_articles?: Array<{
+    title: string;
+    source: string;
+    source_type: string;
+    platform?: string | null;
+    published_at: string | null;
+    created_at?: string | null;
+    category?: string | null;
+    url?: string | null;
+    entity_names: string[];
+    match_reason: string;
+  }>;
   recent_narratives?: Array<{
     entity_name: string;
     shift_type: string;
