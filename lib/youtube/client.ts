@@ -75,6 +75,9 @@ export async function resolveHandle(handle: string): Promise<string | null> {
 
     return channelId;
   } catch (err) {
+    if (err instanceof Error && err.message === 'QUOTA_EXCEEDED') {
+      throw err;
+    }
     console.error(`[youtube] Failed to resolve handle ${handle}:`, err instanceof Error ? err.message : err);
     return null;
   }

@@ -46,10 +46,18 @@ interface VideoStats {
 
 export interface IngestResult {
   success: boolean;
-  channels_attempted: number;
+  channels_total?: number;
+  channels_processed?: number;
+  channels_failed: number | string[];
   channels_resolved: number;
-  channels_failed: string[];
+  videos_fetched?: number;
+  duplicates_skipped?: number;
+  insert_failed?: number;
+  channel_results?: ChannelIngestResult[];
+  error?: string;
+  channels_attempted?: number;
   videos_seen: number;
+  failed_channels?: string[];
   videos_matched: number;
   videos_saved: number;
   videos_classified: number;
@@ -58,6 +66,35 @@ export interface IngestResult {
   quota_used_estimate: number;
   quota_exceeded: boolean;
   duration_ms: number;
+}
+
+export interface ChannelIngestResult {
+  channel_handle: string;
+  channel_name: string;
+  channel_id: string | null;
+  videos_fetched: number;
+  videos_saved: number;
+  duplicates_skipped: number;
+  insert_failed: number;
+  failed_reason: string | null;
+  quota_exceeded: boolean;
+  insert_errors: string[];
+}
+
+function safeErrorReason(err: unknown): string {
+  if (!err || typeof err !== 'object') {
+    return String(err);
+  }
+
+  const record = err as Record<string, unknown>;
+  const code = typeof record.code === 'string' ? record.code : null;
+  const message = typeof record.message === 'string'
+    ? record.message
+    : err instanceof Error
+      ? err.message
+      : 'Unknown error';
+
+  return code ? `${code}: ${message}` : message;
 }
 
 async function matchEntitiesToIds(
@@ -88,19 +125,50 @@ export async function processChannel(
   db: SupabaseClient,
   quota: { used: number },
   result: IngestResult
-): Promise<void> {
-  const channelId = await resolveHandle(channel.handle);
+): Promise<ChannelIngestResult> {
+  const channelResult: ChannelIngestResult = {
+    channel_handle: channel.handle,
+    channel_name: channel.name,
+    channel_id: null,
+    videos_fetched: 0,
+    videos_saved: 0,
+    duplicates_skipped: 0,
+    insert_failed: 0,
+    failed_reason: null,
+    quota_exceeded: false,
+    insert_errors: [],
+  };
+
+  let channelId: string | null;
+  try {
+    channelId = await resolveHandle(channel.handle);
+  } catch (err) {
+    const reason = safeErrorReason(err);
+    channelResult.failed_reason = reason;
+    if (err instanceof Error && err.message === 'QUOTA_EXCEEDED') {
+      channelResult.quota_exceeded = true;
+      result.quota_exceeded = true;
+    }
+    console.error(`[youtube] Failed to resolve ${channel.handle}:`, reason);
+    return channelResult;
+  }
   quota.used += 1;
 
   if (!channelId) {
-    result.channels_failed.push(channel.handle);
+    channelResult.failed_reason = 'CHANNEL_RESOLVE_FAILED';
     console.warn(`[youtube] Could not resolve ${channel.handle}`);
-    return;
+    return channelResult;
   }
 
+  channelResult.channel_id = channelId;
   result.channels_resolved++;
 
-  if (quota.used >= QUOTA_LIMIT) return;
+  if (quota.used >= QUOTA_LIMIT) {
+    channelResult.failed_reason = 'QUOTA_LIMIT_REACHED';
+    channelResult.quota_exceeded = true;
+    result.quota_exceeded = true;
+    return channelResult;
+  }
 
   let searchData: { items?: Array<{ id: { videoId: string }; snippet: VideoSnippet }> };
   try {
@@ -114,15 +182,20 @@ export async function processChannel(
     quota.used += 100;
   } catch (err) {
     if (err instanceof Error && err.message === 'QUOTA_EXCEEDED') {
+      channelResult.failed_reason = 'QUOTA_EXCEEDED';
+      channelResult.quota_exceeded = true;
       result.quota_exceeded = true;
-      return;
+      return channelResult;
     }
-    console.error(`[youtube] Search failed for ${channel.name}:`, err instanceof Error ? err.message : err);
-    result.channels_failed.push(channel.handle);
-    return;
+    const reason = safeErrorReason(err);
+    channelResult.failed_reason = reason;
+    console.error(`[youtube] Search failed for ${channel.name}:`, reason);
+    return channelResult;
   }
 
   const videos = searchData?.items ?? [];
+  channelResult.videos_fetched = videos.length;
+  result.videos_fetched = (result.videos_fetched ?? 0) + videos.length;
   console.log(`[youtube][${channel.name}] API returned ${videos.length} videos`);
 
   // Channels coming from YOUTUBE_CHANNELS are pre-vetted SA political sources.
@@ -140,6 +213,7 @@ export async function processChannel(
     result.videos_seen++;
 
     if (quota.used >= QUOTA_LIMIT) {
+      channelResult.quota_exceeded = true;
       result.quota_exceeded = true;
       break;
     }
@@ -168,6 +242,8 @@ export async function processChannel(
 
     if (existing) {
       console.log(`[youtube][${channel.name}] skipped duplicate: ${cleanTitle}`);
+      channelResult.duplicates_skipped++;
+      result.duplicates_skipped = (result.duplicates_skipped ?? 0) + 1;
       continue;
     }
     newCount++;
@@ -188,7 +264,7 @@ export async function processChannel(
       source_name: channel.name,
       source_tier: channel.tier,
       platform: 'youtube',
-      entity_mentions: null,
+      entity_mentions: [],
       dominant_themes: [],
       issue_categories: [],
       classifier_stage: 'unprocessed',
@@ -208,11 +284,16 @@ export async function processChannel(
     }, { onConflict: 'url_hash' });
 
     if (insertErr) {
-      console.error(`[youtube][${channel.name}] Insert FAILED: ${videoId} — ${insertErr?.message}`);
+      const reason = safeErrorReason(insertErr);
+      channelResult.insert_failed++;
+      result.insert_failed = (result.insert_failed ?? 0) + 1;
+      channelResult.insert_errors.push(`${videoId}: ${reason}`);
+      console.error(`[youtube][${channel.name}] Insert FAILED: ${videoId} — ${reason}`);
       continue;
     }
 
     result.videos_saved++;
+    channelResult.videos_saved++;
     savedCount++;
     console.log(`[youtube][${channel.name}] new video saved: ${cleanTitle}`);
 
@@ -288,8 +369,9 @@ export async function processChannel(
       }
     } catch (err) {
       if (err instanceof Error && err.message === 'QUOTA_EXCEEDED') {
+        channelResult.quota_exceeded = true;
         result.quota_exceeded = true;
-        return;
+        return channelResult;
       }
       console.error(`[youtube] Video detail failed for ${videoId}:`, err instanceof Error ? err.message : err);
     }
@@ -368,8 +450,9 @@ export async function processChannel(
       }
     } catch (err) {
       if (err instanceof Error && err.message === 'QUOTA_EXCEEDED') {
+        channelResult.quota_exceeded = true;
         result.quota_exceeded = true;
-        return;
+        return channelResult;
       }
       console.error(`[youtube] Comments failed for ${videoId}:`, err instanceof Error ? err.message : err);
     }
@@ -380,4 +463,5 @@ export async function processChannel(
   console.log(
     `[youtube][${channel.name}] Summary: fetched=${videos.length} gate_passed=${gatePassed} new=${newCount} saved=${savedCount}`
   );
+  return channelResult;
 }
