@@ -529,6 +529,9 @@ export interface AgentWatchlistEntity {
 export interface AgentContext {
   client: { id: string; name: string; plan: string };
   client_memory: Array<{ memory_key: string; memory_value: string }>;
+  query_time_window?: '24h' | '48h' | '7d' | 'latest' | 'historical_fallback';
+  query_time_window_start?: string | null;
+  latest_timestamp_used?: string | null;
   watchlist: AgentWatchlistEntity[];
   recent_alerts: Array<{
     alert_name?: string | null;
@@ -559,6 +562,13 @@ export interface AgentContext {
     aliases: string[];
     description: string | null;
   }>;
+  entity_confidence_signals?: Array<{
+    entity_name: string;
+    exact_entity_registry_match: boolean;
+    recent_direct_article_match: boolean;
+    historical_direct_article_match: boolean;
+    structured_entity_mentions_match: boolean;
+  }>;
   relevant_historical_articles?: Array<{
     title: string;
     source: string;
@@ -580,6 +590,15 @@ export interface AgentContext {
     source_count: number;
     detected_at: string;
   }>;
+  proxy_risk_candidates?: Array<{
+    entity_name: string;
+    signal_type: string;
+    timestamp: string;
+    evidence: string;
+    reason: string;
+    confidence: 'HIGH' | 'MEDIUM' | 'LOW';
+  }>;
+  older_context?: string[];
   pipeline_stats: {
     total_articles: number;
     articles_last_24h: number;

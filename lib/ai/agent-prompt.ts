@@ -49,7 +49,18 @@ export function buildSystemPrompt(
     ...(context.knowledge_chunks ?? []),
   ].slice(0, 5);
   const entityRegistryMatches = context.entity_registry_matches ?? [];
+  const entityConfidenceSignals = context.entity_confidence_signals ?? [];
   const historicalArticles = context.relevant_historical_articles ?? [];
+  const proxyRiskCandidates = context.proxy_risk_candidates ?? [];
+  const olderContext = context.older_context ?? [];
+  const queryTimeWindow = context.query_time_window ?? '48h';
+  const queryWindowLabel = queryTimeWindow === '24h'
+    ? 'last 24 hours'
+    : queryTimeWindow === '7d'
+      ? 'last 7 days'
+      : queryTimeWindow === 'latest'
+        ? 'latest available'
+        : 'last 48 hours';
   const nowIso = new Date().toISOString();
   const last24HoursStartIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const last7DaysStartIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -106,16 +117,20 @@ Rules:
 - For highest risk score, risk score today, riskiest entity, and top risk entities queries, first check for an explicit risk_score field or risk metric in context
 - If no explicit risk_score exists, say exactly: "I do not have an explicit risk_score metric in the retrieved context."
 - Then, if evidence exists, label any proxy section exactly: "PROXY RISK READ, NOT A FORMAL RISK SCORE"
-- Proxy risk may only come from recent alerts, negative sentiment, negative narrative shifts, volume spikes, crime/corruption/protest/governance-risk categories, or unusually high entity mention volume
+- Proxy risk must come only from PROXY RISK CANDIDATES. Do not create proxy risk candidates yourself.
+- If PROXY RISK CANDIDATES says none found, say exactly: "No proxy risk candidates found in the selected OpenPulse time window."
+- Do not use RECENT NARRATIVES as risk evidence unless the same item also appears in PROXY RISK CANDIDATES.
+- Do not use OLDER CONTEXT in "today" answers except under an OLDER CONTEXT section.
+- For entity-specific confidence, use ENTITY CONFIDENCE SIGNALS where present instead of inferring directness yourself.
 - Use proxy risk answers in this structure:
   I do not have an explicit risk_score metric in the retrieved context.
   PROXY RISK READ, NOT A FORMAL RISK SCORE
   1. Entity — reason
      Evidence: [Source/date/title or narrative/alert timestamp]
      Why this is risk: [short explanation]
-- If no proxy risk evidence exists, say exactly: "No proxy risk signal was retrieved from the current OpenPulse context."
+- If no proxy risk candidates exist, say exactly: "No proxy risk candidates found in the selected OpenPulse time window."
 - Never present narrative spikes, alerts, sentiment, volume, or entity mentions as a formal risk_score
-- Do not treat a positive narrative spike as risk unless you explicitly explain the risk mechanism, such as reputational exposure, coalition pressure, public backlash risk, governance risk, or legal/regulatory risk
+- Positive or stable narrative spikes have already been excluded from PROXY RISK CANDIDATES. Do not reintroduce them as proxy risk.
 - If the user asks multiple questions in one message, split the response into separate numbered sections and answer each part independently with its own evidence. Do not blend compound questions into one paragraph.
 - For each numbered section in a compound answer, include Confidence: HIGH / MEDIUM / LOW, Evidence from OpenPulse, and a data limitation line when evidence is thin
 - Do not blend evidence across compound-answer sections
@@ -142,7 +157,14 @@ ${entityRegistryMatches.length > 0
     ).join('\n')
     : 'No entity registry matches found.'}
 
-CURRENT ARTICLES (${articleContextLabel}; prefer last 24 hours for "today" answers):
+ENTITY CONFIDENCE SIGNALS:
+${entityConfidenceSignals.length > 0
+    ? entityConfidenceSignals.map((signal) =>
+      `- ${signal.entity_name}: exact_entity_registry_match=${signal.exact_entity_registry_match}; recent_direct_article_match=${signal.recent_direct_article_match}; historical_direct_article_match=${signal.historical_direct_article_match}; structured_entity_mentions_match=${signal.structured_entity_mentions_match}`
+    ).join('\n')
+    : 'No entity confidence signals available.'}
+
+CURRENT ARTICLES (${articleContextLabel}; selected query window=${queryWindowLabel}; prefer selected-window evidence for the main answer):
 ${articlesList.length > 0
     ? articlesList.map((a) =>
       `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; entity_mentions: ${a.entity_mentions.join(', ') || 'none'}${a.url ? `; url: ${a.url}` : ''}`
@@ -166,12 +188,19 @@ ${context.recent_alerts.length > 0
     ).join('\n')
     : 'No alert events in the last 24 hours.'}
 
-RECENT NARRATIVES (${context.recent_narratives?.length ?? 0}; last 7 days):
+RECENT NARRATIVES (${context.recent_narratives?.length ?? 0}; selected query window=${queryWindowLabel}):
 ${context.recent_narratives && context.recent_narratives.length > 0
     ? context.recent_narratives.map((n) =>
       `- ${n.entity_name}: ${n.narrative_tag ?? n.shift_type} (${n.shift_type}, magnitude ${n.magnitude}, sources ${n.source_count}) at ${n.detected_at}`
     ).join('\n')
     : 'No recent narrative shifts detected.'}
+
+PROXY RISK CANDIDATES:
+${proxyRiskCandidates.length > 0
+    ? proxyRiskCandidates.map((candidate) =>
+      `- entity_name: ${candidate.entity_name}; signal_type: ${candidate.signal_type}; timestamp: ${candidate.timestamp}; confidence: ${candidate.confidence}; evidence: ${candidate.evidence}; reason: ${candidate.reason}`
+    ).join('\n')
+    : 'No proxy risk candidates found in the selected OpenPulse time window.'}
 
 KNOWLEDGE BASE:
 ${mergedChunks.length > 0
@@ -182,7 +211,11 @@ ${mergedChunks.length > 0
     : 'No relevant knowledge base context found.'}
 
 DATA LIMITATIONS:
-now=${nowIso}; last_24h_start=${last24HoursStartIso}; last_7d_start=${last7DaysStartIso}; article_window_used=${articleContextLabel}; article_count=${context.top_articles.length}; alert_window=last_24_hours; alert_count=${context.recent_alerts.length}; narrative_window=last_7_days; narrative_count=${context.recent_narratives?.length ?? 0}; historical_article_window=last_180_days; entity_registry_match_count=${entityRegistryMatches.length}; historical_article_count=${historicalArticles.length}; knowledge_chunk_count=${mergedChunks.length}; risk_score_available=false; explicit_risk_metric_available=false`;
+now=${nowIso}; query_time_window=${queryTimeWindow}; query_time_window_start=${context.query_time_window_start ?? 'none'}; latest_timestamp_used=${context.latest_timestamp_used ?? 'none'}; last_24h_start=${last24HoursStartIso}; last_7d_start=${last7DaysStartIso}; article_window_used=${articleContextLabel}; article_count=${context.top_articles.length}; alert_window=last_24_hours; alert_count=${context.recent_alerts.length}; narrative_window=${queryWindowLabel}; narrative_count=${context.recent_narratives?.length ?? 0}; proxy_risk_candidate_count=${proxyRiskCandidates.length}; historical_article_window=last_180_days; entity_registry_match_count=${entityRegistryMatches.length}; entity_confidence_signal_count=${entityConfidenceSignals.length}; historical_article_count=${historicalArticles.length}; knowledge_chunk_count=${mergedChunks.length}; risk_score_available=false; explicit_risk_metric_available=false`;
+
+  if (olderContext.length > 0) {
+    prompt += `\n\nOLDER CONTEXT:\n${olderContext.map((item) => `- ${item}`).join('\n')}`;
+  }
 
   // Low-coverage directive — keep technical signals out of the user-facing reply
   if (context.pipeline_stats.articles_last_24h < 10) {
@@ -208,9 +241,10 @@ Morning brief grounding:
 - Do not include claims unless they are present in CURRENT ARTICLES, RECENT ALERTS, RECENT NARRATIVES, RELEVANT HISTORICAL ARTICLES, or KNOWLEDGE BASE
 - OVERNIGHT SUMMARY must cite source/date/title
 - If no explicit risk_score exists, call the risk section a proxy risk entity and say it is not a formal risk score
-- For PROXY RISK ENTITY, do not select an entity based only on a positive or stable narrative spike
-- Prefer negative narratives, alerts, governance/corruption/protest/crime risk, or high-volume controversial coverage for PROXY RISK ENTITY
-- If no proxy risk entity exists, say exactly: "No proxy risk entity identified from the retrieved OpenPulse context."
+- PROXY RISK ENTITY must come only from PROXY RISK CANDIDATES
+- If PROXY RISK CANDIDATES is empty, say exactly: "No proxy risk entity identified from the retrieved OpenPulse context."
+- Do not use positive or stable narrative spikes as proxy risk
+- Do not use older narratives outside the morning/24h window as active morning risk
 - ACTIVE NARRATIVES must come from RECENT NARRATIVES only
 - ALERTS FIRED must come from RECENT ALERTS only
 - RECOMMENDED ACTIONS must be tied to evidence already listed
@@ -247,8 +281,8 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
       : `No articles found for ${articleContextLabel}.`;
 
     prompt = prompt.replace(
-      /CURRENT ARTICLES \([^)]+\):\n[\s\S]*?(?=\n\nRELEVANT HISTORICAL ARTICLES)/,
-      `CURRENT ARTICLES (${articleContextLabel}; prefer last 24 hours for "today" answers):\n${articlesReplacement}\n`
+      /CURRENT ARTICLES \([^\n]+\):\n[\s\S]*?(?=\n\nRELEVANT HISTORICAL ARTICLES)/,
+      `CURRENT ARTICLES (${articleContextLabel}; selected query window=${queryWindowLabel}; prefer selected-window evidence for the main answer):\n${articlesReplacement}\n`
     );
     estimated = estimateTokens(prompt);
   }

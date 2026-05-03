@@ -70,6 +70,15 @@ type HistoricalArticleCandidate = {
   match_rank: number;
 };
 
+type QueryTimeWindow = '24h' | '48h' | '7d' | 'latest' | 'historical_fallback';
+
+type DerivedQueryTimeWindow = {
+  label: QueryTimeWindow;
+  startIso: string | null;
+};
+
+type ProxyRiskCandidate = NonNullable<AgentContext['proxy_risk_candidates']>[number];
+
 const QUERY_STOPWORDS = new Set([
   'what',
   'who',
@@ -91,6 +100,8 @@ const QUERY_STOPWORDS = new Set([
   'with',
   'and',
 ]);
+
+const RISK_CATEGORY_PATTERN = /\b(corruption|protest|governance|crime|policy[-_\s]?crisis|legal|regulatory|controversy|backlash|public backlash)\b/i;
 
 function getRelatedEntity(value: WatchlistRow['entities']): RelatedEntity {
   return Array.isArray(value) ? value[0] ?? null : value ?? null;
@@ -219,6 +230,97 @@ function isEntitySpecificQuery(query?: string): boolean {
     /^relationship between\s+\S+/.test(normalized) ||
     /^how is\s+\S+\s+connected to\s+\S+/.test(normalized)
   );
+}
+
+function deriveQueryTimeWindow(userQuery?: string, now = Date.now()): DerivedQueryTimeWindow {
+  const normalized = normalizeSearchText(userQuery ?? '');
+  const dayMs = 24 * 60 * 60 * 1000;
+
+  if (/\b(today|overnight|morning brief|morning intelligence brief|intelligence brief|brief me|this morning|last 24 hours|24h|risk score today)\b/.test(normalized)) {
+    return { label: '24h', startIso: new Date(now - dayMs).toISOString() };
+  }
+
+  if (/\b(this week|last 7 days|week)\b/.test(normalized)) {
+    return { label: '7d', startIso: new Date(now - 7 * dayMs).toISOString() };
+  }
+
+  if (/\blatest\b/.test(normalized)) {
+    return { label: 'latest', startIso: null };
+  }
+
+  return { label: '48h', startIso: new Date(now - 2 * dayMs).toISOString() };
+}
+
+function formatQueryWindowLabel(window: QueryTimeWindow): string {
+  if (window === '24h') return 'last 24 hours';
+  if (window === '7d') return 'last 7 days';
+  if (window === 'latest') return 'latest available articles';
+  if (window === 'historical_fallback') return 'historical fallback';
+  return 'last 48 hours';
+}
+
+function isTimestampInWindow(timestamp: string | null | undefined, window: DerivedQueryTimeWindow): boolean {
+  if (!timestamp) return false;
+  if (window.label === 'latest') return true;
+  return Boolean(window.startIso && Date.parse(timestamp) >= Date.parse(window.startIso));
+}
+
+function isArticleInWindow(article: ArticleRow, window: DerivedQueryTimeWindow): boolean {
+  return isTimestampInWindow(getArticleTime(article), window);
+}
+
+function getLatestTimestamp(values: Array<string | null | undefined>): string | null {
+  const latest = values
+    .map((value) => value ? Date.parse(value) : 0)
+    .filter((value) => value > 0)
+    .sort((a, b) => b - a)[0];
+
+  return latest ? new Date(latest).toISOString() : null;
+}
+
+function isNegativeNarrativeShift(shiftType?: string | null): boolean {
+  const normalized = normalizeSearchText(shiftType ?? '');
+  return /\b(negative|decline|critical|risk)\b/.test(normalized);
+}
+
+function isVolumeSpike(shift: NarrativeRow): boolean {
+  const text = normalizeSearchText(`${shift.shift_type ?? ''} ${shift.narrative_tag ?? ''}`);
+  return /\bvolume spike\b/.test(text);
+}
+
+function isRiskCategory(category?: string | null): boolean {
+  return Boolean(category && RISK_CATEGORY_PATTERN.test(category));
+}
+
+function isAtWindowEdge(timestamp: string, window: DerivedQueryTimeWindow): boolean {
+  if (!window.startIso || window.label === 'latest') return false;
+  const startMs = Date.parse(window.startIso);
+  const timeMs = Date.parse(timestamp);
+  if (!startMs || !timeMs) return false;
+
+  const totalMs = Date.now() - startMs;
+  return timeMs - startMs <= Math.max(totalMs * 0.1, 60 * 60 * 1000);
+}
+
+function confidenceRank(confidence: ProxyRiskCandidate['confidence']): number {
+  if (confidence === 'HIGH') return 0;
+  if (confidence === 'MEDIUM') return 1;
+  return 2;
+}
+
+function dedupeProxyRiskCandidates(candidates: ProxyRiskCandidate[]): ProxyRiskCandidate[] {
+  const byKey = new Map<string, ProxyRiskCandidate>();
+  for (const candidate of candidates) {
+    const key = `${candidate.entity_name}|${candidate.signal_type}|${candidate.timestamp}|${candidate.evidence}`;
+    const existing = byKey.get(key);
+    if (!existing || confidenceRank(candidate.confidence) < confidenceRank(existing.confidence)) {
+      byKey.set(key, candidate);
+    }
+  }
+
+  return [...byKey.values()]
+    .sort((a, b) => confidenceRank(a.confidence) - confidenceRank(b.confidence) || Date.parse(b.timestamp) - Date.parse(a.timestamp))
+    .slice(0, 10);
 }
 
 function queryAllowsSocial(query?: string): boolean {
@@ -502,6 +604,159 @@ async function loadRelevantHistoricalArticles(
   }));
 }
 
+function buildProxyRiskCandidates(
+  articles: ArticleRow[],
+  alertEvents: AlertEventRow[],
+  narratives: NarrativeRow[],
+  entityNameById: Map<string, string>,
+  alertNameById: Map<string, string | null>,
+  window: DerivedQueryTimeWindow
+): ProxyRiskCandidate[] {
+  const candidates: ProxyRiskCandidate[] = [];
+
+  for (const event of alertEvents) {
+    if (!isTimestampInWindow(event.triggered_at, window)) continue;
+    const timestamp = event.triggered_at ?? '';
+    const entityName = event.entity_id ? entityNameById.get(event.entity_id) ?? 'Unknown' : 'Unknown';
+    candidates.push({
+      entity_name: entityName,
+      signal_type: 'alert_event',
+      timestamp,
+      evidence: `${alertNameById.get(event.alert_id ?? '') ?? event.condition_type ?? 'alert'} at ${timestamp}`,
+      reason: `${event.condition_type ?? 'alert'} crossed threshold ${event.threshold_value ?? 'unknown'} with actual value ${event.actual_value ?? 'unknown'}`,
+      confidence: isAtWindowEdge(timestamp, window) ? 'LOW' : 'HIGH',
+    });
+  }
+
+  for (const narrative of narratives) {
+    if (!isTimestampInWindow(narrative.detected_at, window)) continue;
+    const timestamp = narrative.detected_at ?? '';
+    const entityName = narrative.entity_id ? entityNameById.get(narrative.entity_id) ?? 'Unknown' : 'Unknown';
+
+    if (isNegativeNarrativeShift(narrative.shift_type)) {
+      candidates.push({
+        entity_name: entityName,
+        signal_type: 'negative_narrative_shift',
+        timestamp,
+        evidence: `${narrative.narrative_tag ?? narrative.shift_type ?? 'negative narrative shift'} at ${timestamp}`,
+        reason: 'negative narrative shift inside the selected OpenPulse time window',
+        confidence: isAtWindowEdge(timestamp, window) ? 'LOW' : 'HIGH',
+      });
+    } else if (isVolumeSpike(narrative)) {
+      candidates.push({
+        entity_name: entityName,
+        signal_type: 'volume_spike',
+        timestamp,
+        evidence: `${narrative.narrative_tag ?? narrative.shift_type ?? 'volume spike'} at ${timestamp}`,
+        reason: 'volume spike inside the selected OpenPulse time window',
+        confidence: 'LOW',
+      });
+    }
+  }
+
+  for (const article of articles) {
+    if (!isArticleInWindow(article, window)) continue;
+
+    const timestamp = getArticleTime(article);
+    if (!timestamp) continue;
+
+    const title = article.title || 'Untitled article';
+    const source = article.source_name || 'Unknown source';
+    const evidence = `[${source}, ${timestamp}] "${title}"`;
+    const category = getCategory(article);
+    const mentions = getMentions(article.entity_mentions);
+
+    for (const mention of mentions) {
+      const entityName = mention.entity_id && entityNameById.has(mention.entity_id)
+        ? entityNameById.get(mention.entity_id)
+        : mention.entity_name ?? mention.name ?? null;
+      if (!entityName) continue;
+
+      if (typeof mention.sentiment_score === 'number' && mention.sentiment_score < -0.2) {
+        candidates.push({
+          entity_name: entityName,
+          signal_type: 'negative_sentiment_entity_mention',
+          timestamp,
+          evidence,
+          reason: `negative entity sentiment (${mention.sentiment_score}) inside the selected OpenPulse time window`,
+          confidence: isAtWindowEdge(timestamp, window) ? 'LOW' : 'MEDIUM',
+        });
+      }
+
+      if (isRiskCategory(category)) {
+        candidates.push({
+          entity_name: entityName,
+          signal_type: 'risk_category_article',
+          timestamp,
+          evidence,
+          reason: `article category indicates proxy risk: ${category}`,
+          confidence: isAtWindowEdge(timestamp, window) ? 'LOW' : 'MEDIUM',
+        });
+      }
+    }
+  }
+
+  return dedupeProxyRiskCandidates(candidates);
+}
+
+function entityHasExactQueryMatch(
+  entity: NonNullable<AgentContext['entity_registry_matches']>[number],
+  userQuery?: string
+): boolean {
+  if (!userQuery?.trim()) return false;
+  const lookupText = normalizeSearchText(stripEntityLookupPrefix(userQuery));
+  const candidateNames = [
+    entity.name,
+    entity.slug.replace(/-/g, ' '),
+    ...entity.aliases,
+  ].map(normalizeSearchText);
+
+  return candidateNames.some((name) => name.length >= 3 && (lookupText === name || lookupText.includes(name)));
+}
+
+function articleDirectlyMentionsEntity(article: ArticleRow, entity: NonNullable<AgentContext['entity_registry_matches']>[number]): boolean {
+  const entityNames = [entity.name, ...entity.aliases].map(normalizeSearchText);
+  return getMentions(article.entity_mentions).some((mention) => {
+    if (mention.entity_id === entity.id) return true;
+    const mentionName = normalizeSearchText(mention.entity_name ?? mention.name ?? '');
+    return mentionName.length >= 3 && entityNames.some((name) => mentionName === name || mentionName.includes(name));
+  });
+}
+
+function historicalArticleDirectlyMentionsEntity(
+  article: NonNullable<AgentContext['relevant_historical_articles']>[number],
+  entity: NonNullable<AgentContext['entity_registry_matches']>[number]
+): boolean {
+  const entityNames = [entity.name, ...entity.aliases].map(normalizeSearchText);
+  const mentionText = article.entity_mentions.map(normalizeSearchText);
+  const matchReason = normalizeSearchText(article.match_reason);
+
+  return (
+    matchReason.includes('entity mentions match') ||
+    mentionText.some((mention) => entityNames.some((name) => mention === name || mention.includes(name)))
+  );
+}
+
+function buildEntityConfidenceSignals(
+  entityMatches: NonNullable<AgentContext['entity_registry_matches']>,
+  articles: ArticleRow[],
+  historicalArticles: NonNullable<AgentContext['relevant_historical_articles']>,
+  userQuery?: string
+): NonNullable<AgentContext['entity_confidence_signals']> {
+  return entityMatches.map((entity) => {
+    const recentDirectArticleMatch = articles.some((article) => articleDirectlyMentionsEntity(article, entity));
+    const historicalDirectArticleMatch = historicalArticles.some((article) => historicalArticleDirectlyMentionsEntity(article, entity));
+
+    return {
+      entity_name: entity.name,
+      exact_entity_registry_match: entityHasExactQueryMatch(entity, userQuery),
+      recent_direct_article_match: recentDirectArticleMatch,
+      historical_direct_article_match: historicalDirectArticleMatch,
+      structured_entity_mentions_match: recentDirectArticleMatch || historicalDirectArticleMatch,
+    };
+  });
+}
+
 // ============================================================
 // SESSION & MEMORY FUNCTIONS
 // ============================================================
@@ -624,19 +879,24 @@ export async function buildAgentContext(
   const userQuery = typeof userQueryOrSupabase === 'string' ? userQueryOrSupabase : undefined;
   const now = Date.now();
   const oneDayAgo = new Date(now - 24 * 60 * 60 * 1000).toISOString();
-  const twoDaysAgo = new Date(now - 48 * 60 * 60 * 1000).toISOString();
-  const sevenDaysAgo = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
   const oneEightyDaysAgo = new Date(now - 180 * 24 * 60 * 60 * 1000).toISOString();
+  const queryTimeWindow = deriveQueryTimeWindow(userQuery, now);
 
   const fallback: AgentContext = {
     client: { id: clientId, name: 'Client', plan: 'free' },
     client_memory: [],
+    query_time_window: queryTimeWindow.label,
+    query_time_window_start: queryTimeWindow.startIso,
+    latest_timestamp_used: null,
     watchlist: [],
     recent_alerts: [],
     top_articles: [],
     entity_registry_matches: [],
+    entity_confidence_signals: [],
     relevant_historical_articles: [],
     recent_narratives: [],
+    proxy_risk_candidates: [],
+    older_context: [],
     pipeline_stats: { total_articles: 0, articles_last_24h: 0, active_feeds: 0 },
     article_context_label: 'latest available articles',
     context_window_date: new Date().toISOString().split('T')[0],
@@ -665,32 +925,39 @@ export async function buildAgentContext(
     console.log('[agent/context] entity registry match count', { count: entity_registry_matches.length });
 
     const articleFields = 'id, title, source_name, platform, published_at, created_at, issue_categories, dominant_themes, entity_mentions, url';
-    const [recentPublishedRes, recentCreatedRes] = await Promise.all([
-      supabase
+    const articleWindowStartIso = queryTimeWindow.label === 'latest' ? null : queryTimeWindow.startIso;
+    let recentPublishedQuery = supabase
         .from('articles')
         .select(articleFields)
         .neq('platform', 'bluesky')
-        .gte('published_at', twoDaysAgo)
         .order('published_at', { ascending: false, nullsFirst: false })
         .order('created_at', { ascending: false })
-        .limit(50),
-      supabase
+        .limit(50);
+    let recentCreatedQuery = supabase
         .from('articles')
         .select(articleFields)
         .neq('platform', 'bluesky')
         .is('published_at', null)
-        .gte('created_at', twoDaysAgo)
         .order('created_at', { ascending: false })
-        .limit(50),
+        .limit(50);
+
+    if (articleWindowStartIso) {
+      recentPublishedQuery = recentPublishedQuery.gte('published_at', articleWindowStartIso);
+      recentCreatedQuery = recentCreatedQuery.gte('created_at', articleWindowStartIso);
+    }
+
+    const [recentPublishedRes, recentCreatedRes] = await Promise.all([
+      recentPublishedQuery,
+      recentCreatedQuery,
     ]);
 
-    let articleContextLabel = 'last 48 hours';
+    let articleContextLabel = formatQueryWindowLabel(queryTimeWindow.label);
     let articles = dedupeSortArticles([
       ...((recentPublishedRes.data ?? []) as ArticleRow[]),
       ...((recentCreatedRes.data ?? []) as ArticleRow[]),
     ], 50);
 
-    if (articles.length < 10) {
+    if (queryTimeWindow.label === '48h' && articles.length < 10) {
       const fallbackRes = await supabase
         .from('articles')
         .select(articleFields)
@@ -727,29 +994,39 @@ export async function buildAgentContext(
       .filter((a): a is AlertRuleRow & { id: string } => Boolean(a.id))
       .map((a) => [a.id, a.alert_name ?? null]));
 
-    let alertEvents: AlertEventRow[] = [];
-    if (alertIds.length > 0) {
-      const alertEventsRes = await supabase
+    const loadAlertEvents = async (cutoffIso: string | null, limit: number): Promise<AlertEventRow[]> => {
+      if (alertIds.length === 0) return [];
+      let query = supabase
         .from('alert_events')
         .select('alert_id, entity_id, condition_type, actual_value, threshold_value, triggered_at')
         .in('alert_id', alertIds)
-        .gte('triggered_at', oneDayAgo)
         .order('triggered_at', { ascending: false })
-        .limit(20);
+        .limit(limit);
 
-      if (!alertEventsRes.error && alertEventsRes.data) {
-        alertEvents = alertEventsRes.data as AlertEventRow[];
+      if (cutoffIso) {
+        query = query.gte('triggered_at', cutoffIso);
       }
-    }
+
+      const res = await query;
+      return !res.error && res.data ? res.data as AlertEventRow[] : [];
+    };
+
+    const alertEvents = await loadAlertEvents(oneDayAgo, 20);
+    const proxyAlertEvents = queryTimeWindow.label === '24h'
+      ? alertEvents
+      : await loadAlertEvents(queryTimeWindow.startIso, 30);
     console.log('[agent/context] recent alert count', { count: alertEvents.length });
 
     let narrativeQuery = supabase
       .from('narrative_shifts')
       .select('entity_id, detected_at, shift_type, magnitude, narrative_tag, source_count')
       .eq('is_active', true)
-      .gte('detected_at', sevenDaysAgo)
       .order('detected_at', { ascending: false })
       .limit(20);
+
+    if (queryTimeWindow.startIso) {
+      narrativeQuery = narrativeQuery.gte('detected_at', queryTimeWindow.startIso);
+    }
 
     if (watchlistEntityIds.length > 0) {
       narrativeQuery = narrativeQuery.in('entity_id', watchlistEntityIds);
@@ -762,6 +1039,7 @@ export async function buildAgentContext(
     const extraEntityIds = new Set<string>();
     for (const rule of alertRules) if (rule.entity_id) extraEntityIds.add(rule.entity_id);
     for (const event of alertEvents) if (event.entity_id) extraEntityIds.add(event.entity_id);
+    for (const event of proxyAlertEvents) if (event.entity_id) extraEntityIds.add(event.entity_id);
     for (const shift of narrativeRows) if (shift.entity_id) extraEntityIds.add(shift.entity_id);
     for (const entity of entity_registry_matches) extraEntityIds.add(entity.id);
     for (const article of articles) {
@@ -828,6 +1106,16 @@ export async function buildAgentContext(
       detected_at: shift.detected_at ?? '',
     }));
 
+    const proxy_risk_candidates = buildProxyRiskCandidates(
+      articles,
+      proxyAlertEvents,
+      narrativeRows,
+      entityNameById,
+      alertNameById,
+      queryTimeWindow
+    );
+    console.log('[agent/context] proxy risk candidate count', { count: proxy_risk_candidates.length });
+
     const top_articles: AgentContext['top_articles'] = articles.map((a) => {
       const mentions = getMentions(a.entity_mentions);
       const entityNames = mentions
@@ -855,6 +1143,21 @@ export async function buildAgentContext(
       };
     });
 
+    const entity_confidence_signals = buildEntityConfidenceSignals(
+      entity_registry_matches,
+      articles,
+      relevant_historical_articles,
+      userQuery
+    );
+
+    const older_context: string[] = [];
+    if (relevant_historical_articles.length > 0) {
+      older_context.push('Relevant historical articles are a separate last-180-days fallback and must not be treated as current evidence.');
+    }
+    if (queryTimeWindow.label === '48h' && articleContextLabel === 'latest available articles') {
+      older_context.push('Current article retrieval fell back to latest available articles because fewer than 10 articles were found in the default 48-hour window.');
+    }
+
     let knowledge_chunks: Array<{
       document_name: string;
       chunk_text: string;
@@ -878,16 +1181,28 @@ export async function buildAgentContext(
       const time = getArticleTime(a);
       return time ? Date.parse(time) >= Date.parse(oneDayAgo) : false;
     }).length;
+    const latestTimestampUsed = getLatestTimestamp([
+      ...articles.map(getArticleTime),
+      ...alertEvents.map((event) => event.triggered_at),
+      ...narrativeRows.map((shift) => shift.detected_at),
+      ...proxy_risk_candidates.map((candidate) => candidate.timestamp),
+    ]);
 
     return {
       client: { id: clientId, name: client?.name || 'Client', plan: client?.plan || 'free' },
       client_memory: (memoryRows as Array<{ memory_key: string; memory_value: string }>),
+      query_time_window: queryTimeWindow.label,
+      query_time_window_start: queryTimeWindow.startIso,
+      latest_timestamp_used: latestTimestampUsed,
       watchlist,
       recent_alerts,
       top_articles,
       entity_registry_matches,
+      entity_confidence_signals,
       relevant_historical_articles,
       recent_narratives,
+      proxy_risk_candidates,
+      older_context,
       pipeline_stats: { total_articles: total, articles_last_24h: articlesLast24h, active_feeds: 0 },
       article_context_label: articleContextLabel,
       context_window_date: new Date().toISOString().split('T')[0],
