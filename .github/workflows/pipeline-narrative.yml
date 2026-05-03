@@ -2,12 +2,20 @@
 name: Narrative Detection
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 */2 * * *'
+
+concurrency:
+  group: openpulse-pipeline-narrative
+  cancel-in-progress: false
+
 jobs:
   detect:
     runs-on: ubuntu-latest
     steps:
       - name: Trigger narrative detection
         run: |
-          curl -f --max-time 310 -X GET \
+          echo "POST /api/narrative/detect"
+          curl -fsS --max-time 310 -X POST \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.VERCEL_URL }}/api/narrative/detect"
+            "${{ secrets.APP_BASE_URL }}/api/narrative/detect"

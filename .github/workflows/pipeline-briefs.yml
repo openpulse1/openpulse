@@ -2,12 +2,20 @@
 name: Weekly PDF Briefs
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 21 * * 0'
+
+concurrency:
+  group: openpulse-pipeline-briefs
+  cancel-in-progress: false
+
 jobs:
   generate:
     runs-on: ubuntu-latest
     steps:
       - name: Generate weekly briefs
         run: |
-          curl -f --max-time 310 -X GET \
+          echo "POST /api/briefs/generate-all"
+          curl -fsS --max-time 310 -X POST \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.VERCEL_URL }}/api/briefs/generate-all"
+            "${{ secrets.APP_BASE_URL }}/api/briefs/generate-all"

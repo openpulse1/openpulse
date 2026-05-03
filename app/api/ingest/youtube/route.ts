@@ -59,3 +59,5 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json(result);
 }
+
+export const POST = GET;

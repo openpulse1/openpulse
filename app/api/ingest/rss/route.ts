@@ -134,3 +134,5 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json(summary);
 }
+
+export const POST = GET;

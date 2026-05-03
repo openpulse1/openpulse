@@ -4,13 +4,15 @@ import { parsePDF } from '@/lib/knowledge/parse-pdf';
 import { chunkText } from '@/lib/knowledge/chunk';
 import { embedBatch } from '@/lib/knowledge/embed';
 import { storeChunks } from '@/lib/knowledge/store';
+import { verifyCronSecret } from '@/lib/auth/cron';
 
 export const maxDuration = 300;
 
 function isAuthorized(req: NextRequest): boolean {
-  const auth = req.headers.get('authorization') ?? '';
-  const secret = process.env.CRON_SECRET ?? '';
-  return auth === `Bearer ${secret}` || auth === secret;
+  return verifyCronSecret(
+    req.headers.get('authorization'),
+    req.headers.get('x-cron-secret')
+  );
 }
 
 export async function POST(req: NextRequest) {

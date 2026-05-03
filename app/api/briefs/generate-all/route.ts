@@ -50,3 +50,5 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({ generated, failed, results });
 }
+
+export const POST = GET;

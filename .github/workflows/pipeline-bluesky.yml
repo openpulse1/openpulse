@@ -8,6 +8,7 @@ jobs:
     steps:
       - name: Trigger Bluesky ingest
         run: |
-          curl -f --max-time 310 -X GET \
+          echo "GET /api/ingest/bluesky"
+          curl -fsS --max-time 310 -X GET \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.VERCEL_URL }}/api/ingest/bluesky"
+            "${{ secrets.APP_BASE_URL }}/api/ingest/bluesky"

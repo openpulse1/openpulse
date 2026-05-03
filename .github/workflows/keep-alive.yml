@@ -8,6 +8,7 @@ jobs:
     steps:
       - name: Keep alive ping
         run: |
-          curl -f --max-time 310 -X GET \
+          echo "GET /api/status"
+          curl -fsS --max-time 310 -X GET \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.VERCEL_URL }}/api/status"
+            "${{ secrets.APP_BASE_URL }}/api/status"

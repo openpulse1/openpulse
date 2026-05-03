@@ -116,3 +116,5 @@ export async function GET(request: NextRequest) {
     duration_ms: Date.now() - start,
   });
 }
+
+export const POST = GET;

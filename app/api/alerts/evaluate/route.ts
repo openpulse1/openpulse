@@ -48,3 +48,5 @@ export async function GET(request: NextRequest) {
     delivery_results: deliveryResults,
   });
 }
+
+export const POST = GET;

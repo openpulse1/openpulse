@@ -1,13 +1,32 @@
 name: YouTube Ingest
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 */6 * * *'
+
+concurrency:
+  group: openpulse-pipeline-youtube
+  cancel-in-progress: false
+
 jobs:
   ingest:
     runs-on: ubuntu-latest
     steps:
       - name: Trigger YouTube ingest
-        continue-on-error: true
         run: |
-          curl -f --max-time 310 -X GET \
+          echo "POST /api/ingest/youtube"
+          curl -fsS --max-time 310 -X POST \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.VERCEL_URL }}/api/ingest/youtube" || true
+            "${{ secrets.APP_BASE_URL }}/api/ingest/youtube"
+      - name: Trigger keyword classify
+        run: |
+          echo "POST /api/classify/keyword"
+          curl -fsS --max-time 310 -X POST \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.APP_BASE_URL }}/api/classify/keyword"
+      - name: Trigger sentiment process
+        run: |
+          echo "POST /api/sentiment/process"
+          curl -fsS --max-time 310 -X POST \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.APP_BASE_URL }}/api/sentiment/process"

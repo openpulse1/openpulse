@@ -114,3 +114,5 @@ export async function GET(request: NextRequest) {
     narratives_updated: narrativesUpdated,
   });
 }
+
+export const POST = GET;

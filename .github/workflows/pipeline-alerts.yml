@@ -2,12 +2,20 @@
 name: Alert Evaluation
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '30 */2 * * *'
+
+concurrency:
+  group: openpulse-pipeline-alerts
+  cancel-in-progress: false
+
 jobs:
   evaluate:
     runs-on: ubuntu-latest
     steps:
       - name: Trigger alert evaluation
         run: |
-          curl -f --max-time 310 -X GET \
+          echo "POST /api/alerts/evaluate"
+          curl -fsS --max-time 310 -X POST \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.VERCEL_URL }}/api/alerts/evaluate"
+            "${{ secrets.APP_BASE_URL }}/api/alerts/evaluate"

@@ -1,0 +1,21 @@
+---
+name: Daily Snapshots
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '55 21 * * *'
+
+concurrency:
+  group: openpulse-pipeline-daily-snapshots
+  cancel-in-progress: false
+
+jobs:
+  snapshots:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate daily snapshots
+        run: |
+          echo "POST /api/cron/daily-snapshots"
+          curl -fsS --max-time 310 -X POST \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.APP_BASE_URL }}/api/cron/daily-snapshots"

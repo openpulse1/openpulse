@@ -52,3 +52,5 @@ export async function GET(request: NextRequest) {
     shifts_resolved: shiftsResolved,
   });
 }
+
+export const POST = GET;

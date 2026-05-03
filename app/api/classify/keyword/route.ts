@@ -87,3 +87,5 @@ export async function GET(request: NextRequest) {
     errors: totalErrors,
   });
 }
+
+export const POST = GET;

@@ -2,22 +2,32 @@
 name: RSS Ingest
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '*/30 * * * *'
+
+concurrency:
+  group: openpulse-pipeline-rss
+  cancel-in-progress: false
+
 jobs:
   ingest:
     runs-on: ubuntu-latest
     steps:
       - name: Trigger RSS ingest
         run: |
-          curl -f --max-time 310 -X GET \
+          echo "POST /api/ingest/rss"
+          curl -fsS --max-time 310 -X POST \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.VERCEL_URL }}/api/ingest/rss"
+            "${{ secrets.APP_BASE_URL }}/api/ingest/rss"
       - name: Trigger keyword classify
         run: |
-          curl -f --max-time 310 -X GET \
+          echo "POST /api/classify/keyword"
+          curl -fsS --max-time 310 -X POST \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.VERCEL_URL }}/api/classify/keyword"
+            "${{ secrets.APP_BASE_URL }}/api/classify/keyword"
       - name: Trigger sentiment process
         run: |
-          curl -f --max-time 310 -X GET \
+          echo "POST /api/sentiment/process"
+          curl -fsS --max-time 310 -X POST \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.VERCEL_URL }}/api/sentiment/process"
+            "${{ secrets.APP_BASE_URL }}/api/sentiment/process"
