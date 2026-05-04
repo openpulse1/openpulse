@@ -14,22 +14,30 @@ jobs:
     steps:
       - name: Trigger YouTube ingest shards
         run: |
-          echo "POST /api/ingest/youtube?shard=0&shards=4"
-          curl -fsS --max-time 310 -X POST \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.APP_BASE_URL }}/api/ingest/youtube?shard=0&shards=4"
-          echo "POST /api/ingest/youtube?shard=1&shards=4"
-          curl -fsS --max-time 310 -X POST \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.APP_BASE_URL }}/api/ingest/youtube?shard=1&shards=4"
-          echo "POST /api/ingest/youtube?shard=2&shards=4"
-          curl -fsS --max-time 310 -X POST \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.APP_BASE_URL }}/api/ingest/youtube?shard=2&shards=4"
-          echo "POST /api/ingest/youtube?shard=3&shards=4"
-          curl -fsS --max-time 310 -X POST \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.APP_BASE_URL }}/api/ingest/youtube?shard=3&shards=4"
+          call_youtube_shard() {
+            route="$1"
+            response_file="$(mktemp)"
+            echo "POST ${route}"
+            if ! status="$(curl -sS -o "$response_file" -w "%{http_code}" --max-time 310 -X POST \
+              -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+              "${{ secrets.APP_BASE_URL }}${route}")"; then
+              cat "$response_file"
+              rm -f "$response_file"
+              echo "Request failed before HTTP status was returned"
+              exit 1
+            fi
+            cat "$response_file"
+            rm -f "$response_file"
+            if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+              echo "Request failed with HTTP $status"
+              exit 1
+            fi
+          }
+
+          call_youtube_shard "/api/ingest/youtube?shard=0&shards=4"
+          call_youtube_shard "/api/ingest/youtube?shard=1&shards=4"
+          call_youtube_shard "/api/ingest/youtube?shard=2&shards=4"
+          call_youtube_shard "/api/ingest/youtube?shard=3&shards=4"
       - name: Trigger keyword classify
         run: |
           echo "POST /api/classify/keyword"
