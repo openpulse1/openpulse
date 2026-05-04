@@ -12,12 +12,24 @@ jobs:
   ingest:
     runs-on: ubuntu-latest
     steps:
-      - name: Trigger YouTube ingest
+      - name: Trigger YouTube ingest shards
         run: |
-          echo "POST /api/ingest/youtube"
+          echo "POST /api/ingest/youtube?shard=0&shards=4"
           curl -fsS --max-time 310 -X POST \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.APP_BASE_URL }}/api/ingest/youtube"
+            "${{ secrets.APP_BASE_URL }}/api/ingest/youtube?shard=0&shards=4"
+          echo "POST /api/ingest/youtube?shard=1&shards=4"
+          curl -fsS --max-time 310 -X POST \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.APP_BASE_URL }}/api/ingest/youtube?shard=1&shards=4"
+          echo "POST /api/ingest/youtube?shard=2&shards=4"
+          curl -fsS --max-time 310 -X POST \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.APP_BASE_URL }}/api/ingest/youtube?shard=2&shards=4"
+          echo "POST /api/ingest/youtube?shard=3&shards=4"
+          curl -fsS --max-time 310 -X POST \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.APP_BASE_URL }}/api/ingest/youtube?shard=3&shards=4"
       - name: Trigger keyword classify
         run: |
           echo "POST /api/classify/keyword"

@@ -14,11 +14,36 @@ export async function GET(request: NextRequest) {
   }
 
   const startTime = Date.now();
+  const searchParams = request.nextUrl.searchParams;
+  const shardParam = searchParams.get('shard');
+  const shardsParam = searchParams.get('shards');
+  const shard = shardParam === null ? 0 : Number(shardParam);
+  const shards = shardsParam === null ? 1 : Number(shardsParam);
+
+  if (
+    !Number.isInteger(shards) ||
+    shards < 1 ||
+    shards > 10 ||
+    !Number.isInteger(shard) ||
+    shard < 0 ||
+    shard >= shards
+  ) {
+    return NextResponse.json({
+      success: false,
+      error: 'INVALID_SHARD_PARAMS',
+    }, { status: 400 });
+  }
+
+  const selectedChannels = YOUTUBE_CHANNELS.filter((_, index) => index % shards === shard);
+
   if (!process.env.YOUTUBE_API_KEY) {
     return NextResponse.json({
       success: false,
       error: 'YOUTUBE_API_KEY_MISSING',
+      shard,
+      shards,
       channels_total: YOUTUBE_CHANNELS.length,
+      channels_selected: selectedChannels.length,
       channels_processed: 0,
       channels_failed: 0,
       videos_fetched: 0,
@@ -42,8 +67,11 @@ export async function GET(request: NextRequest) {
 
   const result = {
     success: false as boolean,
+    shard,
+    shards,
     channels_total: YOUTUBE_CHANNELS.length,
-    channels_attempted: YOUTUBE_CHANNELS.length,
+    channels_selected: selectedChannels.length,
+    channels_attempted: selectedChannels.length,
     channels_processed: 0,
     channels_failed: 0,
     channels_resolved: 0,
@@ -65,9 +93,9 @@ export async function GET(request: NextRequest) {
 
   // Process channels in parallel batches of 5 to cut wall-clock time.
   const BATCH_SIZE = 5;
-  for (let i = 0; i < YOUTUBE_CHANNELS.length; i += BATCH_SIZE) {
+  for (let i = 0; i < selectedChannels.length; i += BATCH_SIZE) {
     if (result.quota_exceeded) break;
-    const batch = YOUTUBE_CHANNELS.slice(i, i + BATCH_SIZE);
+    const batch = selectedChannels.slice(i, i + BATCH_SIZE);
     const channelResults = await Promise.all(
       batch.map((channel) =>
         processChannel(channel, entities, redis, db, quota, result).catch((err) => {
@@ -103,7 +131,7 @@ export async function GET(request: NextRequest) {
   result.duration_ms = Date.now() - startTime;
   result.success = (
     result.channels_processed > 0 &&
-    result.channels_failed < result.channels_total &&
+    result.channels_failed < result.channels_selected &&
     !result.quota_exceeded &&
     !(result.videos_saved === 0 && result.insert_failed > 0)
   );

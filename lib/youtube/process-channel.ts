@@ -46,7 +46,10 @@ interface VideoStats {
 
 export interface IngestResult {
   success: boolean;
+  shard?: number;
+  shards?: number;
   channels_total?: number;
+  channels_selected?: number;
   channels_processed?: number;
   channels_failed: number | string[];
   channels_resolved: number;
