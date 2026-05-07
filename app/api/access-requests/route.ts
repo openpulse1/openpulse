@@ -15,6 +15,10 @@ type ValidationResult =
   | { ok: true; value: AccessRequestInput }
   | { ok: false; error: string };
 
+type EmailNotificationResult =
+  | { sent: true }
+  | { sent: false; reason: string };
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function readStringField(
@@ -90,45 +94,56 @@ async function sendAdminNotification(params: {
   accessRequest: AccessRequestInput;
   clerkUserId: string | null;
   createdAt: string;
-}) {
+}): Promise<EmailNotificationResult> {
   const resendApiKey = process.env.RESEND_API_KEY;
   if (!resendApiKey) {
     console.warn('[access-requests] RESEND_API_KEY missing; request stored without email notification');
-    return { sent: false };
+    return { sent: false, reason: 'RESEND_API_KEY_MISSING' };
   }
 
   const to = process.env.ACCESS_REQUEST_NOTIFY_EMAIL || 'hello@openpulse.co.za';
   const from = process.env.RESEND_FROM_EMAIL || 'OpenPulse <noreply@openpulse.co.za>';
   const { accessRequest, clerkUserId, createdAt } = params;
 
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${resendApiKey}`,
-    },
-    body: JSON.stringify({
-      from,
-      to,
-      reply_to: accessRequest.email,
-      subject: 'New OpenPulse access request',
-      text: [
-        'New OpenPulse access request',
-        '',
-        `Name: ${accessRequest.name}`,
-        `Email: ${accessRequest.email}`,
-        `Organisation: ${accessRequest.organisation ?? 'Not provided'}`,
-        `Role title: ${accessRequest.role_title ?? 'Not provided'}`,
-        `Intended use: ${accessRequest.intended_use}`,
-        `Source: ${accessRequest.source ?? 'Not provided'}`,
-        `Signed-in Clerk user id: ${clerkUserId ?? 'Not signed in'}`,
-        `Created timestamp: ${createdAt}`,
-      ].join('\n'),
-    }),
-  });
+  let response: Response;
+  try {
+    response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${resendApiKey}`,
+      },
+      body: JSON.stringify({
+        from,
+        to,
+        reply_to: accessRequest.email,
+        subject: 'New OpenPulse access request',
+        text: [
+          'New OpenPulse access request',
+          '',
+          `Name: ${accessRequest.name}`,
+          `Email: ${accessRequest.email}`,
+          `Organisation: ${accessRequest.organisation ?? 'Not provided'}`,
+          `Role title: ${accessRequest.role_title ?? 'Not provided'}`,
+          `Intended use: ${accessRequest.intended_use}`,
+          `Source: ${accessRequest.source ?? 'Not provided'}`,
+          `Signed-in Clerk user id: ${clerkUserId ?? 'Not signed in'}`,
+          `Created timestamp: ${createdAt}`,
+        ].join('\n'),
+      }),
+    });
+  } catch (err) {
+    console.error('[access-requests] Resend request failed:', err instanceof Error ? err.message : String(err));
+    return { sent: false, reason: 'RESEND_REQUEST_FAILED' };
+  }
 
   if (!response.ok) {
-    throw new Error(`RESEND_HTTP_${response.status}`);
+    const responseBody = await response.text().catch(() => '');
+    console.error('[access-requests] Resend notification failed:', {
+      status: response.status,
+      body: responseBody.slice(0, 1000),
+    });
+    return { sent: false, reason: 'RESEND_DELIVERY_FAILED' };
   }
 
   return { sent: true };
