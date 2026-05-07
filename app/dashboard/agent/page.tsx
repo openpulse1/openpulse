@@ -208,16 +208,16 @@ export default function AgentPage() {
   };
 
   return (
-    <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
-    <div className="grid grid-cols-[240px_1fr] gap-0 -mx-8 -mt-6 min-h-[calc(100vh-3rem)]">
+    <div className="-mx-8 -mt-6 h-[calc(100vh-3rem)] min-h-0 overflow-hidden">
+    <div className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-0 lg:grid-cols-[240px_minmax(0,1fr)] lg:grid-rows-none">
       {/* Left context panel */}
-      <div className="border-r border-[var(--border)] px-5 pt-6 flex flex-col">
+      <div className="min-h-0 border-b border-[var(--border)] px-5 pt-6 flex flex-col overflow-hidden lg:border-b-0 lg:border-r">
         <h2 className="label-caps mb-1">INTELLIGENCE ANALYST</h2>
         <p className="label-caps text-[var(--accent)] mb-4">PULSE — AI-POWERED ANALYSIS</p>
         <hr className="border-[var(--border)] mb-4" />
 
         <h3 className="label-caps mb-3">SUGGESTED QUERIES</h3>
-        <div className="space-y-0">
+        <div className="min-h-0 flex-1 space-y-0 overflow-y-auto pr-1 panel-scroll">
           {visibleIndices.map((sugIdx, slotIdx) => {
             const s = suggestions[sugIdx];
             if (!s) return null;
@@ -235,16 +235,16 @@ export default function AgentPage() {
                   }
                 }}
                 disabled={streaming || !clientReady}
-                className="w-full text-left py-2 text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] border-b border-[var(--border)] transition-colors flex items-center justify-between disabled:opacity-40 cursor-pointer"
+                className="w-full text-left py-2 text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] border-b border-[var(--border)] transition-colors flex items-start gap-2 disabled:opacity-40 cursor-pointer"
               >
-                <span className="line-clamp-2">{s}</span>
-                <span className="text-[var(--ink-muted)] ml-2 shrink-0">→</span>
+                <span className="min-w-0 flex-1 whitespace-normal break-words leading-snug line-clamp-2">{s}</span>
+                <span className="text-[var(--ink-muted)] mt-0.5 shrink-0">→</span>
               </button>
             );
           })}
         </div>
 
-        <div className="mt-auto pb-6">
+        <div className="mt-auto shrink-0 pb-6 pt-4">
           <button
             onClick={requestMorningBrief}
             disabled={streaming}
@@ -256,11 +256,10 @@ export default function AgentPage() {
       </div>
 
       {/* Right conversation area */}
-      <div className="flex flex-col">
+      <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
         <div
           ref={scrollRef}
-          className="panel-scroll flex-1 overflow-y-auto px-8 py-6 space-y-6"
-          style={{ maxHeight: 'calc(100vh - 3rem - 56px)' }}
+          className="panel-scroll min-h-0 flex-1 overflow-y-auto px-6 py-6 space-y-6 lg:px-8"
         >
           {messages.length === 0 && (
             <div className="text-center pt-20">
@@ -273,9 +272,9 @@ export default function AgentPage() {
           {messages.map((msg, i) => (
             <div key={i} className={msg.role === 'user' ? 'flex justify-end' : ''}>
               {msg.role === 'assistant' ? (
-                <div className="max-w-2xl">
+                <div className="max-w-3xl">
                   <span className="label-caps text-[var(--accent)] text-[0.625rem] mb-1 block">PULSE</span>
-                  <div className="text-sm text-[var(--ink)] leading-relaxed whitespace-pre-wrap">
+                  <div className="text-sm text-[var(--ink)] leading-relaxed whitespace-pre-wrap break-words">
                     {msg.content}
                     {streaming && i === messages.length - 1 && (
                       <span className="inline-block w-[2px] h-[14px] bg-[var(--accent)] ml-0.5 animate-blink" />
@@ -283,8 +282,8 @@ export default function AgentPage() {
                   </div>
                 </div>
               ) : (
-                <div className="max-w-md bg-[var(--bg-elevated)] border border-[var(--border)] px-4 py-3">
-                  <p className="text-sm text-[var(--ink)]">{msg.content}</p>
+                <div className="max-w-[min(28rem,100%)] bg-[var(--bg-elevated)] border border-[var(--border)] px-4 py-3">
+                  <p className="text-sm text-[var(--ink)] break-words">{msg.content}</p>
                 </div>
               )}
             </div>
@@ -292,7 +291,7 @@ export default function AgentPage() {
         </div>
 
         {/* Input */}
-        <div className="border-t border-[var(--border)] px-8 py-3 flex items-center gap-3">
+        <div className="shrink-0 border-t border-[var(--border)] px-6 py-3 flex items-center gap-3 lg:px-8">
           <input
             id="agent-input"
             type="text"
@@ -305,7 +304,7 @@ export default function AgentPage() {
               }
             }}
             placeholder="Ask the intelligence analyst..."
-            className="flex-1 bg-transparent border border-[var(--border-strong)] px-4 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
+            className="min-w-0 flex-1 bg-transparent border border-[var(--border-strong)] px-4 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
             disabled={streaming}
           />
           <button
