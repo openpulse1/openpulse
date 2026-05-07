@@ -97,8 +97,8 @@ async function sendAdminNotification(params: {
     return { sent: false };
   }
 
-  const to = process.env.ACCESS_REQUEST_NOTIFY_EMAIL || 'openpulse1@gmail.com';
-  const from = process.env.RESEND_FROM_EMAIL || 'OpenPulse <alerts@openpulse.co.za>';
+  const to = process.env.ACCESS_REQUEST_NOTIFY_EMAIL || 'hello@openpulse.co.za';
+  const from = process.env.RESEND_FROM_EMAIL || 'OpenPulse <noreply@openpulse.co.za>';
   const { accessRequest, clerkUserId, createdAt } = params;
 
   const response = await fetch('https://api.resend.com/emails', {
@@ -110,6 +110,7 @@ async function sendAdminNotification(params: {
     body: JSON.stringify({
       from,
       to,
+      reply_to: accessRequest.email,
       subject: 'New OpenPulse access request',
       text: [
         'New OpenPulse access request',
