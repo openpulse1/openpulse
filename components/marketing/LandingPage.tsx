@@ -10,9 +10,12 @@ export default function LandingPage() {
     name: '',
     organisation: '',
     email: '',
+    role_title: '',
+    intended_use: '',
   });
   const [submitting, setSubmitting] = React.useState(false);
   const [submitted, setSubmitted] = React.useState(false);
+  const [submitError, setSubmitError] = React.useState<string | null>(null);
 
   useEffect(() => {
     const isDarkMode = document.documentElement.classList.contains('light') === false
@@ -53,21 +56,39 @@ export default function LandingPage() {
     }
   };
 
-  const handleSubmit = async () => {
-    if (!formState.name || !formState.email) return;
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!formState.name || !formState.email || !formState.intended_use) return;
     setSubmitting(true);
-    const subject = encodeURIComponent('OpenPulse Access Request');
-    const body = encodeURIComponent(
-      `Name: ${formState.name}\nOrganisation: ${formState.organisation}\nEmail: ${formState.email}\n\nI would like to request access to OpenPulse Intelligence.`
-    );
-    window.location.href = `mailto:hello@openpulse.co.za?subject=${subject}&body=${body}`;
-    setSubmitting(false);
-    setSubmitted(true);
-    setTimeout(() => {
-      setModalOpen(false);
-      setSubmitted(false);
-      setFormState({ name: '', organisation: '', email: '' });
-    }, 2000);
+    setSubmitError(null);
+
+    try {
+      const response = await fetch('/api/access-requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...formState,
+          source: 'landing_page',
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      setSubmitted(true);
+      setFormState({
+        name: '',
+        organisation: '',
+        email: '',
+        role_title: '',
+        intended_use: '',
+      });
+    } catch {
+      setSubmitError('We couldn’t submit the request. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const requestAccessStyle: React.CSSProperties = {
@@ -93,6 +114,12 @@ export default function LandingPage() {
   const handleBtnLeave = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.style.background = 'var(--accent)';
     e.currentTarget.style.transform = 'translateY(0)';
+  };
+
+  const openRequestModal = () => {
+    setSubmitted(false);
+    setSubmitError(null);
+    setModalOpen(true);
   };
 
   return (
@@ -183,7 +210,7 @@ export default function LandingPage() {
             {isDark ? 'LIGHT' : 'DARK'}
           </button>
           <button
-            onClick={() => setModalOpen(true)}
+            onClick={openRequestModal}
             style={requestAccessStyle}
             onMouseEnter={handleBtnEnter}
             onMouseLeave={handleBtnLeave}
@@ -225,7 +252,7 @@ export default function LandingPage() {
         </p>
         <div className="hero-ctas fade-up fade-up-3" style={{ display: 'flex', alignItems: 'center', gap: '24px', marginTop: '2.5rem' }}>
           <button
-            onClick={() => setModalOpen(true)}
+            onClick={openRequestModal}
             className="hero-cta-primary"
             style={requestAccessStyle}
             onMouseEnter={handleBtnEnter}
@@ -464,7 +491,7 @@ export default function LandingPage() {
                   <span className="text-sm text-[var(--ink-secondary)] w-40 text-right">{row.feature}</span>
                   <span className="w-32 text-right">
                     <button
-                      onClick={() => setModalOpen(true)}
+                      onClick={openRequestModal}
                       style={{
                         display: 'inline-block',
                         background: 'var(--accent)',
@@ -561,6 +588,8 @@ export default function LandingPage() {
               padding: '40px',
               maxWidth: '480px',
               width: '100%',
+              maxHeight: '90vh',
+              overflowY: 'auto',
             }}
           >
             {submitted ? (
@@ -572,7 +601,7 @@ export default function LandingPage() {
                   marginBottom: '8px',
                 }}>Request received.</p>
                 <p style={{ fontSize: '14px', color: 'var(--ink-secondary)' }}>
-                  We will be in touch within 24 hours.
+                  We’ll review it and respond with onboarding details.
                 </p>
               </div>
             ) : (
@@ -614,68 +643,106 @@ export default function LandingPage() {
                   >&times;</button>
                 </div>
 
-                {[
-                  { key: 'name', label: 'Full name', placeholder: 'Your name', required: true },
-                  { key: 'organisation', label: 'Organisation', placeholder: 'Party, NGO, or firm', required: false },
-                  { key: 'email', label: 'Email address', placeholder: 'you@organisation.com', required: true },
-                ].map(field => (
-                  <div key={field.key} style={{ marginBottom: '20px' }}>
-                    <label style={{
-                      display: 'block',
-                      fontSize: '11px',
+                <form onSubmit={handleSubmit}>
+                  {[
+                    { key: 'name', label: 'Full name', placeholder: 'Your name', required: true },
+                    { key: 'organisation', label: 'Organisation', placeholder: 'Party, NGO, or firm', required: false },
+                    { key: 'email', label: 'Email address', placeholder: 'you@organisation.com', required: true },
+                    { key: 'role_title', label: 'Role title', placeholder: 'Your role', required: false },
+                    { key: 'intended_use', label: 'Intended use', placeholder: 'Tell us how you plan to use OpenPulse', required: true, multiline: true },
+                  ].map(field => (
+                    <div key={field.key} style={{ marginBottom: '20px' }}>
+                      <label style={{
+                        display: 'block',
+                        fontSize: '11px',
+                        letterSpacing: '0.12em',
+                        textTransform: 'uppercase' as const,
+                        color: 'var(--ink-muted)',
+                        fontFamily: 'var(--font-mono,"IBM Plex Mono",monospace)',
+                        marginBottom: '6px',
+                      }}>
+                        {field.label}{field.required && ' *'}
+                      </label>
+                      {field.multiline ? (
+                        <textarea
+                          placeholder={field.placeholder}
+                          value={formState[field.key as keyof typeof formState]}
+                          onChange={e => setFormState(prev => ({
+                            ...prev,
+                            [field.key]: e.target.value,
+                          }))}
+                          rows={4}
+                          style={{
+                            width: '100%',
+                            padding: '10px 12px',
+                            background: 'var(--bg-base)',
+                            border: '1px solid var(--border)',
+                            color: 'var(--ink)',
+                            fontSize: '14px',
+                            outline: 'none',
+                            boxSizing: 'border-box' as const,
+                            fontFamily: 'inherit',
+                            resize: 'vertical' as const,
+                          }}
+                        />
+                      ) : (
+                        <input
+                          type={field.key === 'email' ? 'email' : 'text'}
+                          placeholder={field.placeholder}
+                          value={formState[field.key as keyof typeof formState]}
+                          onChange={e => setFormState(prev => ({
+                            ...prev,
+                            [field.key]: e.target.value,
+                          }))}
+                          style={{
+                            width: '100%',
+                            padding: '10px 12px',
+                            background: 'var(--bg-base)',
+                            border: '1px solid var(--border)',
+                            color: 'var(--ink)',
+                            fontSize: '14px',
+                            outline: 'none',
+                            boxSizing: 'border-box' as const,
+                            fontFamily: 'inherit',
+                          }}
+                        />
+                      )}
+                    </div>
+                  ))}
+
+                  {submitError && (
+                    <p style={{
+                      fontSize: '12px',
+                      color: 'var(--negative)',
+                      marginBottom: '12px',
+                    }}>
+                      {submitError}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting || !formState.name || !formState.email || !formState.intended_use}
+                    style={{
+                      width: '100%',
+                      padding: '14px',
+                      background: (!formState.name || !formState.email || !formState.intended_use)
+                        ? 'var(--ink-muted)' : 'var(--accent)',
+                      color: '#FAFAF8',
+                      border: 'none',
+                      cursor: (!formState.name || !formState.email || !formState.intended_use)
+                        ? 'not-allowed' : 'pointer',
+                      fontSize: '12px',
                       letterSpacing: '0.12em',
                       textTransform: 'uppercase' as const,
-                      color: 'var(--ink-muted)',
                       fontFamily: 'var(--font-mono,"IBM Plex Mono",monospace)',
-                      marginBottom: '6px',
-                    }}>
-                      {field.label}{field.required && ' *'}
-                    </label>
-                    <input
-                      type={field.key === 'email' ? 'email' : 'text'}
-                      placeholder={field.placeholder}
-                      value={formState[field.key as keyof typeof formState]}
-                      onChange={e => setFormState(prev => ({
-                        ...prev,
-                        [field.key]: e.target.value,
-                      }))}
-                      style={{
-                        width: '100%',
-                        padding: '10px 12px',
-                        background: 'var(--bg-base)',
-                        border: '1px solid var(--border)',
-                        color: 'var(--ink)',
-                        fontSize: '14px',
-                        outline: 'none',
-                        boxSizing: 'border-box' as const,
-                        fontFamily: 'inherit',
-                      }}
-                    />
-                  </div>
-                ))}
-
-                <button
-                  onClick={handleSubmit}
-                  disabled={submitting || !formState.name || !formState.email}
-                  style={{
-                    width: '100%',
-                    padding: '14px',
-                    background: (!formState.name || !formState.email)
-                      ? 'var(--ink-muted)' : 'var(--accent)',
-                    color: '#FAFAF8',
-                    border: 'none',
-                    cursor: (!formState.name || !formState.email)
-                      ? 'not-allowed' : 'pointer',
-                    fontSize: '12px',
-                    letterSpacing: '0.12em',
-                    textTransform: 'uppercase' as const,
-                    fontFamily: 'var(--font-mono,"IBM Plex Mono",monospace)',
-                    transition: 'background 0.2s ease',
-                    marginTop: '8px',
-                  }}
-                >
-                  {submitting ? 'SENDING...' : 'SEND REQUEST'}
-                </button>
+                      transition: 'background 0.2s ease',
+                      marginTop: '8px',
+                    }}
+                  >
+                    {submitting ? 'SENDING...' : 'SEND REQUEST'}
+                  </button>
+                </form>
 
                 <p style={{
                   fontSize: '11px',

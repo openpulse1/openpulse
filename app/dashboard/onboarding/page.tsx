@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 
 interface SearchEntity {
   id: string;
@@ -17,8 +16,17 @@ interface SelectedEntity {
 interface ClientInfo {
   client_id: string | null;
   name: string | null;
+  email?: string | null;
   plan: string;
   entity_limit: number;
+}
+
+interface AccessRequestForm {
+  name: string;
+  email: string;
+  organisation: string;
+  role_title: string;
+  intended_use: string;
 }
 
 const PLAN_LABELS: Record<string, string> = {
@@ -30,23 +38,34 @@ const PLAN_LABELS: Record<string, string> = {
 };
 
 export default function OnboardingPage() {
-  const router = useRouter();
   const [clientInfo, setClientInfo] = useState<ClientInfo | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchEntity[]>([]);
   const [selected, setSelected] = useState<SelectedEntity[]>([]);
   const [searching, setSearching] = useState(false);
-  const [emailAlerts, setEmailAlerts] = useState(true);
-  const [sentimentAlerts, setSentimentAlerts] = useState(true);
-  const [alertEmail, setAlertEmail] = useState('');
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [submitted, setSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [requestForm, setRequestForm] = useState<AccessRequestForm>({
+    name: '',
+    email: '',
+    organisation: '',
+    role_title: '',
+    intended_use: '',
+  });
 
   useEffect(() => {
     fetch('/api/dashboard/me')
       .then((r) => r.json())
       .then((data: ClientInfo) => {
         setClientInfo(data);
+        setRequestForm((prev) => ({
+          ...prev,
+          name: prev.name || data.name || '',
+          email: prev.email || data.email || '',
+          organisation: prev.organisation || data.name || '',
+        }));
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -54,6 +73,11 @@ export default function OnboardingPage() {
 
   const entityLimit = clientInfo?.entity_limit ?? 8;
   const planLabel = PLAN_LABELS[clientInfo?.plan ?? 'trial'] ?? clientInfo?.plan ?? 'Trial';
+  const requestDisabled =
+    saving ||
+    !requestForm.name.trim() ||
+    !requestForm.email.trim() ||
+    !requestForm.intended_use.trim();
 
   const searchEntities = async (query: string) => {
     setSearchQuery(query);
@@ -84,48 +108,38 @@ export default function OnboardingPage() {
     setSelected((prev) => prev.filter((e) => e.id !== id));
   };
 
-  const beginMonitoring = async () => {
-    if (selected.length === 0) return;
+  const submitAccessRequest = async () => {
+    if (requestDisabled) return;
     setSaving(true);
+    setSubmitError(null);
+
+    const entityContext = selected.length
+      ? `\n\nEntities of interest: ${selected.map((entity) => entity.name).join(', ')}`
+      : '';
+    const intendedUse = `${requestForm.intended_use.trim()}${entityContext}`.slice(0, 1000);
 
     try {
-      // Add all selected entities to watchlist
-      for (const entity of selected) {
-        await fetch('/api/dashboard/watchlist/manage', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ entity_id: entity.id }),
-        });
+      const response = await fetch('/api/access-requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: requestForm.name,
+          email: requestForm.email,
+          organisation: requestForm.organisation,
+          role_title: requestForm.role_title,
+          intended_use: intendedUse,
+          source: 'dashboard_onboarding',
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
       }
 
-      // Save alert preferences if client exists and email alerts enabled
-      if (clientInfo?.client_id && emailAlerts && alertEmail && sentimentAlerts) {
-        for (const entity of selected) {
-          // Create a sentiment_drop alert for each entity
-          const cronSecret = process.env.NEXT_PUBLIC_CRON_SECRET ?? '';
-          await fetch('/api/alerts', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-cron-secret': cronSecret,
-            },
-            body: JSON.stringify({
-              client_id: clientInfo.client_id,
-              entity_id: entity.id,
-              alert_name: `${entity.name} sentiment alert`,
-              condition_type: 'sentiment_drop',
-              threshold_value: -0.5,
-              delivery_email: alertEmail,
-              is_active: true,
-            }),
-          }).catch(() => {
-            // Non-fatal — alert creation is best-effort
-          });
-        }
-      }
-
-      router.push('/dashboard');
+      setSubmitted(true);
     } catch {
+      setSubmitError('We couldn’t submit the request. Please try again.');
+    } finally {
       setSaving(false);
     }
   };
@@ -152,7 +166,6 @@ export default function OnboardingPage() {
 
       <hr className="border-[var(--border)] mb-8" />
 
-      {/* Entity Selection */}
       <h2 className="label-caps mb-4">SELECT YOUR ENTITIES</h2>
 
       <div className="relative mb-4">
@@ -207,78 +220,70 @@ export default function OnboardingPage() {
 
       {selected.length === 0 && (
         <p className="text-sm text-[var(--ink-muted)] mb-8">
-          Search above to add entities to your watchlist.
+          Search above to add entities to your request.
         </p>
       )}
 
       <hr className="border-[var(--border)] mb-8" />
 
-      {/* Alert Configuration */}
-      <h2 className="label-caps mb-4">CONFIGURE ALERTS</h2>
+      <h2 className="label-caps mb-4">REQUEST ACCESS</h2>
 
       <div className="space-y-4 mb-8">
-        <div className="flex items-center justify-between py-2">
-          <span className="text-sm text-[var(--ink)]">Email alerts</span>
-          <button
-            onClick={() => setEmailAlerts(!emailAlerts)}
-            className={`relative inline-flex h-5 w-9 items-center transition-colors duration-200 cursor-pointer ${
-              emailAlerts ? 'bg-[var(--positive)]' : 'bg-[var(--ink-muted)]'
-            }`}
-            style={{ borderRadius: '2px' }}
-            role="switch"
-            aria-checked={emailAlerts}
-          >
-            <span
-              className={`inline-block h-3.5 w-3.5 bg-white transition-transform duration-200 ${
-                emailAlerts ? 'translate-x-[18px]' : 'translate-x-[3px]'
-              }`}
-              style={{ borderRadius: '1px' }}
-            />
-          </button>
-        </div>
-
-        {emailAlerts && (
-          <div>
-            <input
-              type="email"
-              value={alertEmail}
-              onChange={(e) => setAlertEmail(e.target.value)}
-              placeholder="your@email.com"
-              className="w-full bg-transparent border border-[var(--border-strong)] px-4 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
-            />
-          </div>
-        )}
-
-        <div className="flex items-center justify-between py-2">
-          <span className="text-sm text-[var(--ink)]">Alert me when sentiment changes significantly</span>
-          <button
-            onClick={() => setSentimentAlerts(!sentimentAlerts)}
-            className={`relative inline-flex h-5 w-9 items-center transition-colors duration-200 cursor-pointer ${
-              sentimentAlerts ? 'bg-[var(--positive)]' : 'bg-[var(--ink-muted)]'
-            }`}
-            style={{ borderRadius: '2px' }}
-            role="switch"
-            aria-checked={sentimentAlerts}
-          >
-            <span
-              className={`inline-block h-3.5 w-3.5 bg-white transition-transform duration-200 ${
-                sentimentAlerts ? 'translate-x-[18px]' : 'translate-x-[3px]'
-              }`}
-              style={{ borderRadius: '1px' }}
-            />
-          </button>
-        </div>
+        <input
+          type="text"
+          value={requestForm.name}
+          onChange={(e) => setRequestForm((prev) => ({ ...prev, name: e.target.value }))}
+          placeholder="Full name"
+          className="w-full bg-transparent border border-[var(--border-strong)] px-4 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
+        />
+        <input
+          type="email"
+          value={requestForm.email}
+          onChange={(e) => setRequestForm((prev) => ({ ...prev, email: e.target.value }))}
+          placeholder="Email address"
+          className="w-full bg-transparent border border-[var(--border-strong)] px-4 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
+        />
+        <input
+          type="text"
+          value={requestForm.organisation}
+          onChange={(e) => setRequestForm((prev) => ({ ...prev, organisation: e.target.value }))}
+          placeholder="Organisation"
+          className="w-full bg-transparent border border-[var(--border-strong)] px-4 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
+        />
+        <input
+          type="text"
+          value={requestForm.role_title}
+          onChange={(e) => setRequestForm((prev) => ({ ...prev, role_title: e.target.value }))}
+          placeholder="Role title"
+          className="w-full bg-transparent border border-[var(--border-strong)] px-4 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
+        />
+        <textarea
+          value={requestForm.intended_use}
+          onChange={(e) => setRequestForm((prev) => ({ ...prev, intended_use: e.target.value }))}
+          placeholder="How do you intend to use OpenPulse?"
+          rows={5}
+          className="w-full bg-transparent border border-[var(--border-strong)] px-4 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)] resize-y"
+        />
       </div>
 
-      <hr className="border-[var(--border)] mb-8" />
+      {submitted && (
+        <p className="text-sm text-[var(--positive)] mb-4">
+          Request received. We’ll review it and respond with onboarding details.
+        </p>
+      )}
 
-      {/* Begin */}
+      {submitError && (
+        <p className="text-sm text-[var(--negative)] mb-4">
+          {submitError}
+        </p>
+      )}
+
       <button
-        onClick={beginMonitoring}
-        disabled={selected.length === 0 || saving}
+        onClick={submitAccessRequest}
+        disabled={requestDisabled}
         className="w-full py-3 bg-[var(--accent)] text-white text-sm font-medium tracking-[0.1em] hover:bg-[var(--accent-dark)] transition-colors disabled:opacity-40"
       >
-        {saving ? 'SAVING...' : 'BEGIN MONITORING'}
+        {saving ? 'SENDING...' : 'SUBMIT REQUEST'}
       </button>
     </div>
   );

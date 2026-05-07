@@ -1,0 +1,217 @@
+import { auth } from '@clerk/nextjs/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { createServiceClient } from '@/lib/supabase/server';
+
+type AccessRequestInput = {
+  name: string;
+  email: string;
+  organisation: string | null;
+  role_title: string | null;
+  intended_use: string;
+  source: string | null;
+};
+
+type ValidationResult =
+  | { ok: true; value: AccessRequestInput }
+  | { ok: false; error: string };
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function readStringField(
+  body: Record<string, unknown>,
+  key: string,
+  maxLength: number,
+  required: boolean
+): { value: string | null; error?: string } {
+  const raw = body[key];
+
+  if (raw === undefined || raw === null || raw === '') {
+    if (required) return { value: null, error: `${key.toUpperCase()}_REQUIRED` };
+    return { value: null };
+  }
+
+  if (typeof raw !== 'string') {
+    return { value: null, error: `${key.toUpperCase()}_INVALID` };
+  }
+
+  const value = raw.trim();
+  if (!value && required) {
+    return { value: null, error: `${key.toUpperCase()}_REQUIRED` };
+  }
+
+  if (value.length > maxLength) {
+    return { value: null, error: `${key.toUpperCase()}_TOO_LONG` };
+  }
+
+  return { value: value || null };
+}
+
+function validateAccessRequest(body: unknown): ValidationResult {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { ok: false, error: 'INVALID_BODY' };
+  }
+
+  const record = body as Record<string, unknown>;
+  const name = readStringField(record, 'name', 120, true);
+  if (name.error) return { ok: false, error: name.error };
+
+  const email = readStringField(record, 'email', 180, true);
+  if (email.error) return { ok: false, error: email.error };
+  if (!email.value || !EMAIL_RE.test(email.value)) {
+    return { ok: false, error: 'EMAIL_INVALID' };
+  }
+
+  const organisation = readStringField(record, 'organisation', 180, false);
+  if (organisation.error) return { ok: false, error: organisation.error };
+
+  const roleTitle = readStringField(record, 'role_title', 120, false);
+  if (roleTitle.error) return { ok: false, error: roleTitle.error };
+
+  const intendedUse = readStringField(record, 'intended_use', 1000, true);
+  if (intendedUse.error) return { ok: false, error: intendedUse.error };
+
+  const source = readStringField(record, 'source', 80, false);
+  if (source.error) return { ok: false, error: source.error };
+
+  return {
+    ok: true,
+    value: {
+      name: name.value!,
+      email: email.value,
+      organisation: organisation.value,
+      role_title: roleTitle.value,
+      intended_use: intendedUse.value!,
+      source: source.value,
+    },
+  };
+}
+
+async function sendAdminNotification(params: {
+  accessRequest: AccessRequestInput;
+  clerkUserId: string | null;
+  createdAt: string;
+}) {
+  const resendApiKey = process.env.RESEND_API_KEY;
+  if (!resendApiKey) {
+    console.warn('[access-requests] RESEND_API_KEY missing; request stored without email notification');
+    return { sent: false };
+  }
+
+  const to = process.env.ACCESS_REQUEST_NOTIFY_EMAIL || 'openpulse1@gmail.com';
+  const from = process.env.RESEND_FROM_EMAIL || 'OpenPulse <alerts@openpulse.co.za>';
+  const { accessRequest, clerkUserId, createdAt } = params;
+
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${resendApiKey}`,
+    },
+    body: JSON.stringify({
+      from,
+      to,
+      subject: 'New OpenPulse access request',
+      text: [
+        'New OpenPulse access request',
+        '',
+        `Name: ${accessRequest.name}`,
+        `Email: ${accessRequest.email}`,
+        `Organisation: ${accessRequest.organisation ?? 'Not provided'}`,
+        `Role title: ${accessRequest.role_title ?? 'Not provided'}`,
+        `Intended use: ${accessRequest.intended_use}`,
+        `Source: ${accessRequest.source ?? 'Not provided'}`,
+        `Signed-in Clerk user id: ${clerkUserId ?? 'Not signed in'}`,
+        `Created timestamp: ${createdAt}`,
+      ].join('\n'),
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error(`RESEND_HTTP_${response.status}`);
+  }
+
+  return { sent: true };
+}
+
+export async function POST(request: NextRequest) {
+  let payload: unknown;
+
+  try {
+    payload = await request.json();
+  } catch {
+    return NextResponse.json(
+      { success: false, error: 'INVALID_JSON' },
+      { status: 400 }
+    );
+  }
+
+  const validation = validateAccessRequest(payload);
+  if (!validation.ok) {
+    return NextResponse.json(
+      { success: false, error: validation.error },
+      { status: 400 }
+    );
+  }
+
+  let clerkUserId: string | null = null;
+  try {
+    const authResult = await auth();
+    clerkUserId = authResult.userId ?? null;
+  } catch (err) {
+    console.error('[access-requests] Clerk auth lookup failed:', err);
+  }
+
+  const supabase = createServiceClient();
+
+  let clientId: string | null = null;
+  if (clerkUserId) {
+    const { data: client, error: clientError } = await supabase
+      .from('clients')
+      .select('id')
+      .eq('clerk_user_id', clerkUserId)
+      .maybeSingle();
+
+    if (clientError) {
+      console.error('[access-requests] Client lookup failed:', clientError);
+    } else {
+      clientId = client?.id ?? null;
+    }
+  }
+
+  const { data, error } = await supabase
+    .from('access_requests')
+    .insert({
+      ...validation.value,
+      clerk_user_id: clerkUserId,
+      client_id: clientId,
+    })
+    .select('id, created_at')
+    .single();
+
+  if (error || !data) {
+    console.error('[access-requests] Insert failed:', error);
+    return NextResponse.json(
+      { success: false, error: 'REQUEST_NOT_STORED' },
+      { status: 500 }
+    );
+  }
+
+  let emailSent = false;
+  try {
+    const email = await sendAdminNotification({
+      accessRequest: validation.value,
+      clerkUserId,
+      createdAt: data.created_at,
+    });
+    emailSent = email.sent;
+  } catch (err) {
+    console.error('[access-requests] Resend notification failed:', err);
+  }
+
+  return NextResponse.json({
+    success: true,
+    request_id: data.id,
+    signed_in_user: Boolean(clerkUserId),
+    email_notification_sent: emailSent,
+  });
+}
