@@ -79,7 +79,7 @@ export default function SourcesPage() {
   const circuitBreakerCount = sources.filter((s) => s.status === 'circuit_breaker').length;
 
   return (
-    <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
+    <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll pr-4">
     <div>
       <h1 className="font-display text-2xl font-semibold text-[var(--ink)] mb-1">Sources</h1>
       <p className="text-sm text-[var(--ink-muted)] mb-6">Intelligence feed sources and pipeline status</p>

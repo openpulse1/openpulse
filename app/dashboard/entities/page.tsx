@@ -23,6 +23,15 @@ interface WatchlistEntity {
   last_updated: string | null;
 }
 
+interface SearchEntity {
+  id: string;
+  name: string;
+  type: string;
+  slug?: string;
+  aliases?: string[];
+  description?: string | null;
+}
+
 interface SentimentPoint {
   date: string;
   score: number;
@@ -134,12 +143,20 @@ export default function EntitiesPage() {
   const [watchlist, setWatchlist] = useState<WatchlistEntity[]>([]);
   const [alertRules, setAlertRules] = useState<AlertRule[]>([]);
   const [alertEvents, setAlertEvents] = useState<AlertEvent[]>([]);
+  const [entityLimit, setEntityLimit] = useState(20);
   const [detail, setDetail] = useState<EntityDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<SearchEntity[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [manageError, setManageError] = useState<string | null>(null);
+  const [addingId, setAddingId] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (idParam) setSelectedEntityId(idParam);
@@ -154,6 +171,7 @@ export default function EntitiesPage() {
     ])
       .then(([wlData, alertsData]) => {
         setWatchlist(wlData.watchlist ?? []);
+        setEntityLimit(wlData.entity_limit ?? 20);
         setAlertRules(alertsData.rules ?? []);
         setAlertEvents(alertsData.alerts ?? []);
         setLoading(false);
@@ -165,6 +183,29 @@ export default function EntitiesPage() {
   };
 
   useEffect(() => { loadWatchlist(); }, []);
+
+  useEffect(() => {
+    if (!searchOpen || searchQuery.trim().length < 1) {
+      setSearchResults([]);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await fetch(`/api/entities/search?q=${encodeURIComponent(searchQuery.trim())}`);
+        if (!res.ok) throw new Error('Search failed');
+        const data = await res.json();
+        setSearchResults(Array.isArray(data) ? data : []);
+      } catch {
+        setSearchResults([]);
+      } finally {
+        setSearching(false);
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [searchOpen, searchQuery]);
 
   useEffect(() => {
     if (!selectedEntityId) {
@@ -188,9 +229,78 @@ export default function EntitiesPage() {
       });
   }, [selectedEntityId]);
 
+  const watchlistIds = new Set(watchlist.map((entity) => entity.entity_id));
+  const entityLimitReached = watchlist.length >= entityLimit;
+
+  const addEntity = async (entity: SearchEntity) => {
+    if (watchlistIds.has(entity.id)) return;
+    if (entityLimitReached) {
+      setManageError('Entity limit reached for your plan.');
+      return;
+    }
+
+    setAddingId(entity.id);
+    setManageError(null);
+
+    try {
+      const res = await fetch('/api/dashboard/watchlist/manage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entity_id: entity.id }),
+      });
+
+      if (!res.ok) {
+        const body = await res.json().catch(() => null) as { error?: string } | null;
+        if (body?.error === 'ENTITY_LIMIT_REACHED') {
+          setManageError('Entity limit reached for your plan.');
+        } else {
+          setManageError('Could not add entity. Please try again.');
+        }
+        return;
+      }
+
+      setSearchQuery('');
+      setSearchResults([]);
+      loadWatchlist();
+    } catch {
+      setManageError('Could not add entity. Please try again.');
+    } finally {
+      setAddingId(null);
+    }
+  };
+
+  const removeEntity = async (entityId: string) => {
+    setRemovingId(entityId);
+    setManageError(null);
+
+    try {
+      const res = await fetch('/api/dashboard/watchlist/manage', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entity_id: entityId }),
+      });
+
+      if (!res.ok) {
+        setManageError('Could not remove entity. Please try again.');
+        return;
+      }
+
+      setWatchlist((prev) => prev.filter((entity) => entity.entity_id !== entityId));
+      if (selectedEntityId === entityId) {
+        setSelectedEntityId(null);
+        router.push('/dashboard/entities');
+      }
+      loadWatchlist();
+    } catch {
+      setManageError('Could not remove entity. Please try again.');
+    } finally {
+      setRemovingId(null);
+    }
+  };
+
   if (error) {
     return (
-      <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
+      <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll pr-4">
         <div className="pt-6">
           <button onClick={loadWatchlist} className="text-sm text-[var(--accent)] hover:underline">
             Failed to load — click to retry
@@ -202,7 +312,7 @@ export default function EntitiesPage() {
 
   if (loading) {
     return (
-      <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
+      <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll pr-4">
         <div className="space-y-3 pt-6">
           {[1, 2, 3, 4].map((i) => <div key={i} className="skeleton-line w-1/2" />)}
         </div>
@@ -213,50 +323,144 @@ export default function EntitiesPage() {
   // STATE A — Entity list
   if (!selectedEntityId) {
     return (
-      <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
+      <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll pr-4">
       <div>
-        <h1 className="font-display text-2xl font-semibold text-[var(--ink)] mb-1">Entities</h1>
-        <p className="text-sm text-[var(--ink-muted)] mb-6">
-          {watchlist.length} entities tracked. Select one for detailed analysis.
-        </p>
+        <div className="flex items-start justify-between gap-4 mb-6">
+          <div>
+            <h1 className="font-display text-2xl font-semibold text-[var(--ink)] mb-1">Entities</h1>
+            <p className="text-sm text-[var(--ink-muted)]">
+              Manage the entities your organisation is tracking across sentiment, narratives, alerts, and briefings.
+            </p>
+            <p className="label-caps mt-3">
+              {watchlist.length} OF {entityLimit} ENTITIES TRACKED
+            </p>
+          </div>
+          <button
+            onClick={() => {
+              setSearchOpen((open) => !open);
+              setManageError(null);
+            }}
+            className="shrink-0 bg-[var(--accent)] text-white px-4 py-2 text-xs font-medium tracking-[0.1em] uppercase hover:bg-[var(--accent-dark)] transition-colors"
+            style={{ borderRadius: '2px' }}
+          >
+            Add entity
+          </button>
+        </div>
+
+        {searchOpen && (
+          <div className="border border-[var(--border)] bg-[var(--bg-surface)] p-4 mb-6 max-w-2xl">
+            <div className="relative">
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setManageError(null);
+                }}
+                placeholder="Search entities to add..."
+                className="w-full bg-transparent border border-[var(--border-strong)] px-4 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
+              />
+              {searching && <span className="absolute right-3 top-3 text-xs text-[var(--ink-muted)]">...</span>}
+            </div>
+
+            {manageError && (
+              <p className="text-sm text-[var(--accent)] mt-3">{manageError}</p>
+            )}
+
+            {entityLimitReached && (
+              <p className="text-sm text-[var(--ink-muted)] mt-3">Entity limit reached for your plan.</p>
+            )}
+
+            {searchQuery.trim().length > 0 && !searching && searchResults.length === 0 && (
+              <p className="text-sm text-[var(--ink-muted)] mt-4">No matching entities found.</p>
+            )}
+
+            {searchResults.length > 0 && (
+              <div className="mt-3 border-t border-[var(--border)]">
+                {searchResults.map((entity) => {
+                  const alreadyTracked = watchlistIds.has(entity.id);
+                  const disabled = alreadyTracked || entityLimitReached || addingId === entity.id;
+                  const secondary = entity.description || (entity.aliases?.length ? entity.aliases.join(', ') : null);
+
+                  return (
+                    <div key={entity.id} className="flex items-start gap-3 py-3 border-b border-[var(--border)]">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium text-[var(--ink)]">{entity.name}</span>
+                          <span className="label-caps text-[0.5625rem]">{entity.type.replace(/_/g, ' ')}</span>
+                        </div>
+                        {secondary && (
+                          <p className="text-xs text-[var(--ink-muted)] mt-1 line-clamp-2">{secondary}</p>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => addEntity(entity)}
+                        disabled={disabled}
+                        className="shrink-0 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)] hover:text-[var(--accent)] disabled:hover:text-[var(--ink-muted)] disabled:opacity-50 transition-colors"
+                      >
+                        {alreadyTracked ? 'Tracked' : addingId === entity.id ? 'Adding...' : 'Add'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         <div>
-          <div className="flex items-center border-b border-[var(--border-strong)] pb-2 mb-0">
+          <div className="flex items-center border-b border-[var(--border-strong)] pb-2 mb-0 pr-2">
             <span className="label-caps flex-1">ENTITY</span>
             <span className="label-caps w-24 text-right">SCORE</span>
             <span className="label-caps w-16 text-right">TREND</span>
+            <span className="label-caps w-20 text-right">ACTION</span>
           </div>
           {watchlist.map((entity) => (
-            <button
+            <div
               key={entity.entity_id}
-              onClick={() => {
-                setSelectedEntityId(entity.entity_id);
-                setActiveTab('overview');
-                router.push('/dashboard/entities?id=' + entity.entity_id);
-              }}
-              className="w-full flex items-center py-3 border-b border-[var(--border)] hover:bg-[var(--bg-elevated)] transition-colors text-left cursor-pointer"
+              className="w-full flex items-center py-3 border-b border-[var(--border)] hover:bg-[var(--bg-elevated)] transition-colors text-left"
             >
-              <span className="flex-1">
-                <span className="text-sm font-medium text-[var(--ink)]">{entity.entity_name}</span>
-                {entity.entity_type && (
-                  <span className="label-caps text-[0.5625rem] ml-2">{entity.entity_type.replace(/_/g, ' ')}</span>
-                )}
-              </span>
-              <span
-                className="font-mono text-sm w-24 text-right"
-                style={{ color: scoreColor(entity.current_score) }}
+              <button
+                onClick={() => {
+                  setSelectedEntityId(entity.entity_id);
+                  setActiveTab('overview');
+                  router.push('/dashboard/entities?id=' + entity.entity_id);
+                }}
+                className="min-w-0 flex flex-1 items-center text-left cursor-pointer"
               >
-                {formatScore(entity.current_score)}
-              </span>
-              <span
-                className="font-mono text-sm w-16 text-right"
-                style={{ color: trendColor(entity.trend) }}
+                <span className="min-w-0 flex-1">
+                  <span className="text-sm font-medium text-[var(--ink)]">{entity.entity_name}</span>
+                  {entity.entity_type && (
+                    <span className="label-caps text-[0.5625rem] ml-2">{entity.entity_type.replace(/_/g, ' ')}</span>
+                  )}
+                </span>
+                <span
+                  className="font-mono text-sm w-24 text-right"
+                  style={{ color: scoreColor(entity.current_score) }}
+                >
+                  {formatScore(entity.current_score)}
+                </span>
+                <span
+                  className="font-mono text-sm w-16 text-right"
+                  style={{ color: trendColor(entity.trend) }}
+                >
+                  {trendChar(entity.trend)}
+                </span>
+              </button>
+              <button
+                onClick={() => removeEntity(entity.entity_id)}
+                disabled={removingId === entity.entity_id}
+                className="w-20 text-right text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)] hover:text-[var(--accent)] disabled:opacity-40 transition-colors"
               >
-                {trendChar(entity.trend)}
-              </span>
-            </button>
+                {removingId === entity.entity_id ? 'Removing' : 'Remove'}
+              </button>
+            </div>
           ))}
           {watchlist.length === 0 && (
-            <p className="text-sm text-[var(--ink-muted)] py-6">No entities on watchlist. Add entities from the Alerts page.</p>
+            <div className="py-6">
+              <p className="text-sm text-[var(--ink-muted)]">No entities tracked yet.</p>
+              <p className="text-sm text-[var(--ink-muted)] mt-1">Add entities to start monitoring sentiment, narratives, and alerts.</p>
+            </div>
           )}
         </div>
       </div>
@@ -267,7 +471,7 @@ export default function EntitiesPage() {
   // STATE B — Entity detail
   if (detailLoading) {
     return (
-      <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
+      <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll pr-4">
         <div className="space-y-3 pt-6">
           {[1, 2, 3].map((i) => <div key={i} className="skeleton-line w-2/3" />)}
         </div>
@@ -277,7 +481,7 @@ export default function EntitiesPage() {
 
   if (detailError || !detail) {
     return (
-      <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
+      <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll pr-4">
         <div className="pt-6">
           <button
             onClick={() => {
@@ -295,7 +499,7 @@ export default function EntitiesPage() {
   }
 
   return (
-    <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
+    <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll pr-4">
     <div>
       <button
         onClick={() => {

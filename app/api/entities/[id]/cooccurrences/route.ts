@@ -3,6 +3,8 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { getEntityRelationships } from '@/lib/ai/cooccurrence';
 import { verifyCronSecret } from '@/lib/auth/cron';
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -12,6 +14,10 @@ export async function GET(
   }
 
   const { id: entityId } = await params;
+  if (!UUID_RE.test(entityId)) {
+    return NextResponse.json({ error: 'Invalid entity id' }, { status: 400 });
+  }
+
   const { searchParams } = new URL(request.url);
   const days = Number(searchParams.get('days') ?? 30);
   const limit = Number(searchParams.get('limit') ?? 10);
@@ -33,16 +39,23 @@ export async function GET(
 
   // Count total articles analysed for this entity in the period
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-  const { count } = await supabase
-    .from('entity_cooccurrences')
-    .select('id', { count: 'exact', head: true })
-    .or(`entity_a_id.eq.${entityId},entity_b_id.eq.${entityId}`)
-    .gte('detected_at', since);
+  const [asEntityA, asEntityB] = await Promise.all([
+    supabase
+      .from('entity_cooccurrences')
+      .select('id', { count: 'exact', head: true })
+      .eq('entity_a_id', entityId)
+      .gte('detected_at', since),
+    supabase
+      .from('entity_cooccurrences')
+      .select('id', { count: 'exact', head: true })
+      .eq('entity_b_id', entityId)
+      .gte('detected_at', since),
+  ]);
 
   return NextResponse.json({
     entity_id: entityId,
     entity_name: entity.name,
     relationships,
-    total_articles_analysed: count ?? 0,
+    total_articles_analysed: (asEntityA.count ?? 0) + (asEntityB.count ?? 0),
   });
 }

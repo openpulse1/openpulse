@@ -45,7 +45,7 @@ export default function SocialPage() {
   }, []);
 
   return (
-    <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll">
+    <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll pr-4">
     <div>
       <h1 className="font-display text-2xl font-semibold text-[var(--ink)] mb-1">
         Social Intelligence
@@ -77,7 +77,7 @@ export default function SocialPage() {
               No Bluesky posts ingested yet. The pipeline monitors the firehose continuously.
             </p>
           ) : (
-            <div className="panel-scroll" style={{ maxHeight: 'calc(100vh - 220px)', overflowY: 'auto' }}>
+            <div className="panel-scroll pr-3" style={{ maxHeight: 'calc(100vh - 220px)', overflowY: 'auto' }}>
               {posts.map((post) => {
                 const badge = sentimentBadge(post.entity_mentions);
                 const isExpanded = expandedId === post.id;
