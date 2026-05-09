@@ -91,7 +91,7 @@ function badgeStyle(type: string | null) {
   const neg = isNegative(type);
   const pos = isPositive(type);
   return {
-    background: neg ? 'rgba(200,55,26,0.14)' : pos ? 'rgba(26,107,60,0.14)' : 'rgba(255,255,255,0.06)',
+    background: neg ? 'rgba(200,55,26,0.14)' : pos ? 'rgba(26,107,60,0.14)' : 'var(--bg-elevated)',
     color: neg ? 'var(--negative)' : pos ? 'var(--positive)' : 'var(--ink-muted)',
   };
 }
@@ -99,7 +99,7 @@ function badgeStyle(type: string | null) {
 function lifecycleStyle(lifecycle: NarrativeShift['lifecycle']) {
   if (lifecycle === 'New') return { color: 'var(--warning)', background: 'rgba(181,114,10,0.12)' };
   if (lifecycle === 'Active') return { color: 'var(--positive)', background: 'rgba(26,107,60,0.12)' };
-  return { color: 'var(--ink-muted)', background: 'rgba(255,255,255,0.06)' };
+  return { color: 'var(--ink-muted)', background: 'var(--bg-elevated)' };
 }
 
 function DirectionBadge({ type }: { type: string | null }) {
@@ -131,14 +131,14 @@ function NarrativeCard({ narrative }: { narrative: NarrativeDisplay }) {
         border: '1px solid var(--border)',
         borderRadius: 6,
         background: 'var(--bg-surface)',
-        padding: 18,
+        padding: 20,
       }}
     >
       <div
         style={{
           display: 'grid',
           gridTemplateColumns: 'minmax(0, 1fr) auto',
-          gap: 18,
+          gap: 22,
           alignItems: 'start',
         }}
       >
@@ -191,7 +191,7 @@ function NarrativeCard({ narrative }: { narrative: NarrativeDisplay }) {
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(3, auto)',
-            gap: 10,
+            gap: 14,
             alignItems: 'start',
             whiteSpace: 'nowrap',
           }}
@@ -228,8 +228,8 @@ function NarrativeCard({ narrative }: { narrative: NarrativeDisplay }) {
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-          gap: 12,
-          marginTop: 16,
+          gap: 14,
+          marginTop: 18,
         }}
       >
         <div
@@ -237,7 +237,7 @@ function NarrativeCard({ narrative }: { narrative: NarrativeDisplay }) {
             border: '1px solid var(--border)',
             borderRadius: 4,
             background: 'var(--bg-elevated)',
-            padding: 12,
+            padding: 14,
           }}
         >
           <div style={{ fontSize: 9, color: 'var(--ink-muted)', letterSpacing: '0.1em', marginBottom: 6 }}>
@@ -252,7 +252,7 @@ function NarrativeCard({ narrative }: { narrative: NarrativeDisplay }) {
             border: '1px solid var(--border)',
             borderRadius: 4,
             background: 'var(--bg-elevated)',
-            padding: 12,
+            padding: 14,
           }}
         >
           <div style={{ fontSize: 9, color: 'var(--ink-muted)', letterSpacing: '0.1em', marginBottom: 6 }}>
@@ -266,23 +266,95 @@ function NarrativeCard({ narrative }: { narrative: NarrativeDisplay }) {
 
       <div
         style={{
-          marginTop: 16,
-          paddingTop: 14,
+          marginTop: 18,
+          paddingTop: 16,
           borderTop: '1px solid var(--border)',
         }}
       >
         <div
           style={{
             display: 'flex',
-            alignItems: 'center',
+            alignItems: 'flex-start',
             justifyContent: 'space-between',
             gap: 12,
-            marginBottom: 10,
+            marginBottom: 12,
           }}
         >
-          <div style={{ fontSize: 9, color: 'var(--ink-muted)', letterSpacing: '0.1em' }}>
-            VIEW EVIDENCE
-          </div>
+          <details open style={{ flex: 1, minWidth: 0 }}>
+            <summary
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '4px 8px',
+                border: '1px solid var(--border)',
+                borderRadius: 3,
+                background: 'var(--bg-elevated)',
+                color: 'var(--ink-secondary)',
+                fontSize: 9,
+                letterSpacing: '0.1em',
+                textTransform: 'uppercase',
+                cursor: 'pointer',
+                listStyle: 'none',
+              }}
+            >
+              View Evidence
+              <span style={{ color: 'var(--ink-muted)' }}>
+                {evidence.length}
+              </span>
+            </summary>
+
+            <div style={{ marginTop: 12 }}>
+              {evidence.length > 0 ? (
+                <div style={{ display: 'grid', gap: 10 }}>
+                  {evidence.slice(0, 5).map((article) => (
+                    <a
+                      key={article.id}
+                      href={article.url ?? undefined}
+                      target={article.url ? '_blank' : undefined}
+                      rel={article.url ? 'noreferrer' : undefined}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'minmax(0, 1fr) auto',
+                        gap: 12,
+                        alignItems: 'center',
+                        padding: '12px 14px',
+                        border: '1px solid var(--border)',
+                        borderRadius: 4,
+                        background: 'var(--bg-elevated)',
+                        textDecoration: 'none',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 12, color: 'var(--ink)', lineHeight: 1.45 }}>
+                          {article.title}
+                        </div>
+                        <div style={{ fontSize: 10, color: 'var(--ink-muted)', marginTop: 6 }}>
+                          {article.source_name} / {formatDate(article.published_at ?? article.created_at)}
+                          {article.platform ? ` / ${article.platform}` : ''}
+                          {article.matched_entity ? ` / ${article.matched_entity}` : ''}
+                        </div>
+                      </div>
+                      {article.url && (
+                        <span
+                          style={{
+                            fontSize: 10,
+                            color: 'var(--accent)',
+                            letterSpacing: '0.06em',
+                            textTransform: 'uppercase',
+                          }}
+                        >
+                          Open
+                        </span>
+                      )}
+                    </a>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>No evidence articles linked yet.</div>
+              )}
+            </div>
+          </details>
           <Link
             href={pulseHref(narrative)}
             style={{
@@ -296,55 +368,6 @@ function NarrativeCard({ narrative }: { narrative: NarrativeDisplay }) {
             Ask PULSE about this
           </Link>
         </div>
-
-        {evidence.length > 0 ? (
-          <div style={{ display: 'grid', gap: 8 }}>
-            {evidence.slice(0, 5).map((article) => (
-              <a
-                key={article.id}
-                href={article.url ?? undefined}
-                target={article.url ? '_blank' : undefined}
-                rel={article.url ? 'noreferrer' : undefined}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'minmax(0, 1fr) auto',
-                  gap: 12,
-                  alignItems: 'center',
-                  padding: '10px 12px',
-                  border: '1px solid var(--border)',
-                  borderRadius: 4,
-                  background: 'var(--bg-elevated)',
-                  textDecoration: 'none',
-                }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 12, color: 'var(--ink)', lineHeight: 1.4 }}>
-                    {article.title}
-                  </div>
-                  <div style={{ fontSize: 10, color: 'var(--ink-muted)', marginTop: 5 }}>
-                    {article.source_name} / {formatDate(article.published_at ?? article.created_at)}
-                    {article.platform ? ` / ${article.platform}` : ''}
-                    {article.matched_entity ? ` / ${article.matched_entity}` : ''}
-                  </div>
-                </div>
-                {article.url && (
-                  <span
-                    style={{
-                      fontSize: 10,
-                      color: 'var(--accent)',
-                      letterSpacing: '0.06em',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    Open
-                  </span>
-                )}
-              </a>
-            ))}
-          </div>
-        ) : (
-          <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>No evidence articles linked yet.</div>
-        )}
       </div>
     </article>
   );
@@ -363,8 +386,12 @@ function NarrativeSection({
   emptyTitle: string;
   emptyBody: string;
 }) {
+  const countNoun =
+    title === 'Watchlist Narratives' ? 'watchlist narrative' : 'wider environment narrative';
+  const countLabel = `${items.length} ${countNoun}${items.length === 1 ? '' : 's'}`;
+
   return (
-    <section style={{ display: 'grid', gap: 12 }}>
+    <section style={{ display: 'grid', gap: 14 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'baseline' }}>
         <div>
           <div style={{ fontSize: 10, color: 'var(--ink-muted)', letterSpacing: '0.1em', marginBottom: 5 }}>
@@ -375,12 +402,13 @@ function NarrativeSection({
         <div
           style={{
             fontFamily: 'var(--font-ibm-plex-mono)',
-            fontSize: 12,
+            fontSize: 11,
             color: 'var(--ink-muted)',
             whiteSpace: 'nowrap',
+            letterSpacing: '0.04em',
           }}
         >
-          {items.length}
+          {countLabel}
         </div>
       </div>
 
@@ -482,7 +510,7 @@ export default function NarrativesPage() {
       }}
       className="panel-scroll"
     >
-      <div style={{ padding: '24px 32px 32px', display: 'grid', gap: 18, maxWidth: 1180 }}>
+      <div style={{ padding: '24px 32px 88px', display: 'grid', gap: 20, maxWidth: 1180 }}>
         <div style={{ display: 'grid', gap: 14 }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
             <h1
@@ -589,7 +617,7 @@ export default function NarrativesPage() {
             ))}
           </div>
         ) : (
-          <div style={{ display: 'grid', gap: 28 }}>
+          <div style={{ display: 'grid', gap: 34 }}>
             <NarrativeSection
               title="Watchlist Narratives"
               helper="Narratives driven by or affecting your tracked entities."
