@@ -17,8 +17,10 @@ export default function AgentPage() {
   const [visibleIndices, setVisibleIndices] = useState<number[]>([0, 1, 2, 3, 4, 5]);
   const [nextIndex, setNextIndex] = useState(6);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const prefilledPromptRef = useRef<string | null>(null);
   const searchParams = useSearchParams();
   const entityIdParam = searchParams?.get('entityId') ?? null;
+  const promptParam = searchParams?.get('prompt') ?? null;
 
   useEffect(() => {
     fetch('/api/dashboard/me')
@@ -43,6 +45,12 @@ export default function AgentPage() {
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages]);
+
+  useEffect(() => {
+    if (!promptParam || prefilledPromptRef.current === promptParam) return;
+    setInput(promptParam);
+    prefilledPromptRef.current = promptParam;
+  }, [promptParam]);
 
   const sendMessage = async (text: string) => {
     if (!text.trim() || streaming || !clientReady) return;

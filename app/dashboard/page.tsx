@@ -427,7 +427,7 @@ export default function CommandCenter() {
             {watchlistError}
           </button>
         ) : watchlist.length === 0 ? (
-          <p className="text-sm text-[var(--ink-muted)]">No entities monitored yet. Add entities from the Alerts screen.</p>
+          <p className="text-sm text-[var(--ink-muted)]">No entities monitored yet. Add entities from the Entities page.</p>
         ) : (
           <div>
             {watchlist.map((entity) => (
@@ -545,8 +545,8 @@ export default function CommandCenter() {
           watchlist.length === 0 ? (
             <div>
               <p className="text-sm text-[var(--ink-muted)]">Add entities to your watchlist to see relevant articles.</p>
-              <a href="/dashboard/alerts" className="text-sm text-[var(--accent)] hover:underline mt-2 inline-block">
-                Go to Alerts & Watchlist →
+              <a href="/dashboard/entities" className="text-sm text-[var(--accent)] hover:underline mt-2 inline-block">
+                Go to Entities →
               </a>
             </div>
           ) : (
