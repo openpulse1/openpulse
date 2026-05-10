@@ -323,10 +323,19 @@ export default function EntitiesPage() {
   // STATE A — Entity list
   if (!selectedEntityId) {
     return (
-      <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll pr-4">
-      <div>
-        <div className="flex items-start justify-between gap-4 mb-6">
+      <div
+        style={{
+          height: 'calc(100vh - 64px)',
+          overflowY: 'auto',
+          overflowX: 'hidden',
+          paddingRight: 16,
+        }}
+        className="panel-scroll"
+      >
+      <div style={{ display: 'grid', gap: 20, paddingBottom: 88, maxWidth: 1180 }}>
+        <div className="flex items-start justify-between gap-4">
           <div>
+            <span className="label-caps text-[var(--accent)] mb-2 block">WATCHLIST CONTROL CENTRE</span>
             <h1 className="font-display text-2xl font-semibold text-[var(--ink)] mb-1">Entities</h1>
             <p className="text-sm text-[var(--ink-muted)]">
               Manage the entities your organisation is tracking across sentiment, narratives, alerts, and briefings.
@@ -342,6 +351,7 @@ export default function EntitiesPage() {
             }}
             className="shrink-0 bg-[var(--accent)] text-white px-4 py-2 text-xs font-medium tracking-[0.1em] uppercase hover:bg-[var(--accent-dark)] transition-colors"
             style={{ borderRadius: '2px' }}
+            title="Add entity to watchlist"
           >
             Add entity
           </button>
@@ -396,7 +406,8 @@ export default function EntitiesPage() {
                       <button
                         onClick={() => addEntity(entity)}
                         disabled={disabled}
-                        className="shrink-0 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)] hover:text-[var(--accent)] disabled:hover:text-[var(--ink-muted)] disabled:opacity-50 transition-colors"
+                        className="shrink-0 border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:hover:border-[var(--border)] disabled:hover:text-[var(--ink-secondary)] disabled:opacity-50 transition-colors"
+                        title={alreadyTracked ? `${entity.name} is already tracked` : `Add ${entity.name} to watchlist`}
                       >
                         {alreadyTracked ? 'Tracked' : addingId === entity.id ? 'Adding...' : 'Add'}
                       </button>
@@ -409,16 +420,16 @@ export default function EntitiesPage() {
         )}
 
         <div>
-          <div className="flex items-center border-b border-[var(--border-strong)] pb-2 mb-0 pr-2">
+          <div className="flex items-center border-b border-[var(--border-strong)] pb-2 mb-0 pr-6">
             <span className="label-caps flex-1">ENTITY</span>
             <span className="label-caps w-24 text-right">SCORE</span>
             <span className="label-caps w-16 text-right">TREND</span>
-            <span className="label-caps w-20 text-right">ACTION</span>
+            <span className="label-caps w-28 text-right">ACTION</span>
           </div>
           {watchlist.map((entity) => (
             <div
               key={entity.entity_id}
-              className="w-full flex items-center py-3 border-b border-[var(--border)] hover:bg-[var(--bg-elevated)] transition-colors text-left"
+              className="w-full flex items-center gap-3 py-3 pr-6 border-b border-[var(--border)] hover:bg-[var(--bg-elevated)] transition-colors text-left"
             >
               <button
                 onClick={() => {
@@ -429,9 +440,9 @@ export default function EntitiesPage() {
                 className="min-w-0 flex flex-1 items-center text-left cursor-pointer"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="text-sm font-medium text-[var(--ink)]">{entity.entity_name}</span>
+                  <span className="block truncate text-sm font-medium text-[var(--ink)]">{entity.entity_name}</span>
                   {entity.entity_type && (
-                    <span className="label-caps text-[0.5625rem] ml-2">{entity.entity_type.replace(/_/g, ' ')}</span>
+                    <span className="label-caps text-[0.5625rem]">{entity.entity_type.replace(/_/g, ' ')}</span>
                   )}
                 </span>
                 <span
@@ -450,15 +461,17 @@ export default function EntitiesPage() {
               <button
                 onClick={() => removeEntity(entity.entity_id)}
                 disabled={removingId === entity.entity_id}
-                className="w-20 text-right text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)] hover:text-[var(--accent)] disabled:opacity-40 transition-colors"
+                className="w-28 border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 text-center text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-40 transition-colors"
+                aria-label={`Remove ${entity.entity_name} from watchlist`}
+                title={`Remove ${entity.entity_name} from watchlist`}
               >
                 {removingId === entity.entity_id ? 'Removing' : 'Remove'}
               </button>
             </div>
           ))}
           {watchlist.length === 0 && (
-            <div className="py-6">
-              <p className="text-sm text-[var(--ink-muted)]">No entities tracked yet.</p>
+            <div className="border border-[var(--border)] bg-[var(--bg-surface)] p-5">
+              <p className="text-sm text-[var(--ink)]">No entities tracked yet.</p>
               <p className="text-sm text-[var(--ink-muted)] mt-1">Add entities to start monitoring sentiment, narratives, and alerts.</p>
             </div>
           )}
@@ -545,8 +558,8 @@ export default function EntitiesPage() {
               onClick={() => setActiveTab(tab)}
               className="py-3 text-[0.75rem] font-medium tracking-[0.1em] uppercase transition-colors cursor-pointer"
               style={{
-                color: isActive ? '#fff' : '#444',
-                borderBottom: isActive ? '1px solid #dc2626' : '1px solid transparent',
+                color: isActive ? 'var(--ink)' : 'var(--ink-muted)',
+                borderBottom: isActive ? '1px solid var(--accent)' : '1px solid transparent',
               }}
             >
               {tab}
