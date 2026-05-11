@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { cleanNarrativeLabel } from '@/lib/utils/narratives';
 
 interface WatchlistEntity {
   entity_id: string;
@@ -14,20 +14,12 @@ interface WatchlistEntity {
   volume_trend?: 'rising' | 'falling' | 'stable';
 }
 
-function volumeLabel(count7d: number | undefined): { label: string; color: string } {
-  const n = count7d ?? 0;
-  if (n >= 20) return { label: 'HIGH VOLUME', color: 'var(--accent)' };
-  if (n >= 5) return { label: 'NORMAL', color: 'var(--ink-secondary)' };
-  if (n > 0) return { label: 'LOW COVERAGE', color: 'var(--ink-muted)' };
-  return { label: 'NO COVERAGE', color: 'var(--ink-muted)' };
-}
-
 interface Article {
   id: string;
   title: string;
   url: string | null;
   source_name: string;
-  published_at: string;
+  published_at: string | null;
   sentiment_score: number;
   signal_type: string;
   body_preview: string;
@@ -73,6 +65,42 @@ interface EmergingTopic {
   reason: string;
 }
 
+interface NarrativeShift {
+  id: string;
+  entity_name: string;
+  shift_type: string | null;
+  magnitude: number;
+  detected_at: string | null;
+  narrative_tag: string | null;
+  source_count: number;
+  is_watchlist?: boolean;
+  why_this_matters?: string;
+}
+
+type WhatChangedSignalType = 'Watchlist' | 'Narrative' | 'Emerging' | 'Video' | 'Evidence';
+
+interface WhatChangedItem {
+  id: string;
+  signalType: WhatChangedSignalType;
+  title: string;
+  reason: string;
+  entityTopic?: string;
+  time?: string | null;
+  sourceCount?: number;
+  mentionCount?: number;
+  articleCount?: number;
+  severity?: string;
+  prompt: string;
+}
+
+function volumeLabel(count7d: number | undefined): { label: string; color: string } {
+  const n = count7d ?? 0;
+  if (n >= 20) return { label: 'HIGH VOLUME', color: 'var(--accent)' };
+  if (n >= 5) return { label: 'NORMAL', color: 'var(--ink-secondary)' };
+  if (n > 0) return { label: 'LOW COVERAGE', color: 'var(--ink-muted)' };
+  return { label: 'NO COVERAGE', color: 'var(--ink-muted)' };
+}
+
 function formatScore(score: number | null): string {
   if (score === null) return '—';
   const sign = score > 0 ? '+' : '';
@@ -98,17 +126,14 @@ function trendColor(trend: string): string {
   return 'var(--ink-secondary)';
 }
 
-function timeAgo(dateStr: string): string {
+function timeAgo(dateStr: string | null | undefined): string {
+  if (!dateStr) return 'time unknown';
   const diff = Date.now() - new Date(dateStr).getTime();
-  const mins = Math.floor(diff / 60_000);
+  const mins = Math.max(0, Math.floor(diff / 60_000));
   if (mins < 60) return `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
   if (hrs < 24) return `${hrs}h ago`;
   return `${Math.floor(hrs / 24)}d ago`;
-}
-
-function signalTimeAgo(dateStr: string | null): string {
-  return dateStr ? timeAgo(dateStr) : 'time unknown';
 }
 
 function agentPromptHref(prompt: string): string {
@@ -127,7 +152,7 @@ function severityLabel(sev: string): string {
   return 'INFO';
 }
 
-function severityColor(sev: string): string {
+function severityColor(sev?: string): string {
   if (sev === 'high' || sev === 'critical') return 'var(--accent)';
   if (sev === 'medium') return 'var(--warning)';
   return 'var(--ink-muted)';
@@ -161,19 +186,19 @@ function getRiskLevel(score: number | null) {
   return { label: 'STABLE', color: 'var(--ink-muted)' };
 }
 
+function narrativeTitle(narrative: NarrativeShift): string {
+  return cleanNarrativeLabel(narrative.narrative_tag ?? narrative.shift_type ?? 'Narrative shift');
+}
+
 export default function CommandCenter() {
-  const router = useRouter();
   const [watchlist, setWatchlist] = useState<WatchlistEntity[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
   const [alerts, setAlerts] = useState<AlertEvent[]>([]);
   const [watchlistLoading, setWatchlistLoading] = useState(true);
   const [articlesLoading, setArticlesLoading] = useState(true);
-  const [alertsLoading, setAlertsLoading] = useState(true);
   const [watchlistError, setWatchlistError] = useState<string | null>(null);
   const [articlesError, setArticlesError] = useState<string | null>(null);
-  const [alertsError, setAlertsError] = useState<string | null>(null);
   const [expandedArticle, setExpandedArticle] = useState<string | null>(null);
-  const [hoveredEntityId, setHoveredEntityId] = useState<string | null>(null);
   const [articlesPage, setArticlesPage] = useState(1);
   const [hasMoreArticles, setHasMoreArticles] = useState(true);
   const [loadingMoreArticles, setLoadingMoreArticles] = useState(false);
@@ -184,7 +209,9 @@ export default function CommandCenter() {
   const [emergingLoading, setEmergingLoading] = useState(true);
   const [emergingError, setEmergingError] = useState<string | null>(null);
   const [addingSignalId, setAddingSignalId] = useState<string | null>(null);
-  const feedRef = useRef<HTMLDivElement | null>(null);
+  const [narratives, setNarratives] = useState<NarrativeShift[]>([]);
+  const [narrativesLoading, setNarrativesLoading] = useState(true);
+  const commandScrollRef = useRef<HTMLDivElement | null>(null);
 
   const loadWatchlist = async (): Promise<string[]> => {
     setWatchlistLoading(true);
@@ -216,7 +243,7 @@ export default function CommandCenter() {
         title: (a.title as string) || '',
         url: (a.url as string) || null,
         source_name: (a.source_name as string) || 'Unknown',
-        published_at: a.published_at as string,
+        published_at: typeof a.published_at === 'string' ? a.published_at : null,
         sentiment_score: Math.round(avg * 100) / 100,
         signal_type: classifySignal(avg),
         body_preview: '',
@@ -277,8 +304,6 @@ export default function CommandCenter() {
   };
 
   const loadAlerts = async () => {
-    setAlertsLoading(true);
-    setAlertsError(null);
     try {
       const res = await fetch('/api/dashboard/alerts');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -286,9 +311,22 @@ export default function CommandCenter() {
       setAlerts(data.alerts ?? []);
     } catch (err) {
       console.error('Alerts fetch failed:', err);
-      setAlertsError('Failed to load. Refresh to retry.');
     }
-    setAlertsLoading(false);
+  };
+
+  const loadNarratives = async () => {
+    setNarrativesLoading(true);
+    try {
+      const res = await fetch('/api/dashboard/narratives');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setNarratives(Array.isArray(data.narratives) ? data.narratives : []);
+    } catch (err) {
+      console.error('Narratives fetch failed:', err);
+      setNarratives([]);
+    } finally {
+      setNarrativesLoading(false);
+    }
   };
 
   const loadEmergingSignals = async () => {
@@ -331,6 +369,7 @@ export default function CommandCenter() {
       loadArticles();
       loadAlerts();
       loadMetrics();
+      loadNarratives();
       loadEmergingSignals();
     };
     init();
@@ -349,9 +388,9 @@ export default function CommandCenter() {
             title: (a.title as string) || '',
             url: (a.url as string) || null,
             source_name: (a.source_name as string) || 'YouTube',
-            published_at: a.published_at as string,
+            published_at: typeof a.published_at === 'string' ? a.published_at : null,
             sentiment_score: 0,
-            signal_type: 'INFORMATION',
+            signal_type: 'VIDEO EVIDENCE',
             body_preview: '',
             tags: [] as string[],
             thumbnail_url: (a.thumbnail_url as string) || null,
@@ -369,11 +408,11 @@ export default function CommandCenter() {
   const loadMoreRef = useRef(loadMoreArticles);
   loadMoreRef.current = loadMoreArticles;
 
-  const handleFeedScroll = useCallback(() => {
-    const el = feedRef.current;
+  const handleCommandScroll = useCallback(() => {
+    const el = commandScrollRef.current;
     if (!el || loadingMoreArticles || !hasMoreArticles) return;
     const pct = (el.scrollTop + el.clientHeight) / el.scrollHeight;
-    if (pct >= 0.8) loadMoreRef.current();
+    if (pct >= 0.86) loadMoreRef.current();
   }, [loadingMoreArticles, hasMoreArticles]);
 
   const today = new Date().toLocaleDateString('en-ZA', {
@@ -381,10 +420,130 @@ export default function CommandCenter() {
     month: 'long',
     year: 'numeric',
   });
-  const emergingItems = [
+
+  const sortedWatchlist = useMemo(() => {
+    return [...watchlist].sort((a, b) => {
+      const volumeDelta = (b.article_count_7d ?? 0) - (a.article_count_7d ?? 0);
+      if (volumeDelta !== 0) return volumeDelta;
+      return Math.abs(b.current_score ?? 0) - Math.abs(a.current_score ?? 0);
+    });
+  }, [watchlist]);
+
+  const emergingItems = useMemo(() => [
     ...emergingEntities.slice(0, 3).map((entity) => ({ kind: 'entity' as const, entity })),
     ...emergingTopics.slice(0, 2).map((topic) => ({ kind: 'topic' as const, topic })),
-  ].slice(0, 5);
+  ].slice(0, 5), [emergingEntities, emergingTopics]);
+
+  const whatChangedItems = useMemo<WhatChangedItem[]>(() => {
+    const items: WhatChangedItem[] = [];
+
+    for (const entity of sortedWatchlist
+      .filter((item) => (item.article_count_7d ?? 0) > 0 || item.volume_trend === 'rising' || item.trend !== 'stable')
+      .slice(0, 2)) {
+      const volume = volumeLabel(entity.article_count_7d);
+      items.push({
+        id: `watchlist-${entity.entity_id}`,
+        signalType: 'Watchlist',
+        title: `${entity.entity_name} moved inside the watchlist`,
+        reason: `${volume.label.toLowerCase()} with ${entity.article_count_7d ?? 0} articles in 7 days and sentiment ${formatScore(entity.current_score)}.`,
+        entityTopic: entity.entity_name,
+        articleCount: entity.article_count_7d ?? 0,
+        prompt: `Explain what changed around ${entity.entity_name} using OpenPulse evidence.`,
+      });
+    }
+
+    for (const narrative of [...narratives]
+      .sort((a, b) => {
+        const watchlistDelta = Number(Boolean(b.is_watchlist)) - Number(Boolean(a.is_watchlist));
+        if (watchlistDelta !== 0) return watchlistDelta;
+        const magDelta = Math.abs(b.magnitude || 0) - Math.abs(a.magnitude || 0);
+        if (magDelta !== 0) return magDelta;
+        return new Date(b.detected_at ?? 0).getTime() - new Date(a.detected_at ?? 0).getTime();
+      })
+      .slice(0, 2)) {
+      items.push({
+        id: `narrative-${narrative.id}`,
+        signalType: 'Narrative',
+        title: narrativeTitle(narrative),
+        reason: narrative.why_this_matters ?? `${narrative.entity_name} has an active narrative shift.`,
+        entityTopic: narrative.entity_name,
+        time: narrative.detected_at,
+        sourceCount: narrative.source_count,
+        prompt: `Explain this narrative shift around ${narrative.entity_name} using OpenPulse evidence.`,
+      });
+    }
+
+    for (const alert of alerts.slice(0, 1)) {
+      items.push({
+        id: `alert-${alert.id}`,
+        signalType: 'Watchlist',
+        title: `${severityLabel(alert.severity)} alert on ${alert.entity_name}`,
+        reason: alert.description || `${alert.condition_type} triggered for a tracked entity.`,
+        entityTopic: alert.entity_name,
+        time: alert.triggered_at,
+        severity: alert.severity,
+        prompt: `Explain the alert around ${alert.entity_name} using OpenPulse evidence.`,
+      });
+    }
+
+    if (emergingEntities[0]) {
+      const entity = emergingEntities[0];
+      items.push({
+        id: `emerging-entity-${entity.entity_id}`,
+        signalType: 'Emerging',
+        title: `${entity.name} is emerging outside the watchlist`,
+        reason: entity.reason,
+        entityTopic: entity.name,
+        time: entity.latest_seen_at,
+        sourceCount: entity.source_count,
+        mentionCount: entity.mention_count,
+        prompt: `Why is ${entity.name} emerging in recent OpenPulse coverage?`,
+      });
+    }
+
+    if (emergingTopics[0]) {
+      const topic = emergingTopics[0];
+      items.push({
+        id: `emerging-topic-${topic.topic}`,
+        signalType: 'Emerging',
+        title: `${topic.label} is gaining coverage`,
+        reason: topic.reason,
+        entityTopic: topic.label,
+        time: topic.latest_seen_at,
+        sourceCount: topic.source_count,
+        articleCount: topic.article_count,
+        prompt: `Explain the emerging signal around ${topic.label} using OpenPulse evidence.`,
+      });
+    }
+
+    const highSignalArticle = [...articles].sort((a, b) => Math.abs(b.sentiment_score) - Math.abs(a.sentiment_score))[0];
+    if (highSignalArticle) {
+      items.push({
+        id: `evidence-${highSignalArticle.id}`,
+        signalType: 'Evidence',
+        title: highSignalArticle.title,
+        reason: `${highSignalArticle.source_name} published a ${highSignalArticle.signal_type.toLowerCase()} item.`,
+        entityTopic: highSignalArticle.source_name,
+        time: highSignalArticle.published_at,
+        prompt: `Summarise the latest evidence around ${highSignalArticle.title} using OpenPulse context.`,
+      });
+    }
+
+    if (ytVideos[0]) {
+      const video = ytVideos[0];
+      items.push({
+        id: `video-${video.id}`,
+        signalType: 'Video',
+        title: video.title,
+        reason: `Latest video signal from ${video.source_name}.`,
+        entityTopic: video.source_name,
+        time: video.published_at,
+        prompt: `Summarise the latest YouTube signal from ${video.source_name}: ${video.title}`,
+      });
+    }
+
+    return items.slice(0, 5);
+  }, [alerts, articles, emergingEntities, emergingTopics, narratives, sortedWatchlist, ytVideos]);
 
   return (
     <div
@@ -412,18 +571,34 @@ export default function CommandCenter() {
           font-size: 11px;
           font-weight: 700;
           letter-spacing: 0.12em;
-          color: #ffffff;
+          color: var(--ink);
           text-transform: uppercase;
+        }
+        .command-grid {
+          display: grid;
+          grid-template-columns: minmax(260px, 0.9fr) minmax(0, 1.35fr);
+          gap: 18px;
+        }
+        .evidence-grid {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) minmax(280px, 320px);
+          gap: 18px;
+          align-items: start;
+        }
+        @media (max-width: 1100px) {
+          .command-grid,
+          .evidence-grid {
+            grid-template-columns: 1fr;
+          }
         }
       `}</style>
 
-      {/* Metrics bar — sits above the three-column layout */}
       {metrics && (
         <div
           style={{
             flexShrink: 0,
             display: 'grid',
-            gridTemplateColumns: 'repeat(5, 1fr)',
+            gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
             gap: '12px',
             padding: '12px 32px',
             borderBottom: '1px solid var(--border)',
@@ -459,461 +634,514 @@ export default function CommandCenter() {
         </div>
       )}
 
-      <div style={{ display: 'flex', flex: 1, overflow: 'hidden', minHeight: 0, gap: 0 }}>
-      {/* LEFT: Watchlist */}
       <div
-        className="panel-enter panel-enter-1"
+        ref={commandScrollRef}
+        onScroll={handleCommandScroll}
+        className="panel-scroll"
         style={{
-          display: 'flex',
-          flexDirection: 'column',
-          width: '260px',
-          minWidth: '260px',
-          height: '100%',
-          overflow: 'hidden',
-          borderRight: '1px solid rgba(255,255,255,0.08)',
-        }}
-      >
-        <div
-          className="panel-header-text"
-          style={{
-            flexShrink: 0,
-            padding: '16px 20px 10px',
-            borderBottom: '1px solid rgba(255,255,255,0.06)',
-            background: 'var(--background)',
-          }}
-        >
-          WATCHLIST
-        </div>
-        <div
-          className="panel-scroll"
-          style={{ flex: 1, overflowY: 'auto', minHeight: 0, padding: '12px 20px' }}
-        >
-        {watchlistLoading ? (
-          <div className="space-y-3">
-            {[1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="skeleton-line w-full" />
-            ))}
-          </div>
-        ) : watchlistError ? (
-          <button onClick={loadWatchlist} className="text-sm text-[var(--accent)] hover:underline">
-            {watchlistError}
-          </button>
-        ) : watchlist.length === 0 ? (
-          <p className="text-sm text-[var(--ink-muted)]">No entities monitored yet. Add entities from the Entities page.</p>
-        ) : (
-          <div>
-            {watchlist.map((entity) => (
-              <Link
-                key={entity.entity_id}
-                href={`/dashboard/entities?id=${entity.entity_id}`}
-                className="block w-full py-2.5 border-b border-[var(--border)]"
-                style={{
-                  paddingLeft: '8px',
-                  borderLeft: '2px solid transparent',
-                  transition: 'all 0.2s ease',
-                  textDecoration: 'none',
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = 'var(--bg-elevated)';
-                  e.currentTarget.style.borderLeft = '2px solid var(--accent)';
-                  e.currentTarget.style.transform = 'translateX(2px)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = 'transparent';
-                  e.currentTarget.style.borderLeft = '2px solid transparent';
-                  e.currentTarget.style.transform = 'translateX(0)';
-                }}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex-1 truncate">
-                    <span className="text-sm font-medium text-[var(--ink)]">
-                      {entity.entity_name}
-                    </span>
-                    <span style={{
-                      display: 'block',
-                      fontSize: '10px',
-                      fontFamily: 'var(--font-mono)',
-                      letterSpacing: '0.08em',
-                      color: volumeLabel(entity.article_count_7d).color,
-                      marginTop: '2px',
-                    }}>
-                      {volumeLabel(entity.article_count_7d).label} · {entity.article_count_7d ?? 0} / 7D
-                      {entity.volume_trend && entity.volume_trend !== 'stable' && (
-                        <span style={{
-                          marginLeft: '4px',
-                          color: entity.volume_trend === 'rising' ? 'var(--accent)' : 'var(--ink-muted)',
-                        }}>
-                          {entity.volume_trend === 'rising' ? '↑' : '↓'}
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                  <span
-                    className="font-mono text-sm font-medium ml-3"
-                    style={{ color: scoreColor(entity.current_score) }}
-                  >
-                    {formatScore(entity.current_score)}
-                  </span>
-                  <span
-                    className="font-mono text-sm ml-2"
-                    style={{ color: trendColor(entity.trend) }}
-                  >
-                    {trendChar(entity.trend)}
-                  </span>
-                </div>
-              </Link>
-            ))}
-          </div>
-        )}
-        </div>
-      </div>
-
-      {/* CENTRE: Intelligence Feed */}
-      <div
-        className="panel-enter panel-enter-2"
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
           flex: 1,
-          height: '100%',
-          overflow: 'hidden',
+          minHeight: 0,
+          overflowY: 'auto',
+          overflowX: 'hidden',
+          padding: '20px 32px 92px',
+          background: 'var(--background)',
         }}
       >
-        <div
-          style={{
-            flexShrink: 0,
-            display: 'flex',
-            alignItems: 'baseline',
-            justifyContent: 'space-between',
-            padding: '16px 24px 10px',
-            borderBottom: '1px solid rgba(255,255,255,0.06)',
-            background: 'var(--background)',
-          }}
-        >
-          <h2 className="panel-header-text">INTELLIGENCE FEED</h2>
-          <span className="label-caps">{today}</span>
-        </div>
-        <div
-          ref={feedRef}
-          onScroll={handleFeedScroll}
-          className="panel-scroll"
-          style={{ flex: 1, overflowY: 'auto', minHeight: 0, padding: '16px 24px' }}
-        >
-        <div
-          style={{
-            border: '1px solid var(--border)',
-            background: 'var(--bg-surface)',
-            padding: '14px 16px',
-            marginBottom: 18,
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', marginBottom: 10 }}>
-            <div>
-              <div className="panel-header-text" style={{ color: 'var(--ink)' }}>EMERGING SIGNALS</div>
-              <p className="text-xs text-[var(--ink-muted)] mt-1">
-                Untracked entities and topics gaining recent momentum.
-              </p>
+        <div style={{ display: 'grid', gap: 18, maxWidth: 1280, margin: '0 auto' }}>
+          <section
+            className="panel-enter panel-enter-1"
+            style={{
+              border: '1px solid var(--border)',
+              background: 'var(--bg-surface)',
+              padding: 18,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 16, marginBottom: 14 }}>
+              <div>
+                <div className="panel-header-text">WHAT CHANGED</div>
+                <p className="text-xs text-[var(--ink-muted)] mt-1">
+                  The most important movement across tracked entities, narratives, emerging signals, evidence, and video.
+                </p>
+              </div>
+              <span className="label-caps">{today}</span>
             </div>
-            <Link href="/dashboard/entities" className="text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline">
-              Manage
-            </Link>
-          </div>
 
-          {emergingLoading ? (
-            <div className="space-y-2">
-              {[1, 2].map((i) => <div key={i} className="skeleton-line w-2/3" />)}
-            </div>
-          ) : emergingError ? (
-            <p className="text-sm text-[var(--ink-muted)]">{emergingError}</p>
-          ) : emergingItems.length === 0 ? (
-            <p className="text-sm text-[var(--ink-muted)]">
-              No emerging signals outside your watchlist right now.
-            </p>
-          ) : (
-            <div className="grid gap-2">
-              {emergingItems.map((item) => {
-                if (item.kind === 'entity') {
-                  const entity = item.entity;
-                  return (
-                    <div key={`entity-${entity.entity_id}`} className="border-t border-[var(--border)] pt-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-sm font-medium text-[var(--ink)]">{entity.name}</span>
-                            <span className="label-caps text-[0.5625rem]">{entity.type.replace(/_/g, ' ')}</span>
+            {watchlistLoading && articlesLoading && emergingLoading && narrativesLoading ? (
+              <div className="grid gap-3">
+                {[1, 2, 3].map((i) => <div key={i} className="skeleton-line w-2/3" />)}
+              </div>
+            ) : whatChangedItems.length === 0 ? (
+              <p className="text-sm text-[var(--ink-muted)]">No command-centre movement detected yet.</p>
+            ) : (
+              <div style={{ display: 'grid', gap: 10 }}>
+                {whatChangedItems.map((item) => (
+                  <div
+                    key={item.id}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'minmax(0, 1fr) auto',
+                      gap: 14,
+                      alignItems: 'start',
+                      padding: '13px 14px',
+                      border: '1px solid var(--border)',
+                      background: 'var(--bg-elevated)',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 5 }}>
+                        <span
+                          className="label-caps text-[0.5625rem]"
+                          style={{ color: item.severity ? severityColor(item.severity) : 'var(--accent)' }}
+                        >
+                          {item.signalType}
+                        </span>
+                        {item.entityTopic && (
+                          <span className="label-caps text-[0.5625rem]">{item.entityTopic}</span>
+                        )}
+                        {item.time && (
+                          <span className="label-caps text-[0.5625rem]">{timeAgo(item.time)}</span>
+                        )}
+                      </div>
+                      <h2 className="font-display text-base font-medium text-[var(--ink)] leading-snug line-clamp-2">
+                        {item.title}
+                      </h2>
+                      <p className="text-xs text-[var(--ink-secondary)] mt-1 leading-relaxed line-clamp-2">
+                        {item.reason}
+                      </p>
+                      <div className="flex items-center gap-3 mt-2 text-[0.625rem] tracking-[0.08em] uppercase text-[var(--ink-muted)]">
+                        {typeof item.sourceCount === 'number' && <span>{item.sourceCount} sources</span>}
+                        {typeof item.mentionCount === 'number' && <span>{item.mentionCount} mentions</span>}
+                        {typeof item.articleCount === 'number' && <span>{item.articleCount} articles</span>}
+                      </div>
+                    </div>
+                    <Link
+                      href={agentPromptHref(item.prompt)}
+                      className="shrink-0 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
+                    >
+                      Ask PULSE
+                    </Link>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <div className="command-grid panel-enter panel-enter-2">
+            <section
+              style={{
+                border: '1px solid var(--border)',
+                background: 'var(--bg-surface)',
+                padding: 16,
+                minWidth: 0,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', marginBottom: 12 }}>
+                <div>
+                  <div className="panel-header-text">WATCHLIST MOVEMENT</div>
+                  <p className="text-xs text-[var(--ink-muted)] mt-1">
+                    Monitored entities ranked by recent coverage and sentiment movement.
+                  </p>
+                </div>
+                <Link href="/dashboard/entities" className="text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline">
+                  Manage
+                </Link>
+              </div>
+
+              {watchlistLoading ? (
+                <div className="space-y-3">
+                  {[1, 2, 3].map((i) => <div key={i} className="skeleton-line w-full" />)}
+                </div>
+              ) : watchlistError ? (
+                <button onClick={loadWatchlist} className="text-sm text-[var(--accent)] hover:underline">
+                  {watchlistError}
+                </button>
+              ) : sortedWatchlist.length === 0 ? (
+                <p className="text-sm text-[var(--ink-muted)]">No entities monitored yet. Add entities from the Entities page.</p>
+              ) : (
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {sortedWatchlist.slice(0, 8).map((entity) => {
+                    const risk = getRiskLevel(entity.current_score);
+                    const volume = volumeLabel(entity.article_count_7d);
+                    return (
+                      <Link
+                        key={entity.entity_id}
+                        href={`/dashboard/entities?id=${entity.entity_id}`}
+                        className="block"
+                        style={{
+                          border: '1px solid var(--border)',
+                          background: 'var(--bg-elevated)',
+                          padding: '11px 12px',
+                          textDecoration: 'none',
+                        }}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-[var(--ink)] truncate">{entity.entity_name}</div>
+                            <div className="flex items-center gap-2 mt-2 flex-wrap text-[0.625rem] tracking-[0.08em] uppercase">
+                              <span style={{ color: volume.color }}>{volume.label}</span>
+                              <span className="text-[var(--ink-muted)]">{entity.article_count_7d ?? 0} / 7D</span>
+                              <span style={{ color: risk.color }}>{risk.label}</span>
+                            </div>
                           </div>
-                          <p className="text-xs text-[var(--ink-secondary)] mt-1 line-clamp-2">{entity.reason}</p>
-                          <div className="flex items-center gap-3 mt-2 text-[0.625rem] tracking-[0.08em] uppercase text-[var(--ink-muted)]">
-                            <span>{entity.mention_count} mentions</span>
-                            <span>{entity.source_count} sources</span>
-                            <span>{signalTimeAgo(entity.latest_seen_at)}</span>
+                          <div className="shrink-0 text-right">
+                            <div className="font-mono text-sm font-medium" style={{ color: scoreColor(entity.current_score) }}>
+                              {formatScore(entity.current_score)}
+                            </div>
+                            <div className="font-mono text-sm mt-1" style={{ color: trendColor(entity.trend) }}>
+                              {trendChar(entity.trend)}
+                            </div>
                           </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <button
-                            onClick={() => addEmergingEntity(entity)}
-                            disabled={addingSignalId === entity.entity_id}
-                            className="border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50 transition-colors"
-                          >
-                            {addingSignalId === entity.entity_id ? 'Adding' : 'Add'}
-                          </button>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            <section
+              style={{
+                border: '1px solid var(--border)',
+                background: 'var(--bg-surface)',
+                padding: 16,
+                minWidth: 0,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', marginBottom: 12 }}>
+                <div>
+                  <div className="panel-header-text">EMERGING SIGNALS</div>
+                  <p className="text-xs text-[var(--ink-muted)] mt-1">
+                    Untracked entities and topics gaining recent momentum.
+                  </p>
+                </div>
+                <Link href="/dashboard/entities" className="text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline">
+                  Manage
+                </Link>
+              </div>
+
+              {emergingLoading ? (
+                <div className="space-y-2">
+                  {[1, 2].map((i) => <div key={i} className="skeleton-line w-2/3" />)}
+                </div>
+              ) : emergingError ? (
+                <p className="text-sm text-[var(--ink-muted)]">{emergingError}</p>
+              ) : emergingItems.length === 0 ? (
+                <p className="text-sm text-[var(--ink-muted)]">
+                  No emerging signals outside your watchlist right now.
+                </p>
+              ) : (
+                <div className="grid gap-3">
+                  {emergingItems.map((item) => {
+                    if (item.kind === 'entity') {
+                      const entity = item.entity;
+                      return (
+                        <div key={`entity-${entity.entity_id}`} className="border border-[var(--border)] bg-[var(--bg-elevated)] p-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-sm font-medium text-[var(--ink)]">{entity.name}</span>
+                                <span className="label-caps text-[0.5625rem]">{entity.type.replace(/_/g, ' ')}</span>
+                              </div>
+                              <p className="text-xs text-[var(--ink-secondary)] mt-1 line-clamp-2">{entity.reason}</p>
+                              <div className="flex items-center gap-3 mt-2 text-[0.625rem] tracking-[0.08em] uppercase text-[var(--ink-muted)]">
+                                <span>{entity.mention_count} mentions</span>
+                                <span>{entity.source_count} sources</span>
+                                <span>{timeAgo(entity.latest_seen_at)}</span>
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <button
+                                onClick={() => addEmergingEntity(entity)}
+                                disabled={addingSignalId === entity.entity_id}
+                                className="border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50 transition-colors"
+                              >
+                                {addingSignalId === entity.entity_id ? 'Adding' : 'Add'}
+                              </button>
+                              <Link
+                                href={agentPromptHref(`Why is ${entity.name} emerging in recent OpenPulse coverage?`)}
+                                className="text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
+                              >
+                                Ask PULSE
+                              </Link>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    const topic = item.topic;
+                    return (
+                      <div key={`topic-${topic.topic}`} className="border border-[var(--border)] bg-[var(--bg-elevated)] p-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-[var(--ink)]">{topic.label}</div>
+                            <p className="text-xs text-[var(--ink-secondary)] mt-1 line-clamp-2">{topic.reason}</p>
+                            <div className="flex items-center gap-3 mt-2 text-[0.625rem] tracking-[0.08em] uppercase text-[var(--ink-muted)]">
+                              <span>{topic.article_count} articles</span>
+                              <span>{topic.source_count} sources</span>
+                              <span>{timeAgo(topic.latest_seen_at)}</span>
+                            </div>
+                          </div>
                           <Link
-                            href={agentPromptHref(`Why is ${entity.name} emerging in recent OpenPulse coverage?`)}
-                            className="text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
+                            href={agentPromptHref(`Explain the emerging signal around ${topic.label} using OpenPulse evidence.`)}
+                            className="shrink-0 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
                           >
                             Ask PULSE
                           </Link>
                         </div>
                       </div>
-                    </div>
-                  );
-                }
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
 
-                const topic = item.topic;
-                return (
-                  <div key={`topic-${topic.topic}`} className="border-t border-[var(--border)] pt-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-[var(--ink)]">{topic.label}</div>
-                        <p className="text-xs text-[var(--ink-secondary)] mt-1 line-clamp-2">{topic.reason}</p>
-                        <div className="flex items-center gap-3 mt-2 text-[0.625rem] tracking-[0.08em] uppercase text-[var(--ink-muted)]">
-                          <span>{topic.article_count} articles</span>
-                          <span>{topic.source_count} sources</span>
-                          <span>{signalTimeAgo(topic.latest_seen_at)}</span>
-                        </div>
+          <div className="evidence-grid panel-enter panel-enter-3">
+            <section
+              style={{
+                border: '1px solid var(--border)',
+                background: 'var(--bg-surface)',
+                minWidth: 0,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'baseline',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  padding: '16px 16px 10px',
+                  borderBottom: '1px solid var(--border)',
+                }}
+              >
+                <div>
+                  <div className="panel-header-text">LATEST EVIDENCE</div>
+                  <p className="text-xs text-[var(--ink-muted)] mt-1">
+                    Recent articles supporting the current intelligence read.
+                  </p>
+                </div>
+                <span className="label-caps">{articles.length} loaded</span>
+              </div>
+
+              <div style={{ padding: '4px 0' }}>
+                {articlesLoading ? (
+                  <div className="space-y-6 p-4">
+                    {[1, 2, 3].map((i) => (
+                      <div key={i} className="space-y-2">
+                        <div className="skeleton-line w-1/4" />
+                        <div className="skeleton-line w-3/4" />
+                        <div className="skeleton-line w-full" />
                       </div>
-                      <Link
-                        href={agentPromptHref(`Explain the emerging signal around ${topic.label} using OpenPulse evidence.`)}
-                        className="shrink-0 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
-                      >
-                        Ask PULSE
+                    ))}
+                  </div>
+                ) : articlesError ? (
+                  <button onClick={() => loadArticles()} className="text-sm text-[var(--accent)] hover:underline m-4">
+                    {articlesError}
+                  </button>
+                ) : articles.length === 0 ? (
+                  watchlist.length === 0 ? (
+                    <div className="p-4">
+                      <p className="text-sm text-[var(--ink-muted)]">Add entities to your watchlist to see relevant evidence.</p>
+                      <Link href="/dashboard/entities" className="text-sm text-[var(--accent)] hover:underline mt-2 inline-block">
+                        Go to Entities →
                       </Link>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {articlesLoading ? (
-          <div className="space-y-6">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="space-y-2">
-                <div className="skeleton-line w-1/4" />
-                <div className="skeleton-line w-3/4" />
-                <div className="skeleton-line w-full" />
-              </div>
-            ))}
-          </div>
-        ) : articlesError ? (
-          <button onClick={() => loadArticles()} className="text-sm text-[var(--accent)] hover:underline">
-            {articlesError}
-          </button>
-        ) : articles.length === 0 ? (
-          watchlist.length === 0 ? (
-            <div>
-              <p className="text-sm text-[var(--ink-muted)]">Add entities to your watchlist to see relevant articles.</p>
-              <a href="/dashboard/entities" className="text-sm text-[var(--accent)] hover:underline mt-2 inline-block">
-                Go to Entities →
-              </a>
-            </div>
-          ) : (
-            <p className="text-sm text-[var(--ink-muted)]">No significant coverage in the last 48 hours.</p>
-          )
-        ) : (
-          <div className="space-y-0">
-            {articles.map((article) => (
-              <div key={article.id}>
-                <div
-                  onClick={() =>
-                    setExpandedArticle(expandedArticle === article.id ? null : article.id)
-                  }
-                  style={{
-                    padding: '16px 16px',
-                    borderBottom: '1px solid var(--border)',
-                    borderLeft: '2px solid transparent',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s ease',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.background = 'var(--bg-elevated)';
-                    e.currentTarget.style.borderLeft = '2px solid var(--accent)';
-                    e.currentTarget.style.transform = 'translateY(-1px)';
-                    e.currentTarget.style.boxShadow = '0 2px 8px rgba(0,0,0,0.15)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = 'transparent';
-                    e.currentTarget.style.borderLeft = '2px solid transparent';
-                    e.currentTarget.style.transform = 'translateY(0)';
-                    e.currentTarget.style.boxShadow = 'none';
-                  }}
-                >
-                  <span className="label-caps text-[0.625rem]">{article.source_name}</span>
-                  {article.url ? (
-                    <a
-                      href={article.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      style={{ textDecoration: 'none', display: 'block' }}
-                      onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--accent)'; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--ink)'; }}
-                    >
-                      <h3 className="font-display text-base font-medium mt-1 leading-snug line-clamp-2" style={{ color: 'inherit' }}>
-                        {article.title}
-                      </h3>
-                    </a>
                   ) : (
-                    <h3 className="font-display text-base font-medium text-[var(--ink)] mt-1 leading-snug line-clamp-2">
-                      {article.title}
-                    </h3>
-                  )}
-                  <div className="flex items-center gap-3 mt-2">
-                    {article.tags.slice(0, 3).map((tag) => (
-                      <span
-                        key={tag}
-                        className="text-[0.625rem] font-medium tracking-[0.1em] uppercase text-[var(--ink-muted)] border border-[var(--border)] px-1.5 py-0.5"
-                        style={{ borderRadius: '2px' }}
-                      >
-                        {tag}
-                      </span>
+                    <p className="text-sm text-[var(--ink-muted)] p-4">No significant coverage in the last 48 hours.</p>
+                  )
+                ) : (
+                  <div className="space-y-0">
+                    {articles.map((article) => (
+                      <div key={article.id}>
+                        <div
+                          onClick={() =>
+                            setExpandedArticle(expandedArticle === article.id ? null : article.id)
+                          }
+                          className={borderClass(article.sentiment_score)}
+                          style={{
+                            padding: '16px 16px',
+                            borderBottom: '1px solid var(--border)',
+                            cursor: 'pointer',
+                            transition: 'all 0.2s ease',
+                          }}
+                          onMouseEnter={(e) => {
+                            e.currentTarget.style.background = 'var(--bg-elevated)';
+                          }}
+                          onMouseLeave={(e) => {
+                            e.currentTarget.style.background = 'transparent';
+                          }}
+                        >
+                          <div className="flex items-center gap-3 mb-1">
+                            <span className="label-caps text-[0.625rem]">{article.source_name}</span>
+                            <span className="label-caps text-[0.625rem]">{timeAgo(article.published_at)}</span>
+                            <span className="label-caps text-[0.625rem]">{article.signal_type}</span>
+                          </div>
+                          {article.url ? (
+                            <a
+                              href={article.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              style={{ textDecoration: 'none', display: 'block' }}
+                              onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--accent)'; }}
+                              onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--ink)'; }}
+                            >
+                              <h3 className="font-display text-base font-medium mt-1 leading-snug line-clamp-2" style={{ color: 'inherit' }}>
+                                {article.title}
+                              </h3>
+                            </a>
+                          ) : (
+                            <h3 className="font-display text-base font-medium text-[var(--ink)] mt-1 leading-snug line-clamp-2">
+                              {article.title}
+                            </h3>
+                          )}
+                          <div className="flex items-center gap-3 mt-2">
+                            <span
+                              className="font-mono text-xs font-medium"
+                              style={{ color: scoreColor(article.sentiment_score) }}
+                            >
+                              {formatScore(article.sentiment_score)}
+                            </span>
+                            <Link
+                              href={agentPromptHref(`Summarise the latest evidence around ${article.title} using OpenPulse context.`)}
+                              onClick={(e) => e.stopPropagation()}
+                              className="ml-auto text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
+                            >
+                              Ask PULSE
+                            </Link>
+                          </div>
+                        </div>
+                        {expandedArticle === article.id && (
+                          <div className="bg-[var(--bg-elevated)] px-5 py-4 border-b border-[var(--border)]">
+                            <div className="flex items-center gap-4 label-caps text-[0.625rem] mb-2 flex-wrap">
+                              <span>SOURCE: {article.source_name}</span>
+                              <span>PUBLISHED: {timeAgo(article.published_at)}</span>
+                              <span>SIGNAL: {article.signal_type}</span>
+                            </div>
+                            <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">
+                              {article.body_preview || 'Evidence item loaded from current OpenPulse article data.'}
+                            </p>
+                          </div>
+                        )}
+                      </div>
                     ))}
-                    <span
-                      className="font-mono text-xs font-medium ml-auto"
-                      style={{ color: scoreColor(article.sentiment_score) }}
-                    >
-                      {formatScore(article.sentiment_score)}
-                    </span>
-                  </div>
-                </div>
-                {expandedArticle === article.id && (
-                  <div className="bg-[var(--bg-elevated)] px-5 py-4 border-b border-[var(--border)]">
-                    <div className="flex items-center gap-4 label-caps text-[0.625rem] mb-2">
-                      <span>SOURCE: {article.source_name}</span>
-                      <span>PUBLISHED: {article.published_at ? timeAgo(article.published_at) : 'Unknown'}</span>
-                      <span>SIGNAL: {article.signal_type}</span>
-                    </div>
-                    <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">
-                      {article.body_preview}
-                    </p>
+                    {loadingMoreArticles && (
+                      <div style={{
+                        textAlign: 'center',
+                        padding: '12px',
+                        fontSize: '11px',
+                        letterSpacing: '0.1em',
+                        color: 'var(--ink-muted)',
+                        fontFamily: 'var(--font-mono)',
+                      }}>
+                        LOADING MORE...
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
-            ))}
-            {loadingMoreArticles && (
-              <div style={{
-                textAlign: 'center',
-                padding: '12px',
-                fontSize: '11px',
-                letterSpacing: '0.1em',
-                color: 'var(--ink-muted)',
-                fontFamily: 'var(--font-mono)',
-              }}>
-                LOADING MORE...
-              </div>
-            )}
-          </div>
-        )}
-        </div>
-      </div>
+            </section>
 
-      {/* RIGHT: Latest YouTube Videos */}
-      <div
-        className="panel-enter panel-enter-3"
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          width: '280px',
-          minWidth: '280px',
-          height: '100%',
-          overflow: 'hidden',
-          borderLeft: '1px solid rgba(255,255,255,0.08)',
-        }}
-      >
-        <div
-          className="panel-header-text"
-          style={{
-            flexShrink: 0,
-            padding: '16px 16px 10px',
-            borderBottom: '1px solid rgba(255,255,255,0.06)',
-            background: 'var(--background)',
-          }}
-        >
-          LATEST VIDEOS
-        </div>
-        <div
-          className="panel-scroll"
-          style={{ flex: 1, overflowY: 'auto', minHeight: 0, padding: '8px 16px' }}
-        >
-        {ytVideos.length === 0 && (
-          <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>No videos yet</div>
-        )}
-        {ytVideos.map((v) => {
-          const thumb = getThumb(v);
-          return (
-            <a
-              key={v.id}
-              href={v.url || '#'}
-              target="_blank"
-              rel="noopener noreferrer"
+            <section
               style={{
-                display: 'flex',
-                gap: '8px',
-                padding: '8px 0',
-                borderBottom: '1px solid var(--border)',
-                textDecoration: 'none',
+                border: '1px solid var(--border)',
+                background: 'var(--bg-surface)',
+                padding: 16,
+                minWidth: 0,
               }}
             >
-              {thumb ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={thumb}
-                  alt=""
-                  style={{
-                    width: '80px',
-                    height: '50px',
-                    objectFit: 'cover',
-                    borderRadius: '2px',
-                    flexShrink: 0,
-                  }}
-                />
-              ) : (
-                <div style={{
-                  width: '80px',
-                  height: '50px',
-                  background: 'var(--bg-elevated)',
-                  flexShrink: 0,
-                  borderRadius: '2px',
-                }} />
-              )}
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{
-                  fontSize: '11px',
-                  color: 'var(--ink)',
-                  lineHeight: 1.35,
-                  display: '-webkit-box',
-                  WebkitLineClamp: 2,
-                  WebkitBoxOrient: 'vertical' as const,
-                  overflow: 'hidden',
-                }}>
-                  {v.title}
+              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
+                <div>
+                  <div className="panel-header-text">LATEST VIDEOS</div>
+                  <p className="text-xs text-[var(--ink-muted)] mt-1">
+                    Video evidence that may support the current read.
+                  </p>
                 </div>
-                <div style={{
-                  fontSize: '9px',
-                  letterSpacing: '0.08em',
-                  color: 'var(--ink-muted)',
-                  fontFamily: 'var(--font-mono)',
-                  marginTop: '2px',
-                }}>
-                  {v.source_name}
-                </div>
+                <span className="label-caps">{ytVideos.length}</span>
               </div>
-            </a>
-          );
-        })}
+
+              {ytVideos.length === 0 ? (
+                <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>No videos yet</div>
+              ) : (
+                <div style={{ display: 'grid', gap: 10 }}>
+                  {ytVideos.slice(0, 8).map((v) => {
+                    const thumb = getThumb(v);
+                    return (
+                      <div
+                        key={v.id}
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: '80px minmax(0, 1fr)',
+                          gap: '10px',
+                          paddingBottom: 10,
+                          borderBottom: '1px solid var(--border)',
+                        }}
+                      >
+                        {v.url ? (
+                          <a href={v.url} target="_blank" rel="noopener noreferrer" style={{ display: 'block' }}>
+                            {thumb ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={thumb}
+                                alt=""
+                                style={{
+                                  width: '80px',
+                                  height: '50px',
+                                  objectFit: 'cover',
+                                  borderRadius: '2px',
+                                }}
+                              />
+                            ) : (
+                              <div style={{ width: '80px', height: '50px', background: 'var(--bg-elevated)', borderRadius: '2px' }} />
+                            )}
+                          </a>
+                        ) : (
+                          <div style={{ width: '80px', height: '50px', background: 'var(--bg-elevated)', borderRadius: '2px' }} />
+                        )}
+                        <div style={{ minWidth: 0 }}>
+                          <a
+                            href={v.url || undefined}
+                            target={v.url ? '_blank' : undefined}
+                            rel={v.url ? 'noopener noreferrer' : undefined}
+                            style={{
+                              fontSize: '11px',
+                              color: 'var(--ink)',
+                              lineHeight: 1.35,
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical' as const,
+                              overflow: 'hidden',
+                              textDecoration: 'none',
+                            }}
+                          >
+                            {v.title}
+                          </a>
+                          <div style={{
+                            fontSize: '9px',
+                            letterSpacing: '0.08em',
+                            color: 'var(--ink-muted)',
+                            fontFamily: 'var(--font-mono)',
+                            marginTop: '4px',
+                            textTransform: 'uppercase',
+                          }}>
+                            {v.source_name} / {timeAgo(v.published_at)}
+                          </div>
+                          <Link
+                            href={agentPromptHref(`Summarise the latest YouTube signal from ${v.source_name}: ${v.title}`)}
+                            className="inline-block mt-2 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
+                          >
+                            Ask PULSE
+                          </Link>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
         </div>
-      </div>
       </div>
     </div>
   );
