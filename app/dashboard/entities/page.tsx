@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
   LineChart,
@@ -30,6 +31,44 @@ interface SearchEntity {
   slug?: string;
   aliases?: string[];
   description?: string | null;
+}
+
+interface SignalEvidence {
+  id: string;
+  title: string;
+  source_name: string;
+  platform: string | null;
+  published_at: string | null;
+  created_at: string | null;
+  url: string | null;
+}
+
+interface SuggestedEntity {
+  entity_id: string;
+  name: string;
+  type: string;
+  slug?: string | null;
+  description?: string | null;
+  aliases?: string[];
+  mention_count: number;
+  source_count: number;
+  latest_seen_at: string | null;
+  sentiment_summary?: string | null;
+  related_topics?: string[];
+  reason: string;
+  evidence: SignalEvidence[];
+  already_tracked: false;
+}
+
+interface SuggestedTopic {
+  topic: string;
+  label: string;
+  article_count: number;
+  source_count: number;
+  latest_seen_at: string | null;
+  related_entities: string[];
+  reason: string;
+  evidence: SignalEvidence[];
 }
 
 interface SentimentPoint {
@@ -134,6 +173,14 @@ function timeAgo(dateStr: string): string {
   return `${days} days ago`;
 }
 
+function signalTimeAgo(dateStr: string | null): string {
+  return dateStr ? timeAgo(dateStr) : 'time unknown';
+}
+
+function agentPromptHref(prompt: string): string {
+  return `/dashboard/agent?prompt=${encodeURIComponent(prompt)}`;
+}
+
 export default function EntitiesPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -157,10 +204,33 @@ export default function EntitiesPage() {
   const [manageError, setManageError] = useState<string | null>(null);
   const [addingId, setAddingId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const [suggestedEntities, setSuggestedEntities] = useState<SuggestedEntity[]>([]);
+  const [suggestedTopics, setSuggestedTopics] = useState<SuggestedTopic[]>([]);
+  const [signalsLoading, setSignalsLoading] = useState(true);
+  const [signalsError, setSignalsError] = useState<string | null>(null);
 
   useEffect(() => {
     if (idParam) setSelectedEntityId(idParam);
   }, [idParam]);
+
+  const loadEmergingSignals = () => {
+    setSignalsLoading(true);
+    setSignalsError(null);
+    fetch('/api/dashboard/emerging-signals')
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((data) => {
+        setSuggestedEntities(Array.isArray(data.entities) ? data.entities : []);
+        setSuggestedTopics(Array.isArray(data.topics) ? data.topics : []);
+        setSignalsLoading(false);
+      })
+      .catch(() => {
+        setSignalsError('Could not load emerging signals.');
+        setSignalsLoading(false);
+      });
+  };
 
   const loadWatchlist = () => {
     setLoading(true);
@@ -182,7 +252,10 @@ export default function EntitiesPage() {
       });
   };
 
-  useEffect(() => { loadWatchlist(); }, []);
+  useEffect(() => {
+    loadWatchlist();
+    loadEmergingSignals();
+  }, []);
 
   useEffect(() => {
     if (!searchOpen || searchQuery.trim().length < 1) {
@@ -231,6 +304,8 @@ export default function EntitiesPage() {
 
   const watchlistIds = new Set(watchlist.map((entity) => entity.entity_id));
   const entityLimitReached = watchlist.length >= entityLimit;
+  const visibleSuggestedEntities = suggestedEntities.filter((entity) => !watchlistIds.has(entity.entity_id));
+  const hasEmergingSignals = visibleSuggestedEntities.length > 0 || suggestedTopics.length > 0;
 
   const addEntity = async (entity: SearchEntity) => {
     if (watchlistIds.has(entity.id)) return;
@@ -262,6 +337,7 @@ export default function EntitiesPage() {
       setSearchQuery('');
       setSearchResults([]);
       loadWatchlist();
+      loadEmergingSignals();
     } catch {
       setManageError('Could not add entity. Please try again.');
     } finally {
@@ -291,11 +367,23 @@ export default function EntitiesPage() {
         router.push('/dashboard/entities');
       }
       loadWatchlist();
+      loadEmergingSignals();
     } catch {
       setManageError('Could not remove entity. Please try again.');
     } finally {
       setRemovingId(null);
     }
+  };
+
+  const addSuggestedEntity = (entity: SuggestedEntity) => {
+    addEntity({
+      id: entity.entity_id,
+      name: entity.name,
+      type: entity.type,
+      slug: entity.slug ?? undefined,
+      aliases: entity.aliases,
+      description: entity.description,
+    });
   };
 
   if (error) {
@@ -418,6 +506,117 @@ export default function EntitiesPage() {
             )}
           </div>
         )}
+
+        <section className="border border-[var(--border)] bg-[var(--bg-surface)] p-5">
+          <div className="flex items-start justify-between gap-4 mb-4">
+            <div>
+              <h2 className="label-caps text-[var(--accent)] mb-1">SUGGESTED TO TRACK</h2>
+              <p className="text-sm text-[var(--ink-muted)]">
+                Untracked entities and topics gaining momentum in recent OpenPulse coverage.
+              </p>
+            </div>
+            <button
+              onClick={loadEmergingSignals}
+              className="shrink-0 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors"
+            >
+              Refresh
+            </button>
+          </div>
+
+          {signalsLoading ? (
+            <div className="space-y-3">
+              {[1, 2].map((i) => <div key={i} className="skeleton-line w-2/3" />)}
+            </div>
+          ) : signalsError ? (
+            <p className="text-sm text-[var(--ink-muted)]">{signalsError}</p>
+          ) : !hasEmergingSignals ? (
+            <p className="text-sm text-[var(--ink-muted)]">
+              No emerging entities or topics detected outside your watchlist yet.
+            </p>
+          ) : (
+            <div className="grid gap-4">
+              {visibleSuggestedEntities.length > 0 && (
+                <div className="grid gap-3">
+                  {visibleSuggestedEntities.slice(0, 5).map((entity) => {
+                    const alreadyTracked = watchlistIds.has(entity.entity_id);
+                    const disabled = alreadyTracked || entityLimitReached || addingId === entity.entity_id;
+                    return (
+                      <div
+                        key={entity.entity_id}
+                        className="border border-[var(--border)] bg-[var(--bg-elevated)] p-4"
+                      >
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-sm font-medium text-[var(--ink)]">{entity.name}</span>
+                              <span className="label-caps text-[0.5625rem]">{entity.type.replace(/_/g, ' ')}</span>
+                            </div>
+                            <p className="text-xs text-[var(--ink-secondary)] mt-2">{entity.reason}</p>
+                            <div className="flex items-center gap-3 mt-2 text-[0.625rem] tracking-[0.08em] uppercase text-[var(--ink-muted)]">
+                              <span>{entity.mention_count} mentions</span>
+                              <span>{entity.source_count} sources</span>
+                              <span>{signalTimeAgo(entity.latest_seen_at)}</span>
+                              <span>{entity.evidence.length} evidence</span>
+                            </div>
+                            {entity.evidence.length > 0 && (
+                              <p className="text-xs text-[var(--ink-muted)] mt-2 line-clamp-1">
+                                {entity.evidence[0].source_name}: {entity.evidence[0].title}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <button
+                              onClick={() => addSuggestedEntity(entity)}
+                              disabled={disabled}
+                              className="border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50 transition-colors"
+                              title={alreadyTracked ? `${entity.name} is already tracked` : `Add ${entity.name} to watchlist`}
+                            >
+                              {alreadyTracked ? 'Tracked' : addingId === entity.entity_id ? 'Adding...' : 'Add to watchlist'}
+                            </button>
+                            <Link
+                              href={agentPromptHref(`Why is ${entity.name} emerging in recent OpenPulse coverage?`)}
+                              className="text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
+                            >
+                              Ask PULSE
+                            </Link>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {suggestedTopics.length > 0 && (
+                <div className="grid gap-2">
+                  <div className="label-caps text-[0.625rem]">EMERGING TOPICS</div>
+                  {suggestedTopics.slice(0, 4).map((topic) => (
+                    <div
+                      key={topic.topic}
+                      className="flex items-start justify-between gap-4 border border-[var(--border)] bg-[var(--bg-elevated)] p-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-[var(--ink)]">{topic.label}</div>
+                        <p className="text-xs text-[var(--ink-secondary)] mt-1">{topic.reason}</p>
+                        <div className="flex items-center gap-3 mt-2 text-[0.625rem] tracking-[0.08em] uppercase text-[var(--ink-muted)]">
+                          <span>{topic.article_count} articles</span>
+                          <span>{topic.source_count} sources</span>
+                          <span>{signalTimeAgo(topic.latest_seen_at)}</span>
+                        </div>
+                      </div>
+                      <Link
+                        href={agentPromptHref(`Explain the emerging signal around ${topic.label} using OpenPulse evidence.`)}
+                        className="shrink-0 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
+                      >
+                        Ask PULSE
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
 
         <div>
           <div className="flex items-center border-b border-[var(--border-strong)] pb-2 mb-0 pr-6">

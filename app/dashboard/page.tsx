@@ -53,6 +53,26 @@ interface AlertEvent {
   triggered_at: string;
 }
 
+interface EmergingEntity {
+  entity_id: string;
+  name: string;
+  type: string;
+  mention_count: number;
+  source_count: number;
+  latest_seen_at: string | null;
+  reason: string;
+  evidence: Array<{ id: string; title: string; source_name: string; published_at: string | null; created_at: string | null }>;
+}
+
+interface EmergingTopic {
+  topic: string;
+  label: string;
+  article_count: number;
+  source_count: number;
+  latest_seen_at: string | null;
+  reason: string;
+}
+
 function formatScore(score: number | null): string {
   if (score === null) return '—';
   const sign = score > 0 ? '+' : '';
@@ -85,6 +105,14 @@ function timeAgo(dateStr: string): string {
   const hrs = Math.floor(mins / 60);
   if (hrs < 24) return `${hrs}h ago`;
   return `${Math.floor(hrs / 24)}d ago`;
+}
+
+function signalTimeAgo(dateStr: string | null): string {
+  return dateStr ? timeAgo(dateStr) : 'time unknown';
+}
+
+function agentPromptHref(prompt: string): string {
+  return `/dashboard/agent?prompt=${encodeURIComponent(prompt)}`;
 }
 
 function borderClass(score: number): string {
@@ -151,6 +179,11 @@ export default function CommandCenter() {
   const [loadingMoreArticles, setLoadingMoreArticles] = useState(false);
   const [ytVideos, setYtVideos] = useState<Article[]>([]);
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
+  const [emergingEntities, setEmergingEntities] = useState<EmergingEntity[]>([]);
+  const [emergingTopics, setEmergingTopics] = useState<EmergingTopic[]>([]);
+  const [emergingLoading, setEmergingLoading] = useState(true);
+  const [emergingError, setEmergingError] = useState<string | null>(null);
+  const [addingSignalId, setAddingSignalId] = useState<string | null>(null);
   const feedRef = useRef<HTMLDivElement | null>(null);
 
   const loadWatchlist = async (): Promise<string[]> => {
@@ -258,12 +291,47 @@ export default function CommandCenter() {
     setAlertsLoading(false);
   };
 
+  const loadEmergingSignals = async () => {
+    setEmergingLoading(true);
+    setEmergingError(null);
+    try {
+      const res = await fetch('/api/dashboard/emerging-signals');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setEmergingEntities(Array.isArray(data.entities) ? data.entities : []);
+      setEmergingTopics(Array.isArray(data.topics) ? data.topics : []);
+    } catch (err) {
+      console.error('Emerging signals fetch failed:', err);
+      setEmergingError('Could not load emerging signals.');
+    }
+    setEmergingLoading(false);
+  };
+
+  const addEmergingEntity = async (entity: EmergingEntity) => {
+    setAddingSignalId(entity.entity_id);
+    try {
+      const res = await fetch('/api/dashboard/watchlist/manage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entity_id: entity.entity_id }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await loadWatchlist();
+      await loadEmergingSignals();
+    } catch (err) {
+      console.error('Add emerging entity failed:', err);
+    } finally {
+      setAddingSignalId(null);
+    }
+  };
+
   useEffect(() => {
     const init = async () => {
       await loadWatchlist();
       loadArticles();
       loadAlerts();
       loadMetrics();
+      loadEmergingSignals();
     };
     init();
   }, []);
@@ -313,6 +381,10 @@ export default function CommandCenter() {
     month: 'long',
     year: 'numeric',
   });
+  const emergingItems = [
+    ...emergingEntities.slice(0, 3).map((entity) => ({ kind: 'entity' as const, entity })),
+    ...emergingTopics.slice(0, 2).map((topic) => ({ kind: 'topic' as const, topic })),
+  ].slice(0, 5);
 
   return (
     <div
@@ -527,6 +599,103 @@ export default function CommandCenter() {
           className="panel-scroll"
           style={{ flex: 1, overflowY: 'auto', minHeight: 0, padding: '16px 24px' }}
         >
+        <div
+          style={{
+            border: '1px solid var(--border)',
+            background: 'var(--bg-surface)',
+            padding: '14px 16px',
+            marginBottom: 18,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', marginBottom: 10 }}>
+            <div>
+              <div className="panel-header-text" style={{ color: 'var(--ink)' }}>EMERGING SIGNALS</div>
+              <p className="text-xs text-[var(--ink-muted)] mt-1">
+                Untracked entities and topics gaining recent momentum.
+              </p>
+            </div>
+            <Link href="/dashboard/entities" className="text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline">
+              Manage
+            </Link>
+          </div>
+
+          {emergingLoading ? (
+            <div className="space-y-2">
+              {[1, 2].map((i) => <div key={i} className="skeleton-line w-2/3" />)}
+            </div>
+          ) : emergingError ? (
+            <p className="text-sm text-[var(--ink-muted)]">{emergingError}</p>
+          ) : emergingItems.length === 0 ? (
+            <p className="text-sm text-[var(--ink-muted)]">
+              No emerging signals outside your watchlist right now.
+            </p>
+          ) : (
+            <div className="grid gap-2">
+              {emergingItems.map((item) => {
+                if (item.kind === 'entity') {
+                  const entity = item.entity;
+                  return (
+                    <div key={`entity-${entity.entity_id}`} className="border-t border-[var(--border)] pt-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-medium text-[var(--ink)]">{entity.name}</span>
+                            <span className="label-caps text-[0.5625rem]">{entity.type.replace(/_/g, ' ')}</span>
+                          </div>
+                          <p className="text-xs text-[var(--ink-secondary)] mt-1 line-clamp-2">{entity.reason}</p>
+                          <div className="flex items-center gap-3 mt-2 text-[0.625rem] tracking-[0.08em] uppercase text-[var(--ink-muted)]">
+                            <span>{entity.mention_count} mentions</span>
+                            <span>{entity.source_count} sources</span>
+                            <span>{signalTimeAgo(entity.latest_seen_at)}</span>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <button
+                            onClick={() => addEmergingEntity(entity)}
+                            disabled={addingSignalId === entity.entity_id}
+                            className="border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50 transition-colors"
+                          >
+                            {addingSignalId === entity.entity_id ? 'Adding' : 'Add'}
+                          </button>
+                          <Link
+                            href={agentPromptHref(`Why is ${entity.name} emerging in recent OpenPulse coverage?`)}
+                            className="text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
+                          >
+                            Ask PULSE
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
+
+                const topic = item.topic;
+                return (
+                  <div key={`topic-${topic.topic}`} className="border-t border-[var(--border)] pt-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-[var(--ink)]">{topic.label}</div>
+                        <p className="text-xs text-[var(--ink-secondary)] mt-1 line-clamp-2">{topic.reason}</p>
+                        <div className="flex items-center gap-3 mt-2 text-[0.625rem] tracking-[0.08em] uppercase text-[var(--ink-muted)]">
+                          <span>{topic.article_count} articles</span>
+                          <span>{topic.source_count} sources</span>
+                          <span>{signalTimeAgo(topic.latest_seen_at)}</span>
+                        </div>
+                      </div>
+                      <Link
+                        href={agentPromptHref(`Explain the emerging signal around ${topic.label} using OpenPulse evidence.`)}
+                        className="shrink-0 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
+                      >
+                        Ask PULSE
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         {articlesLoading ? (
           <div className="space-y-6">
             {[1, 2, 3].map((i) => (
