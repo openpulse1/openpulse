@@ -14,7 +14,7 @@ export async function GET(request: Request) {
 
   let query = supabase
     .from('articles')
-    .select('id, title, url, source_name, published_at, entity_mentions, metadata, platform')
+    .select('id, title, url, source_name, published_at, created_at, entity_mentions, metadata, platform')
     .not('source_name', 'eq', 'Bluesky')
     .order('published_at', { ascending: false })
     .range(offset, offset + pageSize - 1);

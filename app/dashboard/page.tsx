@@ -20,6 +20,9 @@ interface Article {
   url: string | null;
   source_name: string;
   published_at: string | null;
+  created_at?: string | null;
+  platform?: string | null;
+  entity_mentions?: Array<{ entity_id?: string; entity_name?: string; name?: string; sentiment_score?: number | null }>;
   sentiment_score: number;
   signal_type: string;
   body_preview: string;
@@ -89,6 +92,7 @@ interface WhatChangedItem {
   sourceCount?: number;
   mentionCount?: number;
   articleCount?: number;
+  articleId?: string;
   severity?: string;
   prompt: string;
 }
@@ -136,8 +140,10 @@ function timeAgo(dateStr: string | null | undefined): string {
   return `${Math.floor(hrs / 24)}d ago`;
 }
 
-function agentPromptHref(prompt: string): string {
-  return `/dashboard/agent?prompt=${encodeURIComponent(prompt)}`;
+function agentPromptHref(prompt: string, articleId?: string): string {
+  const params = new URLSearchParams({ prompt });
+  if (articleId) params.set('articleId', articleId);
+  return `/dashboard/agent?${params.toString()}`;
 }
 
 function borderClass(score: number): string {
@@ -178,6 +184,12 @@ function getThumb(v: any): string {
   return '';
 }
 
+function linkedEntityLabel(article: Article): string | null {
+  const firstMention = article.entity_mentions?.find((mention) => mention.entity_name || mention.name || mention.entity_id);
+  if (!firstMention) return null;
+  return firstMention.entity_name ?? firstMention.name ?? 'linked entity';
+}
+
 function getRiskLevel(score: number | null) {
   if (score === null) return { label: 'NO DATA', color: 'var(--ink-muted)' };
   if (score <= -0.5) return { label: 'HIGH RISK', color: 'var(--negative)' };
@@ -211,6 +223,7 @@ export default function CommandCenter() {
   const [addingSignalId, setAddingSignalId] = useState<string | null>(null);
   const [narratives, setNarratives] = useState<NarrativeShift[]>([]);
   const [narrativesLoading, setNarrativesLoading] = useState(true);
+  const [visibleYoutubeCount, setVisibleYoutubeCount] = useState(10);
   const commandScrollRef = useRef<HTMLDivElement | null>(null);
 
   const loadWatchlist = async (): Promise<string[]> => {
@@ -244,6 +257,9 @@ export default function CommandCenter() {
         url: (a.url as string) || null,
         source_name: (a.source_name as string) || 'Unknown',
         published_at: typeof a.published_at === 'string' ? a.published_at : null,
+        created_at: typeof a.created_at === 'string' ? a.created_at : null,
+        platform: typeof a.platform === 'string' ? a.platform : null,
+        entity_mentions: Array.isArray(a.entity_mentions) ? a.entity_mentions as Article['entity_mentions'] : [],
         sentiment_score: Math.round(avg * 100) / 100,
         signal_type: classifySignal(avg),
         body_preview: '',
@@ -378,7 +394,7 @@ export default function CommandCenter() {
   useEffect(() => {
     const loadYtVideos = async () => {
       try {
-        const res = await fetch('/api/dashboard/articles?platforms=youtube&limit=20&offset=0&orderBy=published_at');
+        const res = await fetch('/api/dashboard/articles?platforms=youtube&limit=40&offset=0&orderBy=published_at');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const { articles: data } = await res.json();
         const mapped: Article[] = (data || []).map((a: Record<string, unknown>) => {
@@ -389,6 +405,9 @@ export default function CommandCenter() {
             url: (a.url as string) || null,
             source_name: (a.source_name as string) || 'YouTube',
             published_at: typeof a.published_at === 'string' ? a.published_at : null,
+            created_at: typeof a.created_at === 'string' ? a.created_at : null,
+            platform: typeof a.platform === 'string' ? a.platform : 'youtube',
+            entity_mentions: Array.isArray(a.entity_mentions) ? a.entity_mentions as Article['entity_mentions'] : [],
             sentiment_score: 0,
             signal_type: 'VIDEO EVIDENCE',
             body_preview: '',
@@ -398,6 +417,7 @@ export default function CommandCenter() {
           };
         });
         setYtVideos(mapped);
+        setVisibleYoutubeCount(10);
       } catch (err) {
         console.error('YouTube fetch failed:', err);
       }
@@ -525,6 +545,7 @@ export default function CommandCenter() {
         reason: `${highSignalArticle.source_name} published a ${highSignalArticle.signal_type.toLowerCase()} item.`,
         entityTopic: highSignalArticle.source_name,
         time: highSignalArticle.published_at,
+        articleId: highSignalArticle.id,
         prompt: `Summarise the latest evidence around ${highSignalArticle.title} using OpenPulse context.`,
       });
     }
@@ -538,7 +559,8 @@ export default function CommandCenter() {
         reason: `Latest video signal from ${video.source_name}.`,
         entityTopic: video.source_name,
         time: video.published_at,
-        prompt: `Summarise the latest YouTube signal from ${video.source_name}: ${video.title}`,
+        articleId: video.id,
+        prompt: `Analyse this YouTube signal using the available OpenPulse metadata and evidence.`,
       });
     }
 
@@ -573,6 +595,29 @@ export default function CommandCenter() {
           letter-spacing: 0.12em;
           color: var(--ink);
           text-transform: uppercase;
+        }
+        .signal-card {
+          transition: border-color 140ms ease, background 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+        }
+        .signal-card:hover {
+          border-color: var(--accent);
+          background: var(--bg-elevated);
+          transform: translateY(-1px);
+        }
+        .pulse-action {
+          transition: color 140ms ease, opacity 140ms ease;
+        }
+        .pulse-action:hover {
+          color: var(--accent);
+          opacity: 0.85;
+        }
+        .load-more-signal {
+          transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+        }
+        .load-more-signal:hover {
+          border-color: var(--accent);
+          color: var(--accent);
+          background: var(--bg-elevated);
         }
         .command-grid {
           display: grid;
@@ -677,6 +722,7 @@ export default function CommandCenter() {
                 {whatChangedItems.map((item) => (
                   <div
                     key={item.id}
+                    className="signal-card"
                     style={{
                       display: 'grid',
                       gridTemplateColumns: 'minmax(0, 1fr) auto',
@@ -715,8 +761,8 @@ export default function CommandCenter() {
                       </div>
                     </div>
                     <Link
-                      href={agentPromptHref(item.prompt)}
-                      className="shrink-0 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
+                      href={agentPromptHref(item.prompt, item.articleId)}
+                      className="pulse-action shrink-0 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
                     >
                       Ask PULSE
                     </Link>
@@ -766,7 +812,7 @@ export default function CommandCenter() {
                       <Link
                         key={entity.entity_id}
                         href={`/dashboard/entities?id=${entity.entity_id}`}
-                        className="block"
+                        className="signal-card block"
                         style={{
                           border: '1px solid var(--border)',
                           background: 'var(--bg-elevated)',
@@ -835,7 +881,7 @@ export default function CommandCenter() {
                     if (item.kind === 'entity') {
                       const entity = item.entity;
                       return (
-                        <div key={`entity-${entity.entity_id}`} className="border border-[var(--border)] bg-[var(--bg-elevated)] p-3">
+                        <div key={`entity-${entity.entity_id}`} className="signal-card border border-[var(--border)] bg-[var(--bg-elevated)] p-3">
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
@@ -859,7 +905,7 @@ export default function CommandCenter() {
                               </button>
                               <Link
                                 href={agentPromptHref(`Why is ${entity.name} emerging in recent OpenPulse coverage?`)}
-                                className="text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
+                                className="pulse-action text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
                               >
                                 Ask PULSE
                               </Link>
@@ -871,7 +917,7 @@ export default function CommandCenter() {
 
                     const topic = item.topic;
                     return (
-                      <div key={`topic-${topic.topic}`} className="border border-[var(--border)] bg-[var(--bg-elevated)] p-3">
+                      <div key={`topic-${topic.topic}`} className="signal-card border border-[var(--border)] bg-[var(--bg-elevated)] p-3">
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <div className="text-sm font-medium text-[var(--ink)]">{topic.label}</div>
@@ -884,7 +930,7 @@ export default function CommandCenter() {
                           </div>
                           <Link
                             href={agentPromptHref(`Explain the emerging signal around ${topic.label} using OpenPulse evidence.`)}
-                            className="shrink-0 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
+                            className="pulse-action shrink-0 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
                           >
                             Ask PULSE
                           </Link>
@@ -958,7 +1004,7 @@ export default function CommandCenter() {
                           onClick={() =>
                             setExpandedArticle(expandedArticle === article.id ? null : article.id)
                           }
-                          className={borderClass(article.sentiment_score)}
+                          className={`signal-card ${borderClass(article.sentiment_score)}`}
                           style={{
                             padding: '16px 16px',
                             borderBottom: '1px solid var(--border)',
@@ -1004,9 +1050,9 @@ export default function CommandCenter() {
                               {formatScore(article.sentiment_score)}
                             </span>
                             <Link
-                              href={agentPromptHref(`Summarise the latest evidence around ${article.title} using OpenPulse context.`)}
+                              href={agentPromptHref(`Summarise the latest evidence around ${article.title} using OpenPulse context.`, article.id)}
                               onClick={(e) => e.stopPropagation()}
-                              className="ml-auto text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
+                              className="pulse-action ml-auto text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
                             >
                               Ask PULSE
                             </Link>
@@ -1053,29 +1099,33 @@ export default function CommandCenter() {
             >
               <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
                 <div>
-                  <div className="panel-header-text">LATEST VIDEOS</div>
+                  <div className="panel-header-text">YOUTUBE SIGNALS</div>
                   <p className="text-xs text-[var(--ink-muted)] mt-1">
-                    Video evidence that may support the current read.
+                    Recent video items treated as OpenPulse intelligence signals.
                   </p>
                 </div>
-                <span className="label-caps">{ytVideos.length}</span>
+                <span className="label-caps">{Math.min(visibleYoutubeCount, ytVideos.length)} / {ytVideos.length}</span>
               </div>
 
               {ytVideos.length === 0 ? (
                 <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>No videos yet</div>
               ) : (
                 <div style={{ display: 'grid', gap: 10 }}>
-                  {ytVideos.slice(0, 8).map((v) => {
+                  {ytVideos.slice(0, visibleYoutubeCount).map((v) => {
                     const thumb = getThumb(v);
+                    const linkedEntity = linkedEntityLabel(v);
+                    const timestamp = v.published_at ?? v.created_at ?? null;
                     return (
                       <div
                         key={v.id}
+                        className="signal-card"
                         style={{
                           display: 'grid',
                           gridTemplateColumns: '80px minmax(0, 1fr)',
                           gap: '10px',
-                          paddingBottom: 10,
-                          borderBottom: '1px solid var(--border)',
+                          padding: '9px',
+                          border: '1px solid var(--border)',
+                          background: 'var(--bg-elevated)',
                         }}
                       >
                         {v.url ? (
@@ -1100,6 +1150,12 @@ export default function CommandCenter() {
                           <div style={{ width: '80px', height: '50px', background: 'var(--bg-elevated)', borderRadius: '2px' }} />
                         )}
                         <div style={{ minWidth: 0 }}>
+                          <div className="flex items-center gap-2 mb-1 flex-wrap">
+                            <span className="label-caps text-[0.5625rem]">YOUTUBE</span>
+                            {linkedEntity && (
+                              <span className="label-caps text-[0.5625rem]">{linkedEntity}</span>
+                            )}
+                          </div>
                           <a
                             href={v.url || undefined}
                             target={v.url ? '_blank' : undefined}
@@ -1125,18 +1181,39 @@ export default function CommandCenter() {
                             marginTop: '4px',
                             textTransform: 'uppercase',
                           }}>
-                            {v.source_name} / {timeAgo(v.published_at)}
+                            {v.source_name} / {timeAgo(timestamp)}
                           </div>
-                          <Link
-                            href={agentPromptHref(`Summarise the latest YouTube signal from ${v.source_name}: ${v.title}`)}
-                            className="inline-block mt-2 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
-                          >
-                            Ask PULSE
-                          </Link>
+                          <div className="mt-2 flex items-center gap-3">
+                            <Link
+                              href={agentPromptHref('Analyse this YouTube signal using the available OpenPulse metadata and evidence.', v.id)}
+                              className="pulse-action text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
+                            >
+                              Ask PULSE
+                            </Link>
+                            {v.url && (
+                              <a
+                                href={v.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="pulse-action text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)] hover:underline"
+                              >
+                                Open
+                              </a>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
                   })}
+                  {visibleYoutubeCount < ytVideos.length && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleYoutubeCount((count) => Math.min(count + 8, ytVideos.length))}
+                      className="load-more-signal border border-[var(--border)] bg-transparent px-3 py-2 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)]"
+                    >
+                      Load more videos
+                    </button>
+                  )}
                 </div>
               )}
             </section>

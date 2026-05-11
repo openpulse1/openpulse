@@ -20,6 +20,7 @@ export default function AgentPage() {
   const prefilledPromptRef = useRef<string | null>(null);
   const searchParams = useSearchParams();
   const entityIdParam = searchParams?.get('entityId') ?? null;
+  const articleIdParam = searchParams?.get('articleId') ?? null;
   const promptParam = searchParams?.get('prompt') ?? null;
 
   useEffect(() => {
@@ -74,6 +75,7 @@ export default function AgentPage() {
           message: text.trim(),
           request_type: 'query',
           conversation_history: messages.map((m) => ({ role: m.role, content: m.content })),
+          ...(articleIdParam ? { articleId: articleIdParam } : {}),
         }),
       });
 

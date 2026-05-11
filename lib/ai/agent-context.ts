@@ -14,6 +14,7 @@ type ArticleRow = {
   id?: string | null;
   title?: string | null;
   content?: string | null;
+  summary?: string | null;
   source_name?: string | null;
   platform?: string | null;
   published_at?: string | null;
@@ -21,6 +22,7 @@ type ArticleRow = {
   issue_categories?: unknown;
   dominant_themes?: unknown;
   entity_mentions?: unknown;
+  metadata?: unknown;
   url?: string | null;
 };
 
@@ -75,6 +77,10 @@ type QueryTimeWindow = '24h' | '48h' | '7d' | 'latest' | 'historical_fallback';
 type DerivedQueryTimeWindow = {
   label: QueryTimeWindow;
   startIso: string | null;
+};
+
+type BuildAgentContextOptions = {
+  pinnedArticleId?: string;
 };
 
 type ProxyRiskCandidate = NonNullable<AgentContext['proxy_risk_candidates']>[number];
@@ -393,6 +399,55 @@ function getArticleMentionLabels(article: ArticleRow, entityNameById: Map<string
       : '';
     return name ? `${name}${sentiment}` : '';
   }));
+}
+
+function getSafePinnedMetadata(value: unknown): string[] {
+  const metadata = getMetadata(value);
+  const allowedKeys = ['videoId', 'channelId', 'channelHandle', 'channelName', 'viewCount', 'likeCount', 'commentCount'];
+
+  return allowedKeys
+    .map((key) => {
+      const raw = metadata[key];
+      if (typeof raw !== 'string' && typeof raw !== 'number') return null;
+      return `${key}: ${String(raw).slice(0, 120)}`;
+    })
+    .filter((item): item is string => Boolean(item));
+}
+
+function buildPinnedArticleContext(
+  requestedArticleId: string,
+  article: ArticleRow | null,
+  entityNameById: Map<string, string>
+): NonNullable<AgentContext['pinned_article']> {
+  if (!article) {
+    return {
+      found: false,
+      id: requestedArticleId,
+      label: 'PINNED ARTICLE SIGNAL',
+      transcript_note: 'Pinned article/video context was requested, but no matching OpenPulse article record was found.',
+    };
+  }
+
+  const isYoutube = article.platform === 'youtube';
+  const content = (article.summary || article.content || '').trim();
+
+  return {
+    found: true,
+    id: article.id ?? requestedArticleId,
+    label: isYoutube ? 'PINNED YOUTUBE SIGNAL' : 'PINNED ARTICLE SIGNAL',
+    title: article.title ?? null,
+    source_name: article.source_name ?? null,
+    platform: article.platform ?? null,
+    published_at: article.published_at ?? null,
+    created_at: article.created_at ?? null,
+    url: article.url ?? null,
+    content_snippet: content ? content.slice(0, 1200) : null,
+    entity_mentions: getArticleMentionLabels(article, entityNameById),
+    safe_metadata: getSafePinnedMetadata(article.metadata),
+    transcript_note: isYoutube
+      ? 'OpenPulse has metadata/title/source for this YouTube item, but no transcript is stored for this video.'
+      : null,
+  };
 }
 
 function structuredMatchReason(
@@ -874,7 +929,8 @@ export async function updateClientPreferences(
 export async function buildAgentContext(
   clientId: string,
   userQueryOrSupabase?: string | SupabaseClient,
-  _supabase?: SupabaseClient
+  _supabase?: SupabaseClient,
+  options: BuildAgentContextOptions = {}
 ): Promise<AgentContext> {
   const userQuery = typeof userQueryOrSupabase === 'string' ? userQueryOrSupabase : undefined;
   const now = Date.now();
@@ -885,6 +941,7 @@ export async function buildAgentContext(
   const fallback: AgentContext = {
     client: { id: clientId, name: 'Client', plan: 'free' },
     client_memory: [],
+    pinned_article: null,
     query_time_window: queryTimeWindow.label,
     query_time_window_start: queryTimeWindow.startIso,
     latest_timestamp_used: null,
@@ -972,6 +1029,28 @@ export async function buildAgentContext(
     }
     console.log('[agent/context] recent article count', { count: articles.length, window: articleContextLabel });
 
+    let pinnedArticleRow: ArticleRow | null = null;
+    let pinnedArticleUnavailable = false;
+    const pinnedArticleId = options.pinnedArticleId?.trim();
+    if (pinnedArticleId) {
+      const { data: pinnedArticle, error: pinnedArticleError } = await supabase
+        .from('articles')
+        .select('id, title, source_name, platform, published_at, created_at, url, content, summary, entity_mentions, metadata')
+        .eq('id', pinnedArticleId)
+        .maybeSingle();
+
+      if (pinnedArticleError) {
+        pinnedArticleUnavailable = true;
+        console.error('[agent/context] pinned article lookup failed', {
+          message: pinnedArticleError.message,
+        });
+      } else if (pinnedArticle) {
+        pinnedArticleRow = pinnedArticle as ArticleRow;
+      } else {
+        pinnedArticleUnavailable = true;
+      }
+    }
+
     const entityNameById = new Map<string, string>();
     const watchlistEntityIds: string[] = [];
     for (const row of watchlistRaw) {
@@ -1047,6 +1126,11 @@ export async function buildAgentContext(
         if (mention.entity_id) extraEntityIds.add(mention.entity_id);
       }
     }
+    if (pinnedArticleRow) {
+      for (const mention of getMentions(pinnedArticleRow.entity_mentions)) {
+        if (mention.entity_id) extraEntityIds.add(mention.entity_id);
+      }
+    }
 
     const missingEntityIds = [...extraEntityIds].filter((id) => !entityNameById.has(id));
     if (missingEntityIds.length > 0) {
@@ -1060,6 +1144,10 @@ export async function buildAgentContext(
         }
       }
     }
+
+    const pinned_article = pinnedArticleId
+      ? buildPinnedArticleContext(pinnedArticleId, pinnedArticleUnavailable ? null : pinnedArticleRow, entityNameById)
+      : null;
 
     const relevant_historical_articles = await loadRelevantHistoricalArticles(
       supabase,
@@ -1191,6 +1279,7 @@ export async function buildAgentContext(
     return {
       client: { id: clientId, name: client?.name || 'Client', plan: client?.plan || 'free' },
       client_memory: (memoryRows as Array<{ memory_key: string; memory_value: string }>),
+      pinned_article,
       query_time_window: queryTimeWindow.label,
       query_time_window_start: queryTimeWindow.startIso,
       latest_timestamp_used: latestTimestampUsed,

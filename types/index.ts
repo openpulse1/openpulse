@@ -529,6 +529,21 @@ export interface AgentWatchlistEntity {
 export interface AgentContext {
   client: { id: string; name: string; plan: string };
   client_memory: Array<{ memory_key: string; memory_value: string }>;
+  pinned_article?: {
+    found: boolean;
+    id: string;
+    label: string;
+    title?: string | null;
+    source_name?: string | null;
+    platform?: string | null;
+    published_at?: string | null;
+    created_at?: string | null;
+    url?: string | null;
+    content_snippet?: string | null;
+    entity_mentions?: string[];
+    safe_metadata?: string[];
+    transcript_note?: string | null;
+  } | null;
   query_time_window?: '24h' | '48h' | '7d' | 'latest' | 'historical_fallback';
   query_time_window_start?: string | null;
   latest_timestamp_used?: string | null;

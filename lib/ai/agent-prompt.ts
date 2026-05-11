@@ -53,6 +53,7 @@ export function buildSystemPrompt(
   const historicalArticles = context.relevant_historical_articles ?? [];
   const proxyRiskCandidates = context.proxy_risk_candidates ?? [];
   const olderContext = context.older_context ?? [];
+  const pinnedArticle = context.pinned_article ?? null;
   const queryTimeWindow = context.query_time_window ?? '48h';
   const queryWindowLabel = queryTimeWindow === '24h'
     ? 'last 24 hours'
@@ -93,6 +94,7 @@ Rules:
 - If context does not contain enough current evidence, say so clearly and keep the answer bounded to the available evidence
 - If the user greets or sends small talk, respond briefly and guide them to an intelligence query
 - Do not invent sources, dates, alerts, scores, trends, or narrative shifts
+- When a pinned YouTube item is supplied without transcript/content, answer from available metadata and state that transcript-level claims are unavailable. Do not invent what was said in the video.
 - Prefer recent data and mention uncertainty when evidence is thin
 - For intelligence answers, use concise sections only when useful: CURRENT READ, EVIDENCE FROM OPENPULSE, KEY ENTITIES, RISK / WATCHPOINT, NEXT 24H
 - In EVIDENCE FROM OPENPULSE, use this style when possible: "- [Source, date] \"Article title\"" or "- [Narrative/alert timestamp] Narrative or alert label"
@@ -149,6 +151,25 @@ SA political context:
 Today is ${context.context_window_date}.
 
 CLIENT: ${context.client.name} (${context.client.plan})
+
+PINNED SIGNAL:
+${pinnedArticle
+    ? pinnedArticle.found
+      ? `${pinnedArticle.label}
+- id: ${pinnedArticle.id}
+- title: "${pinnedArticle.title ?? 'Untitled'}"
+- source_name: ${pinnedArticle.source_name ?? 'Unknown source'}
+- platform: ${pinnedArticle.platform ?? 'unknown'}
+- date: ${pinnedArticle.published_at ?? pinnedArticle.created_at ?? 'unknown date'}
+${pinnedArticle.url ? `- url: ${pinnedArticle.url}` : '- url: none'}
+- entity_mentions: ${pinnedArticle.entity_mentions?.join(', ') || 'none'}
+${pinnedArticle.safe_metadata && pinnedArticle.safe_metadata.length > 0 ? `- metadata: ${pinnedArticle.safe_metadata.join('; ')}` : '- metadata: none'}
+${pinnedArticle.content_snippet ? `- stored content/summary: ${pinnedArticle.content_snippet}` : '- stored content/summary: none'}
+${pinnedArticle.transcript_note ? `- transcript note: ${pinnedArticle.transcript_note}` : ''}`
+      : `${pinnedArticle.label}
+- id: ${pinnedArticle.id}
+- ${pinnedArticle.transcript_note ?? 'Pinned article/video context unavailable.'}`
+    : 'No pinned article or video signal supplied.'}
 
 ENTITY REGISTRY MATCHES:
 ${entityRegistryMatches.length > 0

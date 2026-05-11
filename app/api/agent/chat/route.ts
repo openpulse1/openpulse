@@ -175,15 +175,20 @@ export async function POST(request: NextRequest) {
       session_id,
       request_type = 'query',
       conversation_history = [],
+      articleId,
     } = body as {
       message: string;
       session_id?: string;
       request_type: 'query' | 'morning_brief' | 'weekly_summary';
       conversation_history: Array<{ role: 'user' | 'assistant'; content: string }>;
+      articleId?: string;
     };
 
     const clientId = client.id;
     const messageText = typeof message === 'string' ? message.trim() : '';
+    const pinnedArticleId = typeof articleId === 'string' && /^[a-zA-Z0-9-]{8,80}$/.test(articleId.trim())
+      ? articleId.trim()
+      : undefined;
     const intent = classifyQueryIntent(messageText);
     const deterministicResponse = responseForIntent(intent);
 
@@ -201,7 +206,7 @@ export async function POST(request: NextRequest) {
 
     let context: Awaited<ReturnType<typeof buildAgentContext>>;
     try {
-      context = await buildAgentContext(clientId, messageText);
+      context = await buildAgentContext(clientId, messageText, undefined, { pinnedArticleId });
     } catch (err) {
       logAgentFailure('context', err);
       throw err;
