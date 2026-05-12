@@ -1,6 +1,8 @@
 'use client';
 
 import { UserButton } from '@clerk/nextjs';
+import Link from 'next/link';
+import { Bell } from 'lucide-react';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { PipelineStatus } from '@/components/dashboard/PipelineStatus';
 
@@ -35,6 +37,13 @@ export function TopBar({ onMenuToggle }: TopBarProps) {
       </div>
 
       <div className="flex items-center gap-4">
+        <Link
+          href="/dashboard/signals"
+          className="hidden items-center gap-1.5 text-[0.625rem] font-medium uppercase tracking-[0.12em] text-[var(--ink-muted)] transition-colors hover:text-[var(--accent)] sm:flex"
+        >
+          <Bell size={13} strokeWidth={1.8} />
+          <span>Signals</span>
+        </Link>
         <ThemeToggle />
         <UserButton />
       </div>

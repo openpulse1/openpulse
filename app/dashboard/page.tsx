@@ -763,7 +763,12 @@ export default function CommandCenter() {
                   The most important movement across tracked entities, narratives, emerging signals, evidence, and video.
                 </p>
               </div>
-              <span className="label-caps">{today}</span>
+              <div className="flex items-center gap-3">
+                <Link href="/dashboard/signals" className="text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline">
+                  Signal Inbox
+                </Link>
+                <span className="label-caps">{today}</span>
+              </div>
             </div>
 
             {watchlistLoading && articlesLoading && emergingLoading && narrativesLoading ? (
