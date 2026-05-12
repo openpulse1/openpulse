@@ -80,7 +80,7 @@ interface NarrativeShift {
   why_this_matters?: string;
 }
 
-type WhatChangedSignalType = 'Watchlist' | 'Narrative' | 'Emerging' | 'Video' | 'Evidence';
+type WhatChangedSignalType = 'Watchlist' | 'Narrative' | 'Emerging' | 'YouTube' | 'Evidence' | 'Alert';
 
 interface WhatChangedItem {
   id: string;
@@ -224,7 +224,12 @@ export default function CommandCenter() {
   const [narratives, setNarratives] = useState<NarrativeShift[]>([]);
   const [narrativesLoading, setNarrativesLoading] = useState(true);
   const [visibleYoutubeCount, setVisibleYoutubeCount] = useState(10);
+  const [youtubeAutoLoading, setYoutubeAutoLoading] = useState(false);
+  const [youtubeStatus, setYoutubeStatus] = useState<string | null>(null);
   const commandScrollRef = useRef<HTMLDivElement | null>(null);
+  const youtubeSentinelRef = useRef<HTMLDivElement | null>(null);
+  const youtubeLoadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const youtubeStatusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadWatchlist = async (): Promise<string[]> => {
     setWatchlistLoading(true);
@@ -418,6 +423,7 @@ export default function CommandCenter() {
         });
         setYtVideos(mapped);
         setVisibleYoutubeCount(10);
+        setYoutubeStatus(null);
       } catch (err) {
         console.error('YouTube fetch failed:', err);
       }
@@ -434,6 +440,40 @@ export default function CommandCenter() {
     const pct = (el.scrollTop + el.clientHeight) / el.scrollHeight;
     if (pct >= 0.86) loadMoreRef.current();
   }, [loadingMoreArticles, hasMoreArticles]);
+
+  useEffect(() => {
+    const sentinel = youtubeSentinelRef.current;
+    if (!sentinel || visibleYoutubeCount >= ytVideos.length) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting || youtubeAutoLoading || visibleYoutubeCount >= ytVideos.length) return;
+
+        setYoutubeAutoLoading(true);
+        setYoutubeStatus('Loading more YouTube signals...');
+        if (youtubeLoadTimerRef.current) clearTimeout(youtubeLoadTimerRef.current);
+        if (youtubeStatusTimerRef.current) clearTimeout(youtubeStatusTimerRef.current);
+
+        youtubeLoadTimerRef.current = setTimeout(() => {
+          setVisibleYoutubeCount((count) => Math.min(count + 8, ytVideos.length));
+          setYoutubeAutoLoading(false);
+          setYoutubeStatus('More YouTube signals loaded.');
+          youtubeStatusTimerRef.current = setTimeout(() => setYoutubeStatus(null), 1800);
+        }, 260);
+      },
+      { root: commandScrollRef.current, rootMargin: '120px 0px', threshold: 0.1 },
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [visibleYoutubeCount, youtubeAutoLoading, ytVideos.length]);
+
+  useEffect(() => {
+    return () => {
+      if (youtubeLoadTimerRef.current) clearTimeout(youtubeLoadTimerRef.current);
+      if (youtubeStatusTimerRef.current) clearTimeout(youtubeStatusTimerRef.current);
+    };
+  }, []);
 
   const today = new Date().toLocaleDateString('en-ZA', {
     day: 'numeric',
@@ -496,7 +536,7 @@ export default function CommandCenter() {
     for (const alert of alerts.slice(0, 1)) {
       items.push({
         id: `alert-${alert.id}`,
-        signalType: 'Watchlist',
+        signalType: 'Alert',
         title: `${severityLabel(alert.severity)} alert on ${alert.entity_name}`,
         reason: alert.description || `${alert.condition_type} triggered for a tracked entity.`,
         entityTopic: alert.entity_name,
@@ -554,7 +594,7 @@ export default function CommandCenter() {
       const video = ytVideos[0];
       items.push({
         id: `video-${video.id}`,
-        signalType: 'Video',
+        signalType: 'YouTube',
         title: video.title,
         reason: `Latest video signal from ${video.source_name}.`,
         entityTopic: video.source_name,
@@ -597,27 +637,28 @@ export default function CommandCenter() {
           text-transform: uppercase;
         }
         .signal-card {
-          transition: border-color 140ms ease, background 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+          transition: border-color 140ms ease, background 140ms ease, transform 140ms ease, box-shadow 140ms ease, filter 140ms ease;
         }
         .signal-card:hover {
-          border-color: var(--accent);
+          border-color: var(--border-strong);
           background: var(--bg-elevated);
           transform: translateY(-1px);
+          filter: brightness(1.03);
         }
         .pulse-action {
           transition: color 140ms ease, opacity 140ms ease;
+        }
+        .pulse-action::after {
+          content: " ->";
+          color: var(--ink-muted);
+          transition: color 140ms ease;
         }
         .pulse-action:hover {
           color: var(--accent);
           opacity: 0.85;
         }
-        .load-more-signal {
-          transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
-        }
-        .load-more-signal:hover {
-          border-color: var(--accent);
+        .pulse-action:hover::after {
           color: var(--accent);
-          background: var(--bg-elevated);
         }
         .command-grid {
           display: grid;
@@ -739,7 +780,7 @@ export default function CommandCenter() {
                           className="label-caps text-[0.5625rem]"
                           style={{ color: item.severity ? severityColor(item.severity) : 'var(--accent)' }}
                         >
-                          {item.signalType}
+                          {item.signalType.toUpperCase()}
                         </span>
                         {item.entityTopic && (
                           <span className="label-caps text-[0.5625rem]">{item.entityTopic}</span>
@@ -802,7 +843,7 @@ export default function CommandCenter() {
                   {watchlistError}
                 </button>
               ) : sortedWatchlist.length === 0 ? (
-                <p className="text-sm text-[var(--ink-muted)]">No entities monitored yet. Add entities from the Entities page.</p>
+                <p className="text-sm text-[var(--ink-muted)]">No watchlist movement detected yet.</p>
               ) : (
                 <div style={{ display: 'grid', gap: 8 }}>
                   {sortedWatchlist.slice(0, 8).map((entity) => {
@@ -994,7 +1035,7 @@ export default function CommandCenter() {
                       </Link>
                     </div>
                   ) : (
-                    <p className="text-sm text-[var(--ink-muted)] p-4">No significant coverage in the last 48 hours.</p>
+                    <p className="text-sm text-[var(--ink-muted)] p-4">No evidence items in the current window.</p>
                   )
                 ) : (
                   <div className="space-y-0">
@@ -1108,7 +1149,7 @@ export default function CommandCenter() {
               </div>
 
               {ytVideos.length === 0 ? (
-                <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>No videos yet</div>
+                <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>No recent YouTube signals available.</div>
               ) : (
                 <div style={{ display: 'grid', gap: 10 }}>
                   {ytVideos.slice(0, visibleYoutubeCount).map((v) => {
@@ -1206,13 +1247,17 @@ export default function CommandCenter() {
                     );
                   })}
                   {visibleYoutubeCount < ytVideos.length && (
-                    <button
-                      type="button"
-                      onClick={() => setVisibleYoutubeCount((count) => Math.min(count + 8, ytVideos.length))}
-                      className="load-more-signal border border-[var(--border)] bg-transparent px-3 py-2 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)]"
+                    <div
+                      ref={youtubeSentinelRef}
+                      className="py-2 text-center text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)]"
                     >
-                      Load more videos
-                    </button>
+                      {youtubeStatus ?? 'Loading more YouTube signals...'}
+                    </div>
+                  )}
+                  {visibleYoutubeCount >= ytVideos.length && (
+                    <div className="py-2 text-center text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)]">
+                      End of loaded YouTube signals.
+                    </div>
                   )}
                 </div>
               )}
