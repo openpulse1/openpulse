@@ -97,6 +97,8 @@ interface WhatChangedItem {
   prompt: string;
 }
 
+const YOUTUBE_PAGE_SIZE = 20;
+
 function volumeLabel(count7d: number | undefined): { label: string; color: string } {
   const n = count7d ?? 0;
   if (n >= 20) return { label: 'HIGH VOLUME', color: 'var(--accent)' };
@@ -223,13 +225,14 @@ export default function CommandCenter() {
   const [addingSignalId, setAddingSignalId] = useState<string | null>(null);
   const [narratives, setNarratives] = useState<NarrativeShift[]>([]);
   const [narrativesLoading, setNarrativesLoading] = useState(true);
-  const [visibleYoutubeCount, setVisibleYoutubeCount] = useState(10);
-  const [youtubeAutoLoading, setYoutubeAutoLoading] = useState(false);
-  const [youtubeStatus, setYoutubeStatus] = useState<string | null>(null);
+  const [youtubeOffset, setYoutubeOffset] = useState(0);
+  const [hasMoreYoutube, setHasMoreYoutube] = useState(true);
+  const [youtubeLoading, setYoutubeLoading] = useState(true);
+  const [youtubeLoadingMore, setYoutubeLoadingMore] = useState(false);
+  const [youtubeError, setYoutubeError] = useState<string | null>(null);
   const commandScrollRef = useRef<HTMLDivElement | null>(null);
-  const youtubeSentinelRef = useRef<HTMLDivElement | null>(null);
-  const youtubeLoadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const youtubeStatusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const youtubeScrollRef = useRef<HTMLDivElement | null>(null);
+  const youtubeLoadingRef = useRef(false);
 
   const loadWatchlist = async (): Promise<string[]> => {
     setWatchlistLoading(true);
@@ -384,6 +387,65 @@ export default function CommandCenter() {
     }
   };
 
+  const mapYoutubeArticles = useCallback((data: Record<string, unknown>[]): Article[] => {
+    return data.map((a) => {
+      const meta = (a.metadata as Record<string, unknown>) || {};
+      return {
+        id: a.id as string,
+        title: (a.title as string) || '',
+        url: (a.url as string) || null,
+        source_name: (a.source_name as string) || 'YouTube',
+        published_at: typeof a.published_at === 'string' ? a.published_at : null,
+        created_at: typeof a.created_at === 'string' ? a.created_at : null,
+        platform: typeof a.platform === 'string' ? a.platform : 'youtube',
+        entity_mentions: Array.isArray(a.entity_mentions) ? a.entity_mentions as Article['entity_mentions'] : [],
+        sentiment_score: 0,
+        signal_type: 'VIDEO EVIDENCE',
+        body_preview: '',
+        tags: [] as string[],
+        thumbnail_url: (a.thumbnail_url as string) || null,
+        metadata: meta,
+      };
+    });
+  }, []);
+
+  const loadYoutubePage = useCallback(async (offset: number, reset = false) => {
+    if (youtubeLoadingRef.current) return;
+
+    youtubeLoadingRef.current = true;
+    if (reset) {
+      setYoutubeLoading(true);
+      setYoutubeError(null);
+    } else {
+      setYoutubeLoadingMore(true);
+    }
+
+    try {
+      const res = await fetch(`/api/dashboard/articles?platforms=youtube&limit=${YOUTUBE_PAGE_SIZE}&offset=${offset}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const payload = await res.json();
+      const rawArticles = Array.isArray(payload.articles) ? payload.articles : [];
+      const mapped = mapYoutubeArticles(rawArticles);
+
+      setYtVideos((prev) => {
+        if (reset) return mapped;
+        const seen = new Set(prev.map((video) => video.id));
+        return [...prev, ...mapped.filter((video) => !seen.has(video.id))];
+      });
+      setYoutubeOffset(offset + rawArticles.length);
+      setHasMoreYoutube(Boolean(payload.hasMore) && rawArticles.length > 0);
+    } catch (err) {
+      console.error('YouTube fetch failed:', err);
+      setYoutubeError('Could not load YouTube signals.');
+      if (reset) setYtVideos([]);
+      setHasMoreYoutube(false);
+    } finally {
+      youtubeLoadingRef.current = false;
+      setYoutubeLoading(false);
+      setYoutubeLoadingMore(false);
+    }
+  }, [mapYoutubeArticles]);
+
   useEffect(() => {
     const init = async () => {
       await loadWatchlist();
@@ -397,39 +459,8 @@ export default function CommandCenter() {
   }, []);
 
   useEffect(() => {
-    const loadYtVideos = async () => {
-      try {
-        const res = await fetch('/api/dashboard/articles?platforms=youtube&limit=40&offset=0&orderBy=published_at');
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const { articles: data } = await res.json();
-        const mapped: Article[] = (data || []).map((a: Record<string, unknown>) => {
-          const meta = (a.metadata as Record<string, unknown>) || {};
-          return {
-            id: a.id as string,
-            title: (a.title as string) || '',
-            url: (a.url as string) || null,
-            source_name: (a.source_name as string) || 'YouTube',
-            published_at: typeof a.published_at === 'string' ? a.published_at : null,
-            created_at: typeof a.created_at === 'string' ? a.created_at : null,
-            platform: typeof a.platform === 'string' ? a.platform : 'youtube',
-            entity_mentions: Array.isArray(a.entity_mentions) ? a.entity_mentions as Article['entity_mentions'] : [],
-            sentiment_score: 0,
-            signal_type: 'VIDEO EVIDENCE',
-            body_preview: '',
-            tags: [] as string[],
-            thumbnail_url: (a.thumbnail_url as string) || null,
-            metadata: meta,
-          };
-        });
-        setYtVideos(mapped);
-        setVisibleYoutubeCount(10);
-        setYoutubeStatus(null);
-      } catch (err) {
-        console.error('YouTube fetch failed:', err);
-      }
-    };
-    loadYtVideos();
-  }, []);
+    loadYoutubePage(0, true);
+  }, [loadYoutubePage]);
 
   const loadMoreRef = useRef(loadMoreArticles);
   loadMoreRef.current = loadMoreArticles;
@@ -441,39 +472,22 @@ export default function CommandCenter() {
     if (pct >= 0.86) loadMoreRef.current();
   }, [loadingMoreArticles, hasMoreArticles]);
 
-  useEffect(() => {
-    const sentinel = youtubeSentinelRef.current;
-    if (!sentinel || visibleYoutubeCount >= ytVideos.length) return;
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting || youtubeAutoLoading || visibleYoutubeCount >= ytVideos.length) return;
-
-        setYoutubeAutoLoading(true);
-        setYoutubeStatus('Loading more YouTube signals...');
-        if (youtubeLoadTimerRef.current) clearTimeout(youtubeLoadTimerRef.current);
-        if (youtubeStatusTimerRef.current) clearTimeout(youtubeStatusTimerRef.current);
-
-        youtubeLoadTimerRef.current = setTimeout(() => {
-          setVisibleYoutubeCount((count) => Math.min(count + 8, ytVideos.length));
-          setYoutubeAutoLoading(false);
-          setYoutubeStatus('More YouTube signals loaded.');
-          youtubeStatusTimerRef.current = setTimeout(() => setYoutubeStatus(null), 1800);
-        }, 260);
-      },
-      { root: commandScrollRef.current, rootMargin: '120px 0px', threshold: 0.1 },
-    );
-
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [visibleYoutubeCount, youtubeAutoLoading, ytVideos.length]);
+  const handleYoutubeScroll = useCallback(() => {
+    const el = youtubeScrollRef.current;
+    if (!el || youtubeLoadingRef.current || !hasMoreYoutube) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distanceFromBottom <= 120) {
+      loadYoutubePage(youtubeOffset, false);
+    }
+  }, [hasMoreYoutube, loadYoutubePage, youtubeOffset]);
 
   useEffect(() => {
-    return () => {
-      if (youtubeLoadTimerRef.current) clearTimeout(youtubeLoadTimerRef.current);
-      if (youtubeStatusTimerRef.current) clearTimeout(youtubeStatusTimerRef.current);
-    };
-  }, []);
+    const el = youtubeScrollRef.current;
+    if (!el || !hasMoreYoutube || youtubeLoading || youtubeLoadingMore || youtubeLoadingRef.current) return;
+    if (ytVideos.length > 0 && el.scrollHeight <= el.clientHeight + 80) {
+      loadYoutubePage(youtubeOffset, false);
+    }
+  }, [hasMoreYoutube, loadYoutubePage, youtubeLoading, youtubeLoadingMore, youtubeOffset, ytVideos.length]);
 
   const today = new Date().toLocaleDateString('en-ZA', {
     day: 'numeric',
@@ -671,10 +685,30 @@ export default function CommandCenter() {
           gap: 18px;
           align-items: start;
         }
+        .youtube-signal-panel {
+          display: flex;
+          flex-direction: column;
+          max-height: min(72vh, 680px);
+        }
+        .youtube-signal-scroll {
+          min-height: 0;
+          max-height: min(58vh, 590px);
+          overflow-y: auto;
+          overflow-x: hidden;
+          padding-right: 8px;
+          margin-right: -6px;
+          scrollbar-gutter: stable;
+        }
         @media (max-width: 1100px) {
           .command-grid,
           .evidence-grid {
             grid-template-columns: 1fr;
+          }
+          .youtube-signal-panel {
+            max-height: none;
+          }
+          .youtube-signal-scroll {
+            max-height: 520px;
           }
         }
       `}</style>
@@ -1131,6 +1165,7 @@ export default function CommandCenter() {
             </section>
 
             <section
+              className="youtube-signal-panel"
               style={{
                 border: '1px solid var(--border)',
                 background: 'var(--bg-surface)',
@@ -1145,14 +1180,23 @@ export default function CommandCenter() {
                     Recent video items treated as OpenPulse intelligence signals.
                   </p>
                 </div>
-                <span className="label-caps">{Math.min(visibleYoutubeCount, ytVideos.length)} / {ytVideos.length}</span>
+                <span className="label-caps">{ytVideos.length} loaded</span>
               </div>
 
-              {ytVideos.length === 0 ? (
+              {youtubeLoading && ytVideos.length === 0 ? (
+                <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>Loading YouTube signals...</div>
+              ) : youtubeError && ytVideos.length === 0 ? (
+                <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>{youtubeError}</div>
+              ) : ytVideos.length === 0 ? (
                 <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>No recent YouTube signals available.</div>
               ) : (
-                <div style={{ display: 'grid', gap: 10 }}>
-                  {ytVideos.slice(0, visibleYoutubeCount).map((v) => {
+                <div
+                  ref={youtubeScrollRef}
+                  onScroll={handleYoutubeScroll}
+                  className="panel-scroll youtube-signal-scroll"
+                >
+                  <div style={{ display: 'grid', gap: 10 }}>
+                  {ytVideos.map((v) => {
                     const thumb = getThumb(v);
                     const linkedEntity = linkedEntityLabel(v);
                     const timestamp = v.published_at ?? v.created_at ?? null;
@@ -1246,19 +1290,22 @@ export default function CommandCenter() {
                       </div>
                     );
                   })}
-                  {visibleYoutubeCount < ytVideos.length && (
-                    <div
-                      ref={youtubeSentinelRef}
-                      className="py-2 text-center text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)]"
-                    >
-                      {youtubeStatus ?? 'Loading more YouTube signals...'}
+                  {youtubeLoadingMore && (
+                    <div className="py-2 text-center text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)]">
+                      Loading older YouTube signals...
                     </div>
                   )}
-                  {visibleYoutubeCount >= ytVideos.length && (
+                  {youtubeError && ytVideos.length > 0 && (
+                    <div className="py-2 text-center text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)]">
+                      Could not load more YouTube signals.
+                    </div>
+                  )}
+                  {!hasMoreYoutube && !youtubeLoadingMore && (
                     <div className="py-2 text-center text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)]">
                       End of loaded YouTube signals.
                     </div>
                   )}
+                  </div>
                 </div>
               )}
             </section>
