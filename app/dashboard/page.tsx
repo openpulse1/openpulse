@@ -231,7 +231,7 @@ export default function CommandCenter() {
   const [youtubeLoadingMore, setYoutubeLoadingMore] = useState(false);
   const [youtubeError, setYoutubeError] = useState<string | null>(null);
   const commandScrollRef = useRef<HTMLDivElement | null>(null);
-  const youtubeScrollRef = useRef<HTMLDivElement | null>(null);
+  const youtubeSentinelRef = useRef<HTMLDivElement | null>(null);
   const youtubeLoadingRef = useRef(false);
 
   const loadWatchlist = async (): Promise<string[]> => {
@@ -472,21 +472,21 @@ export default function CommandCenter() {
     if (pct >= 0.86) loadMoreRef.current();
   }, [loadingMoreArticles, hasMoreArticles]);
 
-  const handleYoutubeScroll = useCallback(() => {
-    const el = youtubeScrollRef.current;
-    if (!el || youtubeLoadingRef.current || !hasMoreYoutube) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (distanceFromBottom <= 120) {
-      loadYoutubePage(youtubeOffset, false);
-    }
-  }, [hasMoreYoutube, loadYoutubePage, youtubeOffset]);
-
   useEffect(() => {
-    const el = youtubeScrollRef.current;
-    if (!el || !hasMoreYoutube || youtubeLoading || youtubeLoadingMore || youtubeLoadingRef.current) return;
-    if (ytVideos.length > 0 && el.scrollHeight <= el.clientHeight + 80) {
-      loadYoutubePage(youtubeOffset, false);
-    }
+    const sentinel = youtubeSentinelRef.current;
+    const root = commandScrollRef.current;
+    if (!sentinel || !root || !hasMoreYoutube || youtubeLoading || youtubeLoadingMore) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting || youtubeLoadingRef.current || !hasMoreYoutube) return;
+        loadYoutubePage(youtubeOffset, false);
+      },
+      { root, rootMargin: '220px 0px', threshold: 0.01 },
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
   }, [hasMoreYoutube, loadYoutubePage, youtubeLoading, youtubeLoadingMore, youtubeOffset, ytVideos.length]);
 
   const today = new Date().toLocaleDateString('en-ZA', {
@@ -685,30 +685,10 @@ export default function CommandCenter() {
           gap: 18px;
           align-items: start;
         }
-        .youtube-signal-panel {
-          display: flex;
-          flex-direction: column;
-          max-height: min(72vh, 680px);
-        }
-        .youtube-signal-scroll {
-          min-height: 0;
-          max-height: min(58vh, 590px);
-          overflow-y: auto;
-          overflow-x: hidden;
-          padding-right: 8px;
-          margin-right: -6px;
-          scrollbar-gutter: stable;
-        }
         @media (max-width: 1100px) {
           .command-grid,
           .evidence-grid {
             grid-template-columns: 1fr;
-          }
-          .youtube-signal-panel {
-            max-height: none;
-          }
-          .youtube-signal-scroll {
-            max-height: 520px;
           }
         }
       `}</style>
@@ -1165,7 +1145,6 @@ export default function CommandCenter() {
             </section>
 
             <section
-              className="youtube-signal-panel"
               style={{
                 border: '1px solid var(--border)',
                 background: 'var(--bg-surface)',
@@ -1190,12 +1169,7 @@ export default function CommandCenter() {
               ) : ytVideos.length === 0 ? (
                 <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>No recent YouTube signals available.</div>
               ) : (
-                <div
-                  ref={youtubeScrollRef}
-                  onScroll={handleYoutubeScroll}
-                  className="panel-scroll youtube-signal-scroll"
-                >
-                  <div style={{ display: 'grid', gap: 10 }}>
+                <div style={{ display: 'grid', gap: 10 }}>
                   {ytVideos.map((v) => {
                     const thumb = getThumb(v);
                     const linkedEntity = linkedEntityLabel(v);
@@ -1290,9 +1264,12 @@ export default function CommandCenter() {
                       </div>
                     );
                   })}
-                  {youtubeLoadingMore && (
-                    <div className="py-2 text-center text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)]">
-                      Loading older YouTube signals...
+                  {hasMoreYoutube && (
+                    <div
+                      ref={youtubeSentinelRef}
+                      className={youtubeLoadingMore ? 'py-2 text-center text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)]' : 'h-px'}
+                    >
+                      {youtubeLoadingMore ? 'Loading older YouTube signals...' : null}
                     </div>
                   )}
                   {youtubeError && ytVideos.length > 0 && (
@@ -1305,7 +1282,6 @@ export default function CommandCenter() {
                       End of loaded YouTube signals.
                     </div>
                   )}
-                  </div>
                 </div>
               )}
             </section>
