@@ -5,13 +5,80 @@ import type { NarrativeShift, ShiftType } from '@/types';
 
 const BASELINE_WINDOWS = [7, 14, 30];
 const DEFAULT_SHIFT_THRESHOLD = 1.5;
-const SPIKE_THRESHOLD_MULTIPLIER = 2.0;
-const SUSTAINED_DAYS = 3;
-const REVERSAL_MIN_DAYS = 7;
 const MAX_SAMPLE_ARTICLES = 5;
 const MIN_ARTICLES_FOR_SHIFT = 3;
 const MIN_DISTINCT_SOURCES = 2;
-const CURRENT_WINDOW_HOURS = 12;
+const WINDOW_DAYS = 7;
+const SENTIMENT_DELTA_THRESHOLD = 0.3;
+const VOLUME_SPIKE_MULTIPLIER = 2;
+const SUSTAINED_ATTENTION_FLOOR = 10;
+
+type NarrativeArticleRow = {
+  id: string;
+  title: string | null;
+  source_name: string | null;
+  published_at: string | null;
+  created_at: string | null;
+  entity_mentions: unknown;
+  platform: string | null;
+};
+
+type MentionRow = {
+  entity_id?: string | null;
+  sentiment_score?: number | null;
+};
+
+type ShiftSignal = {
+  shiftType: ShiftType;
+  narrativeTag: string;
+  magnitude: number;
+};
+
+function getMentions(value: unknown): MentionRow[] {
+  return Array.isArray(value) ? value as MentionRow[] : [];
+}
+
+function effectiveArticleTime(article: NarrativeArticleRow): string | null {
+  return article.published_at ?? article.created_at ?? null;
+}
+
+function effectiveArticleTimeMs(article: NarrativeArticleRow): number {
+  const time = effectiveArticleTime(article);
+  return time ? Date.parse(time) || 0 : 0;
+}
+
+function articleMentionsEntity(article: NarrativeArticleRow, entityId: string): boolean {
+  return getMentions(article.entity_mentions).some((mention) => mention.entity_id === entityId);
+}
+
+function sentimentScoresForEntity(articles: NarrativeArticleRow[], entityId: string): number[] {
+  return articles.flatMap((article) =>
+    getMentions(article.entity_mentions)
+      .filter((mention) => mention.entity_id === entityId && typeof mention.sentiment_score === 'number')
+      .map((mention) => Number(mention.sentiment_score))
+  );
+}
+
+function average(values: number[]): number {
+  return values.length > 0
+    ? values.reduce((sum, value) => sum + value, 0) / values.length
+    : 0;
+}
+
+function countSources(articles: NarrativeArticleRow[]): number {
+  return new Set(articles.map((article) => article.source_name).filter(Boolean)).size;
+}
+
+function rounded(value: number): number {
+  return Math.min(99.99, Math.round(value * 100) / 100);
+}
+
+function pickSampleArticleIds(articles: NarrativeArticleRow[]): string[] {
+  return articles
+    .sort((a, b) => effectiveArticleTimeMs(b) - effectiveArticleTimeMs(a))
+    .slice(0, MAX_SAMPLE_ARTICLES)
+    .map((article) => article.id);
+}
 
 // ============================================================
 // Function 1: updateBaseline
@@ -88,54 +155,79 @@ export async function detectShifts(
   const db = supabase ?? createServiceClient();
   const detectedShifts: NarrativeShift[] = [];
 
-  // Get 7-day baseline
-  const { data: baseline } = await db
-    .from('temporal_baselines')
-    .select('*')
-    .eq('entity_id', entityId)
-    .eq('baseline_window_days', 7)
-    .eq('source', 'rss')
-    .single();
+  const now = Date.now();
+  const currentStart = new Date(now - WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const previousStart = new Date(now - WINDOW_DAYS * 2 * 24 * 60 * 60 * 1000).toISOString();
+  const currentStartMs = Date.parse(currentStart);
+  const previousStartMs = Date.parse(previousStart);
 
-  if (!baseline) return [];
-
-  const baselineScore = Number(baseline.avg_sentiment);
-  const stddev = Number(baseline.stddev_score ?? baseline.std_sentiment ?? 0);
-  const threshold = Number(baseline.shift_threshold ?? DEFAULT_SHIFT_THRESHOLD);
-
-  if (stddev === 0) return []; // Not enough variance to detect shifts
-
-  // Get current 12h sentiment
-  const current = await getWeightedSentiment(entityId, CURRENT_WINDOW_HOURS / 24);
-  if (current.sample_count === 0) return [];
-
-  // Enforce minimum article volume and distinct source diversity in the 12h window
-  const windowStart = new Date(Date.now() - CURRENT_WINDOW_HOURS * 60 * 60 * 1000).toISOString();
-  const { data: windowArticles } = await db
+  const { data: articleRows, error } = await db
     .from('articles')
-    .select('source_name')
-    .gte('published_at', windowStart)
-    .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entityId }]));
-  const articleCount = (windowArticles ?? []).length;
-  const distinctSources = new Set((windowArticles ?? []).map((a) => a.source_name).filter(Boolean));
-  if (articleCount < MIN_ARTICLES_FOR_SHIFT) return [];
-  if (distinctSources.size < MIN_DISTINCT_SOURCES) return [];
+    .select('id, title, source_name, published_at, created_at, entity_mentions, platform')
+    .gte('created_at', previousStart)
+    .neq('platform', 'bluesky')
+    .order('created_at', { ascending: false })
+    .limit(500);
 
-  const currentScore = current.weighted_score;
-  const deviation = currentScore - baselineScore;
-  const deviationStddevs = Math.abs(deviation) / stddev;
+  if (error) throw error;
 
-  // Check if deviation exceeds threshold
-  if (deviationStddevs < threshold) {
-    // No shift — resolve any active shifts for this entity
+  const entityArticles = ((articleRows ?? []) as NarrativeArticleRow[])
+    .filter((article) => articleMentionsEntity(article, entityId))
+    .filter((article) => effectiveArticleTimeMs(article) >= previousStartMs)
+    .sort((a, b) => effectiveArticleTimeMs(b) - effectiveArticleTimeMs(a));
+
+  const currentArticles = entityArticles.filter((article) => effectiveArticleTimeMs(article) >= currentStartMs);
+  const previousArticles = entityArticles.filter((article) => {
+    const time = effectiveArticleTimeMs(article);
+    return time >= previousStartMs && time < currentStartMs;
+  });
+
+  const currentVolume = currentArticles.length;
+  const previousVolume = previousArticles.length;
+  const currentSourceCount = countSources(currentArticles);
+  const previousSourceCount = countSources(previousArticles);
+
+  if (currentVolume < MIN_ARTICLES_FOR_SHIFT || currentSourceCount < MIN_DISTINCT_SOURCES) {
     await resolveActiveShifts(entityId, db);
     return [];
   }
 
-  // Classify the shift
-  const shiftType = await classifyShiftType(entityId, deviation, deviationStddevs, db);
+  const currentScore = average(sentimentScoresForEntity(currentArticles, entityId));
+  const previousScore = average(sentimentScoresForEntity(previousArticles, entityId));
+  const sentimentDelta = currentScore - previousScore;
+  const volumeRatio = previousVolume > 0 ? currentVolume / previousVolume : currentVolume;
+  const sourceRatio = previousSourceCount > 0 ? currentSourceCount / previousSourceCount : currentSourceCount;
 
-  // Check if there's already an active shift for this entity
+  const sentimentShift = Math.abs(sentimentDelta) >= SENTIMENT_DELTA_THRESHOLD;
+  const volumeSpike = previousVolume > 0
+    ? volumeRatio >= VOLUME_SPIKE_MULTIPLIER
+    : currentVolume >= MIN_ARTICLES_FOR_SHIFT;
+  const sourceIncrease = previousSourceCount > 0
+    ? sourceRatio >= VOLUME_SPIKE_MULTIPLIER
+    : currentSourceCount >= MIN_DISTINCT_SOURCES;
+  const sustainedHighAttention = currentVolume >= SUSTAINED_ATTENTION_FLOOR && currentSourceCount >= MIN_DISTINCT_SOURCES;
+
+  if (!sentimentShift && !volumeSpike && !sourceIncrease && !sustainedHighAttention) {
+    await resolveActiveShifts(entityId, db);
+    return [];
+  }
+
+  const shift = buildShiftSignal({
+    sentimentShift,
+    volumeSpike,
+    sourceIncrease,
+    sustainedHighAttention,
+    sentimentDelta,
+    currentScore,
+    previousScore,
+    currentVolume,
+    previousVolume,
+    currentSourceCount,
+    previousSourceCount,
+    volumeRatio,
+    sourceRatio,
+  });
+
   const { data: activeShift } = await db
     .from('narrative_shifts')
     .select('id')
@@ -143,63 +235,19 @@ export async function detectShifts(
     .eq('is_active', true)
     .single();
 
-  if (activeShift) return []; // Already tracking this shift
+  if (activeShift) return [];
 
-  // Get recent article titles for narrative classification
-  const { data: recentArticles } = await db
-    .from('articles')
-    .select('id, title')
-    .eq('classifier_stage', 'llm')
-    .order('created_at', { ascending: false })
-    .limit(MAX_SAMPLE_ARTICLES);
-
-  // Filter articles that mention this entity
-  const { data: entityArticles } = await db
-    .from('articles')
-    .select('id, title, entity_mentions')
-    .eq('classifier_stage', 'llm')
-    .order('created_at', { ascending: false })
-    .limit(50);
-
-  const relevantArticles = (entityArticles ?? [])
-    .filter((a) => {
-      const mentions = a.entity_mentions as Array<{ entity_id: string }>;
-      return mentions?.some((m) => m.entity_id === entityId);
-    })
-    .slice(0, MAX_SAMPLE_ARTICLES);
-
-  const articleTitles = relevantArticles.map((a) => a.title).filter(Boolean);
-  const sampleIds = relevantArticles.map((a) => a.id);
-
-  // Get entity name for narrative classification
-  const { data: entity } = await db
-    .from('entities')
-    .select('name')
-    .eq('id', entityId)
-    .single();
-
-  const entityName = entity?.name ?? 'Unknown Entity';
-
-  // Classify the narrative
-  const narrativeTag = await classifyNarrative(
-    entityName,
-    articleTitles,
-    shiftType,
-    deviation
-  );
-
-  // Insert shift
   const { data: inserted } = await db
     .from('narrative_shifts')
     .insert({
       entity_id: entityId,
-      shift_type: shiftType,
-      magnitude: Math.round(deviationStddevs * 100) / 100,
-      baseline_score: Math.round(baselineScore * 100) / 100,
-      current_score: Math.round(currentScore * 100) / 100,
-      narrative_tag: narrativeTag,
-      source_count: current.sample_count,
-      sample_article_ids: sampleIds,
+      shift_type: shift.shiftType,
+      magnitude: shift.magnitude,
+      baseline_score: rounded(previousScore),
+      current_score: rounded(currentScore),
+      narrative_tag: shift.narrativeTag,
+      source_count: currentSourceCount,
+      sample_article_ids: pickSampleArticleIds(currentArticles),
     })
     .select()
     .single();
@@ -211,62 +259,73 @@ export async function detectShifts(
   return detectedShifts;
 }
 
-async function classifyShiftType(
-  entityId: string,
-  deviation: number,
-  deviationStddevs: number,
-  db: SupabaseClient
-): Promise<ShiftType> {
-  const isPositive = deviation > 0;
+function buildShiftSignal(input: {
+  sentimentShift: boolean;
+  volumeSpike: boolean;
+  sourceIncrease: boolean;
+  sustainedHighAttention: boolean;
+  sentimentDelta: number;
+  currentScore: number;
+  previousScore: number;
+  currentVolume: number;
+  previousVolume: number;
+  currentSourceCount: number;
+  previousSourceCount: number;
+  volumeRatio: number;
+  sourceRatio: number;
+}): ShiftSignal {
+  const negative = input.sentimentDelta < -0.05 || input.currentScore < -0.15;
+  const shiftType: ShiftType = negative ? 'spike_negative' : 'spike_positive';
 
-  // Spike: > 2.0 stddev in single day
-  if (deviationStddevs >= SPIKE_THRESHOLD_MULTIPLIER) {
-    return isPositive ? 'spike_positive' : 'spike_negative';
+  if (input.sentimentShift) {
+    return {
+      shiftType,
+      magnitude: rounded(Math.abs(input.sentimentDelta)),
+      narrativeTag: classifyNarrativeLabel(
+        negative ? 'negative sentiment shift' : 'positive sentiment shift',
+        input.currentVolume,
+        input.previousVolume
+      ),
+    };
   }
 
-  // Check for sustained pattern (3+ consecutive days)
-  const threeDaysAgo = new Date(Date.now() - SUSTAINED_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const { data: recentScores } = await db
-    .from('sentiment_scores')
-    .select('avg_sentiment, period_start')
-    .eq('entity_id', entityId)
-    .gte('period_start', threeDaysAgo)
-    .order('period_start', { ascending: true });
-
-  const scores = (recentScores ?? []).map((s) => Number(s.avg_sentiment));
-
-  // Check for reversal: was trending in opposite direction for 7+ days
-  const sevenDaysAgo = new Date(Date.now() - REVERSAL_MIN_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const { data: weekScores } = await db
-    .from('sentiment_scores')
-    .select('avg_sentiment')
-    .eq('entity_id', entityId)
-    .gte('period_start', sevenDaysAgo)
-    .order('period_start', { ascending: true });
-
-  const weekValues = (weekScores ?? []).map((s) => Number(s.avg_sentiment));
-  if (weekValues.length >= REVERSAL_MIN_DAYS) {
-    const firstHalf = weekValues.slice(0, Math.floor(weekValues.length / 2));
-    const secondHalf = weekValues.slice(Math.floor(weekValues.length / 2));
-    const firstAvg = firstHalf.reduce((a, b) => a + b, 0) / firstHalf.length;
-    const secondAvg = secondHalf.reduce((a, b) => a + b, 0) / secondHalf.length;
-
-    // Direction change
-    if ((firstAvg < 0 && secondAvg > 0) || (firstAvg > 0 && secondAvg < 0)) {
-      return isPositive ? 'reversal_positive' : 'reversal_negative';
-    }
+  if (input.volumeSpike) {
+    return {
+      shiftType,
+      magnitude: rounded(input.volumeRatio),
+      narrativeTag: classifyNarrativeLabel(
+        negative ? 'negative volume spike' : 'volume spike',
+        input.currentVolume,
+        input.previousVolume
+      ),
+    };
   }
 
-  // Sustained: same direction for 3+ days
-  if (scores.length >= SUSTAINED_DAYS) {
-    const allSameDirection = scores.every((s) => isPositive ? s > 0 : s < 0);
-    if (allSameDirection) {
-      return isPositive ? 'sustained_recovery' : 'sustained_decline';
-    }
+  if (input.sourceIncrease) {
+    return {
+      shiftType,
+      magnitude: rounded(input.sourceRatio),
+      narrativeTag: classifyNarrativeLabel(
+        `source count increase ${input.previousSourceCount}->${input.currentSourceCount}`,
+        input.currentVolume,
+        input.previousVolume
+      ),
+    };
   }
 
-  // Default to spike
-  return isPositive ? 'spike_positive' : 'spike_negative';
+  return {
+    shiftType,
+    magnitude: rounded(input.currentVolume / Math.max(MIN_ARTICLES_FOR_SHIFT, 1)),
+    narrativeTag: classifyNarrativeLabel(
+      input.sustainedHighAttention ? 'sustained high attention' : 'attention shift',
+      input.currentVolume,
+      input.previousVolume
+    ),
+  };
+}
+
+function classifyNarrativeLabel(signal: string, currentVolume: number, previousVolume: number): string {
+  return `${signal} (${currentVolume} vs ${previousVolume} articles)`.slice(0, 50);
 }
 
 async function resolveActiveShifts(

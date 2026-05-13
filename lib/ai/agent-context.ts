@@ -486,10 +486,6 @@ function textMatchReason(article: ArticleRow, terms: string[]): string | null {
   return null;
 }
 
-function sanitizeIlikeTerm(term: string): string {
-  return term.replace(/[%_,()]/g, ' ').replace(/\s+/g, ' ').trim();
-}
-
 function dedupeHistoricalCandidates(
   candidates: HistoricalArticleCandidate[],
   limit: number
@@ -616,28 +612,29 @@ async function loadRelevantHistoricalArticles(
   if (candidates.length === 0) {
     console.log('[agent/context] entity_mentions fallback: text search used');
 
-    for (const term of terms.map(sanitizeIlikeTerm).filter((term) => term.length >= 3).slice(0, 4)) {
-      let query = supabase
-        .from('articles')
-        .select(historicalArticleFields)
-        .or(`title.ilike.%${term}%,content.ilike.%${term}%,source_name.ilike.%${term}%`)
-        .order('published_at', { ascending: false, nullsFirst: false })
-        .order('created_at', { ascending: false })
-        .limit(15);
+    let query = supabase
+      .from('articles')
+      .select(historicalArticleFields)
+      .gte('created_at', cutoffIso)
+      .order('created_at', { ascending: false })
+      .limit(250);
 
-      if (!allowSocial) {
-        query = query.neq('platform', 'bluesky');
-      }
+    if (!allowSocial) {
+      query = query.neq('platform', 'bluesky');
+    }
 
-      const { data, error } = await query;
-      if (error || !data) continue;
-
+    const { data, error } = await query;
+    if (!error && data) {
       for (const article of data as ArticleRow[]) {
         if (getArticleTimeMs(article) < cutoffMs) continue;
+
         const structuredReason = structuredMatchReason(article, entityMatches, terms);
+        const textReason = textMatchReason(article, terms);
+        if (!structuredReason && !textReason) continue;
+
         candidates.push({
           article,
-          match_reason: structuredReason ?? textMatchReason(article, terms) ?? 'title/content/source text match',
+          match_reason: structuredReason ?? textReason ?? 'title/content/source text match',
           match_rank: structuredReason ? 0 : 1,
         });
       }

@@ -188,13 +188,19 @@ async function evaluateSingleAlert(
 
     case 'new_cooccurrence': {
       const lastCheck = alert.last_triggered_at ?? new Date(0).toISOString();
-      const { data: cooccurrences } = await db
+      const { data: asEntityA } = await db
         .from('entity_cooccurrences')
         .select('id')
-        .or(`entity_a_id.eq.${entityId},entity_b_id.eq.${entityId}`)
+        .eq('entity_a_id', entityId)
         .gt('detected_at', lastCheck);
 
-      actualValue = (cooccurrences ?? []).length;
+      const { data: asEntityB } = await db
+        .from('entity_cooccurrences')
+        .select('id')
+        .eq('entity_b_id', entityId)
+        .gt('detected_at', lastCheck);
+
+      actualValue = (asEntityA ?? []).length + (asEntityB ?? []).length;
       triggered = actualValue >= Number(alert.threshold_value ?? 1);
       break;
     }

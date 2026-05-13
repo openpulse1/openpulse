@@ -25,6 +25,7 @@ export async function getKeywordClassifiedArticles(
     .select('*')
     .eq('classifier_stage', 'keyword')
     .lt('retry_count', MAX_RETRIES)
+    // Safe .or: cooldownThreshold is generated server-side, not user input.
     .or(`last_retry_at.is.null,last_retry_at.lt.${cooldownThreshold}`)
     .limit(BATCH_SIZE);
 

@@ -17,6 +17,52 @@ const POLITICAL_KEYWORDS = [
 
 const TRUSTED_SOURCES = ['Inside Politics', 'PMG Parliamentary Monitor', 'The Common Sense'];
 
+type IecArticle = {
+  id: string;
+  title: string | null;
+  url: string | null;
+  source_name: string | null;
+  published_at: string | null;
+  created_at: string | null;
+};
+
+function normalize(value: string | null | undefined): string {
+  return (value ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function includesPhrase(text: string, phrase: string): boolean {
+  return phrase.length > 0 && (` ${text} `).includes(` ${phrase} `);
+}
+
+function hasKeyword(text: string, keywords: string[]): boolean {
+  return keywords.some((keyword) => includesPhrase(text, normalize(keyword)));
+}
+
+function isTrustedSource(source: string | null): boolean {
+  return TRUSTED_SOURCES.includes(source ?? '');
+}
+
+async function fetchCandidateArticles(
+  supabase: ReturnType<typeof createServiceClient>,
+  since: Date,
+  limit: number
+): Promise<IecArticle[]> {
+  const { data } = await supabase
+    .from('articles')
+    .select('id, title, url, source_name, published_at, created_at')
+    .gte('created_at', since.toISOString())
+    .neq('platform', 'bluesky')
+    .not('source_name', 'eq', 'Bluesky')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  return (data ?? []) as IecArticle[];
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const party = searchParams.get('party');
@@ -27,37 +73,18 @@ export async function GET(request: Request) {
   // Province query: must match province name AND a political keyword
   if (province) {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const provinceTerm = normalize(province);
+    const candidates = await fetchCandidateArticles(supabase, thirtyDaysAgo, 120);
 
-    const { data } = await supabase
-      .from('articles')
-      .select('id, title, url, source_name, published_at')
-      .gte('published_at', thirtyDaysAgo.toISOString())
-      .neq('platform', 'bluesky')
-      .not('source_name', 'eq', 'Bluesky')
-      .ilike('title', `%${province}%`)
-      .order('published_at', { ascending: false })
-      .limit(20);
-
-    // Filter client-side: must also contain a political keyword
-    const filtered = (data || []).filter((article) => {
-      const titleLower = article.title.toLowerCase();
-      return POLITICAL_KEYWORDS.some((kw) =>
-        titleLower.includes(kw.toLowerCase())
-      );
+    const filtered = candidates.filter((article) => {
+      const title = normalize(article.title);
+      return includesPhrase(title, provinceTerm) && hasKeyword(title, POLITICAL_KEYWORDS);
     });
 
     // If no political articles found for province, return general election articles
     if (filtered.length === 0) {
-      const { data: fallback } = await supabase
-        .from('articles')
-        .select('id, title, url, source_name, published_at')
-        .gte('published_at', thirtyDaysAgo.toISOString())
-        .neq('platform', 'bluesky')
-        .not('source_name', 'eq', 'Bluesky')
-        .or('title.ilike.%election%,title.ilike.%municipal%,title.ilike.%LGE%')
-        .order('published_at', { ascending: false })
-        .limit(6);
-      return NextResponse.json(fallback || []);
+      const fallback = candidates.filter((article) => hasKeyword(normalize(article.title), ELECTION_KEYWORDS));
+      return NextResponse.json(fallback.slice(0, 6));
     }
 
     return NextResponse.json(filtered.slice(0, 6));
@@ -65,44 +92,23 @@ export async function GET(request: Request) {
 
   // Party query
   if (party) {
-    const { data } = await supabase
-      .from('articles')
-      .select('id, title, url, source_name, published_at')
-      .gte('published_at', fourteenDaysAgo.toISOString())
-      .neq('platform', 'bluesky')
-      .not('source_name', 'eq', 'Bluesky')
-      .ilike('title', `%${party.split(' ')[0]}%`)
-      .order('published_at', { ascending: false })
-      .limit(6);
-    return NextResponse.json(data || []);
+    const partyTerm = normalize(party);
+    const partyTokens = partyTerm.split(' ').filter((token) => token.length >= 2);
+    const candidates = await fetchCandidateArticles(supabase, fourteenDaysAgo, 120);
+    const filtered = candidates.filter((article) => {
+      const title = normalize(article.title);
+      return includesPhrase(title, partyTerm) || partyTokens.some((token) => includesPhrase(title, token));
+    });
+    return NextResponse.json(filtered.slice(0, 6));
   }
 
   // General IEC feed: high-precision keywords + trusted sources
-  const orFilter = ELECTION_KEYWORDS
-    .map((k) => `title.ilike.%${k}%`)
-    .join(',');
-
-  const sourceFilter = TRUSTED_SOURCES
-    .map((s) => `source_name.eq.${s}`)
-    .join(',');
-
-  const { data } = await supabase
-    .from('articles')
-    .select('id, title, url, source_name, published_at')
-    .gte('published_at', fourteenDaysAgo.toISOString())
-    .neq('platform', 'bluesky')
-    .not('source_name', 'eq', 'Bluesky')
-    .or(`${orFilter},${sourceFilter}`)
-    .order('published_at', { ascending: false })
-    .limit(30);
+  const data = await fetchCandidateArticles(supabase, fourteenDaysAgo, 160);
 
   // Client-side filter: must contain election keyword OR be from trusted source
   const filtered = (data || []).filter((article) => {
-    if (TRUSTED_SOURCES.includes(article.source_name)) return true;
-    const titleLower = article.title.toLowerCase();
-    return ELECTION_KEYWORDS.some((kw) =>
-      titleLower.includes(kw.toLowerCase())
-    );
+    if (isTrustedSource(article.source_name)) return true;
+    return hasKeyword(normalize(article.title), ELECTION_KEYWORDS);
   });
 
   return NextResponse.json(filtered.slice(0, 20));
