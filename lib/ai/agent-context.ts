@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
-import { searchKnowledgeBaseHybrid } from '@/lib/knowledge/search';
+import { isDocumentKnowledgeQuery, searchKnowledgeBaseHybrid } from '@/lib/knowledge/search';
 import type { AgentContext, AgentWatchlistEntity } from '@/types';
 
 type RelatedEntity = { id?: string | null; name?: string | null } | null;
@@ -934,6 +934,7 @@ export async function buildAgentContext(
   const oneDayAgo = new Date(now - 24 * 60 * 60 * 1000).toISOString();
   const oneEightyDaysAgo = new Date(now - 180 * 24 * 60 * 60 * 1000).toISOString();
   const queryTimeWindow = deriveQueryTimeWindow(userQuery, now);
+  const isDocumentGroundedQuery = userQuery ? isDocumentKnowledgeQuery(userQuery) : false;
 
   const fallback: AgentContext = {
     client: { id: clientId, name: 'Client', plan: 'free' },
@@ -954,6 +955,9 @@ export async function buildAgentContext(
     pipeline_stats: { total_articles: 0, articles_last_24h: 0, active_feeds: 0 },
     article_context_label: 'latest available articles',
     context_window_date: new Date().toISOString().split('T')[0],
+    user_query: userQuery ?? null,
+    is_document_grounded_query: isDocumentGroundedQuery,
+    has_knowledge_base_evidence: false,
     knowledge_chunks: [],
   };
 
@@ -1250,15 +1254,19 @@ export async function buildAgentContext(
       section?: string;
     }> = [];
     try {
-      const kbResponse = await searchKnowledgeBaseHybrid(userQuery ?? 'South Africa politics', 10);
+      const kbLimit = isDocumentGroundedQuery ? 6 : 10;
+      const kbChunkLength = isDocumentGroundedQuery ? 1000 : 1200;
+      const kbResponse = await searchKnowledgeBaseHybrid(userQuery ?? 'South Africa politics', kbLimit);
       knowledge_chunks = kbResponse.results.map((r) => ({
         document_name: r.source || 'Knowledge base',
         source_type: r.source_type,
         section: r.section,
-        chunk_text: r.content.slice(0, 1200),
+        chunk_text: r.content.slice(0, kbChunkLength),
       }));
       console.log('[agent/context] knowledge retrieval', {
         query: userQuery ?? 'South Africa politics',
+        isDocumentGroundedQuery,
+        hasKnowledgeBaseEvidence: knowledge_chunks.length > 0,
         count: knowledge_chunks.length,
         sources: kbResponse.sources,
         vector_used: kbResponse.vectorAttempted,
@@ -1301,6 +1309,9 @@ export async function buildAgentContext(
       pipeline_stats: { total_articles: total, articles_last_24h: articlesLast24h, active_feeds: 0 },
       article_context_label: articleContextLabel,
       context_window_date: new Date().toISOString().split('T')[0],
+      user_query: userQuery ?? null,
+      is_document_grounded_query: isDocumentGroundedQuery,
+      has_knowledge_base_evidence: knowledge_chunks.length > 0,
       knowledge_chunks,
     };
   } catch (err) {

@@ -621,6 +621,9 @@ export interface AgentContext {
   };
   article_context_label?: string;
   context_window_date: string;
+  user_query?: string | null;
+  is_document_grounded_query?: boolean;
+  has_knowledge_base_evidence?: boolean;
   knowledge_chunks?: Array<{
     document_name: string;
     chunk_text: string;

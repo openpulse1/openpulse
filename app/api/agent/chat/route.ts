@@ -4,8 +4,20 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { buildAgentContext, loadClientMemory, loadSessionHistory, saveAgentSession, updateClientPreferences } from '@/lib/ai/agent-context';
 import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
 import { callGroq, GROQ_MODEL, isRetryableGroqError } from '@/lib/ai/groq';
-import { callOpenRouterFallback, OPENROUTER_MODEL } from '@/lib/ai/openrouter';
+import { callGemini, GEMINI_MODEL, isRetryableGeminiError } from '@/lib/ai/gemini';
 export const maxDuration = 300;
+
+type ProviderErrorShape = {
+  status?: unknown;
+  statusCode?: unknown;
+  code?: unknown;
+  error?: {
+    status?: unknown;
+    statusCode?: unknown;
+    code?: unknown;
+    message?: unknown;
+  };
+};
 
 function extractMemories(text: string): Array<{ key: string; value: string }> {
   const pattern = /\[REMEMBER:\s*(.+?)\s*=\s*(.+?)\]/g;
@@ -37,11 +49,55 @@ function detectQueryType(query: string): string {
   return 'retrieval';
 }
 
+function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+function toStatusOrCode(value: unknown): string | number | null {
+  if (typeof value === 'number' || typeof value === 'string') return value;
+  return null;
+}
+
+function providerStatus(err: unknown): string | number | null {
+  if (!err || typeof err !== 'object') return null;
+  const shape = err as ProviderErrorShape;
+  return (
+    toStatusOrCode(shape.status) ??
+    toStatusOrCode(shape.statusCode) ??
+    toStatusOrCode(shape.error?.status) ??
+    toStatusOrCode(shape.error?.statusCode) ??
+    null
+  );
+}
+
+function providerCode(err: unknown): string | number | null {
+  if (!err || typeof err !== 'object') return null;
+  const shape = err as ProviderErrorShape;
+  return toStatusOrCode(shape.code) ?? toStatusOrCode(shape.error?.code) ?? null;
+}
+
+function isRateLimitError(err: unknown): boolean {
+  const status = providerStatus(err);
+  const code = providerCode(err);
+  const message = err instanceof Error ? err.message : String(err);
+  return status === 429 || status === '429' || code === 429 || code === '429' || /rate.?limit|too many requests|quota/i.test(message);
+}
+
 function logAgentFailure(layer: string, err: unknown) {
   console.error('[agent/chat] failed', {
     layer,
     message: err instanceof Error ? err.message : String(err),
     stack: err instanceof Error ? err.stack : undefined,
+  });
+}
+
+function logProviderFailure(provider: string, err: unknown) {
+  console.error('[agent/provider] failure', {
+    provider,
+    error_name: err instanceof Error ? err.name : typeof err,
+    error_message: err instanceof Error ? err.message : String(err),
+    status: providerStatus(err),
+    code: providerCode(err),
   });
 }
 
@@ -259,37 +315,54 @@ HARD RULES — NEVER say these things to a user:
 - Only give analysis supported by the retrieved OpenPulse context.
 - If context shows 0 current articles, use entity registry, historical articles, alerts, narratives, or knowledge base only if those sections contain relevant evidence.`;
 
-    const messages = [
-      ...sessionHistory.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
-      ...conversation_history.map((m) => ({ role: m.role, content: m.content })),
-      { role: 'user' as const, content: messageText },
-    ];
+    const isDocumentGroundedQuery = Boolean(context.is_document_grounded_query);
+    const hasKnowledgeBaseEvidence = Boolean(context.has_knowledge_base_evidence);
+    const messages = isDocumentGroundedQuery && hasKnowledgeBaseEvidence
+      ? [{ role: 'user' as const, content: messageText }]
+      : [
+        ...sessionHistory.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
+        ...conversation_history.map((m) => ({ role: m.role, content: m.content })),
+        { role: 'user' as const, content: messageText },
+      ];
 
     const userMessageText = messages.map((m) => `${m.role}: ${m.content}`).join('\n');
+    const finalEstimatedTokens = estimateTokens(systemPrompt) + estimateTokens(userMessageText);
+    console.log('[agent/chat] prompt diagnostics', {
+      isDocumentGroundedQuery,
+      hasKnowledgeBaseEvidence,
+      knowledge_chunk_count: context.knowledge_chunks?.length ?? 0,
+      final_estimated_tokens: finalEstimatedTokens,
+    });
 
-    // Groq primary, OpenRouter fallback for temporary provider failures.
     let responseText: string;
-    let modelUsed = GROQ_MODEL;
+    let modelUsed = GEMINI_MODEL;
     try {
-      responseText = await callGroq(systemPrompt, userMessageText);
-    } catch (groqError) {
-      logAgentFailure('groq', groqError);
-      if (isRetryableGroqError(groqError)) {
-        console.error('[agent/provider] Groq failed, trying OpenRouter fallback', {
-          message: groqError instanceof Error ? groqError.message : String(groqError),
+      console.log('[agent/provider] selected', { provider: 'gemini', model: GEMINI_MODEL });
+      responseText = await callGemini(systemPrompt, userMessageText);
+    } catch (geminiError) {
+      logProviderFailure('gemini', geminiError);
+      if (isRetryableGeminiError(geminiError)) {
+        console.error('[agent/provider] Gemini failed, trying Groq fallback', {
+          message: geminiError instanceof Error ? geminiError.message : String(geminiError),
+          status: providerStatus(geminiError),
+          code: providerCode(geminiError),
         });
         try {
-          responseText = await callOpenRouterFallback(systemPrompt, userMessageText);
-          modelUsed = OPENROUTER_MODEL;
-        } catch (openRouterError) {
-          console.error('[agent/provider] OpenRouter fallback failed', {
-            message: openRouterError instanceof Error ? openRouterError.message : String(openRouterError),
-            stack: openRouterError instanceof Error ? openRouterError.stack : undefined,
-          });
-          responseText = "I'm having a brief connection issue. Please try again in a moment.";
+          modelUsed = GROQ_MODEL;
+          console.log('[agent/provider] selected', { provider: 'groq', model: GROQ_MODEL, fallback_for: 'gemini' });
+          responseText = await callGroq(systemPrompt, userMessageText);
+        } catch (groqError) {
+          logProviderFailure('groq', groqError);
+          if (isRateLimitError(groqError)) {
+            responseText = 'PULSE is temporarily rate-limited after the primary provider failed. Please try again shortly.';
+          } else if (isRetryableGroqError(groqError)) {
+            responseText = "PULSE is having a temporary provider issue. Please try again in a moment.";
+          } else {
+            responseText = "PULSE could not complete the answer from the available model providers. Please try again in a moment.";
+          }
         }
       } else {
-        responseText = "I'm having a brief connection issue. Please try again in a moment.";
+        responseText = "PULSE could not complete the answer from the primary model provider. Please try again in a moment.";
       }
     }
 

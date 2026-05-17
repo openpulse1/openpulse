@@ -51,11 +51,17 @@ const DOCUMENT_TRIGGER_PATTERNS = [
   /\bconstitution\b/i,
   /\bchapter\s*9\b/i,
   /\bpopia\b/i,
+  /\bprotection\s+of\s+personal\s+information\b/i,
   /\bact\b/i,
   /\bgnu\b/i,
   /\bstatement\s+of\s+intent\b/i,
   /\bmanifesto\b/i,
   /\breport\b/i,
+  /\bdocument\b/i,
+  /\bgovernance\b/i,
+  /\blegal\b/i,
+  /\blaw\b/i,
+  /\bpolicy\b/i,
   /\bsona\b/i,
   /\bbudget\b/i,
   /\biec\b/i,
@@ -117,7 +123,7 @@ function uniqueStrings(values: string[]): string[] {
   return [...new Set(values.map((value) => normalizeText(value)).filter(Boolean))];
 }
 
-function isDocumentKnowledgeQuery(query: string): boolean {
+export function isDocumentKnowledgeQuery(query: string): boolean {
   return DOCUMENT_TRIGGER_PATTERNS.some((pattern) => pattern.test(query));
 }
 
@@ -352,7 +358,7 @@ export async function searchKnowledgeBaseHybrid(
   limit = DEFAULT_KNOWLEDGE_LIMIT
 ): Promise<KnowledgeSearchResponse> {
   const trimmedQuery = query.trim();
-  const effectiveLimit = Math.max(limit, DEFAULT_KNOWLEDGE_LIMIT);
+  const effectiveLimit = Math.max(1, limit);
   const terms = getQueryTerms(trimmedQuery);
   const documentQuery = isDocumentKnowledgeQuery(trimmedQuery);
   const rankedResults: RankedResult[] = [];

@@ -27,6 +27,57 @@ function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
+function truncateKnowledgeChunk(text: string, maxLength = 1000): string {
+  const trimmed = text.trim();
+  return trimmed.length > maxLength ? `${trimmed.slice(0, maxLength).trim()}...` : trimmed;
+}
+
+function formatKnowledgeBaseChunks(
+  chunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string }>,
+  maxLength = 1000
+): string {
+  return chunks.map((chunk, index) => {
+    const meta = [chunk.document_name, chunk.source_type, chunk.section].filter(Boolean).join(' / ');
+    return `${index + 1}. [${meta}]\n${truncateKnowledgeChunk(chunk.chunk_text, maxLength)}`;
+  }).join('\n\n');
+}
+
+function buildDocumentGroundedPrompt(
+  context: AgentContext,
+  chunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string }>,
+  maxWords: number
+): string {
+  const sources = [...new Set(chunks.map((chunk) => chunk.document_name).filter(Boolean))].join(', ') || 'Knowledge base';
+  const prompt = `You are PULSE, OpenPulse's document-grounded intelligence analyst.
+
+User query:
+${context.user_query ?? 'No query supplied.'}
+
+Rules:
+- Answer only from KNOWLEDGE BASE EVIDENCE below.
+- If the evidence answers the question, give a direct answer and name/cite the source.
+- Do not use live-news coverage language, 24-hour/48-hour limitations, or "coverage is thin" for this static document question.
+- Do not use general political knowledge outside the retrieved document evidence.
+- Preserve source attribution using the document/source names.
+- If the evidence does not support the answer, say exactly: "Insufficient OpenPulse context to answer this question."
+- Maximum ${maxWords} words.
+
+Sources retrieved:
+${sources}
+
+KNOWLEDGE BASE EVIDENCE:
+${formatKnowledgeBaseChunks(chunks, 1000)}`;
+
+  console.log('[agent-prompt] prompt budget', {
+    isDocumentGroundedQuery: true,
+    hasKnowledgeBaseEvidence: chunks.length > 0,
+    knowledge_chunk_count: chunks.length,
+    estimated_tokens: estimateTokens(prompt),
+  });
+
+  return prompt;
+}
+
 export function buildSystemPrompt(
   context: AgentContext,
   knowledgeChunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string }>,
@@ -47,7 +98,13 @@ export function buildSystemPrompt(
   const mergedChunks = [
     ...knowledgeChunks,
     ...(context.knowledge_chunks ?? []),
-  ].slice(0, 10);
+  ].slice(0, context.is_document_grounded_query ? 6 : 10);
+  const hasKnowledgeBaseEvidence = mergedChunks.length > 0;
+
+  if (requestType === 'query' && context.is_document_grounded_query && hasKnowledgeBaseEvidence) {
+    return buildDocumentGroundedPrompt(context, mergedChunks, maxWords);
+  }
+
   const entityRegistryMatches = context.entity_registry_matches ?? [];
   const entityConfidenceSignals = context.entity_confidence_signals ?? [];
   const historicalArticles = context.relevant_historical_articles ?? [];
@@ -330,6 +387,13 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
   if (estimated > 5000) {
     console.warn(`[agent-prompt] Token budget exceeded: ~${estimated} estimated tokens (target: 5000)`);
   }
+
+  console.log('[agent-prompt] prompt budget', {
+    isDocumentGroundedQuery: Boolean(context.is_document_grounded_query),
+    hasKnowledgeBaseEvidence,
+    knowledge_chunk_count: mergedChunks.length,
+    estimated_tokens: estimated,
+  });
 
   return prompt;
 }
