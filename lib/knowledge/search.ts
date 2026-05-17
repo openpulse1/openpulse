@@ -69,6 +69,33 @@ const DOCUMENT_TRIGGER_PATTERNS = [
   /\bzondo\b/i,
 ];
 
+const CONSTITUTION_CHAPTER_9_QUERY_PATTERNS = [
+  /\bconstitution\b/i,
+  /\bchapter\s*9\b/i,
+  /\bchapter\s+nine\b/i,
+  /\bstate\s+institutions\s+supporting\s+constitutional\s+democracy\b/i,
+  /\bchapter\s*9\s+institutions\b/i,
+];
+
+const CONSTITUTION_CHAPTER_9_TERMS = [
+  'chapter 9',
+  'chapter nine',
+  'state institutions supporting constitutional democracy',
+  'public protector',
+  'human rights commission',
+  'commission for gender equality',
+  'auditor general',
+  'electoral commission',
+  'independent',
+  'impartial',
+  'without fear favour or prejudice',
+  'subject only to the constitution and the law',
+  'organs of state',
+  'assist and protect',
+  'no person or organ of state may interfere',
+  'accountable to the national assembly',
+];
+
 export type KnowledgeRetrievalMethod = 'vector' | 'keyword' | 'source_title';
 
 export interface SearchResult {
@@ -125,6 +152,14 @@ function uniqueStrings(values: string[]): string[] {
 
 export function isDocumentKnowledgeQuery(query: string): boolean {
   return DOCUMENT_TRIGGER_PATTERNS.some((pattern) => pattern.test(query));
+}
+
+function isConstitutionChapter9Query(query: string): boolean {
+  const normalized = normalizeText(query);
+  return CONSTITUTION_CHAPTER_9_QUERY_PATTERNS.some((pattern) => pattern.test(query))
+    || normalized.includes('chapter 9')
+    || normalized.includes('chapter nine')
+    || normalized.includes('state institutions supporting constitutional democracy');
 }
 
 function expandedDocumentTerms(query: string): string[] {
@@ -250,6 +285,53 @@ function scoreSourceTitleMatch(row: KnowledgeRow, terms: string[]): number {
   );
 }
 
+function matchedConstitutionChapter9Terms(row: KnowledgeRow): string[] {
+  const content = normalizeText(rowContent(row));
+  return CONSTITUTION_CHAPTER_9_TERMS.filter((term) => content.includes(term));
+}
+
+function isTableOfContentsLike(row: KnowledgeRow): boolean {
+  const content = normalizeText(rowContent(row));
+  const chapterMatches = content.match(/\bchapter\s+\d+\b/g)?.length ?? 0;
+  const hasSubstantiveChapter9Terms = [
+    'independent',
+    'impartial',
+    'without fear favour or prejudice',
+    'assist and protect',
+    'no person or organ of state may interfere',
+    'accountable to the national assembly',
+  ].some((term) => content.includes(term));
+
+  return (
+    content.includes('table of contents') ||
+    (content.includes('contents') && chapterMatches >= 3) ||
+    (chapterMatches >= 5 && !hasSubstantiveChapter9Terms)
+  );
+}
+
+function scoreConstitutionChapter9Row(row: KnowledgeRow): number {
+  const source = normalizeText(rowSource(row));
+  const content = normalizeText(rowContent(row));
+  if (!source.includes('constitution')) return 0;
+
+  const matchedTerms = matchedConstitutionChapter9Terms(row);
+  if (matchedTerms.length === 0) return 0;
+
+  let score = 80 + matchedTerms.length * 18;
+
+  if (content.includes('chapter 9')) score += 80;
+  if (content.includes('state institutions supporting constitutional democracy')) score += 100;
+  if (content.includes('independent') && content.includes('impartial')) score += 90;
+  if (content.includes('without fear favour or prejudice')) score += 110;
+  if (content.includes('subject only to the constitution and the law')) score += 100;
+  if (content.includes('organs of state') && content.includes('assist and protect')) score += 110;
+  if (content.includes('no person or organ of state may interfere')) score += 120;
+  if (content.includes('accountable to the national assembly')) score += 110;
+  if (isTableOfContentsLike(row)) score -= 160;
+
+  return score;
+}
+
 function toRankedResult(
   row: KnowledgeRow,
   retrievalMethod: KnowledgeRetrievalMethod,
@@ -329,6 +411,77 @@ async function fetchKnowledgeCandidates(): Promise<KnowledgeRow[]> {
   return (data ?? []) as KnowledgeRow[];
 }
 
+async function fetchConstitutionChapter9Candidates(): Promise<KnowledgeRow[]> {
+  const [sourceRes, documentRes] = await Promise.all([
+    supabase
+      .from('knowledge_base')
+      .select(KNOWLEDGE_SELECT)
+      .ilike('source', '%Constitution%')
+      .limit(CANDIDATE_LIMIT),
+    supabase
+      .from('knowledge_base')
+      .select(KNOWLEDGE_SELECT)
+      .ilike('document_name', '%Constitution%')
+      .limit(CANDIDATE_LIMIT),
+  ]);
+
+  if (sourceRes.error) {
+    console.error('[knowledge/search] Constitution source lookup error:', sourceRes.error.message);
+  }
+  if (documentRes.error) {
+    console.error('[knowledge/search] Constitution document lookup error:', documentRes.error.message);
+  }
+
+  const byKey = new Map<string, KnowledgeRow>();
+  for (const row of [
+    ...((sourceRes.data ?? []) as KnowledgeRow[]),
+    ...((documentRes.data ?? []) as KnowledgeRow[]),
+  ]) {
+    const key = row.id ?? `${rowSource(row)}:${row.chunk_index ?? 'unknown'}:${rowContent(row).slice(0, 120)}`;
+    if (!byKey.has(key)) byKey.set(key, row);
+  }
+
+  return [...byKey.values()];
+}
+
+async function searchConstitutionChapter9(
+  limit: number,
+  terms: string[]
+): Promise<RankedResult[]> {
+  const candidates = await fetchConstitutionChapter9Candidates();
+  const ranked = candidates
+    .map((row) => ({ row, score: scoreConstitutionChapter9Row(row) }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, Math.max(limit, 6))
+    .map((item) => {
+      const result = toRankedResult(item.row, 'keyword', 0.95, terms);
+      return {
+        ...result,
+        keywordScore: result.keywordScore + item.score,
+        sourceScore: result.sourceScore + 50,
+      };
+    });
+
+  const topMatchedTerms = uniqueStrings(ranked.flatMap((result) => matchedConstitutionChapter9Terms({
+    id: result.id,
+    content: result.content,
+    source: result.source,
+    source_type: result.source_type,
+    section: result.section,
+    chunk_index: result.chunk_index,
+  }))).slice(0, 12);
+
+  console.log('[knowledge/search] Constitution Chapter 9 fallback', {
+    fallback_triggered: true,
+    chunk_indexes_selected: ranked.map((result) => result.chunk_index ?? null),
+    sources_selected: [...new Set(ranked.map((result) => result.source).filter(Boolean))],
+    top_matched_terms: topMatchedTerms,
+  });
+
+  return ranked;
+}
+
 async function searchByVector(query: string, limit: number, terms: string[]): Promise<RankedResult[]> {
   const queryEmbedding = await embedText(query);
 
@@ -361,6 +514,7 @@ export async function searchKnowledgeBaseHybrid(
   const effectiveLimit = Math.max(1, limit);
   const terms = getQueryTerms(trimmedQuery);
   const documentQuery = isDocumentKnowledgeQuery(trimmedQuery);
+  const constitutionChapter9Query = isConstitutionChapter9Query(trimmedQuery);
   const rankedResults: RankedResult[] = [];
   let vectorAttempted = false;
   let keywordFallbackUsed = false;
@@ -381,6 +535,19 @@ export async function searchKnowledgeBaseHybrid(
     rankedResults.push(...await searchByVector(trimmedQuery, effectiveLimit, terms));
   } catch (err) {
     console.error('[knowledge/search] vector search error:', err instanceof Error ? err.message : String(err));
+  }
+
+  if (constitutionChapter9Query) {
+    const constitutionResults = await searchConstitutionChapter9(effectiveLimit, terms);
+    keywordFallbackUsed = keywordFallbackUsed || constitutionResults.length > 0;
+    rankedResults.push(...constitutionResults);
+  } else if (/\bconstitution\b/i.test(trimmedQuery)) {
+    console.log('[knowledge/search] Constitution Chapter 9 fallback', {
+      fallback_triggered: false,
+      chunk_indexes_selected: [],
+      sources_selected: [],
+      top_matched_terms: [],
+    });
   }
 
   const shouldUseFallbacks = documentQuery || rankedResults.length < effectiveLimit;
