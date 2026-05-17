@@ -82,6 +82,7 @@ const CONSTITUTION_CHAPTER_9_TERMS = [
   'chapter nine',
   'state institutions supporting constitutional democracy',
   'public protector',
+  'south african human rights commission',
   'human rights commission',
   'commission for gender equality',
   'auditor general',
@@ -96,6 +97,26 @@ const CONSTITUTION_CHAPTER_9_TERMS = [
   'accountable to the national assembly',
 ];
 
+const CONSTITUTION_CHAPTER_9_LOOKUP_TERMS = [
+  'Chapter 9',
+  'State Institutions Supporting Constitutional Democracy',
+  'Public Protector',
+  'South African Human Rights Commission',
+  'Human Rights Commission',
+  'Commission for Gender Equality',
+  'Auditor-General',
+  'Auditor General',
+  'Electoral Commission',
+  'independent',
+  'impartial',
+  'without fear, favour or prejudice',
+  'subject only to the Constitution and the law',
+  'organs of state',
+  'assist and protect',
+  'no person or organ of state may interfere',
+  'accountable to the National Assembly',
+];
+
 export type KnowledgeRetrievalMethod = 'vector' | 'keyword' | 'source_title';
 
 export interface SearchResult {
@@ -107,6 +128,7 @@ export interface SearchResult {
   chunk_index?: number | null;
   similarity: number;
   retrieval_method: KnowledgeRetrievalMethod;
+  matched_terms?: string[];
 }
 
 export interface KnowledgeSearchResponse {
@@ -251,8 +273,7 @@ function rowSourceType(row: KnowledgeRow): string {
 }
 
 function rowKey(result: SearchResult): string {
-  return result.id
-    ?? `${result.source}:${result.chunk_index ?? 'unknown'}:${result.content.slice(0, 120)}`;
+  return `${normalizeText(result.source)}:${result.chunk_index ?? 'unknown'}:${normalizeText(result.content).slice(0, 500)}`;
 }
 
 function fieldScore(text: string, terms: string[], phraseWeight: number, tokenWeight: number): number {
@@ -314,6 +335,10 @@ function scoreConstitutionChapter9Row(row: KnowledgeRow): number {
   const content = normalizeText(rowContent(row));
   if (!source.includes('constitution')) return 0;
 
+  const isChapter8CourtContext = content.includes('chapter 8') || content.includes('courts and administration of justice');
+  const isChapter9Context = content.includes('chapter 9') || content.includes('state institutions supporting constitutional democracy');
+  if (isChapter8CourtContext && !isChapter9Context) return 0;
+
   const matchedTerms = matchedConstitutionChapter9Terms(row);
   if (matchedTerms.length === 0) return 0;
 
@@ -327,6 +352,7 @@ function scoreConstitutionChapter9Row(row: KnowledgeRow): number {
   if (content.includes('organs of state') && content.includes('assist and protect')) score += 110;
   if (content.includes('no person or organ of state may interfere')) score += 120;
   if (content.includes('accountable to the national assembly')) score += 110;
+  if (isChapter8CourtContext) score -= 280;
   if (isTableOfContentsLike(row)) score -= 160;
 
   return score;
@@ -337,7 +363,8 @@ function toRankedResult(
   retrievalMethod: KnowledgeRetrievalMethod,
   similarity: number,
   terms: string[],
-  vectorRank = Number.MAX_SAFE_INTEGER
+  vectorRank = Number.MAX_SAFE_INTEGER,
+  matchedTerms: string[] = []
 ): RankedResult {
   return {
     id: row.id ?? undefined,
@@ -348,6 +375,7 @@ function toRankedResult(
     chunk_index: row.chunk_index ?? null,
     similarity,
     retrieval_method: retrievalMethod,
+    matched_terms: matchedTerms,
     keywordScore: scoreKeywordMatch(row, terms),
     sourceScore: scoreSourceTitleMatch(row, terms),
     vectorRank,
@@ -370,6 +398,10 @@ function mergeRankedResults(results: RankedResult[]): RankedResult[] {
     byKey.set(key, {
       ...existing,
       similarity: Math.max(existing.similarity, result.similarity),
+      matched_terms: uniqueStrings([
+        ...(existing.matched_terms ?? []),
+        ...(result.matched_terms ?? []),
+      ]),
       keywordScore: Math.max(existing.keywordScore, result.keywordScore),
       sourceScore: Math.max(existing.sourceScore, result.sourceScore),
       vectorRank: Math.min(existing.vectorRank, result.vectorRank),
@@ -378,6 +410,20 @@ function mergeRankedResults(results: RankedResult[]): RankedResult[] {
   }
 
   return [...byKey.values()];
+}
+
+function prependPriorityResults(priority: RankedResult[], general: RankedResult[]): RankedResult[] {
+  const seen = new Set<string>();
+  const ordered: RankedResult[] = [];
+
+  for (const result of [...priority, ...general]) {
+    const key = rowKey(result);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    ordered.push(result);
+  }
+
+  return ordered;
 }
 
 function sortResults(results: RankedResult[], documentQuery: boolean): RankedResult[] {
@@ -412,33 +458,28 @@ async function fetchKnowledgeCandidates(): Promise<KnowledgeRow[]> {
 }
 
 async function fetchConstitutionChapter9Candidates(): Promise<KnowledgeRow[]> {
-  const [sourceRes, documentRes] = await Promise.all([
-    supabase
+  const byKey = new Map<string, KnowledgeRow>();
+
+  for (const term of CONSTITUTION_CHAPTER_9_LOOKUP_TERMS) {
+    const { data, error } = await supabase
       .from('knowledge_base')
       .select(KNOWLEDGE_SELECT)
       .ilike('source', '%Constitution%')
-      .limit(CANDIDATE_LIMIT),
-    supabase
-      .from('knowledge_base')
-      .select(KNOWLEDGE_SELECT)
-      .ilike('document_name', '%Constitution%')
-      .limit(CANDIDATE_LIMIT),
-  ]);
+      .ilike('content', `%${term}%`)
+      .limit(40);
 
-  if (sourceRes.error) {
-    console.error('[knowledge/search] Constitution source lookup error:', sourceRes.error.message);
-  }
-  if (documentRes.error) {
-    console.error('[knowledge/search] Constitution document lookup error:', documentRes.error.message);
-  }
+    if (error) {
+      console.error('[knowledge/search] Constitution Chapter 9 lookup error:', {
+        term,
+        message: error.message,
+      });
+      continue;
+    }
 
-  const byKey = new Map<string, KnowledgeRow>();
-  for (const row of [
-    ...((sourceRes.data ?? []) as KnowledgeRow[]),
-    ...((documentRes.data ?? []) as KnowledgeRow[]),
-  ]) {
-    const key = row.id ?? `${rowSource(row)}:${row.chunk_index ?? 'unknown'}:${rowContent(row).slice(0, 120)}`;
-    if (!byKey.has(key)) byKey.set(key, row);
+    for (const row of (data ?? []) as KnowledgeRow[]) {
+      const key = `${rowSource(row)}:${row.chunk_index ?? 'unknown'}:${normalizeText(rowContent(row)).slice(0, 500)}`;
+      if (!byKey.has(key)) byKey.set(key, row);
+    }
   }
 
   return [...byKey.values()];
@@ -455,7 +496,7 @@ async function searchConstitutionChapter9(
     .sort((a, b) => b.score - a.score)
     .slice(0, Math.max(limit, 6))
     .map((item) => {
-      const result = toRankedResult(item.row, 'keyword', 0.95, terms);
+      const result = toRankedResult(item.row, 'keyword', 0.99, terms, -1000, matchedConstitutionChapter9Terms(item.row));
       return {
         ...result,
         keywordScore: result.keywordScore + item.score,
@@ -516,6 +557,7 @@ export async function searchKnowledgeBaseHybrid(
   const documentQuery = isDocumentKnowledgeQuery(trimmedQuery);
   const constitutionChapter9Query = isConstitutionChapter9Query(trimmedQuery);
   const rankedResults: RankedResult[] = [];
+  let constitutionPriorityResults: RankedResult[] = [];
   let vectorAttempted = false;
   let keywordFallbackUsed = false;
   let sourceTitleFallbackUsed = false;
@@ -538,9 +580,8 @@ export async function searchKnowledgeBaseHybrid(
   }
 
   if (constitutionChapter9Query) {
-    const constitutionResults = await searchConstitutionChapter9(effectiveLimit, terms);
-    keywordFallbackUsed = keywordFallbackUsed || constitutionResults.length > 0;
-    rankedResults.push(...constitutionResults);
+    constitutionPriorityResults = await searchConstitutionChapter9(effectiveLimit, terms);
+    keywordFallbackUsed = keywordFallbackUsed || constitutionPriorityResults.length > 0;
   } else if (/\bconstitution\b/i.test(trimmedQuery)) {
     console.log('[knowledge/search] Constitution Chapter 9 fallback', {
       fallback_triggered: false,
@@ -582,7 +623,12 @@ export async function searchKnowledgeBaseHybrid(
     }
   }
 
-  const results = sortResults(mergeRankedResults(rankedResults), documentQuery)
+  const sortedGeneralResults = sortResults(mergeRankedResults(rankedResults), documentQuery);
+  const finalRankedResults = constitutionPriorityResults.length > 0
+    ? prependPriorityResults(constitutionPriorityResults, sortedGeneralResults)
+    : sortedGeneralResults;
+
+  const results = finalRankedResults
     .slice(0, effectiveLimit)
     .map(({ keywordScore: _keywordScore, sourceScore: _sourceScore, vectorRank: _vectorRank, ...result }) => result);
 
