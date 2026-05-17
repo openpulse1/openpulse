@@ -16,7 +16,6 @@ const isPublicRoute = createRouteMatcher([
   '/api/admin(.*)',
   '/api/agent(.*)',
   '/api/knowledge(.*)',
-  '/api/debug/knowledge-search(.*)',
   '/api/dashboard/status(.*)',
 ]);
 
