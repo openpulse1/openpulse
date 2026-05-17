@@ -6,6 +6,7 @@ import { embedBatch } from '@/lib/knowledge/embed';
 import { storeChunks } from '@/lib/knowledge/store';
 import { verifyCronSecret } from '@/lib/auth/cron';
 
+export const runtime = 'nodejs';
 export const maxDuration = 300;
 
 function isAuthorized(req: NextRequest): boolean {
@@ -33,7 +34,19 @@ export async function POST(req: NextRequest) {
     console.log(`[knowledge/upload] Processing: ${source} (${file.name}, ${file.size} bytes)`);
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    const parsed = await parsePDF(buffer);
+    let parsed;
+    try {
+      parsed = await parsePDF(buffer);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('[knowledge/upload] PDF extraction failed:', {
+        source,
+        file_name: file.name,
+        file_size: file.size,
+        error: msg,
+      });
+      return NextResponse.json({ error: 'PDF_TEXT_EXTRACTION_FAILED' }, { status: 500 });
+    }
     console.log(`[knowledge/upload] Parsed: ${parsed.pageCount} pages, ${parsed.text.split(/\s+/).length} words`);
 
     const chunks = chunkText(parsed.text, 400, 50);
