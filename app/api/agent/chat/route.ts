@@ -254,6 +254,7 @@ HARD RULES — NEVER say these things to a user:
 - Never say "I cannot determine" or "data is unavailable" or "verify pipeline integrity"
 - Never expose infrastructure state to the user
 - If you have limited but relevant OpenPulse evidence, say: "Coverage on this is thin right now — here's what I have:" then cite the supporting evidence.
+- For document, legal, governance, manifesto, report, or policy questions with KNOWLEDGE BASE evidence, answer from the document and do not use "coverage is thin" language.
 - If there is no supporting OpenPulse evidence, say exactly: "Insufficient OpenPulse context to answer this question."
 - Only give analysis supported by the retrieved OpenPulse context.
 - If context shows 0 current articles, use entity registry, historical articles, alerts, narratives, or knowledge base only if those sections contain relevant evidence.`;

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
-import { searchKnowledgeBase } from '@/lib/knowledge/search';
+import { searchKnowledgeBaseHybrid } from '@/lib/knowledge/search';
 import type { AgentContext, AgentWatchlistEntity } from '@/types';
 
 type RelatedEntity = { id?: string | null; name?: string | null } | null;
@@ -1250,14 +1250,23 @@ export async function buildAgentContext(
       section?: string;
     }> = [];
     try {
-      const kbResults = await searchKnowledgeBase(userQuery ?? 'South Africa politics', 5);
-      knowledge_chunks = kbResults.map((r) => ({
+      const kbResponse = await searchKnowledgeBaseHybrid(userQuery ?? 'South Africa politics', 10);
+      knowledge_chunks = kbResponse.results.map((r) => ({
         document_name: r.source || 'Knowledge base',
         source_type: r.source_type,
         section: r.section,
         chunk_text: r.content.slice(0, 1200),
       }));
-    } catch {
+      console.log('[agent/context] knowledge retrieval', {
+        query: userQuery ?? 'South Africa politics',
+        count: knowledge_chunks.length,
+        sources: kbResponse.sources,
+        vector_used: kbResponse.vectorAttempted,
+        keyword_fallback_used: kbResponse.keywordFallbackUsed,
+        source_title_fallback_used: kbResponse.sourceTitleFallbackUsed,
+      });
+    } catch (err) {
+      console.error('[agent/context] knowledge retrieval failed', err instanceof Error ? err.message : String(err));
       knowledge_chunks = [];
     }
     console.log('[agent/context] knowledge chunk count', { count: knowledge_chunks.length });

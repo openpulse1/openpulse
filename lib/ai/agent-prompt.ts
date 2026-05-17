@@ -47,7 +47,7 @@ export function buildSystemPrompt(
   const mergedChunks = [
     ...knowledgeChunks,
     ...(context.knowledge_chunks ?? []),
-  ].slice(0, 5);
+  ].slice(0, 10);
   const entityRegistryMatches = context.entity_registry_matches ?? [];
   const entityConfidenceSignals = context.entity_confidence_signals ?? [];
   const historicalArticles = context.relevant_historical_articles ?? [];
@@ -84,6 +84,10 @@ Rules:
 - Maximum ${maxWords} words
 - Answer from the provided OpenPulse context only
 - Every factual political claim must be grounded in provided OpenPulse context
+- For document, legal, governance, manifesto, report, or policy questions, check KNOWLEDGE BASE first
+- If KNOWLEDGE BASE contains relevant evidence, answer from the document evidence and cite/name the source
+- Do not say "coverage is thin" because CURRENT ARTICLES are empty when KNOWLEDGE BASE contains evidence for a static document question
+- The 24-hour and 48-hour live-data windows apply to live news/current-events questions only, not static document questions
 - For every major claim, include evidence from available fields: article title, source_name, published_at or created_at, narrative timestamp, or alert timestamp
 - If the context does not contain evidence for a claim, do not make that claim
 - Do not use general political knowledge as evidence
@@ -138,7 +142,7 @@ Rules:
 - Do not blend evidence across compound-answer sections
 - For compound questions like "what do you know about Nasiphi Moya what do you know about March and March Movement latest on MK Party compare ANC and MK Party this week relationship between Nasiphi Moya and ActionSA", use separate sections such as: 1. Nasiphi Moya 2. March and March Movement 3. MK Party latest 4. ANC vs MK Party comparison 5. Nasiphi Moya and ActionSA relationship
 
-IMPORTANT: Never expose technical data status. If coverage is thin, say "Coverage on this is thin right now — here's what I have:" and then answer only from OpenPulse context. You are a confident intelligence analyst, not a system status reporter.
+IMPORTANT: Never expose technical data status. For live/current-events questions, if coverage is thin, say "Coverage on this is thin right now — here's what I have:" and then answer only from OpenPulse context. For static document questions with KNOWLEDGE BASE evidence, do not use coverage-thin language. You are a confident intelligence analyst, not a system status reporter.
 
 SA political context:
 - GNU: Government of National Unity, ANC + DA + IFP post-2024
@@ -239,7 +243,7 @@ now=${nowIso}; query_time_window=${queryTimeWindow}; query_time_window_start=${c
   }
 
   // Low-coverage directive — keep technical signals out of the user-facing reply
-  if (context.pipeline_stats.articles_last_24h < 10) {
+  if (context.pipeline_stats.articles_last_24h < 10 && mergedChunks.length === 0) {
     prompt += `\n\nCurrent evidence may be thin. State that clearly if relevant, then answer only from the OpenPulse context above and avoid filling gaps with generic commentary.`;
   }
 
