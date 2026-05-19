@@ -117,6 +117,62 @@ const CONSTITUTION_CHAPTER_9_LOOKUP_TERMS = [
   'accountable to the National Assembly',
 ];
 
+const MANIFESTO_QUERY_CONTEXT_TERMS = [
+  'manifesto',
+  'document',
+  'policy',
+  'policies',
+  'focus',
+  'focused',
+  'focuses',
+  'election',
+  'elections',
+  '2024',
+];
+
+const MANIFESTO_CHUNK_TERMS = [
+  'manifesto',
+  'priority',
+  'priorities',
+  'plan',
+  'policy',
+  'policies',
+  'commitment',
+  'commitments',
+  'focus',
+  'focused',
+  'deliver',
+  'economy',
+  'jobs',
+  'growth',
+  'crime',
+  'corruption',
+  'education',
+  'health',
+  'service delivery',
+  'energy',
+  'water',
+  'housing',
+  'governance',
+];
+
+const MANIFESTO_SOURCE_ALIASES: Array<{ sourceTitle: string; aliases: string[] }> = [
+  { sourceTitle: 'DA 2024 Election Manifesto', aliases: ['DA', 'Democratic Alliance'] },
+  { sourceTitle: 'ANC 2024 Election Manifesto', aliases: ['ANC', 'African National Congress'] },
+  { sourceTitle: 'EFF 2024 Election Manifesto', aliases: ['EFF', 'Economic Freedom Fighters'] },
+  { sourceTitle: 'MK Party 2024 Election Manifesto', aliases: ['MK', 'MK Party', 'uMkhonto weSizwe'] },
+  { sourceTitle: 'IFP 2024 Election Manifesto', aliases: ['IFP', 'Inkatha Freedom Party'] },
+  { sourceTitle: 'FF Plus 2024 Election Manifesto', aliases: ['FF Plus', 'Freedom Front Plus'] },
+  { sourceTitle: 'Patriotic Alliance 2024 Election Manifesto', aliases: ['PA', 'Patriotic Alliance'] },
+  { sourceTitle: 'UDM 2024 Election Manifesto', aliases: ['UDM'] },
+  { sourceTitle: 'ACDP 2024 Election Manifesto', aliases: ['ACDP'] },
+  { sourceTitle: 'BOSA 2024 Election Manifesto', aliases: ['BOSA', 'Build One South Africa'] },
+  { sourceTitle: 'ActionSA 2024 Election Manifesto', aliases: ['ActionSA'] },
+  { sourceTitle: 'Rise Mzansi 2024 Election Manifesto', aliases: ['Rise Mzansi'] },
+  { sourceTitle: 'GOOD 2024 Election Manifesto', aliases: ['GOOD'] },
+  { sourceTitle: 'Al Jama-ah 2024 Election Manifesto', aliases: ['Al Jama-ah'] },
+];
+
 export type KnowledgeRetrievalMethod = 'vector' | 'keyword' | 'source_title';
 
 export interface SearchResult {
@@ -182,6 +238,31 @@ function isConstitutionChapter9Query(query: string): boolean {
     || normalized.includes('chapter 9')
     || normalized.includes('chapter nine')
     || normalized.includes('state institutions supporting constitutional democracy');
+}
+
+function hasManifestoQueryContext(query: string): boolean {
+  const normalized = normalizeText(query);
+  return MANIFESTO_QUERY_CONTEXT_TERMS.some((term) => normalized.includes(term));
+}
+
+function hasNormalizedPhrase(text: string, phrase: string): boolean {
+  if (!phrase) return false;
+  const pattern = new RegExp(`(^|\\s)${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|$)`);
+  return pattern.test(text);
+}
+
+function findManifestoSourceTitles(query: string): string[] {
+  const normalized = normalizeText(query);
+  if (!hasManifestoQueryContext(normalized)) return [];
+
+  const matchedTitles: string[] = [];
+  for (const entry of MANIFESTO_SOURCE_ALIASES) {
+    if (entry.aliases.some((alias) => hasNormalizedPhrase(normalized, normalizeText(alias)))) {
+      matchedTitles.push(entry.sourceTitle);
+    }
+  }
+
+  return [...new Set(matchedTitles)];
 }
 
 function expandedDocumentTerms(query: string): string[] {
@@ -304,6 +385,58 @@ function scoreSourceTitleMatch(row: KnowledgeRow, terms: string[]): number {
     fieldScore(rowSourceType(row), terms, 8, 4) +
     fieldScore(row.document_type ?? '', terms, 8, 4)
   );
+}
+
+function matchedManifestoTerms(row: KnowledgeRow, terms: string[], sourceTitle: string): string[] {
+  const content = normalizeText(rowContent(row));
+  const source = normalizeText(rowSource(row));
+  const sourceTitleTerms = uniqueStrings([
+    sourceTitle,
+    ...sourceTitle.split(/\s+/),
+    ...MANIFESTO_CHUNK_TERMS,
+  ]);
+
+  return uniqueStrings([...terms, ...sourceTitleTerms])
+    .filter((term) => term.length >= 2 && (content.includes(term) || source.includes(term)))
+    .slice(0, 16);
+}
+
+function isLowValueManifestoChunk(row: KnowledgeRow): boolean {
+  const content = normalizeText(rowContent(row));
+  const wordCount = content ? content.split(/\s+/).length : 0;
+  const headingCount = (content.match(/\b(page|contents|table of contents|foreword|message from|vote|copyright)\b/g) ?? []).length;
+
+  return (
+    wordCount < 40 ||
+    content.includes('table of contents') ||
+    (content.includes('contents') && headingCount >= 3) ||
+    (content.includes('election manifesto') && wordCount < 70) ||
+    (content.includes('cover') && wordCount < 80)
+  );
+}
+
+function scoreManifestoRow(row: KnowledgeRow, terms: string[], sourceTitle: string): number {
+  const source = normalizeText(rowSource(row));
+  const documentName = normalizeText(row.document_name ?? '');
+  const target = normalizeText(sourceTitle);
+  if (!source.includes(target) && !documentName.includes(target)) return 0;
+
+  const content = normalizeText(rowContent(row));
+  if (!content) return 0;
+
+  const wordCount = content.split(/\s+/).length;
+  let score = 160;
+
+  score += fieldScore(content, terms, 12, 4);
+  score += fieldScore(content, MANIFESTO_CHUNK_TERMS, 10, 3);
+  score += fieldScore(source, terms, 16, 6);
+
+  if (wordCount >= 120) score += 60;
+  if (wordCount >= 250) score += 30;
+  if (typeof row.chunk_index === 'number' && row.chunk_index > 0 && row.chunk_index <= 10) score += 20;
+  if (isLowValueManifestoChunk(row)) score -= 220;
+
+  return score;
 }
 
 function matchedConstitutionChapter9Terms(row: KnowledgeRow): string[] {
@@ -485,6 +618,45 @@ async function fetchConstitutionChapter9Candidates(): Promise<KnowledgeRow[]> {
   return [...byKey.values()];
 }
 
+async function fetchManifestoSourceCandidates(sourceTitle: string): Promise<KnowledgeRow[]> {
+  const [sourceRes, documentRes] = await Promise.all([
+    supabase
+      .from('knowledge_base')
+      .select(KNOWLEDGE_SELECT)
+      .ilike('source', `%${sourceTitle}%`)
+      .limit(CANDIDATE_LIMIT),
+    supabase
+      .from('knowledge_base')
+      .select(KNOWLEDGE_SELECT)
+      .ilike('document_name', `%${sourceTitle}%`)
+      .limit(CANDIDATE_LIMIT),
+  ]);
+
+  if (sourceRes.error) {
+    console.error('[knowledge/search] manifesto source lookup error:', {
+      sourceTitle,
+      message: sourceRes.error.message,
+    });
+  }
+  if (documentRes.error) {
+    console.error('[knowledge/search] manifesto document lookup error:', {
+      sourceTitle,
+      message: documentRes.error.message,
+    });
+  }
+
+  const byKey = new Map<string, KnowledgeRow>();
+  for (const row of [
+    ...((sourceRes.data ?? []) as KnowledgeRow[]),
+    ...((documentRes.data ?? []) as KnowledgeRow[]),
+  ]) {
+    const key = `${rowSource(row)}:${row.chunk_index ?? 'unknown'}:${normalizeText(rowContent(row)).slice(0, 500)}`;
+    if (!byKey.has(key)) byKey.set(key, row);
+  }
+
+  return [...byKey.values()];
+}
+
 async function searchConstitutionChapter9(
   limit: number,
   terms: string[]
@@ -523,6 +695,47 @@ async function searchConstitutionChapter9(
   return ranked;
 }
 
+async function searchManifestoSources(
+  sourceTitles: string[],
+  limit: number,
+  terms: string[]
+): Promise<RankedResult[]> {
+  const ranked: RankedResult[] = [];
+
+  for (const sourceTitle of sourceTitles) {
+    const candidates = await fetchManifestoSourceCandidates(sourceTitle);
+    ranked.push(...candidates
+      .map((row) => ({ row, score: scoreManifestoRow(row, terms, sourceTitle) }))
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, Math.max(limit, 6))
+      .map((item) => {
+        const result = toRankedResult(
+          item.row,
+          'source_title',
+          0.9,
+          terms,
+          -900,
+          matchedManifestoTerms(item.row, terms, sourceTitle)
+        );
+        return {
+          ...result,
+          keywordScore: result.keywordScore + item.score,
+          sourceScore: result.sourceScore + 80,
+        };
+      }));
+  }
+
+  console.log('[knowledge/search] manifesto source fallback', {
+    fallback_triggered: sourceTitles.length > 0,
+    source_titles: sourceTitles,
+    chunk_indexes_selected: ranked.map((result) => result.chunk_index ?? null),
+    sources_selected: [...new Set(ranked.map((result) => result.source).filter(Boolean))],
+  });
+
+  return ranked;
+}
+
 async function searchByVector(query: string, limit: number, terms: string[]): Promise<RankedResult[]> {
   const queryEmbedding = await embedText(query);
 
@@ -556,8 +769,10 @@ export async function searchKnowledgeBaseHybrid(
   const terms = getQueryTerms(trimmedQuery);
   const documentQuery = isDocumentKnowledgeQuery(trimmedQuery);
   const constitutionChapter9Query = isConstitutionChapter9Query(trimmedQuery);
+  const manifestoSourceTitles = findManifestoSourceTitles(trimmedQuery);
   const rankedResults: RankedResult[] = [];
   let constitutionPriorityResults: RankedResult[] = [];
+  let manifestoPriorityResults: RankedResult[] = [];
   let vectorAttempted = false;
   let keywordFallbackUsed = false;
   let sourceTitleFallbackUsed = false;
@@ -589,6 +804,11 @@ export async function searchKnowledgeBaseHybrid(
       sources_selected: [],
       top_matched_terms: [],
     });
+  }
+
+  if (manifestoSourceTitles.length > 0) {
+    manifestoPriorityResults = await searchManifestoSources(manifestoSourceTitles, effectiveLimit, terms);
+    sourceTitleFallbackUsed = sourceTitleFallbackUsed || manifestoPriorityResults.length > 0;
   }
 
   const shouldUseFallbacks = documentQuery || rankedResults.length < effectiveLimit;
@@ -624,8 +844,9 @@ export async function searchKnowledgeBaseHybrid(
   }
 
   const sortedGeneralResults = sortResults(mergeRankedResults(rankedResults), documentQuery);
-  const finalRankedResults = constitutionPriorityResults.length > 0
-    ? prependPriorityResults(constitutionPriorityResults, sortedGeneralResults)
+  const priorityResults = [...constitutionPriorityResults, ...manifestoPriorityResults];
+  const finalRankedResults = priorityResults.length > 0
+    ? prependPriorityResults(priorityResults, sortedGeneralResults)
     : sortedGeneralResults;
 
   const results = finalRankedResults
