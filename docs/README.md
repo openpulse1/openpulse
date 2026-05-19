@@ -17,11 +17,9 @@ OpenPulse has moved from a political monitoring dashboard toward a South African
 - `operations/` — operational incidents, investigations, runbooks, and ingestion notes.
 - `migrations/` — cloud, infrastructure, and platform migration planning.
 
-## Writing rule
 
 Document real decisions only.
 
-Do not write filler. Do not write polished startup language. Every file should preserve one of these:
 
 - a decision,
 - a constraint,
@@ -34,6 +32,6 @@ Do not write filler. Do not write polished startup language. Every file should p
 
 ## Current status
 
-The first pass of this documentation was reconstructed from Gmail state-save drafts, ChatGPT project history, the existing OpenPulse architectural record, and the current repository state.
+The first pass of this documentation was reconstructed from Gmail state-save drafts,project history, the existing OpenPulse architectural record, and the current repository state.
 
 The archive should stay factual. Where something is uncertain, mark it as uncertain instead of rewriting history.
