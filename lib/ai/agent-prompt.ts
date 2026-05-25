@@ -32,6 +32,10 @@ function truncateKnowledgeChunk(text: string, maxLength = 1000): string {
   return trimmed.length > maxLength ? `${trimmed.slice(0, maxLength).trim()}...` : trimmed;
 }
 
+function wantsDetailedEvidence(query?: string | null): boolean {
+  return /\b(confidence|sources?|evidence|citations?|references?|retrieval|debug|audit trail|show\s+me\s+your\s+confidence)\b/i.test(query ?? '');
+}
+
 function formatKnowledgeBaseChunks(
   chunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string }>,
   maxLength = 1000
@@ -48,6 +52,7 @@ function buildDocumentGroundedPrompt(
   maxWords: number
 ): string {
   const sources = [...new Set(chunks.map((chunk) => chunk.document_name).filter(Boolean))].join(', ') || 'Knowledge base';
+  const evidenceDetailRequested = wantsDetailedEvidence(context.user_query);
   const prompt = `You are PULSE, OpenPulse's document-grounded intelligence analyst.
 
 User query:
@@ -59,8 +64,15 @@ Rules:
 - Do not use live-news coverage language, 24-hour/48-hour limitations, or "coverage is thin" for this static document question.
 - Do not use general political knowledge outside the retrieved document evidence.
 - Preserve source attribution using the document/source names.
+- Use clean plain-text formatting: no markdown ### headings, no **bold**, and no asterisk bullets.
+- Use simple section labels and hyphen bullets only when a list helps.
+- Do not output confidence labels, percentages, similarity scores, retrieval methods, or internal scoring unless the user explicitly asks for them.
+- Do not output a separate "Evidence from OpenPulse:" block unless the user explicitly asks for sources or evidence.
+- Keep source notes light and readable; prefer one compact source note per section or paragraph.
 - If the evidence does not support the answer, say exactly: "Insufficient OpenPulse context to answer this question."
 - Maximum ${maxWords} words.
+
+Evidence/source detail requested by user: ${evidenceDetailRequested ? 'yes' : 'no'}
 
 Sources retrieved:
 ${sources}
@@ -83,7 +95,13 @@ export function buildSystemPrompt(
   knowledgeChunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string }>,
   requestType: 'query' | 'morning_brief' | 'weekly_summary'
 ): string {
-  const maxWords = requestType === 'query' ? 300 : 500;
+  const manifestoSourceCount = context.manifesto_source_titles?.length ?? 0;
+  const maxWords = requestType === 'query'
+    ? manifestoSourceCount > 1
+      ? 650
+      : 300
+    : 500;
+  const evidenceDetailRequested = wantsDetailedEvidence(context.user_query);
 
   const activeEntities = context.watchlist.filter((e) => isEntityActive(e, context.recent_alerts));
   const stableEntities = context.watchlist.filter((e) => !isEntityActive(e, context.recent_alerts));
@@ -95,10 +113,15 @@ export function buildSystemPrompt(
 
   let articlesList = context.top_articles.slice(0, 8);
   const articleContextLabel = context.article_context_label ?? 'latest available articles';
+  const knowledgeChunkLimit = context.is_document_grounded_query
+    ? manifestoSourceCount > 1
+      ? Math.min(18, Math.max(6, manifestoSourceCount * 3))
+      : 6
+    : 10;
   const mergedChunks = [
     ...knowledgeChunks,
     ...(context.knowledge_chunks ?? []),
-  ].slice(0, context.is_document_grounded_query ? 6 : 10);
+  ].slice(0, knowledgeChunkLimit);
   const hasKnowledgeBaseEvidence = mergedChunks.length > 0;
 
   if (requestType === 'query' && context.is_document_grounded_query && hasKnowledgeBaseEvidence) {
@@ -132,6 +155,12 @@ Rules:
 - Use specific numbers, names, publications
 - Connect dots the client has not connected
 - Short paragraphs. No walls of text
+- Use clean plain-text formatting: no markdown ### headings, no **bold**, and no asterisk bullets
+- Use simple section labels and hyphen bullets only when listing items
+- Do not output confidence labels, confidence scores, percentages, similarity values, retrieval methods, or internal scoring unless the user explicitly asks for confidence or retrieval detail
+- Do not output a separate "Evidence from OpenPulse:" section unless the user explicitly asks for sources or evidence
+- Keep source notes light and readable; use one compact source note per section or paragraph instead of repeating source labels after every bullet
+- Never show split upload filenames or parenthetical file-part suffixes in source names
 - Never start with "Based on the data" or "According to my analysis"
 - Never end with disclaimers
 - When asked about an entity — state the sentiment direction, name the narrative driving coverage, name the top sources, give one actionable insight
@@ -155,10 +184,11 @@ Rules:
 - If context does not contain enough current evidence, say so clearly and keep the answer bounded to the available evidence
 - If the user greets or sends small talk, respond briefly and guide them to an intelligence query
 - Do not invent sources, dates, alerts, scores, trends, or narrative shifts
+- If context is partial, say "The available OpenPulse documents show..." or "The available OpenPulse evidence shows..." instead of overclaiming
 - When a pinned YouTube item is supplied without transcript/content, answer from available metadata and state that transcript-level claims are unavailable. Do not invent what was said in the video.
 - Prefer recent data and mention uncertainty when evidence is thin
-- For intelligence answers, use concise sections only when useful: CURRENT READ, EVIDENCE FROM OPENPULSE, KEY ENTITIES, RISK / WATCHPOINT, NEXT 24H
-- In EVIDENCE FROM OPENPULSE, use this style when possible: "- [Source, date] \"Article title\"" or "- [Narrative/alert timestamp] Narrative or alert label"
+- For intelligence answers, use concise plain-text sections only when useful: Current read, Key entities, Risk / watchpoint, Next 24h
+- If the user explicitly asks for evidence or sources, use compact source lines such as "- [Source, date] \"Article title\"" or "- [Narrative/alert timestamp] Narrative or alert label"
 - If no evidence exists for a claim, say: "No supporting OpenPulse evidence was retrieved for this claim."
 - If the user says "today", use only context items timestamped from ${last24HoursStartIso} to ${nowIso} in the main answer
 - If a "today" answer uses older evidence, put it under a separate section named exactly: OLDER CONTEXT
@@ -171,8 +201,8 @@ Rules:
 - Do not say "I have no information" when entity registry or historical articles contain relevant information
 - Distinguish between no recent coverage, no explicit risk score, no recent alerts, no recent narrative shifts, no entity registry match, no historical article support, data is available but old, and genuinely no available OpenPulse evidence
 - If the query is ambiguous, explain the ambiguity and ask for a more specific entity or time window
-- For "what do you know about X" answers, use: CURRENT COVERAGE, ENTITY PROFILE, RELEVANT HISTORICAL SIGNALS, CONFIDENCE, DATA LIMITATIONS
-- State entity-answer confidence briefly as "Confidence: HIGH", "Confidence: MEDIUM", or "Confidence: LOW"
+- For "what do you know about X" answers, use: Current coverage, Entity profile, Relevant historical signals, Data limitations
+- Do not display entity-answer confidence unless the user explicitly asks for confidence
 - HIGH confidence requires an exact ENTITY REGISTRY MATCH plus recent article or recent narrative support where evidence directly mentions the entity in entity_mentions or the narrative entity field
 - MEDIUM confidence applies when an exact ENTITY REGISTRY MATCH exists but recent coverage is thin, or when historical articles directly mention the entity
 - LOW confidence applies when the match is inferred through related entities only, only weak text-search matches exist, or no direct entity_mentions match exists
@@ -195,9 +225,11 @@ Rules:
 - Never present narrative spikes, alerts, sentiment, volume, or entity mentions as a formal risk_score
 - Positive or stable narrative spikes have already been excluded from PROXY RISK CANDIDATES. Do not reintroduce them as proxy risk.
 - If the user asks multiple questions in one message, split the response into separate numbered sections and answer each part independently with its own evidence. Do not blend compound questions into one paragraph.
-- For each numbered section in a compound answer, include Confidence: HIGH / MEDIUM / LOW, Evidence from OpenPulse, and a data limitation line when evidence is thin
+- For each numbered section in a compound answer, include a brief data limitation line only when evidence is thin; include confidence or detailed evidence only when the user asks for it
 - Do not blend evidence across compound-answer sections
 - For compound questions like "what do you know about Nasiphi Moya what do you know about March and March Movement latest on MK Party compare ANC and MK Party this week relationship between Nasiphi Moya and ActionSA", use separate sections such as: 1. Nasiphi Moya 2. March and March Movement 3. MK Party latest 4. ANC vs MK Party comparison 5. Nasiphi Moya and ActionSA relationship
+
+Evidence/source detail requested by user: ${evidenceDetailRequested ? 'yes' : 'no'}
 
 IMPORTANT: Never expose technical data status. For live/current-events questions, if coverage is thin, say "Coverage on this is thin right now — here's what I have:" and then answer only from OpenPulse context. For static document questions with KNOWLEDGE BASE evidence, do not use coverage-thin language. You are a confident intelligence analyst, not a system status reporter.
 

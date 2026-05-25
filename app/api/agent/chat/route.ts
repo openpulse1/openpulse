@@ -5,6 +5,7 @@ import { buildAgentContext, loadClientMemory, loadSessionHistory, saveAgentSessi
 import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
 import { callGroq, GROQ_MODEL, isRetryableGroqError } from '@/lib/ai/groq';
 import { callGemini, GEMINI_MODEL, isRetryableGeminiError } from '@/lib/ai/gemini';
+import { CANONICAL_KNOWLEDGE_SOURCE_TITLES } from '@/lib/knowledge/search';
 export const maxDuration = 300;
 
 type ProviderErrorShape = {
@@ -38,6 +39,47 @@ function stripMemoryNotation(text: string): string {
     .replace(/\[FORGET:[^\]]*\]/gi, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function userRequestedEvidenceDetail(queryText: string): boolean {
+  return /\b(confidence|sources?|evidence|citations?|references?|retrieval|debug|audit trail|show\s+me\s+your\s+confidence)\b/i.test(queryText);
+}
+
+function normalizeKnowledgeSourceTitlesInText(text: string): string {
+  let output = text;
+  for (const title of CANONICAL_KNOWLEDGE_SOURCE_TITLES) {
+    const titlePattern = escapeRegExp(title);
+    output = output.replace(new RegExp(`${titlePattern}\\s*\\([^\\n)]*\\)`, 'gi'), title);
+  }
+  return output;
+}
+
+function formatAgentResponseForDisplay(text: string, queryText: string): string {
+  const wantsEvidenceDetail = userRequestedEvidenceDetail(queryText);
+  let output = normalizeKnowledgeSourceTitlesInText(text)
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/^\s*\*\s+/gm, '- ');
+
+  if (!wantsEvidenceDetail) {
+    output = output
+      .split('\n')
+      .filter((line) => {
+        const trimmed = line.trim();
+        if (/^confidence\s*:/i.test(trimmed)) return false;
+        if (/^evidence from openpulse\s*:?\s*$/i.test(trimmed)) return false;
+        if (/^(similarity|retrieval method|retrieval_method|score)\s*:/i.test(trimmed)) return false;
+        return true;
+      })
+      .join('\n')
+      .replace(/\b(similarity|confidence)\s*[:=]?\s*\d+(?:\.\d+)?%/gi, '');
+  }
+
+  return output.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function detectQueryType(query: string): string {
@@ -305,6 +347,14 @@ export async function POST(request: NextRequest) {
 
     systemPrompt += `\n\nIMPORTANT: Never include notation tags like [REMEMBER: ...], [MEMORY: ...], [No memorable fact shared], or any bracketed system instructions in your visible response. These are internal only and must never appear in output.
 
+VISIBLE RESPONSE STYLE:
+- Do not use markdown bold with **double stars**.
+- Do not use asterisks for bullets; use hyphen bullets only when a list helps.
+- Do not use ### markdown headings.
+- Do not show confidence labels, percentages, similarity values, retrieval methods, or scoring metadata unless the user explicitly asks for confidence or retrieval detail.
+- Do not output a separate "Evidence from OpenPulse:" section unless the user explicitly asks for sources or evidence.
+- Keep citations light and do not show split file names.
+
 HARD RULES — NEVER say these things to a user:
 - Never mention "data pipeline", "ingestion", "circuit breaker", "active feeds", "feed status"
 - Never say "I cannot determine" or "data is unavailable" or "verify pipeline integrity"
@@ -366,7 +416,7 @@ HARD RULES — NEVER say these things to a user:
       }
     }
 
-    const fullText = stripMemoryNotation(responseText);
+    const fullText = formatAgentResponseForDisplay(stripMemoryNotation(responseText), messageText);
     return streamBufferedResponse(fullText, clientId, messageText, modelUsed, session_id);
 
   } catch (err: unknown) {

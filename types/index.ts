@@ -623,6 +623,7 @@ export interface AgentContext {
   context_window_date: string;
   user_query?: string | null;
   is_document_grounded_query?: boolean;
+  manifesto_source_titles?: string[];
   has_knowledge_base_evidence?: boolean;
   knowledge_chunks?: Array<{
     document_name: string;

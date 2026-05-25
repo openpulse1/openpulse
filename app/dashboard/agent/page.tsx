@@ -8,6 +8,26 @@ interface Message {
   content: string;
 }
 
+function PulseTypingIndicator() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-label="PULSE is generating a response"
+      className="inline-flex items-center gap-1.5 rounded-sm border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2"
+    >
+      {[0, 1, 2].map((dot) => (
+        <span
+          key={dot}
+          className="h-1.5 w-1.5 rounded-full bg-[var(--accent)] animate-pulse-dot"
+          style={{ animationDelay: `${dot * 180}ms` }}
+        />
+      ))}
+      <span className="sr-only">PULSE is generating a response</span>
+    </div>
+  );
+}
+
 export default function AgentPage() {
   const [clientReady, setClientReady] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -285,8 +305,8 @@ export default function AgentPage() {
                 <div className="max-w-3xl">
                   <span className="label-caps text-[var(--accent)] text-[0.625rem] mb-1 block">PULSE</span>
                   <div className="text-sm text-[var(--ink)] leading-relaxed whitespace-pre-wrap break-words">
-                    {msg.content}
-                    {streaming && i === messages.length - 1 && (
+                    {msg.content || (streaming && i === messages.length - 1 ? <PulseTypingIndicator /> : null)}
+                    {msg.content && streaming && i === messages.length - 1 && (
                       <span className="inline-block w-[2px] h-[14px] bg-[var(--accent)] ml-0.5 animate-blink" />
                     )}
                   </div>

@@ -130,6 +130,33 @@ const MANIFESTO_QUERY_CONTEXT_TERMS = [
   '2024',
 ];
 
+const MANIFESTO_COMPARISON_TERMS = [
+  'compare',
+  'comparison',
+  'versus',
+  'vs',
+];
+
+const MANIFESTO_POLICY_CONTEXT_TERMS = [
+  'crime',
+  'immigration',
+  'governance',
+  'reform',
+  'jobs',
+  'economy',
+  'economic',
+  'employment',
+  'corruption',
+  'education',
+  'health',
+  'service delivery',
+  'energy',
+  'water',
+  'housing',
+  'coalition',
+  'state',
+];
+
 const MANIFESTO_CHUNK_TERMS = [
   'manifesto',
   'priority',
@@ -146,6 +173,11 @@ const MANIFESTO_CHUNK_TERMS = [
   'jobs',
   'growth',
   'crime',
+  'immigration',
+  'foreign nationals',
+  'border',
+  'policing',
+  'law enforcement',
   'corruption',
   'education',
   'health',
@@ -162,7 +194,7 @@ const MANIFESTO_SOURCE_ALIASES: Array<{ sourceTitle: string; aliases: string[] }
   { sourceTitle: 'EFF 2024 Election Manifesto', aliases: ['EFF', 'Economic Freedom Fighters'] },
   { sourceTitle: 'MK Party 2024 Election Manifesto', aliases: ['MK', 'MK Party', 'uMkhonto weSizwe'] },
   { sourceTitle: 'IFP 2024 Election Manifesto', aliases: ['IFP', 'Inkatha Freedom Party'] },
-  { sourceTitle: 'FF Plus 2024 Election Manifesto', aliases: ['FF Plus', 'Freedom Front Plus'] },
+  { sourceTitle: 'FF Plus 2024 Election Manifesto', aliases: ['FF Plus', 'FF+', 'Freedom Front Plus'] },
   { sourceTitle: 'Patriotic Alliance 2024 Election Manifesto', aliases: ['PA', 'Patriotic Alliance'] },
   { sourceTitle: 'UDM 2024 Election Manifesto', aliases: ['UDM'] },
   { sourceTitle: 'ACDP 2024 Election Manifesto', aliases: ['ACDP'] },
@@ -170,7 +202,14 @@ const MANIFESTO_SOURCE_ALIASES: Array<{ sourceTitle: string; aliases: string[] }
   { sourceTitle: 'ActionSA 2024 Election Manifesto', aliases: ['ActionSA'] },
   { sourceTitle: 'Rise Mzansi 2024 Election Manifesto', aliases: ['Rise Mzansi'] },
   { sourceTitle: 'GOOD 2024 Election Manifesto', aliases: ['GOOD'] },
-  { sourceTitle: 'Al Jama-ah 2024 Election Manifesto', aliases: ['Al Jama-ah'] },
+  { sourceTitle: 'Al Jama-ah 2024 Election Manifesto', aliases: ['Al Jama-ah', 'Al Jamaah'] },
+];
+
+export const CANONICAL_KNOWLEDGE_SOURCE_TITLES = [
+  ...MANIFESTO_SOURCE_ALIASES.map((entry) => entry.sourceTitle),
+  'Constitution of the Republic of South Africa, 1996',
+  'Protection of Personal Information Act 4 of 2013',
+  'GNU Statement of Intent 2024',
 ];
 
 export type KnowledgeRetrievalMethod = 'vector' | 'keyword' | 'source_title';
@@ -229,7 +268,8 @@ function uniqueStrings(values: string[]): string[] {
 }
 
 export function isDocumentKnowledgeQuery(query: string): boolean {
-  return DOCUMENT_TRIGGER_PATTERNS.some((pattern) => pattern.test(query));
+  return DOCUMENT_TRIGGER_PATTERNS.some((pattern) => pattern.test(query))
+    || findManifestoSourceTitles(query).length > 0;
 }
 
 function isConstitutionChapter9Query(query: string): boolean {
@@ -242,7 +282,11 @@ function isConstitutionChapter9Query(query: string): boolean {
 
 function hasManifestoQueryContext(query: string): boolean {
   const normalized = normalizeText(query);
-  return MANIFESTO_QUERY_CONTEXT_TERMS.some((term) => normalized.includes(term));
+  if (MANIFESTO_QUERY_CONTEXT_TERMS.some((term) => normalized.includes(term))) return true;
+
+  const isComparison = MANIFESTO_COMPARISON_TERMS.some((term) => hasNormalizedPhrase(normalized, term));
+  const hasPolicyTopic = MANIFESTO_POLICY_CONTEXT_TERMS.some((term) => normalized.includes(term));
+  return isComparison && hasPolicyTopic;
 }
 
 function hasNormalizedPhrase(text: string, phrase: string): boolean {
@@ -257,12 +301,34 @@ function findManifestoSourceTitles(query: string): string[] {
 
   const matchedTitles: string[] = [];
   for (const entry of MANIFESTO_SOURCE_ALIASES) {
+    if (entry.sourceTitle === 'GOOD 2024 Election Manifesto' && !/\bGOOD\b/.test(query)) {
+      continue;
+    }
     if (entry.aliases.some((alias) => hasNormalizedPhrase(normalized, normalizeText(alias)))) {
       matchedTitles.push(entry.sourceTitle);
     }
   }
 
   return [...new Set(matchedTitles)];
+}
+
+export function getManifestoSourceTitlesForQuery(query: string): string[] {
+  return findManifestoSourceTitles(query);
+}
+
+export function normalizeKnowledgeSourceTitle(source: string): string {
+  const trimmed = source.trim();
+  if (!trimmed) return source;
+
+  const normalized = normalizeText(trimmed);
+  for (const title of CANONICAL_KNOWLEDGE_SOURCE_TITLES) {
+    if (normalized.includes(normalizeText(title))) return title;
+  }
+
+  return trimmed
+    .replace(/\s*\([^)]*\)\s*$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function expandedDocumentTerms(query: string): string[] {
@@ -354,7 +420,8 @@ function rowSourceType(row: KnowledgeRow): string {
 }
 
 function rowKey(result: SearchResult): string {
-  return `${normalizeText(result.source)}:${result.chunk_index ?? 'unknown'}:${normalizeText(result.content).slice(0, 500)}`;
+  if (result.id) return `id:${result.id}`;
+  return `content:${normalizeText(result.content).slice(0, 500)}`;
 }
 
 function fieldScore(text: string, terms: string[], phraseWeight: number, tokenWeight: number): number {
@@ -700,11 +767,11 @@ async function searchManifestoSources(
   limit: number,
   terms: string[]
 ): Promise<RankedResult[]> {
-  const ranked: RankedResult[] = [];
+  const perSourceResults: Array<{ sourceTitle: string; results: RankedResult[] }> = [];
 
   for (const sourceTitle of sourceTitles) {
     const candidates = await fetchManifestoSourceCandidates(sourceTitle);
-    ranked.push(...candidates
+    const results = candidates
       .map((row) => ({ row, score: scoreManifestoRow(row, terms, sourceTitle) }))
       .filter((item) => item.score > 0)
       .sort((a, b) => b.score - a.score)
@@ -723,12 +790,28 @@ async function searchManifestoSources(
           keywordScore: result.keywordScore + item.score,
           sourceScore: result.sourceScore + 80,
         };
-      }));
+      });
+
+    perSourceResults.push({ sourceTitle, results });
+  }
+
+  const ranked: RankedResult[] = [];
+  const maxRows = Math.max(0, ...perSourceResults.map((entry) => entry.results.length));
+
+  for (let rowIndex = 0; rowIndex < maxRows; rowIndex += 1) {
+    for (const entry of perSourceResults) {
+      const result = entry.results[rowIndex];
+      if (result) ranked.push(result);
+    }
   }
 
   console.log('[knowledge/search] manifesto source fallback', {
     fallback_triggered: sourceTitles.length > 0,
     source_titles: sourceTitles,
+    per_source_counts: perSourceResults.map((entry) => ({
+      source_title: entry.sourceTitle,
+      count: entry.results.length,
+    })),
     chunk_indexes_selected: ranked.map((result) => result.chunk_index ?? null),
     sources_selected: [...new Set(ranked.map((result) => result.source).filter(Boolean))],
   });

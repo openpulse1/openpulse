@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
-import { isDocumentKnowledgeQuery, searchKnowledgeBaseHybrid } from '@/lib/knowledge/search';
+import { getManifestoSourceTitlesForQuery, isDocumentKnowledgeQuery, normalizeKnowledgeSourceTitle, searchKnowledgeBaseHybrid } from '@/lib/knowledge/search';
 import type { AgentContext, AgentWatchlistEntity } from '@/types';
 
 type RelatedEntity = { id?: string | null; name?: string | null } | null;
@@ -935,6 +935,7 @@ export async function buildAgentContext(
   const oneEightyDaysAgo = new Date(now - 180 * 24 * 60 * 60 * 1000).toISOString();
   const queryTimeWindow = deriveQueryTimeWindow(userQuery, now);
   const isDocumentGroundedQuery = userQuery ? isDocumentKnowledgeQuery(userQuery) : false;
+  const manifestoSourceTitles = userQuery ? getManifestoSourceTitlesForQuery(userQuery) : [];
 
   const fallback: AgentContext = {
     client: { id: clientId, name: 'Client', plan: 'free' },
@@ -957,6 +958,7 @@ export async function buildAgentContext(
     context_window_date: new Date().toISOString().split('T')[0],
     user_query: userQuery ?? null,
     is_document_grounded_query: isDocumentGroundedQuery,
+    manifesto_source_titles: manifestoSourceTitles,
     has_knowledge_base_evidence: false,
     knowledge_chunks: [],
   };
@@ -1254,11 +1256,19 @@ export async function buildAgentContext(
       section?: string;
     }> = [];
     try {
-      const kbLimit = isDocumentGroundedQuery ? 6 : 10;
-      const kbChunkLength = isDocumentGroundedQuery ? 1000 : 1200;
+      const kbLimit = isDocumentGroundedQuery
+        ? manifestoSourceTitles.length > 1
+          ? Math.min(18, Math.max(6, manifestoSourceTitles.length * 3))
+          : 6
+        : 10;
+      const kbChunkLength = isDocumentGroundedQuery
+        ? manifestoSourceTitles.length > 1
+          ? 850
+          : 1000
+        : 1200;
       const kbResponse = await searchKnowledgeBaseHybrid(userQuery ?? 'South Africa politics', kbLimit);
       knowledge_chunks = kbResponse.results.map((r) => ({
-        document_name: r.source || 'Knowledge base',
+        document_name: r.source ? normalizeKnowledgeSourceTitle(r.source) : 'Knowledge base',
         source_type: r.source_type,
         section: r.section,
         chunk_text: r.content.slice(0, kbChunkLength),
@@ -1268,7 +1278,8 @@ export async function buildAgentContext(
         isDocumentGroundedQuery,
         hasKnowledgeBaseEvidence: knowledge_chunks.length > 0,
         count: knowledge_chunks.length,
-        sources: kbResponse.sources,
+        manifesto_sources: manifestoSourceTitles,
+        sources: kbResponse.sources.map(normalizeKnowledgeSourceTitle),
         vector_used: kbResponse.vectorAttempted,
         keyword_fallback_used: kbResponse.keywordFallbackUsed,
         source_title_fallback_used: kbResponse.sourceTitleFallbackUsed,
@@ -1311,6 +1322,7 @@ export async function buildAgentContext(
       context_window_date: new Date().toISOString().split('T')[0],
       user_query: userQuery ?? null,
       is_document_grounded_query: isDocumentGroundedQuery,
+      manifesto_source_titles: manifestoSourceTitles,
       has_knowledge_base_evidence: knowledge_chunks.length > 0,
       knowledge_chunks,
     };
