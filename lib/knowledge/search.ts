@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { embedText } from './embed';
+import { extractKeywords } from './extract-keywords';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -8,15 +9,16 @@ const supabase = createClient(
 
 const DEFAULT_KNOWLEDGE_LIMIT = 10;
 const CANDIDATE_LIMIT = 1200;
+// knowledge_chunks columns (migrated from the legacy knowledge_base schema).
+// Legacy names (chunk_text/source/document_name/source_type/section) no longer
+// exist on knowledge_chunks and are resolved in-code via the row* helpers.
 const KNOWLEDGE_SELECT = [
   'id',
   'content',
-  'chunk_text',
-  'source',
-  'document_name',
-  'source_type',
+  'source_title',
+  'title',
   'document_type',
-  'section',
+  'topic_tags',
   'chunk_index',
   'created_at',
 ].join(', ');
@@ -224,6 +226,9 @@ export interface SearchResult {
   similarity: number;
   retrieval_method: KnowledgeRetrievalMethod;
   matched_terms?: string[];
+  // Populated by the hybrid RRF function (match_knowledge_chunks).
+  rrf_score?: number;
+  matched_by?: string;
 }
 
 export interface KnowledgeSearchResponse {
@@ -237,11 +242,16 @@ export interface KnowledgeSearchResponse {
 type KnowledgeRow = {
   id?: string | null;
   content?: string | null;
+  // knowledge_chunks columns
+  source_title?: string | null;
+  title?: string | null;
+  document_type?: string | null;
+  topic_tags?: string[] | null;
+  // legacy knowledge_base columns (kept optional for back-compat; unused at runtime)
   chunk_text?: string | null;
   source?: string | null;
   document_name?: string | null;
   source_type?: string | null;
-  document_type?: string | null;
   section?: string | null;
   chunk_index?: number | null;
   created_at?: string | null;
@@ -412,11 +422,11 @@ function rowContent(row: KnowledgeRow): string {
 }
 
 function rowSource(row: KnowledgeRow): string {
-  return row.source ?? row.document_name ?? '';
+  return row.source_title ?? row.source ?? row.document_name ?? row.title ?? '';
 }
 
 function rowSourceType(row: KnowledgeRow): string {
-  return row.source_type ?? row.document_type ?? '';
+  return row.document_type ?? row.source_type ?? '';
 }
 
 function rowKey(result: SearchResult): string {
@@ -448,7 +458,7 @@ function scoreKeywordMatch(row: KnowledgeRow, terms: string[]): number {
 function scoreSourceTitleMatch(row: KnowledgeRow, terms: string[]): number {
   return (
     fieldScore(rowSource(row), terms, 18, 8) +
-    fieldScore(row.document_name ?? '', terms, 18, 8) +
+    fieldScore(row.title ?? row.document_name ?? '', terms, 18, 8) +
     fieldScore(rowSourceType(row), terms, 8, 4) +
     fieldScore(row.document_type ?? '', terms, 8, 4)
   );
@@ -484,7 +494,7 @@ function isLowValueManifestoChunk(row: KnowledgeRow): boolean {
 
 function scoreManifestoRow(row: KnowledgeRow, terms: string[], sourceTitle: string): number {
   const source = normalizeText(rowSource(row));
-  const documentName = normalizeText(row.document_name ?? '');
+  const documentName = normalizeText(row.title ?? row.document_name ?? '');
   const target = normalizeText(sourceTitle);
   if (!source.includes(target) && !documentName.includes(target)) return 0;
 
@@ -644,7 +654,7 @@ function sortResults(results: RankedResult[], documentQuery: boolean): RankedRes
 
 async function fetchKnowledgeCandidates(): Promise<KnowledgeRow[]> {
   const { data, error } = await supabase
-    .from('knowledge_base')
+    .from('knowledge_chunks')
     .select(KNOWLEDGE_SELECT)
     .order('created_at', { ascending: false })
     .limit(CANDIDATE_LIMIT);
@@ -662,9 +672,9 @@ async function fetchConstitutionChapter9Candidates(): Promise<KnowledgeRow[]> {
 
   for (const term of CONSTITUTION_CHAPTER_9_LOOKUP_TERMS) {
     const { data, error } = await supabase
-      .from('knowledge_base')
+      .from('knowledge_chunks')
       .select(KNOWLEDGE_SELECT)
-      .ilike('source', '%Constitution%')
+      .ilike('source_title', '%Constitution%')
       .ilike('content', `%${term}%`)
       .limit(40);
 
@@ -688,14 +698,14 @@ async function fetchConstitutionChapter9Candidates(): Promise<KnowledgeRow[]> {
 async function fetchManifestoSourceCandidates(sourceTitle: string): Promise<KnowledgeRow[]> {
   const [sourceRes, documentRes] = await Promise.all([
     supabase
-      .from('knowledge_base')
+      .from('knowledge_chunks')
       .select(KNOWLEDGE_SELECT)
-      .ilike('source', `%${sourceTitle}%`)
+      .ilike('source_title', `%${sourceTitle}%`)
       .limit(CANDIDATE_LIMIT),
     supabase
-      .from('knowledge_base')
+      .from('knowledge_chunks')
       .select(KNOWLEDGE_SELECT)
-      .ilike('document_name', `%${sourceTitle}%`)
+      .ilike('title', `%${sourceTitle}%`)
       .limit(CANDIDATE_LIMIT),
   ]);
 
@@ -819,12 +829,24 @@ async function searchManifestoSources(
   return ranked;
 }
 
-async function searchByVector(query: string, limit: number, terms: string[]): Promise<RankedResult[]> {
-  const queryEmbedding = await embedText(query);
+type MatchRow = KnowledgeRow & {
+  rrf_score?: number | null;
+  vector_rank?: number | null;
+  fts_rank?: number | null;
+  matched_by?: string | null;
+};
 
-  const { data, error } = await supabase.rpc('match_knowledge_base', {
+async function searchByVector(query: string, limit: number, terms: string[]): Promise<RankedResult[]> {
+  // match_knowledge_chunks runs a vector leg and an FTS leg fused with RRF.
+  // The FTS leg needs pre-extracted keywords — raw questions return no FTS hits.
+  const [queryEmbedding, queryKeywords] = await Promise.all([
+    embedText(query),
+    extractKeywords(query),
+  ]);
+
+  const { data, error } = await supabase.rpc('match_knowledge_chunks', {
     query_embedding: queryEmbedding,
-    match_threshold: 0.35,
+    query_keywords: queryKeywords,
     match_count: limit,
   });
 
@@ -833,14 +855,15 @@ async function searchByVector(query: string, limit: number, terms: string[]): Pr
     return [];
   }
 
-  return ((data ?? []) as KnowledgeRow[])
-    .map((row, index) => toRankedResult(
-      row,
-      'vector',
-      Number((row as KnowledgeRow & { similarity?: number }).similarity ?? 0),
-      terms,
-      index
-    ));
+  return ((data ?? []) as MatchRow[])
+    .map((row, index) => {
+      const rrfScore = Number(row.rrf_score ?? 0);
+      const vectorRank = typeof row.vector_rank === 'number' ? row.vector_rank : index;
+      const ranked = toRankedResult(row, 'vector', rrfScore, terms, vectorRank);
+      ranked.rrf_score = rrfScore;
+      ranked.matched_by = row.matched_by ?? undefined;
+      return ranked;
+    });
 }
 
 export async function searchKnowledgeBaseHybrid(
