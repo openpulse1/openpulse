@@ -117,3 +117,93 @@ DELETE FROM sources WHERE name = 'Zululand Observer' AND id NOT IN (SELECT MIN(i
 - Redis deduplication always runs before LLM calls
 - Confidence scores always surfaced in UI, never hidden
 - Province segmentation is Phase 11 — do not build it earlier
+
+---
+
+## Acceptance Criteria (Mandatory on Every Task)
+
+Before considering any task complete:
+
+1. Read every file you intend to modify before making changes.
+2. Restrict changes to only the files required for this task.
+3. Preserve existing functionality unless explicitly instructed otherwise.
+4. Do not use @ts-ignore, @ts-expect-error, eslint-disable, or any unless explicitly instructed.
+5. Run: npm run lint
+6. Run: tsc --noEmit
+7. If the task affects production code or the build system, also run: npm run build
+8. If any command fails: identify root cause, fix, re-run, repeat until clean.
+9. Do not state the task is complete unless every required command exits successfully.
+10. Never assume the current implementation matches documentation. Read the actual code first.
+
+Report at the end of every task:
+- Files modified (with exact paths)
+- Summary of changes
+- Result of npm run lint
+- Result of tsc --noEmit
+- Result of npm run build (if executed)
+- Any remaining warnings
+- Any assumptions made
+
+## Development Log Rule (Mandatory on Every Task)
+
+Every completed task requires a devlog entry before the task is considered finished.
+
+Location: docs/dev-logs/
+Format: YYYY-MM-DD.md (one file per day, append if file exists)
+
+Template:
+
+# [Feature/Fix Name]
+
+**Date:** YYYY-MM-DD
+**Status:** ✅ Completed
+
+## Summary
+Concise explanation of what was implemented.
+
+## Problem
+What issue, limitation, or requirement prompted this work?
+
+## Implementation
+What changed. Key architectural decisions. Key files modified.
+
+## Validation
+- npm run lint ✅
+- tsc --noEmit ✅
+- npm run build ✅ (if executed)
+
+## Files Changed
+- path/to/file.ts
+
+## Notes
+Assumptions, remaining debt, known limitations.
+
+## Git Commit Suggestion
+feat(scope): description
+
+## Next Recommended Task
+Single highest-priority next task.
+
+Do not skip this. The task is not complete until the devlog is written and committed.
+
+## Development Standards
+
+Every engineering task follows this process:
+1. Read the existing implementation before making any changes.
+2. Restrict changes to only files required for the task.
+3. Run: npm run lint
+4. Run: tsc --noEmit
+5. Run: npm run build (if production code was affected)
+6. Fix all errors before considering the task complete.
+7. Update docs/dev-logs/YYYY-MM-DD.md before closing the task.
+
+## OpenPulse Project Rules
+
+- Always provide exact file paths.
+- Explicitly list files that must NOT be modified.
+- Keep each prompt focused on one concern.
+- Read the existing implementation before editing.
+- Do not refactor unrelated code.
+- Preserve the existing architecture unless explicitly instructed.
+
+---
