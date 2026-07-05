@@ -258,9 +258,9 @@ function featureMapping(feature: GeoJsonFeature, geoType: MdbBoundaryGeoType) {
 
   if (geoType === 'ward') {
     const wardNumber = parseInteger(getCandidate(properties, ['WARDNO', 'WARD_NO', 'ward_number', 'WardNumber', 'ward_no']));
-    const wardCode = getCandidate(properties, ['WARD_CODE', 'WARDCODE', 'ward_code', 'MDB_CODE']);
+    const wardCode = getCandidate(properties, ['WARD_CODE', 'WARDCODE', 'ward_code', 'MDB_CODE', 'WardID', 'WardLabel']);
     const municipalityCode = getCandidate(properties, ['MUNICODE', 'MUNI_CODE', 'municipality_code', 'CAT_B', 'MDB_MUNICODE']);
-    const municipalityName = getCandidate(properties, ['MUNINAME', 'MUNI_NAME', 'municipality_name', 'MUNICIPALITY']);
+    const municipalityName = getCandidate(properties, ['MUNINAME', 'MUNI_NAME', 'municipality_name', 'MUNICIPALITY', 'Municipali', 'MUNICNAME']);
 
     return {
       sourceFeatureId,
@@ -277,8 +277,8 @@ function featureMapping(feature: GeoJsonFeature, geoType: MdbBoundaryGeoType) {
     };
   }
 
-  const municipalityCode = getCandidate(properties, ['MUNICODE', 'MUNI_CODE', 'municipality_code', 'MDB_CODE']);
-  const municipalityName = getCandidate(properties, ['MUNINAME', 'MUNI_NAME', 'municipality_name', 'MUNICIPALITY', 'NAME']);
+  const municipalityCode = getCandidate(properties, ['MUNICODE', 'MUNI_CODE', 'municipality_code', 'MDB_CODE', 'CAT_B']);
+  const municipalityName = getCandidate(properties, ['MUNINAME', 'MUNI_NAME', 'municipality_name', 'MUNICIPALITY', 'NAME', 'MUNICNAME', 'Municipali']);
   const slugSeed = municipalityName || municipalityCode;
 
   return {
