@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
 import { getManifestoSourceTitlesForQuery, isDocumentKnowledgeQuery, normalizeKnowledgeSourceTitle, searchKnowledgeBaseHybrid } from '@/lib/knowledge/search';
+import { tagProvinces } from '@/lib/geo/tagger';
 import type { AgentContext, AgentWatchlistEntity } from '@/types';
 
 type RelatedEntity = { id?: string | null; name?: string | null } | null;
@@ -986,36 +987,81 @@ export async function buildAgentContext(
 
     const articleFields = 'id, title, source_name, platform, published_at, created_at, issue_categories, dominant_themes, entity_mentions, url';
     const articleWindowStartIso = queryTimeWindow.label === 'latest' ? null : queryTimeWindow.startIso;
-    let recentPublishedQuery = supabase
-        .from('articles')
-        .select(articleFields)
-        .neq('platform', 'bluesky')
-        .order('published_at', { ascending: false, nullsFirst: false })
-        .order('created_at', { ascending: false })
-        .limit(50);
-    let recentCreatedQuery = supabase
-        .from('articles')
-        .select(articleFields)
-        .neq('platform', 'bluesky')
-        .is('published_at', null)
-        .order('created_at', { ascending: false })
-        .limit(50);
 
-    if (articleWindowStartIso) {
-      recentPublishedQuery = recentPublishedQuery.gte('published_at', articleWindowStartIso);
-      recentCreatedQuery = recentCreatedQuery.gte('created_at', articleWindowStartIso);
-    }
+    // Phase A geo retrieval: if the query names a province, boost articles tagged
+    // with that province to the top. province_tags coverage grows over time, so a
+    // thin province result falls back to and is topped up from general articles.
+    const detectedProvinces = tagProvinces(userQuery ?? '');
+    const hasProvinceFilter = detectedProvinces.length > 0;
+    const provinceOverlapValue = `{${detectedProvinces.join(',')}}`;
 
-    const [recentPublishedRes, recentCreatedRes] = await Promise.all([
-      recentPublishedQuery,
-      recentCreatedQuery,
-    ]);
+    const fetchRecentArticles = async (applyProvinceFilter: boolean): Promise<ArticleRow[]> => {
+      let recentPublishedQuery = supabase
+          .from('articles')
+          .select(articleFields)
+          .neq('platform', 'bluesky')
+          .order('published_at', { ascending: false, nullsFirst: false })
+          .order('created_at', { ascending: false })
+          .limit(50);
+      let recentCreatedQuery = supabase
+          .from('articles')
+          .select(articleFields)
+          .neq('platform', 'bluesky')
+          .is('published_at', null)
+          .order('created_at', { ascending: false })
+          .limit(50);
+
+      if (articleWindowStartIso) {
+        recentPublishedQuery = recentPublishedQuery.gte('published_at', articleWindowStartIso);
+        recentCreatedQuery = recentCreatedQuery.gte('created_at', articleWindowStartIso);
+      }
+
+      if (applyProvinceFilter) {
+        recentPublishedQuery = recentPublishedQuery.filter('province_tags', 'ov', provinceOverlapValue);
+        recentCreatedQuery = recentCreatedQuery.filter('province_tags', 'ov', provinceOverlapValue);
+      }
+
+      const [recentPublishedRes, recentCreatedRes] = await Promise.all([
+        recentPublishedQuery,
+        recentCreatedQuery,
+      ]);
+
+      return dedupeSortArticles([
+        ...((recentPublishedRes.data ?? []) as ArticleRow[]),
+        ...((recentCreatedRes.data ?? []) as ArticleRow[]),
+      ], 50);
+    };
 
     let articleContextLabel = formatQueryWindowLabel(queryTimeWindow.label);
-    let articles = dedupeSortArticles([
-      ...((recentPublishedRes.data ?? []) as ArticleRow[]),
-      ...((recentCreatedRes.data ?? []) as ArticleRow[]),
-    ], 50);
+    let articles: ArticleRow[];
+
+    if (hasProvinceFilter) {
+      let provinceArticles: ArticleRow[] = [];
+      try {
+        provinceArticles = await fetchRecentArticles(true);
+      } catch (err) {
+        console.error('[agent/context] province-filtered article fetch failed', err instanceof Error ? err.message : String(err));
+        provinceArticles = [];
+      }
+
+      if (provinceArticles.length < 5) {
+        // Thin province coverage: keep province matches on top, fill the rest with general articles.
+        const generalArticles = await fetchRecentArticles(false);
+        const seen = new Set(provinceArticles.map((a) => a.id ?? a.url ?? a.title ?? ''));
+        const filler = generalArticles.filter((a) => !seen.has(a.id ?? a.url ?? a.title ?? ''));
+        articles = [...provinceArticles, ...filler].slice(0, 50);
+      } else {
+        articles = provinceArticles;
+      }
+
+      console.log('[agent/context] province filter applied', {
+        provinces: detectedProvinces,
+        province_article_count: provinceArticles.length,
+        merged_count: articles.length,
+      });
+    } else {
+      articles = await fetchRecentArticles(false);
+    }
 
     if (queryTimeWindow.label === '48h' && articles.length < 10) {
       const fallbackRes = await supabase
