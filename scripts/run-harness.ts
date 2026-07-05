@@ -16,6 +16,21 @@ async function embed(text: string): Promise<number[]> {
   return res.data[0].embedding
 }
 
+interface HarnessResult {
+  query: string
+  status: string
+  category?: string
+  chunks?: number
+  minimum?: number
+  topScore?: string
+  matchedBy?: string
+  passVia?: string
+  topSources?: string
+  expectedEntities?: string
+  keywords?: string
+  error?: string
+}
+
 async function runHarness() {
   const { data: queries, error } = await supabase
     .from('retrieval_test_queries')
@@ -31,7 +46,7 @@ async function runHarness() {
 
   let passed = 0
   let failed = 0
-  const results: any[] = []
+  const results: HarnessResult[] = []
 
   for (const q of queries) {
     try {
@@ -53,7 +68,7 @@ async function runHarness() {
         continue
       }
 
-      const returnedSources = [...new Set((chunks || []).map((c: any) => c.source_title))]
+      const returnedSources = [...new Set(((chunks || []) as Array<Record<string, unknown>>).map((c) => String(c.source_title ?? '')))]
       const chunkCount = chunks?.length || 0
       const topScore = chunks?.[0]?.rrf_score || 0
       const topMatchedBy = chunks?.[0]?.matched_by || 'none'
@@ -67,8 +82,8 @@ async function runHarness() {
 
       // (b) expected entity name appears in any returned content (first 200 chars)
       const entityInContent = expectedEntities.some((e: string) =>
-        (chunks || []).some((c: any) =>
-          (c.content || '').substring(0, 200).toLowerCase().includes(e.toLowerCase())
+        (chunks || []).some((c: Record<string, unknown>) =>
+          String(c.content ?? '').substring(0, 200).toLowerCase().includes(e.toLowerCase())
         )
       )
 
@@ -117,8 +132,8 @@ async function runHarness() {
         keywords,
       })
 
-    } catch (err: any) {
-      results.push({ query: q.query_text, status: 'ERROR', error: err.message })
+    } catch (err) {
+      results.push({ query: q.query_text, status: 'ERROR', error: err instanceof Error ? err.message : String(err) })
       failed++
     }
   }
