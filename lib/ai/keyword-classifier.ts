@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Entity, EntityMention, Article } from '@/types';
+import { tagProvinces } from '@/lib/geo/tagger';
 
 const KEYWORD_CONFIDENCE = 0.3;
 const BATCH_SIZE = 50;
@@ -1187,6 +1188,21 @@ export async function updateArticleClassification(
   const hasMatches = entityMentions.length > 0;
   const isRelevant = hasMatches || contextMatch;
 
+  // Phase A geographic tagging. This function only receives the article id, so
+  // fetch title + content to run the province gazetteer. tagProvinces() is pure
+  // and never throws (returns [] on any issue), and the write below is additive
+  // — it only adds province_tags alongside the existing classification fields.
+  let provinceTags: string[] = [];
+  const { data: articleRow } = await supabase
+    .from('articles')
+    .select('title, content')
+    .eq('id', articleId)
+    .single();
+  const row = articleRow as { title: string | null; content: string | null } | null;
+  if (row) {
+    provinceTags = tagProvinces(`${row.title ?? ''} ${row.content ?? ''}`);
+  }
+
   const { error } = await supabase
     .from('articles')
     .update({
@@ -1194,6 +1210,7 @@ export async function updateArticleClassification(
       classifier_stage: isRelevant ? 'keyword' : 'no_match',
       classifier_confidence: isRelevant ? KEYWORD_CONFIDENCE : null,
       model_used: isRelevant ? 'keyword-v1' : null,
+      province_tags: provinceTags,
     })
     .eq('id', articleId);
 
