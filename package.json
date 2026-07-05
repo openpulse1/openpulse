@@ -6,7 +6,17 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.{ts,tsx}": [
+      "eslint --fix",
+      "bash -c 'tsc -p tsconfig.json --noEmit'"
+    ],
+    "*.{js,jsx}": [
+      "eslint --fix"
+    ]
   },
   "dependencies": {
     "@clerk/nextjs": "^7.0.7",
@@ -44,6 +54,9 @@
     "@types/ws": "^8.18.1",
     "eslint": "^9",
     "eslint-config-next": "16.1.6",
+    "eslint-plugin-sonarjs": "^4.1.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^16.4.0",
     "supabase": "^2.76.17",
     "tailwindcss": "^4",
     "typescript": "^5",
