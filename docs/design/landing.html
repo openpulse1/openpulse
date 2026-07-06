@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OpenPulse — The Intelligence Terminal for SA Politics</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Playfair+Display:wght@500;600&display=swap');
+
+/* ============================================================
+   OpenPulse Design Tokens — see docs/design/DESIGN.md §3
+   ============================================================ */
+:root {
+  /* Surfaces */
+  --op-bg:              #111111;
+  --op-bg-deep:         #0D0D0D;
+  --op-card:            #1A1A1A;
+  --op-border:          #2A2A2A;
+  --op-nav-active-bg:   #1F1F1F;
+  --op-amber-wash:      #1A1500;
+
+  /* Text */
+  --op-text:            #EEEEEE;
+  --op-data:            #FFFFFF;
+  --op-muted:           #666666;
+
+  /* Semantic */
+  --op-red:             #C0392B;
+  --op-green:           #22C55E;
+  --op-amber:           #F59E0B;
+  --op-blue:            #3B82F6;
+
+  /* Heatmap intensity steps */
+  --op-green-dim:       #166534;
+  --op-red-dim:         #7F1D1D;
+
+  /* Badge washes */
+  --op-green-wash:      rgba(34, 197, 94, 0.12);
+  --op-amber-wash-badge: rgba(245, 158, 11, 0.12);
+  --op-blue-wash:       rgba(59, 130, 246, 0.12);
+
+  /* Landing-specific */
+  --op-glow-cta:        0 0 16px rgba(192, 57, 43, 0.5);
+  --op-ticker-h:        40px;
+
+  /* Shape */
+  --op-radius:          12px;
+  --op-radius-cell:     6px;
+  --op-radius-pill:     999px;
+  --op-border-w:        1px;
+  --op-accent-border-w: 3px;
+
+  /* Spacing */
+  --op-gap:             16px;
+  --op-card-pad:        16px;
+
+  /* Type */
+  --op-font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
+  --op-font-serif: 'Playfair Display', Georgia, serif;
+  --op-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --op-text-body:       14px;
+  --op-text-title:      13px;
+  --op-text-label:      10px;
+  --op-tracking:        0.08em;
+  --op-leading-tight:   1.45;
+
+  /* Motion */
+  --op-ease-out:        cubic-bezier(0.16, 1, 0.3, 1);
+  --op-dur-tooltip:     120ms;
+  --op-dur-pulse:       2s;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
+html, body {
+  background: var(--op-bg);
+  color: var(--op-text);
+  font-family: var(--op-font-sans);
+  font-size: var(--op-text-body);
+  line-height: var(--op-leading-tight);
+}
+
+/* Dark scrollbar */
+* { scrollbar-width: thin; scrollbar-color: var(--op-border) var(--op-bg); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--op-bg); }
+::-webkit-scrollbar-thumb { background: var(--op-border); border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background: var(--op-muted); }
+
+.micro {
+  font-size: var(--op-text-label);
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-muted);
+  font-weight: 500;
+}
+.label-red {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  font-weight: 600;
+  color: var(--op-red);
+}
+
+/* CTA glow pulse — sanctioned box-shadow exception (DESIGN.md §6.4) */
+@keyframes op-cta-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(192, 57, 43, 0.5); }
+  50%      { box-shadow: var(--op-glow-cta); }
+}
+.cta {
+  display: inline-block;
+  background: var(--op-red);
+  color: var(--op-data);
+  border: none;
+  border-radius: 0;
+  font-family: var(--op-font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  cursor: pointer;
+  text-decoration: none;
+  transition: background var(--op-dur-tooltip) ease-out;
+}
+.cta:hover { animation: op-cta-glow 1.6s ease-in-out infinite; }
+.cta-ghost {
+  display: inline-block;
+  background: transparent;
+  color: var(--op-text);
+  border: var(--op-border-w) solid var(--op-border);
+  border-radius: 0;
+  font-family: var(--op-font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  cursor: pointer;
+  text-decoration: none;
+  transition: background var(--op-dur-tooltip) ease-out;
+}
+.cta-ghost:hover { background: var(--op-card); }
+
+/* ============================================================
+   1. Top nav
+   ============================================================ */
+.topnav {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 32px;
+  background: var(--op-bg);
+  border-bottom: var(--op-border-w) solid var(--op-border);
+}
+.brand { display: flex; align-items: baseline; gap: 12px; }
+.brand-word {
+  font-family: var(--op-font-serif);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--op-text);
+}
+.brand-word .accent { color: var(--op-red); }
+.topnav .cta { padding: 12px 24px; }
+
+/* ============================================================
+   2. Hero
+   ============================================================ */
+.hero {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.hero-inner {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 96px 24px 48px;
+}
+.hero-pre { margin-bottom: 24px; }
+.hero-title {
+  font-family: var(--op-font-serif);
+  font-size: 64px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--op-text);
+}
+.hero-sub {
+  margin-top: 24px;
+  max-width: 480px;
+  font-size: 18px;
+  color: var(--op-muted);
+}
+.hero-ctas { margin-top: 32px; display: flex; gap: var(--op-gap); }
+.hero-ctas .cta, .hero-ctas .cta-ghost { padding: 16px 32px; }
+
+/* ============================================================
+   3. Live ticker strip
+   ============================================================ */
+.ticker {
+  height: var(--op-ticker-h);
+  background: var(--op-card);
+  border-top: var(--op-border-w) solid var(--op-border);
+  border-bottom: var(--op-border-w) solid var(--op-border);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+.ticker-track {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  white-space: nowrap;
+  width: max-content;
+  animation: op-marquee 60s linear infinite;
+}
+@keyframes op-marquee {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+.ticker-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--op-text-label);
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-muted);
+}
+.ticker-item b { font-family: var(--op-font-mono); font-weight: 700; color: var(--op-text); }
+.ticker-dot {
+  width: var(--op-radius-cell);
+  height: var(--op-radius-cell);
+  border-radius: 50%;
+  background: var(--op-red);
+  animation: op-dot-pulse var(--op-dur-pulse) ease-in-out infinite;
+}
+@keyframes op-dot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+.ticker-sep { color: var(--op-border); }
+
+/* ============================================================
+   4. Stats strip
+   ============================================================ */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--op-gap);
+  padding: 64px 32px;
+  border-bottom: var(--op-border-w) solid var(--op-border);
+  text-align: center;
+}
+.stat-value {
+  font-family: var(--op-font-mono);
+  font-weight: 700;
+  font-size: 48px;
+  color: var(--op-data);
+}
+.stat-label { margin-top: 8px; }
+
+/* ============================================================
+   5. How it works
+   ============================================================ */
+.how {
+  background: var(--op-bg-deep);
+  padding: 80px 32px;
+  text-align: center;
+}
+.how-title {
+  font-family: var(--op-font-serif);
+  font-size: 36px;
+  font-weight: 600;
+  color: var(--op-text);
+  margin-top: 12px;
+}
+.how-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  max-width: 1100px;
+  margin: 48px auto 0;
+  text-align: left;
+}
+.how-card {
+  background: var(--op-card);
+  border: var(--op-border-w) solid var(--op-border);
+  border-radius: var(--op-radius);
+  padding: 32px;
+}
+.how-num {
+  font-family: var(--op-font-mono);
+  font-size: 48px;
+  font-weight: 700;
+  color: var(--op-red);
+  margin-bottom: 24px;
+}
+.how-card h3 { font-size: 18px; font-weight: 500; color: var(--op-text); }
+.how-card p { margin-top: 10px; font-size: var(--op-text-body); color: var(--op-muted); }
+
+/* ============================================================
+   6. Feature highlights
+   ============================================================ */
+.features {
+  padding: 80px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 64px;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+.feature {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 48px;
+  align-items: center;
+}
+.feature-title {
+  font-family: var(--op-font-serif);
+  font-size: 32px;
+  font-weight: 600;
+  color: var(--op-text);
+  margin-top: 10px;
+  line-height: 1.2;
+}
+.feature-body { margin-top: 12px; font-size: 15px; color: var(--op-muted); max-width: 420px; }
+
+/* Mini heatmap visual */
+.mini-heatmap {
+  background: var(--op-card);
+  border: var(--op-border-w) solid var(--op-border);
+  border-radius: var(--op-radius);
+  padding: var(--op-card-pad);
+  display: grid;
+  grid-template-columns: 64px repeat(7, 1fr);
+  gap: 3px;
+  align-items: center;
+}
+.mh-label {
+  font-size: var(--op-text-label);
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-muted);
+}
+.mh-cell { height: 26px; border-radius: var(--op-radius-cell); }
+.mh-cell.s-pos2 { background: var(--op-green); }
+.mh-cell.s-pos1 { background: var(--op-green-dim); }
+.mh-cell.s-neu  { background: var(--op-border); }
+.mh-cell.s-neg1 { background: var(--op-red-dim); }
+.mh-cell.s-neg2 { background: var(--op-red); }
+
+/* Mini brief visual */
+.mini-brief {
+  background: var(--op-card);
+  border: var(--op-border-w) solid var(--op-border);
+  border-radius: var(--op-radius);
+  padding: var(--op-card-pad);
+}
+.mini-brief-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.mini-brief-subject {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-text);
+  margin-right: auto;
+}
+.mini-confidence {
+  font-family: var(--op-font-mono);
+  font-size: var(--op-text-label);
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--op-radius-pill);
+  background: var(--op-amber);
+  color: var(--op-bg);
+}
+.mini-chip {
+  background: var(--op-border);
+  border-radius: var(--op-radius-cell);
+  padding: 2px 6px;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-text);
+}
+.mini-brief hr { border: none; border-top: var(--op-border-w) solid var(--op-border); margin: 10px 0; }
+.mini-brief p { font-size: 12px; color: var(--op-text); }
+.mini-signal {
+  margin-top: 10px;
+  border-left: var(--op-accent-border-w) solid var(--op-amber);
+  background: var(--op-amber-wash);
+  padding: 8px 10px;
+  font-size: 11px;
+}
+.mini-signal b { color: var(--op-text); }
+.mini-signal .micro { color: var(--op-amber); display: block; margin-bottom: 2px; }
+
+/* Province grid visual */
+.province-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.pg-card {
+  background: var(--op-card);
+  border: var(--op-border-w) solid var(--op-border);
+  border-radius: var(--op-radius-cell);
+  padding: 10px 12px;
+}
+.pg-name {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pg-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-top: 6px; }
+.pg-party {
+  font-family: var(--op-font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: var(--op-radius-pill);
+}
+.pg-party.b-anc { color: var(--op-green); background: var(--op-green-wash); }
+.pg-party.b-da  { color: var(--op-blue);  background: var(--op-blue-wash); }
+.pg-party.b-mk  { color: var(--op-amber); background: var(--op-amber-wash-badge); }
+.pg-score { font-family: var(--op-font-mono); font-size: 11px; font-weight: 700; }
+.pg-score.pos { color: var(--op-green); }
+.pg-score.neg { color: var(--op-red); }
+.pg-score.neu { color: var(--op-amber); }
+
+/* ============================================================
+   7. Request access
+   ============================================================ */
+.request {
+  background: var(--op-bg-deep);
+  padding: 120px 32px;
+  text-align: center;
+}
+.request-title {
+  font-family: var(--op-font-serif);
+  font-size: 48px;
+  font-weight: 600;
+  color: var(--op-text);
+  line-height: 1.15;
+}
+.request-sub {
+  margin-top: 16px;
+  font-size: 16px;
+  color: var(--op-muted);
+  max-width: 460px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.request-form {
+  margin-top: 32px;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.request-form input {
+  width: 320px;
+  max-width: 100%;
+  background: var(--op-card);
+  border: var(--op-border-w) solid var(--op-border);
+  border-radius: 0;
+  padding: 15px 16px;
+  font-family: var(--op-font-sans);
+  font-size: var(--op-text-title);
+  color: var(--op-text);
+  outline: none;
+  transition: border-color var(--op-dur-tooltip) ease-out;
+}
+.request-form input::placeholder { color: var(--op-muted); }
+.request-form input:focus { border-color: var(--op-muted); }
+.request-form .cta { padding: 16px 32px; }
+.request-note { margin-top: 16px; }
+
+/* ============================================================
+   Footer
+   ============================================================ */
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--op-gap);
+  padding: 24px 32px;
+  border-top: var(--op-border-w) solid var(--op-border);
+}
+
+/* ============================================================
+   Reduced motion — DESIGN.md §5
+   ============================================================ */
+@media (prefers-reduced-motion: reduce) {
+  .ticker-track { animation: none; }
+  .ticker-dot { animation: none; }
+  .cta:hover { animation: none; box-shadow: var(--op-glow-cta); }
+  html { scroll-behavior: auto; }
+}
+
+@media (max-width: 900px) {
+  .hero-title { font-size: 42px; }
+  .stats { grid-template-columns: repeat(2, 1fr); row-gap: 40px; }
+  .how-cards, .feature { grid-template-columns: 1fr; }
+  .feature > .feature-visual { order: 2; }
+}
+</style>
+</head>
+<body>
+
+<!-- ============ 1. TOP NAV ============ -->
+<nav class="topnav">
+  <div class="brand">
+    <span class="brand-word">Open<span class="accent">Pulse</span></span>
+    <span class="micro">Intelligence Terminal</span>
+  </div>
+  <a class="cta" href="#request">Request Access</a>
+</nav>
+
+<!-- ============ 2. HERO + 3. TICKER ============ -->
+<header class="hero">
+  <div class="hero-inner">
+    <div class="label-red hero-pre">South African Political Intelligence</div>
+    <h1 class="hero-title">The Intelligence Terminal<br>for SA Politics</h1>
+    <p class="hero-sub">Real-time sentiment analysis, narrative shift detection, and political risk signals across every major SA party, politician, and institution.</p>
+    <div class="hero-ctas">
+      <a class="cta" href="#request">Request Access</a>
+      <a class="cta-ghost" href="#how">View Demo</a>
+    </div>
+  </div>
+
+  <div class="ticker">
+    <div class="ticker-track" id="ticker-track"></div>
+  </div>
+</header>
+
+<!-- ============ 4. STATS STRIP ============ -->
+<section class="stats" id="stats">
+  <div class="stat">
+    <div class="stat-value" data-countup="91169">0</div>
+    <div class="stat-label micro">Articles Indexed</div>
+  </div>
+  <div class="stat">
+    <div class="stat-value" data-countup="176">0</div>
+    <div class="stat-label micro">Political Entities</div>
+  </div>
+  <div class="stat">
+    <div class="stat-value" data-countup="12">0</div>
+    <div class="stat-label micro">Active Narrative Shifts</div>
+  </div>
+  <div class="stat">
+    <div class="stat-value" data-countup="212">0</div>
+    <div class="stat-label micro">Municipalities Mapped</div>
+  </div>
+</section>
+
+<!-- ============ 5. HOW IT WORKS ============ -->
+<section class="how" id="how">
+  <div class="label-red">How It Works</div>
+  <h2 class="how-title">From raw news to actionable intelligence</h2>
+  <div class="how-cards">
+    <div class="how-card">
+      <div class="how-num">01</div>
+      <h3>Ingest &amp; Monitor</h3>
+      <p>RSS feeds, YouTube channels, and Bluesky posts from 37+ SA political sources processed continuously. 91,000+ articles classified, scored, and indexed.</p>
+    </div>
+    <div class="how-card">
+      <div class="how-num">02</div>
+      <h3>Detect &amp; Analyse</h3>
+      <p>NLP pipelines extract entities, score sentiment, and detect narrative shifts across parties, politicians, and institutions in real time.</p>
+    </div>
+    <div class="how-card">
+      <div class="how-num">03</div>
+      <h3>Intelligence Terminal</h3>
+      <p>Query Pulse, your AI intelligence analyst, for province-specific political context, party trajectory analysis, and morning intelligence briefs.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 6. FEATURE HIGHLIGHTS ============ -->
+<section class="features">
+
+  <!-- Row 1: text left, heatmap right -->
+  <div class="feature">
+    <div>
+      <div class="label-red">Sentiment Heatmap</div>
+      <h3 class="feature-title">See political sentiment across 14 days</h3>
+      <p class="feature-body">Color-coded entity &times; time matrix reveals narrative momentum at a glance.</p>
+    </div>
+    <div class="feature-visual mini-heatmap" id="mini-heatmap"></div>
+  </div>
+
+  <!-- Row 2: brief left, text right -->
+  <div class="feature">
+    <div class="feature-visual mini-brief">
+      <div class="mini-brief-head">
+        <span class="mini-brief-subject">MK Party Coalition Dynamics</span>
+        <span class="mini-confidence">74%</span>
+        <span class="mini-chip">eNCA</span>
+        <span class="mini-chip">News24</span>
+      </div>
+      <hr>
+      <p>MK Party's position in national coalition talks has hardened over the past 72 hours. Sentiment climbed +0.09 week-on-week, driven almost entirely by KwaZulu-Natal coverage&hellip;</p>
+      <div class="mini-signal">
+        <span class="micro">Actionable Signal</span>
+        <b>Watch the next 48 hours for a formal MK statement on coalition red lines.</b>
+      </div>
+    </div>
+    <div>
+      <div class="label-red">Pulse Intelligence Agent</div>
+      <h3 class="feature-title">Ask anything. Get intelligence briefs.</h3>
+      <p class="feature-body">Pulse synthesises signals from thousands of sources into structured political intelligence briefs with confidence scores and citations.</p>
+    </div>
+  </div>
+
+  <!-- Row 3: text left, province grid right -->
+  <div class="feature">
+    <div>
+      <div class="label-red">LGE 2026 Election Intelligence</div>
+      <h3 class="feature-title">Ward-level electoral intelligence</h3>
+      <p class="feature-body">4,468 wards mapped to municipal boundaries. Historical results, coalition analysis, and live 2026 LGE data as results publish.</p>
+    </div>
+    <div class="feature-visual province-grid" id="province-grid"></div>
+  </div>
+
+</section>
+
+<!-- ============ 7. REQUEST ACCESS ============ -->
+<section class="request" id="request">
+  <h2 class="request-title">Built for the 2026 Elections<br>and beyond</h2>
+  <p class="request-sub">Currently in private testing. Request access and we'll be in touch as seats open ahead of the LGE 2026 cycle.</p>
+  <form class="request-form" onsubmit="return false;">
+    <input type="email" placeholder="you@organisation.co.za" aria-label="Email address">
+    <button class="cta" type="submit">Request Access</button>
+  </form>
+  <div class="request-note micro">No spam. One email when your seat is ready.</div>
+</section>
+
+<!-- ============ FOOTER ============ -->
+<footer class="footer">
+  <span class="brand-word" style="font-size: 16px;">Open<span class="accent">Pulse</span></span>
+  <span class="micro">&copy; 2026 OpenPulse &middot; app.openpulse.co.za &middot; Made in South Africa</span>
+</footer>
+
+<script>
+'use strict';
+
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ============================================================
+   3. Ticker — content rendered twice for a seamless 60s loop
+   ============================================================ */
+(function buildTicker() {
+  const ITEMS = [
+    { live: true },
+    { text: 'Articles Indexed', value: '91,169' },
+    { text: 'Entities Tracked', value: '176' },
+    { text: 'Active Narrative Shifts', value: '12' },
+    { text: 'Provinces Monitored', value: '9' },
+    { text: 'Municipalities', value: '212' },
+    { text: 'Wards Mapped', value: '4,468' },
+  ];
+  const sequence = ITEMS.map((item) =>
+    item.live
+      ? '<span class="ticker-item"><span class="ticker-dot"></span>Pipeline Live</span>'
+      : '<span class="ticker-item"><b>' + item.value + '</b>' + item.text + '</span>'
+  ).join('<span class="ticker-sep">&middot;</span>');
+  // Duplicate so translateX(-50%) loops seamlessly
+  document.getElementById('ticker-track').innerHTML =
+    sequence + '<span class="ticker-sep">&middot;</span>' + sequence + '<span class="ticker-sep">&middot;</span>';
+})();
+
+/* ============================================================
+   4. Stats count-up — IntersectionObserver + rAF, 1200ms, once
+   ============================================================ */
+(function statsCountUp() {
+  const els = document.querySelectorAll('[data-countup]');
+
+  function countUp(el, value, duration = 1200) {
+    if (reducedMotion) { el.textContent = value.toLocaleString('en-ZA'); return; }
+    const start = performance.now();
+    const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+    function frame(now) {
+      const t = Math.min((now - start) / duration, 1);
+      el.textContent = Math.round(value * easeOut(t)).toLocaleString('en-ZA');
+      if (t < 1) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (!entry.isIntersecting) return;
+      countUp(entry.target, parseInt(entry.target.dataset.countup, 10));
+      observer.unobserve(entry.target); // fire once per page load
+    });
+  }, { threshold: 0.4 });
+
+  els.forEach((el) => observer.observe(el));
+})();
+
+/* ============================================================
+   6a. Mini heatmap — 5 entities x 7 days
+   ============================================================ */
+(function buildMiniHeatmap() {
+  const ROWS = [
+    { name: 'ANC', scores: [-0.3, -0.5, -0.2, -0.4, -0.6, -0.5, -0.7] },
+    { name: 'DA',  scores: [ 0.3,  0.2,  0.5,  0.4,  0.2,  0.4,  0.5] },
+    { name: 'EFF', scores: [-0.5, -0.4, -0.6, -0.3, -0.5, -0.4, -0.5] },
+    { name: 'MK',  scores: [-0.2, -0.4,  0.1, -0.5, -0.3, -0.6, -0.7] },
+    { name: 'ASA', scores: [ 0.2,  0.1,  0.3,  0.0,  0.2,  0.4,  0.4] },
+  ];
+  function bucket(s) {
+    if (s >= 0.4)  return 's-pos2';
+    if (s >= 0.15) return 's-pos1';
+    if (s > -0.15) return 's-neu';
+    if (s > -0.4)  return 's-neg1';
+    return 's-neg2';
+  }
+  document.getElementById('mini-heatmap').innerHTML = ROWS.map((row) =>
+    '<div class="mh-label">' + row.name + '</div>' +
+    row.scores.map((s) => '<div class="mh-cell ' + bucket(s) + '"></div>').join('')
+  ).join('');
+})();
+
+/* ============================================================
+   6c. Province grid — 9 provinces
+   ============================================================ */
+(function buildProvinceGrid() {
+  const PROVINCES = [
+    { name: 'Gauteng',       party: 'ANC', badge: 'b-anc', score: -0.18 },
+    { name: 'Western Cape',  party: 'DA',  badge: 'b-da',  score:  0.31 },
+    { name: 'KwaZulu-Natal', party: 'MK',  badge: 'b-mk',  score:  0.09 },
+    { name: 'Eastern Cape',  party: 'ANC', badge: 'b-anc', score: -0.07 },
+    { name: 'Limpopo',       party: 'ANC', badge: 'b-anc', score:  0.04 },
+    { name: 'Mpumalanga',    party: 'ANC', badge: 'b-anc', score: -0.11 },
+    { name: 'North West',    party: 'ANC', badge: 'b-anc', score: -0.22 },
+    { name: 'Free State',    party: 'ANC', badge: 'b-anc', score: -0.15 },
+    { name: 'Northern Cape', party: 'ANC', badge: 'b-anc', score:  0.02 },
+  ];
+  const cls = (s) => (s > 0.15 ? 'pos' : s < -0.15 ? 'neg' : 'neu');
+  const fmt = (s) => (s > 0 ? '+' : '') + s.toFixed(2);
+  document.getElementById('province-grid').innerHTML = PROVINCES.map((p) =>
+    '<div class="pg-card">' +
+    '<div class="pg-name">' + p.name + '</div>' +
+    '<div class="pg-row"><span class="pg-party ' + p.badge + '">' + p.party + '</span>' +
+    '<span class="pg-score ' + cls(p.score) + '">' + fmt(p.score) + '</span></div>' +
+    '</div>'
+  ).join('');
+})();
+</script>
+</body>
+</html>
