@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OpenPulse — Intelligence Terminal</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Playfair+Display:wght@500;600&display=swap');
+
+/* ============================================================
+   OpenPulse Design Tokens — see docs/design/DESIGN.md §3
+   ============================================================ */
+:root {
+  /* Surfaces */
+  --op-bg:              #111111;
+  --op-card:            #1A1A1A;
+  --op-border:          #2A2A2A;
+  --op-nav-active-bg:   #1F1F1F;
+  --op-amber-wash:      #1A1500;
+
+  /* Text */
+  --op-text:            #EEEEEE;
+  --op-data:            #FFFFFF;
+  --op-muted:           #666666;
+
+  /* Semantic */
+  --op-red:             #C0392B;
+  --op-green:           #22C55E;
+  --op-amber:           #F59E0B;
+  --op-blue:            #3B82F6;
+
+  /* Heatmap intensity steps (dashboard spec) */
+  --op-green-dim:       #166534;
+  --op-red-dim:         #7F1D1D;
+
+  /* Badge washes */
+  --op-green-wash:      rgba(34, 197, 94, 0.12);
+  --op-red-wash:        rgba(192, 57, 43, 0.15);
+  --op-amber-wash-badge: rgba(245, 158, 11, 0.12);
+
+  /* Shape */
+  --op-radius:          12px;
+  --op-radius-cell:     6px;
+  --op-radius-pill:     999px;
+  --op-border-w:        1px;
+  --op-accent-border-w: 3px;
+
+  /* Spacing */
+  --op-gap:             16px;
+  --op-card-pad:        16px;
+  --op-row-pad-y:       10px;
+
+  /* Layout */
+  --op-sidebar-w:       200px;
+  --op-sparkline-w:     50px;
+  --op-dot-size:        8px;
+
+  /* Type */
+  --op-font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
+  --op-font-serif: 'Playfair Display', Georgia, serif;
+  --op-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --op-text-body:       14px;
+  --op-text-title:      13px;
+  --op-text-label:      10px;
+  --op-tracking:        0.08em;
+  --op-leading-tight:   1.45;
+
+  /* Motion */
+  --op-ease-out:        cubic-bezier(0.16, 1, 0.3, 1);
+  --op-dur-tooltip:     120ms;
+  --op-dur-cell:        150ms;
+  --op-dur-draw:        600ms;
+  --op-dur-pulse:       2s;
+  --op-stagger-col:     30ms;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  background: var(--op-bg);
+  color: var(--op-text);
+  font-family: var(--op-font-sans);
+  font-size: var(--op-text-body);
+  line-height: var(--op-leading-tight);
+}
+
+/* Dark scrollbar */
+* { scrollbar-width: thin; scrollbar-color: var(--op-border) var(--op-bg); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--op-bg); }
+::-webkit-scrollbar-thumb { background: var(--op-border); border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background: var(--op-muted); }
+
+/* ============================================================
+   Micro-label utility — 10px uppercase tracked
+   ============================================================ */
+.micro {
+  font-size: var(--op-text-label);
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-muted);
+  font-weight: 500;
+}
+
+/* ============================================================
+   1. Sidebar
+   ============================================================ */
+.sidebar {
+  position: fixed;
+  top: 0; left: 0; bottom: 0;
+  width: var(--op-sidebar-w);
+  background: var(--op-bg);
+  border-right: var(--op-border-w) solid var(--op-border);
+  display: flex;
+  flex-direction: column;
+  padding: 20px 0;
+}
+
+.brand { padding: 0 16px 20px; }
+.brand-word {
+  font-family: var(--op-font-serif);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--op-text);
+  letter-spacing: 0.02em;
+}
+.brand-word .accent { color: var(--op-red); }
+.brand-sub {
+  margin-top: 2px;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-muted);
+}
+
+.nav { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.nav-item {
+  display: block;
+  padding: 10px 16px;
+  border-left: var(--op-accent-border-w) solid transparent;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  font-weight: 500;
+  color: var(--op-muted);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color var(--op-dur-tooltip) ease-out, background var(--op-dur-tooltip) ease-out;
+}
+.nav-item:hover { color: var(--op-text); }
+.nav-item.active {
+  color: var(--op-text);
+  border-left-color: var(--op-red);
+  background: var(--op-nav-active-bg);
+}
+
+.pipeline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 0;
+  border-top: var(--op-border-w) solid var(--op-border);
+  margin-top: 12px;
+}
+.pipeline-dot {
+  width: var(--op-dot-size);
+  height: var(--op-dot-size);
+  border-radius: 50%;
+  background: var(--op-amber);
+  animation: op-pulse var(--op-dur-pulse) ease-in-out infinite;
+  flex-shrink: 0;
+}
+@keyframes op-pulse {
+  0%, 100% { transform: scale(1);   opacity: 1; }
+  50%      { transform: scale(1.4); opacity: 0.4; }
+}
+.pipeline-text .micro { color: var(--op-text); }
+.pipeline-sub { font-size: var(--op-text-label); color: var(--op-muted); margin-top: 1px; }
+
+/* ============================================================
+   Layout shell
+   ============================================================ */
+.main {
+  margin-left: var(--op-sidebar-w);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--op-gap);
+  min-height: 100vh;
+}
+
+.card {
+  background: var(--op-card);
+  border: var(--op-border-w) solid var(--op-border);
+  border-radius: var(--op-radius);
+  padding: var(--op-card-pad);
+}
+.card-title { margin-bottom: 14px; }
+
+.row-kpi   { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--op-gap); }
+.row-mid   { display: grid; grid-template-columns: 55fr 45fr; gap: var(--op-gap); }
+.row-feeds { display: grid; grid-template-columns: 1fr 1fr; gap: var(--op-gap); }
+
+/* ============================================================
+   2. KPI cards
+   ============================================================ */
+.kpi-row-line {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+}
+.kpi-value {
+  font-family: var(--op-font-mono);
+  font-weight: 700;
+  font-size: 30px;
+  line-height: 1;
+  color: var(--op-data);
+}
+.kpi-spark { width: var(--op-sparkline-w); height: 18px; flex-shrink: 0; margin-bottom: 2px; }
+.kpi-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.delta {
+  font-family: var(--op-font-mono);
+  font-size: var(--op-text-label);
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: var(--op-radius-pill);
+}
+.delta.up   { color: var(--op-green); background: var(--op-green-wash); }
+.delta.down { color: var(--op-red);   background: var(--op-red-wash); }
+.delta.warn { color: var(--op-amber); background: var(--op-amber-wash-badge); }
+.kpi-period { font-size: var(--op-text-label); color: var(--op-muted); }
+
+.live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 6px 12px;
+  border: var(--op-border-w) solid var(--op-border);
+  border-radius: var(--op-radius-pill);
+}
+.live-badge .pipeline-dot { animation-delay: 0.4s; }
+.live-badge span {
+  font-family: var(--op-font-mono);
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--op-amber);
+  letter-spacing: var(--op-tracking);
+}
+
+/* ============================================================
+   3a. Sentiment heatmap
+   ============================================================ */
+.heatmap {
+  display: grid;
+  grid-template-columns: 96px repeat(14, 1fr);
+  gap: 3px;
+  align-items: center;
+}
+.hm-rowlabel {
+  font-size: var(--op-text-label);
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-muted);
+  padding-right: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hm-collabel {
+  font-family: var(--op-font-mono);
+  font-size: 9px;
+  color: var(--op-muted);
+  text-align: center;
+  padding-top: 4px;
+}
+.hm-cell {
+  height: 30px;
+  border-radius: var(--op-radius-cell);
+  opacity: 0;
+  animation: op-cell-in var(--op-dur-cell) ease-out both;
+  cursor: default;
+  transition: outline-color var(--op-dur-tooltip) ease-out;
+  outline: 1px solid transparent;
+  outline-offset: -1px;
+}
+.hm-cell:hover { outline-color: var(--op-muted); }
+@keyframes op-cell-in { from { opacity: 0; } to { opacity: 1; } }
+.hm-cell.s-pos2 { background: var(--op-green); }
+.hm-cell.s-pos1 { background: var(--op-green-dim); }
+.hm-cell.s-neu  { background: var(--op-border); }
+.hm-cell.s-neg1 { background: var(--op-red-dim); }
+.hm-cell.s-neg2 { background: var(--op-red); }
+
+.hm-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+.hm-legend .swatch {
+  width: 10px; height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+
+/* ============================================================
+   3b. Trajectory chart
+   ============================================================ */
+.chart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.legend { display: flex; gap: 14px; }
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--op-text-label);
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-muted);
+}
+.legend-dot { width: 8px; height: 8px; border-radius: 50%; }
+.legend-dot.anc { background: var(--op-green); }
+.legend-dot.da  { background: var(--op-blue); }
+.legend-dot.mk  { background: var(--op-amber); }
+.legend-dot.eff { background: var(--op-red); }
+
+.chart-wrap { position: relative; }
+.chart-svg { width: 100%; height: auto; display: block; }
+.chart-svg .gridline { stroke: var(--op-border); stroke-width: 1; }
+.chart-svg .axis-label {
+  font-family: var(--op-font-sans);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  fill: var(--op-muted);
+}
+.chart-svg .tick-label { font-family: var(--op-font-mono); font-size: 9px; fill: var(--op-muted); }
+.chart-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chart-line.anc { stroke: var(--op-green); }
+.chart-line.da  { stroke: var(--op-blue); }
+.chart-line.mk  { stroke: var(--op-amber); }
+.chart-line.eff { stroke: var(--op-red); }
+.crosshair {
+  stroke: var(--op-muted);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  opacity: 0;
+  transition: opacity var(--op-dur-tooltip) ease-out;
+}
+.hover-dot { opacity: 0; transition: opacity var(--op-dur-tooltip) ease-out; }
+.hover-dot.anc { fill: var(--op-green); }
+.hover-dot.da  { fill: var(--op-blue); }
+.hover-dot.mk  { fill: var(--op-amber); }
+.hover-dot.eff { fill: var(--op-red); }
+
+.tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: var(--op-card);
+  border: var(--op-border-w) solid var(--op-border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  min-width: 150px;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity var(--op-dur-tooltip) ease-out, transform var(--op-dur-tooltip) ease-out;
+  z-index: 10;
+}
+.tooltip.is-visible { opacity: 1; transform: translateY(0); }
+.tooltip-date {
+  font-size: var(--op-text-label);
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-muted);
+  margin-bottom: 6px;
+}
+.tooltip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 11px;
+  margin-top: 3px;
+}
+.tooltip-row .party { display: inline-flex; align-items: center; gap: 6px; color: var(--op-text); }
+.tooltip-row .score { font-family: var(--op-font-mono); font-weight: 700; }
+.tooltip-row .score.pos { color: var(--op-green); }
+.tooltip-row .score.neg { color: var(--op-red); }
+.tooltip-row .score.neu { color: var(--op-amber); }
+.tooltip-vol {
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: var(--op-border-w) solid var(--op-border);
+  font-size: var(--op-text-label);
+  color: var(--op-muted);
+}
+.tooltip-vol b { font-family: var(--op-font-mono); color: var(--op-text); font-weight: 700; }
+
+/* ============================================================
+   4. Signal / evidence rows
+   ============================================================ */
+.feed { display: flex; flex-direction: column; }
+.signal-row {
+  border-left: var(--op-accent-border-w) solid transparent;
+  border-bottom: var(--op-border-w) solid var(--op-border);
+  padding: var(--op-row-pad-y) 12px;
+  transition: background var(--op-dur-tooltip) ease-out;
+}
+.signal-row:last-child { border-bottom: none; }
+.signal-row:hover { background: var(--op-nav-active-bg); }
+.signal-row.neg { border-left-color: var(--op-red); }
+.signal-row.pos { border-left-color: var(--op-green); }
+.signal-row.neu { border-left-color: var(--op-amber); }
+
+.signal-meta { margin-bottom: 4px; }
+.signal-main {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.signal-headline {
+  flex: 1;
+  font-size: var(--op-text-title);
+  font-weight: 500;
+  color: var(--op-text);
+}
+.signal-score {
+  font-family: var(--op-font-mono);
+  font-size: var(--op-text-title);
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+.signal-score.pos { color: var(--op-green); }
+.signal-score.neg { color: var(--op-red); }
+.signal-score.neu { color: var(--op-amber); }
+.signal-ask {
+  font-size: var(--op-text-label);
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  font-weight: 500;
+  color: var(--op-red);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: opacity var(--op-dur-tooltip) ease-out;
+}
+.signal-ask:hover { opacity: 0.75; }
+
+/* ============================================================
+   Reduced motion — DESIGN.md §5
+   ============================================================ */
+@media (prefers-reduced-motion: reduce) {
+  .pipeline-dot { animation: none; }
+  .hm-cell { animation: none; opacity: 1; }
+  .chart-line { stroke-dasharray: none !important; stroke-dashoffset: 0 !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+
+<!-- ============ SIDEBAR ============ -->
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-word">Open<span class="accent">Pulse</span></div>
+    <div class="brand-sub">Intelligence Terminal</div>
+  </div>
+  <nav class="nav">
+    <a class="nav-item active">Intelligence</a>
+    <a class="nav-item">Signals</a>
+    <a class="nav-item">Entities</a>
+    <a class="nav-item">Narratives</a>
+    <a class="nav-item">Social</a>
+    <a class="nav-item">Sources</a>
+    <a class="nav-item">IEC/LGE 2026</a>
+    <a class="nav-item">Agent</a>
+  </nav>
+  <div class="pipeline">
+    <div class="pipeline-dot"></div>
+    <div class="pipeline-text">
+      <div class="micro">Pipeline Live</div>
+      <div class="pipeline-sub">Last ingest 2 min ago</div>
+    </div>
+  </div>
+</aside>
+
+<!-- ============ MAIN ============ -->
+<main class="main">
+
+  <!-- 2. KPI BAR -->
+  <section class="row-kpi">
+    <div class="card">
+      <div class="micro">24H Articles</div>
+      <div class="kpi-row-line">
+        <span class="kpi-value" data-countup="344">0</span>
+        <svg class="kpi-spark" viewBox="0 0 50 18" data-spark="12,11,13,10,12,14,13,15,14,16,15,17" data-dir="up"></svg>
+      </div>
+      <div class="kpi-foot">
+        <span class="delta up">&#9650; +12%</span>
+        <span class="kpi-period">vs yesterday</span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="micro">Active Signals</div>
+      <div class="kpi-row-line">
+        <span class="kpi-value" data-countup="12">0</span>
+        <svg class="kpi-spark" viewBox="0 0 50 18" data-spark="9,10,8,11,9,12,10,9,11,12,11,12" data-dir="up"></svg>
+      </div>
+      <div class="kpi-foot">
+        <span class="delta up">&#9650; +3</span>
+        <span class="kpi-period">vs 7D avg</span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="micro">Narrative Shifts</div>
+      <div class="kpi-row-line">
+        <span class="kpi-value" data-countup="8">0</span>
+        <svg class="kpi-spark" viewBox="0 0 50 18" data-spark="4,5,4,6,5,7,6,6,7,8,7,8" data-dir="up"></svg>
+      </div>
+      <div class="kpi-foot">
+        <span class="delta warn">&#9650; +2</span>
+        <span class="kpi-period">past 24h</span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="micro">Pipeline Status</div>
+      <div class="live-badge">
+        <div class="pipeline-dot"></div>
+        <span>LIVE</span>
+      </div>
+      <div class="kpi-foot">
+        <span class="kpi-period">RSS &middot; Bluesky &middot; 61 sources</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. MIDDLE ROW -->
+  <section class="row-mid">
+
+    <!-- 3a. Heatmap -->
+    <div class="card">
+      <div class="micro card-title">Sentiment Heatmap &mdash; 14 Days</div>
+      <div class="heatmap" id="heatmap"></div>
+      <div class="hm-legend micro">
+        <span><span class="swatch" style="background: var(--op-red)"></span>Strong neg</span>
+        <span><span class="swatch" style="background: var(--op-red-dim)"></span>Mild neg</span>
+        <span><span class="swatch" style="background: var(--op-border)"></span>Neutral</span>
+        <span><span class="swatch" style="background: var(--op-green-dim)"></span>Mild pos</span>
+        <span><span class="swatch" style="background: var(--op-green)"></span>Strong pos</span>
+      </div>
+    </div>
+
+    <!-- 3b. Trajectory -->
+    <div class="card">
+      <div class="chart-head">
+        <div class="micro">Party Sentiment Trajectory &mdash; 30 Days</div>
+        <div class="legend">
+          <span class="legend-item"><span class="legend-dot anc"></span>ANC</span>
+          <span class="legend-item"><span class="legend-dot da"></span>DA</span>
+          <span class="legend-item"><span class="legend-dot mk"></span>MK</span>
+          <span class="legend-item"><span class="legend-dot eff"></span>EFF</span>
+        </div>
+      </div>
+      <div class="chart-wrap" id="chart-wrap">
+        <svg class="chart-svg" id="chart" viewBox="0 0 620 300" preserveAspectRatio="xMidYMid meet"></svg>
+        <div class="tooltip" id="chart-tooltip"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. BOTTOM ROW -->
+  <section class="row-feeds">
+    <div class="card">
+      <div class="micro card-title">Signal Inbox</div>
+      <div class="feed" id="signal-inbox"></div>
+    </div>
+    <div class="card">
+      <div class="micro card-title">Latest Evidence</div>
+      <div class="feed" id="latest-evidence"></div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+'use strict';
+
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ============================================================
+   Mock data — deterministic, SA political content
+   ============================================================ */
+
+// --- Heatmap: 8 entities x 14 days, scores -1.0..+1.0 ---
+const HEATMAP_ENTITIES = [
+  { name: 'ANC',              scores: [-0.2, -0.3, -0.1, -0.4, -0.5, -0.3, -0.2, -0.4, -0.6, -0.5, -0.3, -0.4, -0.6, -0.7] },
+  { name: 'DA',               scores: [ 0.3,  0.2,  0.4,  0.1, -0.1,  0.2,  0.3,  0.5,  0.4,  0.2,  0.3,  0.1,  0.4,  0.5] },
+  { name: 'EFF',              scores: [-0.5, -0.4, -0.6, -0.3, -0.5, -0.7, -0.4, -0.5, -0.3, -0.6, -0.5, -0.4, -0.5, -0.5] },
+  { name: 'MK Party',         scores: [-0.3, -0.5, -0.2, -0.6, -0.4, -0.1, -0.5, -0.7, -0.6, -0.4, -0.2, -0.5, -0.7, -0.7] },
+  { name: 'IFP',              scores: [ 0.1,  0.0,  0.2,  0.1, -0.1,  0.0,  0.1,  0.3,  0.2,  0.0,  0.1, -0.2, -0.3, -0.3] },
+  { name: 'ActionSA',         scores: [ 0.2,  0.1,  0.3,  0.2,  0.0,  0.1,  0.2,  0.4,  0.3,  0.2,  0.1,  0.3,  0.4,  0.4] },
+  { name: 'Cyril Ramaphosa',  scores: [ 0.1, -0.1,  0.0,  0.2, -0.2, -0.3, -0.1,  0.0,  0.1, -0.2, -0.4, -0.1, -0.2, -0.1] },
+  { name: 'Julius Malema',    scores: [-0.4, -0.6, -0.5, -0.3, -0.5, -0.4, -0.6, -0.5, -0.7, -0.4, -0.5, -0.6, -0.4, -0.5] },
+];
+
+// Last 14 days ending 6 Jul 2026 (fixed so the prototype is deterministic)
+const HEATMAP_END = new Date(2026, 6, 6);
+
+function heatmapDayLabels() {
+  const labels = [];
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(HEATMAP_END);
+    d.setDate(d.getDate() - i);
+    labels.push(d.getDate() === 1 || i === 13
+      ? d.toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' }).replace(' ', ' ')
+      : String(d.getDate()));
+  }
+  return labels;
+}
+
+function sentimentBucket(s) {
+  if (s >= 0.4)  return 's-pos2';
+  if (s >= 0.15) return 's-pos1';
+  if (s > -0.15) return 's-neu';
+  if (s > -0.4)  return 's-neg1';
+  return 's-neg2';
+}
+
+// --- Trajectory: 30 days x 4 parties, seeded PRNG for stable noise ---
+function mulberry32(seed) {
+  return function () {
+    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function genSeries(start, end, volatility, seed) {
+  const rand = mulberry32(seed);
+  const pts = [];
+  for (let i = 0; i < 30; i++) {
+    const t = i / 29;
+    const base = start + (end - start) * t;
+    const noise = (rand() - 0.5) * 2 * volatility;
+    pts.push(Math.max(-0.95, Math.min(0.95, base + noise)));
+  }
+  return pts;
+}
+
+const TRAJECTORY = [
+  { key: 'anc', label: 'ANC', data: genSeries(-0.10, -0.45, 0.10, 11) },
+  { key: 'da',  label: 'DA',  data: genSeries( 0.20,  0.42, 0.09, 22) },
+  { key: 'mk',  label: 'MK Party', data: genSeries(-0.15, -0.55, 0.16, 33) },
+  { key: 'eff', label: 'EFF', data: genSeries(-0.50, -0.48, 0.11, 44) },
+];
+
+const VOLUME = (() => {
+  const rand = mulberry32(99);
+  return Array.from({ length: 30 }, () => 180 + Math.round(rand() * 240));
+})();
+
+const TRAJ_END = new Date(2026, 6, 6); // 30-day window ends 6 Jul 2026
+
+function trajDate(i) {
+  const d = new Date(TRAJ_END);
+  d.setDate(d.getDate() - (29 - i));
+  return d;
+}
+
+// --- Signal Inbox ---
+const SIGNAL_INBOX = [
+  { source: 'News24', time: '08:14', type: 'Sentiment Shift', headline: 'ANC NEC meets amid mounting pressure over Gauteng coalition collapse', score: -0.62 },
+  { source: 'eNCA', time: '07:52', type: 'Volume Spike', headline: 'Malema doubles down on land expropriation remarks at Limpopo rally', score: -0.48 },
+  { source: 'Daily Maverick', time: '07:31', type: 'Narrative Shift', headline: 'DA claims credit as Western Cape unemployment dips to five-year low', score: 0.57 },
+  { source: 'SABC News', time: '06:58', type: 'Sentiment Shift', headline: 'MK Party expels three MPs over secret talks with rival parties', score: -0.71 },
+  { source: 'IOL News', time: '06:40', type: 'New Entity Link', headline: 'Ramaphosa signs NHI amendments into law despite industry objections', score: -0.12 },
+  { source: 'News24', time: '06:22', type: 'Volume Spike', headline: "ActionSA's Mashaba unveils metro anti-corruption pact in Tshwane", score: 0.44 },
+  { source: 'eNCA', time: '05:47', type: 'Sentiment Shift', headline: 'IFP calls for calm after KZN ward councillor shooting', score: -0.35 },
+  { source: 'Daily Maverick', time: '05:12', type: 'Narrative Shift', headline: 'Treasury data shows social grant reach at record high ahead of LGE 2026', score: 0.29 },
+];
+
+// --- Latest Evidence ---
+const LATEST_EVIDENCE = [
+  { source: 'SABC News', time: '08:03', type: 'Corroboration', headline: 'Eskom reports 100 days without load shedding, credits maintenance drive', score: 0.66 },
+  { source: 'IOL News', time: '07:45', type: 'Primary Source', headline: 'EFF march on Union Buildings over youth unemployment turns tense', score: -0.53 },
+  { source: 'News24', time: '07:20', type: 'Evidence', headline: 'DA federal council approves 2026 local government election lists', score: 0.18 },
+  { source: 'eNCA', time: '06:51', type: 'Corroboration', headline: 'ANC Veterans League urges unity ahead of national general council', score: 0.08 },
+  { source: 'Daily Maverick', time: '06:33', type: 'Evidence', headline: 'Zondo commission follow-ups stall as NPA misses prosecution targets', score: -0.58 },
+  { source: 'SABC News', time: '06:05', type: 'New Entity Link', headline: 'Patriotic Alliance eyes coalition kingmaker role in Nelson Mandela Bay', score: 0.21 },
+  { source: 'News24', time: '05:39', type: 'Primary Source', headline: 'Water crisis in Johannesburg deepens as reservoirs hit critical levels', score: -0.66 },
+  { source: 'IOL News', time: '05:08', type: 'Evidence', headline: 'IEC confirms voter registration weekend dates for LGE 2026', score: 0.12 },
+];
+
+/* ============================================================
+   Helpers
+   ============================================================ */
+function scoreClass(s) {
+  if (s > 0.15) return 'pos';
+  if (s < -0.15) return 'neg';
+  return 'neu';
+}
+function fmtScore(s) {
+  return (s > 0 ? '+' : '') + s.toFixed(2);
+}
+
+/* ============================================================
+   2. KPI count-up — 800ms ease-out, requestAnimationFrame
+   ============================================================ */
+function countUp(el, value, duration = 800) {
+  if (reducedMotion) { el.textContent = String(value); return; }
+  const start = performance.now();
+  const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+  function frame(now) {
+    const t = Math.min((now - start) / duration, 1);
+    el.textContent = String(Math.round(value * easeOut(t)));
+    if (t < 1) requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+document.querySelectorAll('[data-countup]').forEach((el) => {
+  countUp(el, parseInt(el.dataset.countup, 10));
+});
+
+/* ============================================================
+   Sparklines — 50px, 1px stroke, direction-coloured, no axes
+   ============================================================ */
+document.querySelectorAll('[data-spark]').forEach((svg) => {
+  const values = svg.dataset.spark.split(',').map(Number);
+  const min = Math.min(...values), max = Math.max(...values);
+  const range = max - min || 1;
+  const w = 50, h = 18, pad = 2;
+  const pts = values.map((v, i) => {
+    const x = pad + (i / (values.length - 1)) * (w - pad * 2);
+    const y = h - pad - ((v - min) / range) * (h - pad * 2);
+    return x.toFixed(1) + ',' + y.toFixed(1);
+  });
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+  line.setAttribute('points', pts.join(' '));
+  line.setAttribute('fill', 'none');
+  line.setAttribute('stroke-width', '1');
+  const dir = svg.dataset.dir;
+  line.setAttribute('stroke', dir === 'up' ? 'var(--op-green)' : dir === 'down' ? 'var(--op-red)' : 'var(--op-muted)');
+  svg.appendChild(line);
+});
+
+/* ============================================================
+   3a. Heatmap — staggered fade-in, 30ms per column
+   ============================================================ */
+(function buildHeatmap() {
+  const grid = document.getElementById('heatmap');
+  const frag = document.createDocumentFragment();
+  const labels = heatmapDayLabels();
+
+  HEATMAP_ENTITIES.forEach((entity) => {
+    const rowLabel = document.createElement('div');
+    rowLabel.className = 'hm-rowlabel';
+    rowLabel.textContent = entity.name;
+    frag.appendChild(rowLabel);
+
+    entity.scores.forEach((score, col) => {
+      const cell = document.createElement('div');
+      cell.className = 'hm-cell ' + sentimentBucket(score);
+      cell.style.animationDelay = (col * 30) + 'ms';
+      const d = new Date(HEATMAP_END);
+      d.setDate(d.getDate() - (13 - col));
+      cell.title = entity.name + ' · ' + d.toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' }) + ' · ' + fmtScore(score);
+      frag.appendChild(cell);
+    });
+  });
+
+  // Column labels under the grid
+  const corner = document.createElement('div');
+  frag.appendChild(corner);
+  labels.forEach((label) => {
+    const el = document.createElement('div');
+    el.className = 'hm-collabel';
+    el.textContent = label;
+    frag.appendChild(el);
+  });
+
+  grid.appendChild(frag);
+})();
+
+/* ============================================================
+   3b. Trajectory chart — hand-drawn SVG, smooth bezier paths
+   ============================================================ */
+(function buildChart() {
+  const svg = document.getElementById('chart');
+  const NS = 'http://www.w3.org/2000/svg';
+  const W = 620, H = 300;
+  const M = { top: 12, right: 14, bottom: 28, left: 40 };
+  const plotW = W - M.left - M.right;
+  const plotH = H - M.top - M.bottom;
+  const Y_MIN = -0.8, Y_MAX = 0.8;
+
+  const x = (i) => M.left + (i / 29) * plotW;
+  const y = (v) => M.top + (1 - (v - Y_MIN) / (Y_MAX - Y_MIN)) * plotH;
+
+  // Horizontal gridlines + y tick labels
+  [-0.8, -0.4, 0, 0.4, 0.8].forEach((v) => {
+    const line = document.createElementNS(NS, 'line');
+    line.setAttribute('class', 'gridline');
+    line.setAttribute('x1', M.left); line.setAttribute('x2', W - M.right);
+    line.setAttribute('y1', y(v));   line.setAttribute('y2', y(v));
+    svg.appendChild(line);
+    const label = document.createElementNS(NS, 'text');
+    label.setAttribute('class', 'tick-label');
+    label.setAttribute('x', M.left - 6);
+    label.setAttribute('y', y(v) + 3);
+    label.setAttribute('text-anchor', 'end');
+    label.textContent = (v > 0 ? '+' : '') + v.toFixed(1);
+    svg.appendChild(label);
+  });
+
+  // X axis date labels (weekly)
+  [0, 7, 14, 21, 29].forEach((i) => {
+    const label = document.createElementNS(NS, 'text');
+    label.setAttribute('class', 'axis-label');
+    label.setAttribute('x', x(i));
+    label.setAttribute('y', H - 8);
+    label.setAttribute('text-anchor', i === 0 ? 'start' : i === 29 ? 'end' : 'middle');
+    label.textContent = trajDate(i).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' });
+    svg.appendChild(label);
+  });
+
+  // Catmull-Rom -> cubic bezier for smooth curves
+  function smoothPath(points) {
+    if (points.length < 2) return '';
+    let d = 'M' + points[0][0].toFixed(1) + ',' + points[0][1].toFixed(1);
+    for (let i = 0; i < points.length - 1; i++) {
+      const p0 = points[Math.max(0, i - 1)];
+      const p1 = points[i];
+      const p2 = points[i + 1];
+      const p3 = points[Math.min(points.length - 1, i + 2)];
+      const c1x = p1[0] + (p2[0] - p0[0]) / 6;
+      const c1y = p1[1] + (p2[1] - p0[1]) / 6;
+      const c2x = p2[0] - (p3[0] - p1[0]) / 6;
+      const c2y = p2[1] - (p3[1] - p1[1]) / 6;
+      d += ' C' + c1x.toFixed(1) + ',' + c1y.toFixed(1) +
+           ' ' + c2x.toFixed(1) + ',' + c2y.toFixed(1) +
+           ' ' + p2[0].toFixed(1) + ',' + p2[1].toFixed(1);
+    }
+    return d;
+  }
+
+  TRAJECTORY.forEach((series) => {
+    const pts = series.data.map((v, i) => [x(i), y(v)]);
+    const path = document.createElementNS(NS, 'path');
+    path.setAttribute('class', 'chart-line ' + series.key);
+    path.setAttribute('d', smoothPath(pts));
+    svg.appendChild(path);
+    series.el = path;
+  });
+
+  // Left-to-right draw: dashoffset pathLength -> 0, 600ms ease-out
+  if (!reducedMotion) {
+    TRAJECTORY.forEach((series) => {
+      const len = series.el.getTotalLength();
+      series.el.style.strokeDasharray = len;
+      series.el.style.strokeDashoffset = len;
+      series.el.getBoundingClientRect(); // flush so the transition runs
+      series.el.style.transition = 'stroke-dashoffset 600ms ease-out';
+      series.el.style.strokeDashoffset = '0';
+      series.el.addEventListener('transitionend', () => {
+        series.el.style.strokeDasharray = 'none';
+      }, { once: true });
+    });
+  }
+
+  // Crosshair + hover dots
+  const crosshair = document.createElementNS(NS, 'line');
+  crosshair.setAttribute('class', 'crosshair');
+  crosshair.setAttribute('y1', M.top);
+  crosshair.setAttribute('y2', M.top + plotH);
+  svg.appendChild(crosshair);
+
+  TRAJECTORY.forEach((series) => {
+    const dot = document.createElementNS(NS, 'circle');
+    dot.setAttribute('class', 'hover-dot ' + series.key);
+    dot.setAttribute('r', '3.5');
+    svg.appendChild(dot);
+    series.dot = dot;
+  });
+
+  // Tooltip
+  const wrap = document.getElementById('chart-wrap');
+  const tooltip = document.getElementById('chart-tooltip');
+  const dotColors = { anc: 'var(--op-green)', da: 'var(--op-blue)', mk: 'var(--op-amber)', eff: 'var(--op-red)' };
+
+  function showTooltip(i, clientX) {
+    const dateStr = trajDate(i).toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short' });
+    let html = '<div class="tooltip-date">' + dateStr + '</div>';
+    TRAJECTORY.forEach((series) => {
+      const v = series.data[i];
+      html += '<div class="tooltip-row">' +
+        '<span class="party"><span class="legend-dot" style="background:' + dotColors[series.key] + '"></span>' + series.label + '</span>' +
+        '<span class="score ' + scoreClass(v) + '">' + fmtScore(v) + '</span></div>';
+    });
+    html += '<div class="tooltip-vol"><b>' + VOLUME[i] + '</b> articles processed</div>';
+    tooltip.innerHTML = html;
+    tooltip.classList.add('is-visible');
+
+    const wrapRect = wrap.getBoundingClientRect();
+    const px = clientX - wrapRect.left;
+    const flip = px > wrapRect.width * 0.6;
+    tooltip.style.left = flip ? (px - tooltip.offsetWidth - 14) + 'px' : (px + 14) + 'px';
+    tooltip.style.top = '14px';
+
+    crosshair.setAttribute('x1', x(i));
+    crosshair.setAttribute('x2', x(i));
+    crosshair.style.opacity = '1';
+    TRAJECTORY.forEach((series) => {
+      series.dot.setAttribute('cx', x(i));
+      series.dot.setAttribute('cy', y(series.data[i]));
+      series.dot.style.opacity = '1';
+    });
+  }
+
+  function hideTooltip() {
+    tooltip.classList.remove('is-visible');
+    crosshair.style.opacity = '0';
+    TRAJECTORY.forEach((series) => { series.dot.style.opacity = '0'; });
+  }
+
+  wrap.addEventListener('mousemove', (e) => {
+    const svgRect = svg.getBoundingClientRect();
+    const scale = W / svgRect.width;
+    const svgX = (e.clientX - svgRect.left) * scale;
+    const i = Math.max(0, Math.min(29, Math.round(((svgX - M.left) / plotW) * 29)));
+    showTooltip(i, e.clientX);
+  });
+  wrap.addEventListener('mouseleave', hideTooltip);
+})();
+
+/* ============================================================
+   4. Signal / evidence feeds
+   ============================================================ */
+function buildFeed(containerId, rows) {
+  const container = document.getElementById(containerId);
+  const frag = document.createDocumentFragment();
+  rows.forEach((row) => {
+    const cls = scoreClass(row.score);
+    const el = document.createElement('div');
+    el.className = 'signal-row ' + cls;
+    el.innerHTML =
+      '<div class="signal-meta micro">' +
+        row.source.toUpperCase() + ' · ' + row.time + ' · ' + row.type.toUpperCase() +
+      '</div>' +
+      '<div class="signal-main">' +
+        '<span class="signal-headline"></span>' +
+        '<span class="signal-score ' + cls + '">' + fmtScore(row.score) + '</span>' +
+        '<a class="signal-ask" href="#">Ask Pulse &rarr;</a>' +
+      '</div>';
+    el.querySelector('.signal-headline').textContent = row.headline;
+    frag.appendChild(el);
+  });
+  container.appendChild(frag);
+}
+buildFeed('signal-inbox', SIGNAL_INBOX);
+buildFeed('latest-evidence', LATEST_EVIDENCE);
+</script>
+</body>
+</html>
