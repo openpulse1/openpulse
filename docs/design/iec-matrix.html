@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OpenPulse — IEC / LGE 2026 Intelligence</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Playfair+Display:wght@500;600&display=swap');
+
+/* ============================================================
+   OpenPulse Design Tokens — see docs/design/DESIGN.md §3
+   ============================================================ */
+:root {
+  /* Surfaces */
+  --op-bg:              #111111;
+  --op-card:            #1A1A1A;
+  --op-border:          #2A2A2A;
+  --op-nav-active-bg:   #1F1F1F;
+  --op-amber-wash:      #1A1500;
+
+  /* Text */
+  --op-text:            #EEEEEE;
+  --op-data:            #FFFFFF;
+  --op-muted:           #666666;
+
+  /* Semantic */
+  --op-red:             #C0392B;
+  --op-green:           #22C55E;
+  --op-amber:           #F59E0B;
+  --op-blue:            #3B82F6;
+
+  /* Badge washes */
+  --op-green-wash:      rgba(34, 197, 94, 0.12);
+  --op-red-wash:        rgba(192, 57, 43, 0.15);
+  --op-amber-wash-badge: rgba(245, 158, 11, 0.12);
+  --op-blue-wash:       rgba(59, 130, 246, 0.12);
+
+  /* Table-specific */
+  --op-row-even:        #181818;
+
+  /* Shape */
+  --op-radius:          12px;
+  --op-radius-pill:     999px;
+  --op-border-w:        1px;
+  --op-accent-border-w: 3px;
+
+  /* Spacing */
+  --op-gap:             16px;
+  --op-card-pad:        16px;
+  --op-row-pad-y:       10px;
+
+  /* Layout */
+  --op-sidebar-w:       200px;
+  --op-sparkline-w:     50px;
+  --op-volume-h:        4px;
+  --op-dot-size:        8px;
+
+  /* Type */
+  --op-font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
+  --op-font-serif: 'Playfair Display', Georgia, serif;
+  --op-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --op-text-body:       14px;
+  --op-text-title:      13px;
+  --op-text-label:      10px;
+  --op-tracking:        0.08em;
+  --op-leading-tight:   1.45;
+
+  /* Motion */
+  --op-ease-out:        cubic-bezier(0.16, 1, 0.3, 1);
+  --op-dur-tooltip:     120ms;
+  --op-dur-bar:         400ms;
+  --op-dur-flip:        80ms;
+  --op-dur-pulse:       2s;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  background: var(--op-bg);
+  color: var(--op-text);
+  font-family: var(--op-font-sans);
+  font-size: var(--op-text-body);
+  line-height: var(--op-leading-tight);
+}
+
+/* Dark scrollbar */
+* { scrollbar-width: thin; scrollbar-color: var(--op-border) var(--op-bg); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--op-bg); }
+::-webkit-scrollbar-thumb { background: var(--op-border); border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background: var(--op-muted); }
+
+.micro {
+  font-size: var(--op-text-label);
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-muted);
+  font-weight: 500;
+}
+
+/* ============================================================
+   1. Sidebar — identical to dashboard.html
+   ============================================================ */
+.sidebar {
+  position: fixed;
+  top: 0; left: 0; bottom: 0;
+  width: var(--op-sidebar-w);
+  background: var(--op-bg);
+  border-right: var(--op-border-w) solid var(--op-border);
+  display: flex;
+  flex-direction: column;
+  padding: 20px 0;
+}
+
+.brand { padding: 0 16px 20px; }
+.brand-word {
+  font-family: var(--op-font-serif);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--op-text);
+  letter-spacing: 0.02em;
+}
+.brand-word .accent { color: var(--op-red); }
+.brand-sub {
+  margin-top: 2px;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-muted);
+}
+
+.nav { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.nav-item {
+  display: block;
+  padding: 10px 16px;
+  border-left: var(--op-accent-border-w) solid transparent;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  font-weight: 500;
+  color: var(--op-muted);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color var(--op-dur-tooltip) ease-out, background var(--op-dur-tooltip) ease-out;
+}
+.nav-item:hover { color: var(--op-text); }
+.nav-item.active {
+  color: var(--op-text);
+  border-left-color: var(--op-red);
+  background: var(--op-nav-active-bg);
+}
+
+.pipeline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 0;
+  border-top: var(--op-border-w) solid var(--op-border);
+  margin-top: 12px;
+}
+.pipeline-dot {
+  width: var(--op-dot-size);
+  height: var(--op-dot-size);
+  border-radius: 50%;
+  background: var(--op-amber);
+  animation: op-pulse var(--op-dur-pulse) ease-in-out infinite;
+  flex-shrink: 0;
+}
+@keyframes op-pulse {
+  0%, 100% { transform: scale(1);   opacity: 1; }
+  50%      { transform: scale(1.4); opacity: 0.4; }
+}
+.pipeline-text .micro { color: var(--op-text); }
+.pipeline-sub { font-size: var(--op-text-label); color: var(--op-muted); margin-top: 1px; }
+
+/* ============================================================
+   Layout shell
+   ============================================================ */
+.main {
+  margin-left: var(--op-sidebar-w);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--op-gap);
+  min-height: 100vh;
+}
+
+.card {
+  background: var(--op-card);
+  border: var(--op-border-w) solid var(--op-border);
+  border-radius: var(--op-radius);
+  padding: var(--op-card-pad);
+}
+
+/* ============================================================
+   2. Page header
+   ============================================================ */
+.page-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--op-gap);
+}
+.page-title {
+  font-size: 16px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-text);
+}
+.page-sub { margin-top: 4px; }
+.page-updated {
+  font-family: var(--op-font-mono);
+  font-size: 11px;
+  color: var(--op-muted);
+  white-space: nowrap;
+}
+
+/* ============================================================
+   3. Live party score ticker
+   ============================================================ */
+.ticker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--op-card);
+  border: var(--op-border-w) solid var(--op-border);
+  border-radius: var(--op-radius);
+  padding: 12px 16px;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.ticker-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.ticker-party {
+  font-size: var(--op-text-label);
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  font-weight: 500;
+  color: var(--op-muted);
+}
+.ticker-value {
+  font-family: var(--op-font-mono);
+  font-weight: 700;
+  font-size: 14px;
+  display: inline-block;
+  transition: transform var(--op-dur-flip) ease-in-out;
+}
+.ticker-value.flip { transform: rotateX(90deg); }
+.ticker-sep { color: var(--op-muted); }
+.tk-anc { color: var(--op-green); }
+.tk-da  { color: var(--op-blue); }
+.tk-mk  { color: var(--op-amber); }
+.tk-eff { color: var(--op-red); }
+.tk-plain { color: var(--op-data); }
+
+/* ============================================================
+   4. Party sentiment matrix table
+   ============================================================ */
+.matrix-card { padding: 0; overflow: hidden; }
+.matrix-title { padding: var(--op-card-pad) var(--op-card-pad) 0; margin-bottom: 12px; }
+.matrix { width: 100%; border-collapse: collapse; }
+.matrix th {
+  font-size: var(--op-text-label);
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  font-weight: 500;
+  color: var(--op-muted);
+  text-align: left;
+  padding: 8px 14px;
+  border-bottom: var(--op-border-w) solid var(--op-border);
+}
+.matrix th.num, .matrix td.num { text-align: right; }
+.matrix td {
+  padding: var(--op-row-pad-y) 14px;
+  font-size: var(--op-text-title);
+  vertical-align: middle;
+}
+.matrix tbody tr { transition: background var(--op-dur-tooltip) ease-out; }
+.matrix tbody tr:nth-child(odd)  { background: var(--op-card); }
+.matrix tbody tr:nth-child(even) { background: var(--op-row-even); }
+.matrix tbody tr:hover { background: var(--op-nav-active-bg); }
+
+.party-cell { display: flex; align-items: baseline; gap: 8px; }
+.party-name { font-weight: 500; color: var(--op-text); }
+.party-abbr {
+  font-size: var(--op-text-label);
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-muted);
+}
+
+.mono { font-family: var(--op-font-mono); font-weight: 700; }
+.vote { color: var(--op-data); }
+.vote.p-anc { color: var(--op-green); }
+.vote.p-da  { color: var(--op-blue); }
+.vote.p-mk  { color: var(--op-amber); }
+.vote.p-eff { color: var(--op-red); }
+
+.score.pos { color: var(--op-green); }
+.score.neg { color: var(--op-red); }
+.score.neu { color: var(--op-amber); }
+
+.spark { width: var(--op-sparkline-w); height: 16px; display: block; }
+
+.volume-track {
+  width: 100%;
+  min-width: 90px;
+  height: var(--op-volume-h);
+  background: var(--op-border);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.volume-fill {
+  height: 100%;
+  width: 0;
+  background: var(--op-red);
+  border-radius: 2px;
+  transition: width var(--op-dur-bar) ease-out;
+}
+
+.delta-week {
+  font-family: var(--op-font-mono);
+  font-size: var(--op-text-label);
+  color: var(--op-muted);
+  white-space: nowrap;
+}
+
+.narrative {
+  font-size: 11px;
+  font-style: italic;
+  color: var(--op-muted);
+}
+
+/* ============================================================
+   5. Provincial breakdown strip
+   ============================================================ */
+.provinces {
+  display: flex;
+  gap: var(--op-gap);
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+.province-card {
+  flex: 1 0 168px;
+  background: var(--op-card);
+  border: var(--op-border-w) solid var(--op-border);
+  border-radius: var(--op-radius);
+  padding: 14px;
+}
+.province-name {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  font-weight: 500;
+  color: var(--op-text);
+  white-space: nowrap;
+}
+.province-badge {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 2px 8px;
+  border-radius: var(--op-radius-pill);
+  font-family: var(--op-font-mono);
+  font-size: var(--op-text-label);
+  font-weight: 700;
+  letter-spacing: var(--op-tracking);
+}
+.province-badge.b-anc { color: var(--op-green); background: var(--op-green-wash); }
+.province-badge.b-da  { color: var(--op-blue);  background: var(--op-blue-wash); }
+.province-badge.b-mk  { color: var(--op-amber); background: var(--op-amber-wash-badge); }
+.province-score {
+  margin-top: 10px;
+  font-family: var(--op-font-mono);
+  font-weight: 700;
+  font-size: 18px;
+}
+.province-score.pos { color: var(--op-green); }
+.province-score.neg { color: var(--op-red); }
+.province-score.neu { color: var(--op-amber); }
+.province-wards { margin-top: 6px; }
+.province-wards b { font-family: var(--op-font-mono); font-weight: 700; color: var(--op-text); }
+
+/* ============================================================
+   Reduced motion — DESIGN.md §5
+   ============================================================ */
+@media (prefers-reduced-motion: reduce) {
+  .pipeline-dot { animation: none; }
+  .volume-fill { transition: none; }
+  .ticker-value { transition: none; }
+}
+</style>
+</head>
+<body>
+
+<!-- ============ SIDEBAR ============ -->
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-word">Open<span class="accent">Pulse</span></div>
+    <div class="brand-sub">Intelligence Terminal</div>
+  </div>
+  <nav class="nav">
+    <a class="nav-item">Intelligence</a>
+    <a class="nav-item">Signals</a>
+    <a class="nav-item">Entities</a>
+    <a class="nav-item">Narratives</a>
+    <a class="nav-item">Social</a>
+    <a class="nav-item">Sources</a>
+    <a class="nav-item active">IEC/LGE 2026</a>
+    <a class="nav-item">Agent</a>
+  </nav>
+  <div class="pipeline">
+    <div class="pipeline-dot"></div>
+    <div class="pipeline-text">
+      <div class="micro">Pipeline Live</div>
+      <div class="pipeline-sub">Last ingest 2 min ago</div>
+    </div>
+  </div>
+</aside>
+
+<!-- ============ MAIN ============ -->
+<main class="main">
+
+  <!-- 2. Page header -->
+  <header class="page-head">
+    <div>
+      <h1 class="page-title">IEC / LGE 2026 Intelligence</h1>
+      <div class="page-sub micro">2024 National &amp; Provincial &middot; 2021 LGE &middot; 2026 Projection</div>
+    </div>
+    <div class="page-updated">LAST UPDATED <span id="updated-time">08:14:32</span> SAST</div>
+  </header>
+
+  <!-- 3. Live party score ticker -->
+  <section class="ticker" id="ticker" aria-label="Live party scores"></section>
+
+  <!-- 4. Party sentiment matrix -->
+  <section class="card matrix-card">
+    <div class="micro matrix-title">Party Sentiment Matrix &mdash; 14 Tracked Parties</div>
+    <table class="matrix">
+      <thead>
+        <tr>
+          <th>Party</th>
+          <th class="num">2024 Vote %</th>
+          <th class="num">Sentiment</th>
+          <th>7D Trend</th>
+          <th>Volume</th>
+          <th class="num">&Delta; Week</th>
+          <th>Narrative</th>
+        </tr>
+      </thead>
+      <tbody id="matrix-body"></tbody>
+    </table>
+  </section>
+
+  <!-- 5. Provincial breakdown -->
+  <section>
+    <div class="micro" style="margin-bottom: 12px;">Provincial Breakdown &mdash; Dominant Party &amp; Sentiment</div>
+    <div class="provinces" id="provinces"></div>
+  </section>
+
+</main>
+
+<script>
+'use strict';
+
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ============================================================
+   Mock data — 2024 NPE results as baseline, sentiment mocked
+   ============================================================ */
+const PARTIES = [
+  { name: 'ANC',                 abbr: 'ANC',  key: 'anc', vote: 39.2, score: -0.12, delta: -0.05, volume: 100, trend: [0.10, 0.06, 0.02, -0.02, -0.04, -0.08, -0.06, -0.10, -0.09, -0.12, -0.11, -0.12], narrative: 'Coalition strain dominates national coverage' },
+  { name: 'DA',                  abbr: 'DA',   key: 'da',  vote: 21.8, score:  0.34, delta:  0.02, volume: 78,  trend: [0.30, 0.32, 0.31, 0.33, 0.30, 0.32, 0.34, 0.33, 0.32, 0.34, 0.35, 0.34], narrative: 'Western Cape delivery record driving positive cycle' },
+  { name: 'MK Party',            abbr: 'MK',   key: 'mk',  vote: 14.6, score:  0.18, delta:  0.09, volume: 64,  trend: [0.02, 0.04, 0.06, 0.05, 0.09, 0.08, 0.12, 0.11, 0.14, 0.16, 0.15, 0.18], narrative: 'Zuma factor consolidating KZN base' },
+  { name: 'EFF',                 abbr: 'EFF',  key: 'eff', vote: 9.5,  score: -0.28, delta: -0.11, volume: 58,  trend: [-0.10, -0.30, -0.12, -0.35, -0.15, -0.32, -0.20, -0.38, -0.18, -0.30, -0.22, -0.28], narrative: 'Expropriation rhetoric polarising coverage' },
+  { name: 'IFP',                 abbr: 'IFP',  key: null,  vote: 3.8,  score:  0.06, delta: -0.03, volume: 24,  trend: [0.08, 0.09, 0.07, 0.08, 0.06, 0.07, 0.08, 0.06, 0.07, 0.05, 0.06, 0.06], narrative: 'Measured response to KZN political violence' },
+  { name: 'Patriotic Alliance',  abbr: 'PA',   key: null,  vote: 2.1,  score:  0.11, delta:  0.04, volume: 18,  trend: [0.04, 0.05, 0.06, 0.05, 0.07, 0.08, 0.07, 0.09, 0.10, 0.09, 0.11, 0.11], narrative: 'Kingmaker positioning in metro coalitions' },
+  { name: 'Freedom Front Plus',  abbr: 'FF+',  key: null,  vote: 1.4,  score: -0.02, delta:  0.00, volume: 9,   trend: [-0.02, -0.01, -0.03, -0.02, -0.01, -0.02, -0.03, -0.02, -0.02, -0.01, -0.02, -0.02], narrative: 'Low salience week' },
+  { name: 'ActionSA',            abbr: 'ASA',  key: null,  vote: 1.2,  score:  0.22, delta:  0.06, volume: 21,  trend: [0.12, 0.14, 0.13, 0.16, 0.15, 0.18, 0.17, 0.19, 0.20, 0.21, 0.20, 0.22], narrative: 'Anti-corruption pact landing well in Tshwane' },
+  { name: 'ACDP',                abbr: 'ACDP', key: null,  vote: 0.6,  score:  0.03, delta:  0.01, volume: 5,   trend: [0.02, 0.03, 0.02, 0.03, 0.03, 0.02, 0.03, 0.03, 0.02, 0.03, 0.03, 0.03], narrative: 'Minimal coverage footprint' },
+  { name: 'UDM',                 abbr: 'UDM',  key: null,  vote: 0.5,  score: -0.04, delta: -0.02, volume: 4,   trend: [-0.01, -0.02, -0.02, -0.03, -0.02, -0.03, -0.04, -0.03, -0.04, -0.04, -0.03, -0.04], narrative: 'Quiet week, Eastern Cape base steady' },
+  { name: 'Rise Mzansi',         abbr: 'RISE', key: null,  vote: 0.4,  score:  0.15, delta:  0.05, volume: 12,  trend: [0.06, 0.08, 0.07, 0.09, 0.10, 0.09, 0.11, 0.12, 0.13, 0.12, 0.14, 0.15], narrative: 'Youth registration drive gaining traction' },
+  { name: 'Build One SA',        abbr: 'BOSA', key: null,  vote: 0.4,  score:  0.19, delta:  0.07, volume: 14,  trend: [0.08, 0.10, 0.09, 0.12, 0.11, 0.13, 0.14, 0.15, 0.16, 0.17, 0.18, 0.19], narrative: 'Education campaign resonating in metros' },
+  { name: 'GOOD',                abbr: 'GOOD', key: null,  vote: 0.2,  score:  0.05, delta:  0.02, volume: 6,   trend: [0.03, 0.04, 0.03, 0.04, 0.05, 0.04, 0.05, 0.04, 0.05, 0.05, 0.04, 0.05], narrative: 'Cape Town housing focus, limited reach' },
+  { name: 'Al Jama-ah',          abbr: 'ALJ',  key: null,  vote: 0.2,  score: -0.08, delta: -0.01, volume: 5,   trend: [-0.04, -0.05, -0.05, -0.06, -0.05, -0.07, -0.06, -0.07, -0.08, -0.07, -0.08, -0.08], narrative: 'Joburg mayoralty record under scrutiny' },
+];
+
+const TICKER_PARTIES = [
+  { abbr: 'ANC', value: 39.2, cls: 'tk-anc' },
+  { abbr: 'DA',  value: 21.8, cls: 'tk-da' },
+  { abbr: 'MK',  value: 14.6, cls: 'tk-mk' },
+  { abbr: 'EFF', value: 9.5,  cls: 'tk-eff' },
+  { abbr: 'IFP', value: 3.8,  cls: 'tk-plain' },
+];
+
+// 2021 LGE ward counts per province
+const PROVINCES = [
+  { name: 'Gauteng',       party: 'ANC', badge: 'b-anc', score: -0.18, wards: 529 },
+  { name: 'Western Cape',  party: 'DA',  badge: 'b-da',  score:  0.31, wards: 405 },
+  { name: 'KwaZulu-Natal', party: 'MK',  badge: 'b-mk',  score:  0.09, wards: 870 },
+  { name: 'Eastern Cape',  party: 'ANC', badge: 'b-anc', score: -0.07, wards: 710 },
+  { name: 'Limpopo',       party: 'ANC', badge: 'b-anc', score:  0.04, wards: 566 },
+  { name: 'Mpumalanga',    party: 'ANC', badge: 'b-anc', score: -0.11, wards: 400 },
+  { name: 'North West',    party: 'ANC', badge: 'b-anc', score: -0.22, wards: 383 },
+  { name: 'Free State',    party: 'ANC', badge: 'b-anc', score: -0.15, wards: 317 },
+  { name: 'Northern Cape', party: 'ANC', badge: 'b-anc', score:  0.02, wards: 204 },
+];
+
+/* ============================================================
+   Helpers
+   ============================================================ */
+function scoreClass(s) {
+  if (s > 0.15) return 'pos';
+  if (s < -0.15) return 'neg';
+  return 'neu';
+}
+function fmtScore(s) {
+  return (s > 0 ? '+' : '') + s.toFixed(2);
+}
+
+// Sparkline: 50px inline SVG, 1px stroke, colour = trend direction
+function sparklineSVG(values) {
+  const w = 50, h = 16, pad = 2;
+  const min = Math.min(...values), max = Math.max(...values);
+  const range = max - min || 1;
+  const pts = values.map((v, i) => {
+    const x = pad + (i / (values.length - 1)) * (w - pad * 2);
+    const y = h - pad - ((v - min) / range) * (h - pad * 2);
+    return x.toFixed(1) + ',' + y.toFixed(1);
+  }).join(' ');
+  const slope = values[values.length - 1] - values[0];
+  const stroke = slope > 0.02 ? 'var(--op-green)' : slope < -0.02 ? 'var(--op-red)' : 'var(--op-muted)';
+  return '<svg class="spark" viewBox="0 0 ' + w + ' ' + h + '">' +
+    '<polyline points="' + pts + '" fill="none" stroke="' + stroke + '" stroke-width="1"/></svg>';
+}
+
+/* ============================================================
+   3. Ticker — 80ms rotateX flip on value change, every 8s
+   ============================================================ */
+(function buildTicker() {
+  const el = document.getElementById('ticker');
+  el.innerHTML = TICKER_PARTIES.map((p, i) =>
+    (i > 0 ? '<span class="ticker-sep">&middot;</span>' : '') +
+    '<span class="ticker-item"><span class="ticker-party">' + p.abbr + '</span>' +
+    '<span class="ticker-value ' + p.cls + '" data-idx="' + i + '">' + p.value.toFixed(1) + '</span></span>'
+  ).join('');
+
+  function flipUpdate() {
+    TICKER_PARTIES.forEach((p, i) => {
+      const drift = (Math.random() - 0.5) * 0.2;
+      p.value = Math.max(0, p.value + drift);
+      const valueEl = el.querySelector('[data-idx="' + i + '"]');
+      if (reducedMotion) { valueEl.textContent = p.value.toFixed(1); return; }
+      valueEl.classList.add('flip');
+      setTimeout(() => {
+        valueEl.textContent = p.value.toFixed(1); // swap mid-flip
+        valueEl.classList.remove('flip');
+      }, 80);
+    });
+  }
+  setInterval(flipUpdate, 8000);
+})();
+
+/* ============================================================
+   4. Matrix table
+   ============================================================ */
+(function buildMatrix() {
+  const maxVolume = Math.max(...PARTIES.map((p) => p.volume));
+  const tbody = document.getElementById('matrix-body');
+  tbody.innerHTML = PARTIES.map((p) => {
+    const voteCls = p.key ? 'p-' + p.key : '';
+    const sCls = scoreClass(p.score);
+    const arrow = p.delta > 0 ? '&#9650;' : p.delta < 0 ? '&#9660;' : '&ndash;';
+    const deltaTxt = p.delta === 0 ? '0.00' : fmtScore(p.delta);
+    return '<tr>' +
+      '<td><span class="party-cell"><span class="party-name">' + p.name + '</span>' +
+        '<span class="party-abbr">' + p.abbr + '</span></span></td>' +
+      '<td class="num"><span class="mono vote ' + voteCls + '">' + p.vote.toFixed(1) + '%</span></td>' +
+      '<td class="num"><span class="mono score ' + sCls + '">' + fmtScore(p.score) + '</span></td>' +
+      '<td>' + sparklineSVG(p.trend) + '</td>' +
+      '<td><div class="volume-track"><div class="volume-fill" data-width="' + ((p.volume / maxVolume) * 100).toFixed(0) + '"></div></div></td>' +
+      '<td class="num"><span class="delta-week">' + arrow + ' ' + deltaTxt + '</span></td>' +
+      '<td><span class="narrative">' + p.narrative + '</span></td>' +
+      '</tr>';
+  }).join('');
+
+  // Volume bars: width 0 -> value%, 400ms ease-out on load
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      document.querySelectorAll('.volume-fill').forEach((bar) => {
+        bar.style.width = bar.dataset.width + '%';
+      });
+    });
+  });
+})();
+
+/* ============================================================
+   5. Provincial breakdown
+   ============================================================ */
+(function buildProvinces() {
+  const el = document.getElementById('provinces');
+  el.innerHTML = PROVINCES.map((p) => {
+    const sCls = scoreClass(p.score);
+    return '<div class="province-card">' +
+      '<div class="province-name">' + p.name + '</div>' +
+      '<span class="province-badge ' + p.badge + '">' + p.party + '</span>' +
+      '<div class="province-score ' + sCls + '">' + fmtScore(p.score) + '</div>' +
+      '<div class="province-wards micro"><b>' + p.wards + '</b> wards</div>' +
+      '</div>';
+  }).join('');
+})();
+
+/* ============================================================
+   Header clock (mock — advances from load time)
+   ============================================================ */
+(function tickClock() {
+  const el = document.getElementById('updated-time');
+  const pad = (n) => String(n).padStart(2, '0');
+  function update() {
+    const d = new Date();
+    el.textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+  update();
+  setInterval(update, 1000);
+})();
+</script>
+</body>
+</html>
