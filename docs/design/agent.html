@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OpenPulse — Pulse Agent</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Playfair+Display:wght@500;600&display=swap');
+
+/* ============================================================
+   OpenPulse Design Tokens — see docs/design/DESIGN.md §3
+   ============================================================ */
+:root {
+  /* Surfaces */
+  --op-bg:              #111111;
+  --op-card:            #1A1A1A;
+  --op-border:          #2A2A2A;
+  --op-nav-active-bg:   #1F1F1F;
+  --op-amber-wash:      #1A1500;
+
+  /* Text */
+  --op-text:            #EEEEEE;
+  --op-data:            #FFFFFF;
+  --op-muted:           #666666;
+
+  /* Semantic */
+  --op-red:             #C0392B;
+  --op-green:           #22C55E;
+  --op-amber:           #F59E0B;
+  --op-blue:            #3B82F6;
+
+  /* Agent-specific */
+  --op-agent-queries-w: 280px;
+  --op-chip-border:     #3A3A3A;
+  --op-glow:            0 0 12px rgba(192, 57, 43, 0.4);
+
+  /* Shape */
+  --op-radius:          12px;
+  --op-radius-cell:     6px;
+  --op-radius-pill:     999px;
+  --op-border-w:        1px;
+  --op-accent-border-w: 3px;
+
+  /* Spacing */
+  --op-gap:             16px;
+  --op-card-pad:        16px;
+  --op-row-pad-y:       10px;
+
+  /* Layout */
+  --op-sidebar-w:       200px;
+  --op-dot-size:        8px;
+
+  /* Type */
+  --op-font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
+  --op-font-serif: 'Playfair Display', Georgia, serif;
+  --op-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --op-text-body:       14px;
+  --op-text-title:      13px;
+  --op-text-label:      10px;
+  --op-tracking:        0.08em;
+  --op-leading-tight:   1.45;
+
+  /* Motion */
+  --op-ease-out:        cubic-bezier(0.16, 1, 0.3, 1);
+  --op-dur-tooltip:     120ms;
+  --op-dur-pulse:       2s;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  background: var(--op-bg);
+  color: var(--op-text);
+  font-family: var(--op-font-sans);
+  font-size: var(--op-text-body);
+  line-height: var(--op-leading-tight);
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Dark scrollbar */
+* { scrollbar-width: thin; scrollbar-color: var(--op-border) var(--op-bg); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--op-bg); }
+::-webkit-scrollbar-thumb { background: var(--op-border); border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background: var(--op-muted); }
+
+.micro {
+  font-size: var(--op-text-label);
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-muted);
+  font-weight: 500;
+}
+
+/* ============================================================
+   1. Sidebar — identical to dashboard.html
+   ============================================================ */
+.sidebar {
+  position: fixed;
+  top: 0; left: 0; bottom: 0;
+  width: var(--op-sidebar-w);
+  background: var(--op-bg);
+  border-right: var(--op-border-w) solid var(--op-border);
+  display: flex;
+  flex-direction: column;
+  padding: 20px 0;
+}
+
+.brand { padding: 0 16px 20px; }
+.brand-word {
+  font-family: var(--op-font-serif);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--op-text);
+  letter-spacing: 0.02em;
+}
+.brand-word .accent { color: var(--op-red); }
+.brand-sub {
+  margin-top: 2px;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-muted);
+}
+
+.nav { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.nav-item {
+  display: block;
+  padding: 10px 16px;
+  border-left: var(--op-accent-border-w) solid transparent;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  font-weight: 500;
+  color: var(--op-muted);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color var(--op-dur-tooltip) ease-out, background var(--op-dur-tooltip) ease-out;
+}
+.nav-item:hover { color: var(--op-text); }
+.nav-item.active {
+  color: var(--op-text);
+  border-left-color: var(--op-red);
+  background: var(--op-nav-active-bg);
+}
+
+.pipeline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 0;
+  border-top: var(--op-border-w) solid var(--op-border);
+  margin-top: 12px;
+}
+.pipeline-dot {
+  width: var(--op-dot-size);
+  height: var(--op-dot-size);
+  border-radius: 50%;
+  background: var(--op-amber);
+  animation: op-pulse var(--op-dur-pulse) ease-in-out infinite;
+  flex-shrink: 0;
+}
+@keyframes op-pulse {
+  0%, 100% { transform: scale(1);   opacity: 1; }
+  50%      { transform: scale(1.4); opacity: 0.4; }
+}
+.pipeline-text .micro { color: var(--op-text); }
+.pipeline-sub { font-size: var(--op-text-label); color: var(--op-muted); margin-top: 1px; }
+
+/* ============================================================
+   2. Two-panel layout
+   ============================================================ */
+.main {
+  margin-left: var(--op-sidebar-w);
+  height: 100vh;
+  display: flex;
+}
+
+/* ============================================================
+   3. Left panel — suggested queries
+   ============================================================ */
+.queries-panel {
+  width: var(--op-agent-queries-w);
+  flex-shrink: 0;
+  background: var(--op-bg);
+  border-right: var(--op-border-w) solid var(--op-border);
+  display: flex;
+  flex-direction: column;
+}
+.queries-label { padding: 20px 16px 10px; }
+.queries-list { flex: 1; overflow-y: auto; }
+.query-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 16px;
+  border-bottom: var(--op-border-w) solid var(--op-border);
+  border-left: var(--op-accent-border-w) solid transparent;
+  font-size: var(--op-text-title);
+  color: var(--op-text);
+  cursor: pointer;
+  transition: background var(--op-dur-tooltip) ease-out, border-color var(--op-dur-tooltip) ease-out;
+}
+.query-item:hover {
+  background: var(--op-nav-active-bg);
+  border-left-color: var(--op-red);
+}
+.query-arrow {
+  color: var(--op-red);
+  opacity: 0;
+  flex-shrink: 0;
+  transition: opacity var(--op-dur-tooltip) ease-out;
+}
+.query-item:hover .query-arrow { opacity: 1; }
+
+.morning-brief {
+  display: block;
+  width: 100%;
+  padding: 16px;
+  background: var(--op-red);
+  color: var(--op-data);
+  border: none;
+  border-radius: 0;
+  font-family: var(--op-font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  cursor: pointer;
+  transition: box-shadow var(--op-dur-tooltip) ease-out;
+}
+.morning-brief:hover { box-shadow: var(--op-glow); }
+
+/* ============================================================
+   4. Right panel — intelligence briefs + input bar
+   ============================================================ */
+.brief-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.brief-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--op-gap);
+}
+
+.user-query {
+  align-self: flex-end;
+  max-width: 70%;
+  background: var(--op-nav-active-bg);
+  border: var(--op-border-w) solid var(--op-border);
+  border-radius: var(--op-radius);
+  padding: 10px 14px;
+  font-size: var(--op-text-title);
+  color: var(--op-text);
+}
+
+/* Intelligence brief card */
+.brief {
+  background: var(--op-card);
+  border: var(--op-border-w) solid var(--op-border);
+  border-radius: var(--op-radius);
+  padding: var(--op-card-pad);
+}
+.brief-kicker { margin-bottom: 10px; }
+.brief-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.brief-subject {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-text);
+  margin-right: auto;
+}
+.brief-divider {
+  border: none;
+  border-top: var(--op-border-w) solid var(--op-border);
+  margin: 12px 0;
+}
+.brief-body p {
+  font-size: var(--op-text-body);
+  color: var(--op-text);
+  line-height: var(--op-leading-tight);
+}
+.brief-body p + p { margin-top: 10px; }
+
+.signal-callout {
+  margin-top: 14px;
+  border-left: var(--op-accent-border-w) solid var(--op-amber);
+  background: var(--op-amber-wash);
+  padding: 10px 12px;
+  border-radius: 0 var(--op-radius-cell) var(--op-radius-cell) 0;
+  font-size: var(--op-text-title);
+}
+.signal-callout .signal-tag {
+  display: block;
+  color: var(--op-amber);
+  margin-bottom: 4px;
+}
+.signal-callout b { color: var(--op-text); }
+
+/* 5. Confidence badge — colour-coded tiers */
+.confidence {
+  font-family: var(--op-font-mono);
+  font-size: var(--op-text-label);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  padding: 3px 10px;
+  border-radius: var(--op-radius-pill);
+  white-space: nowrap;
+}
+.confidence.c-high { background: var(--op-green); color: var(--op-bg); }
+.confidence.c-good { background: var(--op-amber); color: var(--op-bg); }
+.confidence.c-low  { background: var(--op-red);   color: var(--op-data); }
+.confidence.c-weak { background: var(--op-muted); color: var(--op-data); }
+
+/* 6. Source chip */
+.chips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.chip {
+  background: var(--op-border);
+  border: var(--op-border-w) solid var(--op-chip-border);
+  border-radius: var(--op-radius-cell);
+  padding: 4px 8px;
+  font-size: var(--op-text-label);
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  color: var(--op-text);
+}
+
+/* Streaming cursor */
+.cursor {
+  display: inline-block;
+  width: 7px;
+  height: 14px;
+  background: var(--op-text);
+  vertical-align: -2px;
+  animation: op-blink 1s step-end infinite;
+}
+@keyframes op-blink { 50% { opacity: 0; } }
+
+/* Source citation cards */
+.sources-label { margin-bottom: 10px; }
+.source-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--op-gap); }
+.source-card {
+  background: var(--op-card);
+  border: var(--op-border-w) solid var(--op-border);
+  border-radius: var(--op-radius-cell);
+  padding: 12px;
+  cursor: pointer;
+  transition: background var(--op-dur-tooltip) ease-out;
+}
+.source-card:hover { background: var(--op-nav-active-bg); }
+.source-name {
+  font-size: var(--op-text-label);
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  font-weight: 600;
+  color: var(--op-text);
+}
+.source-headline { margin-top: 6px; font-size: 11px; color: var(--op-muted); }
+
+/* Input bar pinned to bottom */
+.input-bar {
+  border-top: var(--op-border-w) solid var(--op-border);
+  padding: var(--op-card-pad);
+  display: flex;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.input-bar input {
+  flex: 1;
+  background: var(--op-card);
+  border: var(--op-border-w) solid var(--op-border);
+  border-radius: var(--op-radius);
+  padding: 12px 16px;
+  font-family: var(--op-font-sans);
+  font-size: var(--op-text-title);
+  color: var(--op-text);
+  outline: none;
+  transition: border-color var(--op-dur-tooltip) ease-out;
+}
+.input-bar input::placeholder { color: var(--op-muted); }
+.input-bar input:focus { border-color: var(--op-muted); }
+.input-bar button {
+  background: var(--op-red);
+  color: var(--op-data);
+  border: none;
+  border-radius: var(--op-radius);
+  padding: 0 22px;
+  font-family: var(--op-font-sans);
+  font-size: var(--op-text-label);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: var(--op-tracking);
+  cursor: pointer;
+  transition: opacity var(--op-dur-tooltip) ease-out;
+}
+.input-bar button:hover { opacity: 0.85; }
+
+/* ============================================================
+   Reduced motion — DESIGN.md §5
+   ============================================================ */
+@media (prefers-reduced-motion: reduce) {
+  .pipeline-dot { animation: none; }
+  .cursor { animation: none; }
+}
+</style>
+</head>
+<body>
+
+<!-- ============ SIDEBAR ============ -->
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-word">Open<span class="accent">Pulse</span></div>
+    <div class="brand-sub">Intelligence Terminal</div>
+  </div>
+  <nav class="nav">
+    <a class="nav-item">Intelligence</a>
+    <a class="nav-item">Signals</a>
+    <a class="nav-item">Entities</a>
+    <a class="nav-item">Narratives</a>
+    <a class="nav-item">Social</a>
+    <a class="nav-item">Sources</a>
+    <a class="nav-item">IEC/LGE 2026</a>
+    <a class="nav-item active">Agent</a>
+  </nav>
+  <div class="pipeline">
+    <div class="pipeline-dot"></div>
+    <div class="pipeline-text">
+      <div class="micro">Pipeline Live</div>
+      <div class="pipeline-sub">Last ingest 2 min ago</div>
+    </div>
+  </div>
+</aside>
+
+<!-- ============ MAIN — TWO PANELS ============ -->
+<main class="main">
+
+  <!-- 3. Suggested queries -->
+  <section class="queries-panel">
+    <div class="queries-label micro">Suggested Queries</div>
+    <div class="queries-list">
+      <div class="query-item"><span>What is the latest intelligence on Cyril Ramaphosa?</span><span class="query-arrow">&rarr;</span></div>
+      <div class="query-item"><span>How has MK Party sentiment shifted in the last 7 days?</span><span class="query-arrow">&rarr;</span></div>
+      <div class="query-item"><span>What is the political situation in KwaZulu-Natal?</span><span class="query-arrow">&rarr;</span></div>
+      <div class="query-item"><span>Give me a morning intelligence brief</span><span class="query-arrow">&rarr;</span></div>
+      <div class="query-item"><span>Which parties are gaining momentum this week?</span><span class="query-arrow">&rarr;</span></div>
+      <div class="query-item"><span>Explain the coalition fragility narrative shift</span><span class="query-arrow">&rarr;</span></div>
+      <div class="query-item"><span>What narratives are building around Julius Malema?</span><span class="query-arrow">&rarr;</span></div>
+      <div class="query-item"><span>Tell me about political sentiment in Gauteng</span><span class="query-arrow">&rarr;</span></div>
+    </div>
+    <button class="morning-brief">Morning Brief</button>
+  </section>
+
+  <!-- 4. Intelligence brief panel -->
+  <section class="brief-panel">
+    <div class="brief-scroll" id="brief-scroll">
+
+      <!-- Completed brief -->
+      <div class="user-query">How stable is the MK Party's position in coalition talks?</div>
+
+      <article class="brief">
+        <div class="micro brief-kicker">Intelligence Brief</div>
+        <header class="brief-header">
+          <span class="brief-subject">MK Party Coalition Dynamics</span>
+          <span class="confidence c-good">Confidence 74%</span>
+          <span class="chips">
+            <span class="chip">eNCA</span>
+            <span class="chip">News24</span>
+            <span class="chip">Daily Maverick</span>
+          </span>
+        </header>
+        <hr class="brief-divider">
+        <div class="brief-body">
+          <p>MK Party's position in national coalition talks has hardened over the past 72 hours. The expulsion of three MPs over undisclosed talks with rival parties signals an internal discipline drive ahead of any formal negotiation, and coverage across eNCA and News24 frames the party as consolidating rather than fragmenting.</p>
+          <p>Sentiment around the party has climbed +0.09 week-on-week, driven almost entirely by KwaZulu-Natal coverage. Outside KZN, tone remains sceptical — Daily Maverick's analysis desk continues to question the party's policy depth beyond its anti-establishment positioning.</p>
+          <p>Volume is elevated at 64 articles over 7 days, roughly 2.1x the party's 90-day baseline. Elevated volume with improving sentiment is historically a leading indicator of durable narrative shift rather than a transient spike.</p>
+        </div>
+        <div class="signal-callout">
+          <span class="micro signal-tag">Actionable Signal</span>
+          <b>Watch the next 48 hours for a formal MK statement on coalition red lines — three separate sources report a national officials' meeting scheduled this week, and any published demands will reset the negotiation narrative across all trackers.</b>
+        </div>
+      </article>
+
+      <!-- Streaming brief -->
+      <div class="user-query">What is the political situation in KwaZulu-Natal?</div>
+
+      <article class="brief">
+        <div class="micro brief-kicker">Intelligence Brief</div>
+        <header class="brief-header">
+          <span class="brief-subject">KwaZulu-Natal Political Situation</span>
+          <span class="confidence c-low">Confidence 68%</span>
+          <span class="chips">
+            <span class="chip">IOL News</span>
+            <span class="chip">SABC News</span>
+            <span class="chip">Newzroom Afrika</span>
+          </span>
+        </header>
+        <hr class="brief-divider">
+        <div class="brief-body">
+          <p><span id="stream-target"></span><span class="cursor" id="stream-cursor"></span></p>
+        </div>
+      </article>
+
+      <!-- Source citations -->
+      <div>
+        <div class="micro sources-label">Sources</div>
+        <div class="source-cards">
+          <div class="source-card">
+            <div class="source-name">IOL News</div>
+            <div class="source-headline">Premier Ntuli defends provincial immigration remarks amid coalition partner pushback</div>
+          </div>
+          <div class="source-card">
+            <div class="source-name">SABC News</div>
+            <div class="source-headline">KZN ward councillor shooting prompts multiparty calls for calm in uMlazi</div>
+          </div>
+          <div class="source-card">
+            <div class="source-name">Newzroom Afrika</div>
+            <div class="source-headline">MK Party structures mobilise ahead of LGE 2026 voter registration weekend</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Input bar -->
+    <div class="input-bar">
+      <input type="text" placeholder="Ask the intelligence analyst...">
+      <button>Send</button>
+    </div>
+  </section>
+
+</main>
+
+<script>
+'use strict';
+
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ============================================================
+   Typewriter streaming — 25ms per character, looping demo
+   ============================================================ */
+const STREAM_TEXT =
+  'The province remains the most contested political terrain in the country. ' +
+  'MK Party retains the largest single support base but governs nowhere, and the ' +
+  'ANC-IFP-NFP provincial arrangement is showing strain over the premier’s ' +
+  'immigration remarks this week. Sentiment toward the provincial government sits ' +
+  'at +0.09 — mildly positive but softening — while political violence signals ' +
+  'are rising again: the uMlazi ward councillor shooting is the third targeted ' +
+  'incident in six weeks. Confidence is capped at 68% because two of the five ' +
+  'underlying reports rely on unnamed provincial sources.';
+
+(function streamLoop() {
+  const target = document.getElementById('stream-target');
+
+  if (reducedMotion) {
+    target.textContent = STREAM_TEXT;
+    return;
+  }
+
+  let i = 0;
+  function type() {
+    if (i <= STREAM_TEXT.length) {
+      target.textContent = STREAM_TEXT.slice(0, i);
+      i += 1;
+      setTimeout(type, 25);
+    } else {
+      // Hold the finished brief, then loop the demo
+      setTimeout(() => { i = 0; type(); }, 2500);
+    }
+  }
+  type();
+})();
+</script>
+</body>
+</html>
