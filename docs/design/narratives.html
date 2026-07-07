@@ -1,668 +1,378 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>OpenPulse — Narrative Intelligence</title>
+<title>OpenPulse — Narratives</title>
 <style>
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Playfair+Display:wght@500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Playfair+Display:wght@500;600;700&display=swap');
 
-/* ============================================================
-   OpenPulse Design Tokens — see docs/design/DESIGN.md §3
-   ============================================================ */
+/* ── OpenPulse tokens — docs/design/DESIGN.md §3 ─────────────── */
 :root {
-  /* Surfaces */
-  --op-bg:              #111111;
-  --op-card:            #1A1A1A;
-  --op-border:          #2A2A2A;
-  --op-nav-active-bg:   #1F1F1F;
-  --op-amber-wash:      #1A1500;
+  --op-bg:           #111111;
+  --op-surface:      #1A1A1A;
+  --op-surface-alt:  #161616;
+  --op-border:       #1F1F1F;
+  --op-text-primary: #EEEEEE;
+  --op-text-data:    #FFFFFF;
+  --op-text-meta:    #4A4A4A;
+  --op-text-label:   #666666;
 
-  /* Text */
-  --op-text:            #EEEEEE;
-  --op-data:            #FFFFFF;
-  --op-muted:           #666666;
+  --op-brand:    #C0392B;
+  --op-positive: #16A34A;
+  --op-negative: #C0392B;
+  --op-neutral:  #D97706;
 
-  /* Semantic */
-  --op-red:             #C0392B;
-  --op-green:           #22C55E;
-  --op-amber:           #F59E0B;
-  --op-blue:            #3B82F6;
-
-  /* Badge washes */
-  --op-green-wash:      rgba(34, 197, 94, 0.12);
-  --op-red-wash:        rgba(192, 57, 43, 0.15);
-  --op-amber-wash-badge: rgba(245, 158, 11, 0.12);
-
-  /* Narrative-specific */
-  --op-timeline-line:   1px;
-  --op-matrix-dot:      10px;
-
-  /* Shape */
-  --op-radius:          12px;
-  --op-radius-cell:     6px;
-  --op-radius-pill:     999px;
-  --op-border-w:        1px;
-  --op-accent-border-w: 3px;
-
-  /* Spacing */
-  --op-gap:             16px;
-  --op-card-pad:        16px;
-  --op-row-pad-y:       10px;
-
-  /* Layout */
-  --op-sidebar-w:       200px;
-  --op-dot-size:        8px;
-
-  /* Type */
-  --op-font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
-  --op-font-serif: 'Playfair Display', Georgia, serif;
-  --op-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --op-text-body:       14px;
-  --op-text-title:      13px;
-  --op-text-label:      10px;
-  --op-tracking:        0.08em;
-  --op-leading-tight:   1.45;
-
-  /* Motion */
-  --op-ease-out:        cubic-bezier(0.16, 1, 0.3, 1);
-  --op-dur-tooltip:     120ms;
-  --op-dur-pulse:       2s;
+  --op-radius-none: 0px;
+  --op-radius-sm:   4px;
+  --op-font-data:   'JetBrains Mono', monospace;
+  --op-font-body:   system-ui, -apple-system, sans-serif;
+  --op-font-display:'Playfair Display', serif;
+  --op-gap-sm: 8px; --op-gap-md: 16px; --op-gap-lg: 24px; --op-gap-xl: 48px;
+  --op-motion-fast: 80ms; --op-motion-base: 100ms;
+}
+[data-theme="light"] {
+  --op-bg:           #F7F7F5;
+  --op-surface:      #FFFFFF;
+  --op-surface-alt:  #F0F0EE;
+  --op-border:       #E0E0DC;
+  --op-text-primary: #1A1A1A;
+  --op-text-data:    #000000;
+  --op-text-meta:    #999999;
+  --op-text-label:   #555555;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
-
-html, body {
+html, body { height: 100%; }
+body {
   background: var(--op-bg);
-  color: var(--op-text);
-  font-family: var(--op-font-sans);
-  font-size: var(--op-text-body);
-  line-height: var(--op-leading-tight);
+  color: var(--op-text-primary);
+  font-family: var(--op-font-body);
+  font-size: 13px;
 }
-
-/* Dark scrollbar */
-* { scrollbar-width: thin; scrollbar-color: var(--op-border) var(--op-bg); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: var(--op-bg); }
-::-webkit-scrollbar-thumb { background: var(--op-border); border-radius: 5px; }
-::-webkit-scrollbar-thumb:hover { background: var(--op-muted); }
+::-webkit-scrollbar-thumb { background: var(--op-border); }
 
-.micro {
-  font-size: var(--op-text-label);
-  text-transform: uppercase;
-  letter-spacing: var(--op-tracking);
-  color: var(--op-muted);
-  font-weight: 500;
-}
-
-/* ============================================================
-   1. Sidebar — identical to dashboard.html
-   ============================================================ */
+/* ── Sidebar ─────────────────────────────────────────────────── */
 .sidebar {
-  position: fixed;
-  top: 0; left: 0; bottom: 0;
-  width: var(--op-sidebar-w);
+  position: fixed; inset: 0 auto 0 0; width: 200px;
   background: var(--op-bg);
-  border-right: var(--op-border-w) solid var(--op-border);
-  display: flex;
-  flex-direction: column;
-  padding: 20px 0;
+  border-right: 1px solid var(--op-border);
+  display: flex; flex-direction: column;
 }
+.brand { padding: 20px; }
+.brand h1 { font-family: var(--op-font-display); font-size: 18px; font-weight: 600; color: var(--op-text-primary); }
+.brand span { display: block; margin-top: 4px; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--op-text-label); }
+.nav { flex: 1; margin-top: var(--op-gap-sm); }
+.nav a {
+  display: block; padding: 12px 20px;
+  font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--op-text-label); text-decoration: none;
+  border-left: 2px solid transparent;
+  transition: color var(--op-motion-fast);
+}
+.nav a:hover { color: var(--op-text-primary); }
+.nav a.active { color: var(--op-text-primary); border-left-color: var(--op-brand); background: var(--op-surface-alt); }
+.pipeline { padding: 20px; border-top: 1px solid var(--op-border); }
+.pipeline .row { display: flex; align-items: center; gap: var(--op-gap-sm); }
+.pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--op-neutral); animation: op-pulse 2s ease-in-out infinite; }
+.pipeline .lbl { font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--op-text-label); }
+.pipeline .sub { margin-top: 6px; font-size: 8px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--op-text-meta); }
+@keyframes op-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
-.brand { padding: 0 16px 20px; }
-.brand-word {
-  font-family: var(--op-font-serif);
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--op-text);
-  letter-spacing: 0.02em;
+.theme-toggle {
+  background: none; border: none; cursor: pointer;
+  font-family: var(--op-font-body);
+  font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--op-text-label);
+  transition: color var(--op-motion-fast);
 }
-.brand-word .accent { color: var(--op-red); }
-.brand-sub {
-  margin-top: 2px;
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: var(--op-tracking);
-  color: var(--op-muted);
-}
+.theme-toggle:hover { color: var(--op-text-primary); }
 
-.nav { flex: 1; display: flex; flex-direction: column; gap: 2px; }
-.nav-item {
-  display: block;
-  padding: 10px 16px;
-  border-left: var(--op-accent-border-w) solid transparent;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: var(--op-tracking);
-  font-weight: 500;
-  color: var(--op-muted);
-  text-decoration: none;
-  cursor: pointer;
-  transition: color var(--op-dur-tooltip) ease-out, background var(--op-dur-tooltip) ease-out;
-}
-.nav-item:hover { color: var(--op-text); }
-.nav-item.active {
-  color: var(--op-text);
-  border-left-color: var(--op-red);
-  background: var(--op-nav-active-bg);
-}
+/* ── Main ────────────────────────────────────────────────────── */
+.main { margin-left: 200px; }
 
-.pipeline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 16px 0;
-  border-top: var(--op-border-w) solid var(--op-border);
-  margin-top: 12px;
-}
-.pipeline-dot {
-  width: var(--op-dot-size);
-  height: var(--op-dot-size);
-  border-radius: 50%;
-  background: var(--op-amber);
-  animation: op-pulse var(--op-dur-pulse) ease-in-out infinite;
-  flex-shrink: 0;
-}
-@keyframes op-pulse {
-  0%, 100% { transform: scale(1);   opacity: 1; }
-  50%      { transform: scale(1.4); opacity: 0.4; }
-}
-.pipeline-text .micro { color: var(--op-text); }
-.pipeline-sub { font-size: var(--op-text-label); color: var(--op-muted); margin-top: 1px; }
-
-/* ============================================================
-   Layout shell
-   ============================================================ */
-.main {
-  margin-left: var(--op-sidebar-w);
-  padding: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--op-gap);
-  min-height: 100vh;
-}
-
-.card {
-  background: var(--op-card);
-  border: var(--op-border-w) solid var(--op-border);
-  border-radius: var(--op-radius);
-  padding: var(--op-card-pad);
-}
-.card-title { margin-bottom: 14px; }
-
-/* ============================================================
-   2. Page header
-   ============================================================ */
 .page-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--op-gap);
+  display: flex; justify-content: space-between; align-items: flex-end;
+  padding: var(--op-gap-lg) var(--op-gap-lg) var(--op-gap-md);
 }
-.page-title {
-  font-size: 16px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: var(--op-tracking);
-  color: var(--op-text);
-}
-.page-sub { margin-top: 4px; }
-.shift-count {
-  font-family: var(--op-font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: var(--op-tracking);
-  color: var(--op-red);
-  background: var(--op-red-wash);
-  border-radius: var(--op-radius-pill);
-  padding: 4px 12px;
-  white-space: nowrap;
-}
+.page-head h2 { font-family: var(--op-font-display); font-size: 28px; font-weight: 600; color: var(--op-text-primary); }
+.page-head .sub { margin-top: 6px; font-size: 13px; color: var(--op-text-label); }
+.head-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.active-count { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--op-brand); }
 
-/* ============================================================
-   3. Narrative velocity strip
-   ============================================================ */
-.velocity-strip {
-  display: flex;
-  gap: 10px;
-  overflow-x: auto;
-  padding-bottom: 4px;
+/* ── Velocity strip ──────────────────────────────────────────── */
+.velocity {
+  display: grid; grid-template-columns: repeat(5, 1fr);
+  border-top: 1px solid var(--op-border);
+  border-bottom: 1px solid var(--op-border);
 }
-.velocity-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
-  background: var(--op-card);
-  border: var(--op-border-w) solid var(--op-border);
-  border-radius: var(--op-radius-cell);
-  padding: 8px 12px;
+.velocity .v-item {
+  padding: 12px var(--op-gap-md);
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  font-size: 11px; color: var(--op-text-label);
 }
-.velocity-tag {
-  font-size: var(--op-text-label);
-  text-transform: uppercase;
-  letter-spacing: var(--op-tracking);
-  font-weight: 600;
-  color: var(--op-text);
-  white-space: nowrap;
-}
-.velocity-score {
-  font-family: var(--op-font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-.velocity-score.v-neg { color: var(--op-red); }
-.velocity-score.v-pos { color: var(--op-green); }
-.velocity-score.v-mix { color: var(--op-amber); }
+.velocity .v-item + .v-item { border-left: 1px solid var(--op-border); }
+.velocity .v-val { font-family: var(--op-font-data); color: var(--op-text-data); white-space: nowrap; }
 
-/* ============================================================
-   4. Two columns
-   ============================================================ */
-.columns { display: grid; grid-template-columns: 60fr 40fr; gap: var(--op-gap); align-items: start; }
+/* ── Main grid ───────────────────────────────────────────────── */
+.grid { display: grid; grid-template-columns: 62fr 38fr; }
+.grid > section { padding: var(--op-gap-lg); }
+.grid > section + section { border-left: 1px solid var(--op-border); }
+.section-label { display: block; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--op-text-label); font-weight: 500; padding-bottom: 10px; border-bottom: 1px solid var(--op-border); }
 
-/* Left — narrative shift cards */
-.shift-list { display: flex; flex-direction: column; gap: 8px; }
-.shift-card {
-  background: var(--op-card);
-  border: var(--op-border-w) solid var(--op-border);
-  border-left-width: var(--op-accent-border-w);
-  border-radius: var(--op-radius);
-  padding: var(--op-card-pad);
-  transition: background var(--op-dur-tooltip) ease-out;
+/* ── Shift rows ──────────────────────────────────────────────── */
+.shift-row {
+  min-height: 48px; padding: 10px 0;
+  border-bottom: 1px solid var(--op-border);
+  transition: background var(--op-motion-fast);
 }
-.shift-card:hover { background: var(--op-nav-active-bg); }
-.shift-card.dir-neg { border-left-color: var(--op-red); }
-.shift-card.dir-pos { border-left-color: var(--op-green); }
-.shift-card.dir-mix { border-left-color: var(--op-amber); }
+.shift-row:hover { background: var(--op-surface-alt); }
+.shift-row.critical { border-left: 2px solid var(--op-negative); padding-left: 10px; }
+.shift-l1 { display: flex; justify-content: space-between; align-items: baseline; gap: var(--op-gap-md); }
+.shift-tag { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 500; color: var(--op-text-primary); }
+.shift-age { font-family: var(--op-font-data); font-size: 10px; color: var(--op-text-meta); }
+.shift-desc { margin-top: 3px; font-size: 12px; color: var(--op-text-label); }
+.shift-l3 { margin-top: 4px; display: flex; justify-content: space-between; gap: var(--op-gap-md); font-size: 10px; color: var(--op-text-meta); }
 
-.shift-top {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.shift-tag {
-  font-size: var(--op-text-label);
-  text-transform: uppercase;
-  letter-spacing: var(--op-tracking);
-  font-weight: 700;
-  color: var(--op-text);
-  margin-right: auto;
-}
-.shift-age { font-family: var(--op-font-mono); font-size: var(--op-text-label); color: var(--op-muted); white-space: nowrap; }
-.shift-desc { margin-top: 8px; font-size: var(--op-text-title); color: var(--op-text); }
-.shift-foot {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 10px;
-}
-.shift-metric { font-family: var(--op-font-mono); font-size: var(--op-text-label); font-weight: 700; white-space: nowrap; }
-.shift-metric.v-neg { color: var(--op-red); }
-.shift-metric.v-pos { color: var(--op-green); }
-.shift-metric.v-mix { color: var(--op-amber); }
-.shift-articles { font-family: var(--op-font-mono); font-size: var(--op-text-label); color: var(--op-muted); white-space: nowrap; }
-
-.chip {
-  background: var(--op-border);
-  border-radius: var(--op-radius-cell);
-  padding: 2px 7px;
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: var(--op-tracking);
-  color: var(--op-text);
-  white-space: nowrap;
-}
-.chips { display: inline-flex; gap: 5px; flex-wrap: wrap; }
-
-/* Right — timeline */
-.timeline { position: relative; padding-left: 0; }
-.timeline-entry {
+/* ── Timeline ────────────────────────────────────────────────── */
+.timeline { position: relative; }
+.tl-entry {
   position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 9px 0;
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 0 9px 2px;
+  border-bottom: 1px solid var(--op-border);
 }
-.timeline-date {
-  font-family: var(--op-font-mono);
-  font-size: var(--op-text-label);
-  color: var(--op-muted);
-  width: 52px;
-  flex-shrink: 0;
-  padding-top: 1px;
-}
-.timeline-rail {
-  position: relative;
-  width: var(--op-dot-size);
-  flex-shrink: 0;
-  align-self: stretch;
-}
-.timeline-rail::before {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: -9px;
-  bottom: -9px;
-  width: var(--op-timeline-line);
-  transform: translateX(-50%);
+.tl-rail {
+  position: absolute; left: 63px; top: 0; bottom: 0; width: 1px;
   background: var(--op-border);
 }
-.timeline-entry:first-child .timeline-rail::before { top: 6px; }
-.timeline-entry:last-child  .timeline-rail::before { bottom: auto; height: 15px; }
-.timeline-dot {
-  position: relative;
-  z-index: 1;
-  width: var(--op-dot-size);
-  height: var(--op-dot-size);
-  border-radius: 50%;
-  margin-top: 4px;
-}
-.timeline-dot.dir-neg { background: var(--op-red); }
-.timeline-dot.dir-pos { background: var(--op-green); }
-.timeline-dot.dir-mix { background: var(--op-amber); }
-.timeline-body { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.timeline-name { font-size: 12px; color: var(--op-text); }
-.status {
-  font-family: var(--op-font-mono);
-  font-size: 9px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: var(--op-tracking);
-  padding: 1px 7px;
-  border-radius: var(--op-radius-pill);
-  white-space: nowrap;
-}
-.status.s-active { color: var(--op-green); background: var(--op-green-wash); }
-.status.s-accel  { color: var(--op-amber); background: var(--op-amber-wash-badge); }
-.status.s-decl   { color: var(--op-muted); background: var(--op-nav-active-bg); }
+.tl-date { font-family: var(--op-font-data); font-size: 10px; color: var(--op-text-meta); width: 44px; flex-shrink: 0; }
+.tl-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; position: relative; z-index: 1; }
+.tl-dot.pos { background: var(--op-positive); }
+.tl-dot.neg { background: var(--op-negative); }
+.tl-dot.neu { background: var(--op-neutral); }
+.tl-name { flex: 1; font-size: 12px; color: var(--op-text-primary); }
+.tl-status { font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--op-text-meta); }
 
-/* ============================================================
-   5. Entity narrative matrix
-   ============================================================ */
-.matrix { width: 100%; border-collapse: collapse; }
-.matrix th {
-  font-size: var(--op-text-label);
-  text-transform: uppercase;
-  letter-spacing: var(--op-tracking);
-  font-weight: 500;
-  color: var(--op-muted);
-  text-align: center;
-  padding: 8px 12px;
-  border-bottom: var(--op-border-w) solid var(--op-border);
+/* ── Exposure matrix ─────────────────────────────────────────── */
+.matrix-section { padding: var(--op-gap-lg); border-top: 1px solid var(--op-border); }
+table { width: 100%; border-collapse: collapse; margin-top: var(--op-gap-md); }
+thead th {
+  text-align: left; font-size: 10px; font-weight: 500;
+  letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--op-text-label);
+  padding: 0 10px 8px;
+  border-bottom: 1px solid var(--op-border);
 }
-.matrix th:first-child { text-align: left; }
-.matrix td {
-  padding: var(--op-row-pad-y) 12px;
-  font-size: var(--op-text-title);
-  text-align: center;
-  border-bottom: var(--op-border-w) solid var(--op-border);
-}
-.matrix tr:last-child td { border-bottom: none; }
-.matrix td:first-child { text-align: left; }
-.matrix tbody tr { transition: background var(--op-dur-tooltip) ease-out; }
-.matrix tbody tr:hover { background: var(--op-nav-active-bg); }
-.entity-name { font-weight: 500; color: var(--op-text); }
-.entity-type { margin-left: 8px; }
+thead th.c { text-align: center; }
+tbody td { padding: 0 10px; height: 34px; vertical-align: middle; }
+tbody td.c { text-align: center; }
+tbody tr:nth-child(even) { background: var(--op-surface-alt); }
+tbody tr { transition: background var(--op-motion-fast); }
+tbody tr:hover { background: var(--op-surface); }
+.party-name { font-size: 12px; color: var(--op-text-primary); }
+.glyph { font-size: 12px; }
+.glyph.high { color: var(--op-text-data); }
+.glyph.med { color: var(--op-text-label); }
+.glyph.low { color: var(--op-text-meta); }
+.glyph.none { color: var(--op-text-meta); }
+.legend { margin-top: 10px; font-size: 10px; color: var(--op-text-meta); }
 
-.m-dot { display: inline-block; border-radius: 50%; vertical-align: middle; }
-.m-dot.strong { width: var(--op-matrix-dot); height: var(--op-matrix-dot); }
-.m-dot.minor  { width: var(--op-matrix-dot); height: var(--op-matrix-dot); background: transparent !important; border: var(--op-border-w) solid; }
-.m-dot.none   { width: 3px; height: 3px; background: var(--op-muted); opacity: 0.6; }
-.m-dot.c-neg { background: var(--op-red);   border-color: var(--op-red); }
-.m-dot.c-pos { background: var(--op-green); border-color: var(--op-green); }
-.m-dot.c-mix { background: var(--op-amber); border-color: var(--op-amber); }
-
-.matrix-legend { display: flex; gap: 16px; margin-top: 12px; align-items: center; flex-wrap: wrap; }
-.matrix-legend .micro { display: inline-flex; align-items: center; gap: 6px; }
-
-/* ============================================================
-   Reduced motion — DESIGN.md §5
-   ============================================================ */
 @media (prefers-reduced-motion: reduce) {
-  .pipeline-dot { animation: none; }
+  * { animation: none !important; transition: none !important; }
 }
 </style>
 </head>
 <body>
 
-<!-- ============ SIDEBAR ============ -->
 <aside class="sidebar">
   <div class="brand">
-    <div class="brand-word">Open<span class="accent">Pulse</span></div>
-    <div class="brand-sub">Intelligence Terminal</div>
+    <h1>OpenPulse</h1>
+    <span>Intelligence Terminal</span>
   </div>
   <nav class="nav">
-    <a class="nav-item">Intelligence</a>
-    <a class="nav-item">Signals</a>
-    <a class="nav-item">Entities</a>
-    <a class="nav-item active">Narratives</a>
-    <a class="nav-item">Social</a>
-    <a class="nav-item">Sources</a>
-    <a class="nav-item">IEC/LGE 2026</a>
-    <a class="nav-item">Agent</a>
+    <a href="dashboard.html">Intelligence</a>
+    <a href="#">Signals</a>
+    <a href="#">Entities</a>
+    <a href="narratives.html" class="active">Narratives</a>
+    <a href="social.html">Social</a>
+    <a href="sources.html">Sources</a>
+    <a href="iec-matrix.html">IEC / LGE 2026</a>
+    <a href="agent.html">Agent</a>
   </nav>
   <div class="pipeline">
-    <div class="pipeline-dot"></div>
-    <div class="pipeline-text">
-      <div class="micro">Pipeline Live</div>
-      <div class="pipeline-sub">Last ingest 2 min ago</div>
-    </div>
+    <div class="row"><span class="pulse-dot"></span><span class="lbl">Pipeline Live</span></div>
+    <div class="sub">SA Political Intelligence</div>
   </div>
 </aside>
 
-<!-- ============ MAIN ============ -->
 <main class="main">
-
-  <!-- 2. Page header -->
-  <header class="page-head">
+  <div class="page-head">
     <div>
-      <h1 class="page-title">Narrative Intelligence</h1>
-      <div class="page-sub micro">Active narrative shifts across SA political discourse</div>
+      <h2>Narrative Intelligence</h2>
+      <div class="sub">Active shifts across SA political discourse</div>
     </div>
-    <span class="shift-count">16 Active</span>
-  </header>
-
-  <!-- 3. Velocity strip -->
-  <section class="velocity-strip" id="velocity-strip"></section>
-
-  <!-- 4. Two columns -->
-  <section class="columns">
-    <div>
-      <div class="micro card-title">Active Shifts</div>
-      <div class="shift-list" id="shift-list"></div>
+    <div class="head-right">
+      <button class="theme-toggle" id="themeToggle">☀ Light</button>
+      <span class="active-count">16 Active</span>
     </div>
-    <div class="card">
-      <div class="micro card-title">Narrative Timeline</div>
-      <div class="timeline" id="timeline"></div>
-    </div>
-  </section>
+  </div>
 
-  <!-- 5. Entity narrative matrix -->
-  <section class="card">
-    <div class="micro card-title">Entity Narrative Exposure</div>
-    <table class="matrix">
+  <div class="velocity">
+    <div class="v-item"><span>Coalition Fragility</span><span class="v-val">↑ +2.1</span></div>
+    <div class="v-item"><span>Immigration Discourse</span><span class="v-val">↑ +1.8</span></div>
+    <div class="v-item"><span>Land Reform</span><span class="v-val">↑ +1.4</span></div>
+    <div class="v-item"><span>Municipal Failure</span><span class="v-val">↑ +1.2</span></div>
+    <div class="v-item"><span>Anti-Corruption</span><span class="v-val">↑ +0.8</span></div>
+  </div>
+
+  <div class="grid">
+    <section>
+      <span class="section-label">Active Shifts</span>
+      <div id="shifts"></div>
+    </section>
+    <section>
+      <span class="section-label">Narrative Timeline</span>
+      <div class="timeline" id="timeline"><div class="tl-rail"></div></div>
+    </section>
+  </div>
+
+  <section class="matrix-section">
+    <span class="section-label">Party Narrative Exposure</span>
+    <table>
       <thead>
         <tr>
-          <th>Entity</th>
-          <th>Land Reform</th>
-          <th>Governance</th>
-          <th>Coalition</th>
-          <th>Economy</th>
-          <th>Security</th>
+          <th>Party</th>
+          <th class="c">Coalition</th>
+          <th class="c">Land</th>
+          <th class="c">Governance</th>
+          <th class="c">Economy</th>
+          <th class="c">Security</th>
         </tr>
       </thead>
-      <tbody id="matrix-body"></tbody>
+      <tbody id="matrixBody"></tbody>
     </table>
-    <div class="matrix-legend">
-      <span class="micro"><span class="m-dot strong c-neg"></span>Strong involvement</span>
-      <span class="micro"><span class="m-dot minor c-neg"></span>Minor involvement</span>
-      <span class="micro"><span class="m-dot none"></span>No involvement</span>
-      <span class="micro" style="margin-left: auto;">Colour: red negative framing &middot; green positive &middot; amber mixed</span>
-    </div>
+    <div class="legend">● High &nbsp; ◐ Medium &nbsp; ○ Low &nbsp; · None</div>
   </section>
-
 </main>
 
 <script>
-'use strict';
+/* ── Theme toggle ────────────────────────────────────────────── */
+(function () {
+  var root = document.documentElement;
+  var btn = document.getElementById('themeToggle');
+  function apply(t) {
+    root.setAttribute('data-theme', t);
+    btn.textContent = t === 'dark' ? '☀ Light' : '☾ Dark';
+  }
+  var saved = 'dark';
+  try { saved = localStorage.getItem('op-theme') || 'dark'; } catch (e) {}
+  apply(saved);
+  btn.addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem('op-theme', next); } catch (e) {}
+    apply(next);
+  });
+})();
 
-/* ============================================================
-   Mock data — all 14 tracked parties represented
-   ANC, DA, EFF, MK Party, IFP, ActionSA, Patriotic Alliance,
-   Rise Mzansi, FF Plus, BOSA, GOOD, Al Jama-ah, ACDP, UDM
-   ============================================================ */
+/* ── Active shifts (12 rows, all 14 parties represented) ─────── */
+(function () {
+  // [tag, description, parties, articles, age, critical]
+  var shifts = [
+    ['Coalition Fragility', 'GNU stability under scrutiny', 'ANC, DA, IFP, Rise Mzansi', 47, '3d ago', false],
+    ['Immigration Discourse', 'Anti-migrant sentiment rising', 'MK Party, ActionSA, Patriotic Alliance', 38, '1d ago', true],
+    ['Land Reform', 'EWC debate resurfaces', 'ANC, EFF, DA, FF Plus', 29, '2d ago', false],
+    ['Municipal Governance Failure', 'Service delivery crisis', 'ANC, DA, EFF', 24, '4h ago', false],
+    ['Anti-Corruption Coalition', 'Joint opposition pressure', 'DA, GOOD, BOSA, ACDP', 18, '1d ago', false],
+    ['Load Shedding Accountability', 'Energy crisis blame', 'ANC, DA, EFF, ActionSA', 22, '6h ago', false],
+    ['KZN Instability', 'Post-election tensions', 'MK Party, IFP, ANC', 31, '5d ago', true],
+    ['Budget Response Divergence', 'Fiscal stance split', 'All 14 parties', 44, '2d ago', false],
+    ['Afrikaner Rights', 'Language and land concerns', 'FF Plus, DA', 12, '3d ago', false],
+    ['Small Party Consolidation', 'Alignment signals', 'ACDP, GOOD, UDM, BOSA', 8, '6d ago', false],
+    ['Al Jama-ah Municipal Record', 'Joburg scrutiny', 'Al Jama-ah, DA', 6, '4d ago', false],
+    ['Rise Mzansi Positioning', 'New party voice', 'Rise Mzansi', 9, '7d ago', false]
+  ];
+  var el = document.getElementById('shifts');
+  shifts.forEach(function (s) {
+    var row = document.createElement('div');
+    row.className = 'shift-row' + (s[5] ? ' critical' : '');
+    row.innerHTML =
+      '<div class="shift-l1"><span class="shift-tag">' + s[0] + '</span>' +
+      '<span class="shift-age">' + s[4] + '</span></div>' +
+      '<div class="shift-desc">' + s[1] + '</div>' +
+      '<div class="shift-l3"><span>Parties: ' + s[2] + '</span>' +
+      '<span>' + s[3] + ' articles</span></div>';
+    el.appendChild(row);
+  });
+})();
 
-/* 3. Top 5 accelerating narratives */
-const VELOCITY = [
-  { tag: 'Coalition Fragility',    score: '↑ 3.1x', dir: 'v-neg' },
-  { tag: 'Immigration Discourse',  score: '↑ 2.8x', dir: 'v-neg' },
-  { tag: 'Land Reform',            score: '↑ 2.4x', dir: 'v-mix' },
-  { tag: 'Anti-Corruption Pact',   score: '↑ 2.2x', dir: 'v-pos' },
-  { tag: 'KZN Instability',        score: '↑ 1.9x', dir: 'v-neg' },
-];
+/* ── Timeline (16 entries, 30 days) ──────────────────────────── */
+(function () {
+  // [date, name, status, direction]
+  var entries = [
+    ['Jul 06', 'Immigration Discourse', 'Accelerating', 'neg'],
+    ['Jul 05', 'Coalition Fragility', 'Accelerating', 'neg'],
+    ['Jul 04', 'Municipal Governance Failure', 'Active', 'neg'],
+    ['Jul 03', 'Load Shedding Accountability', 'Active', 'neg'],
+    ['Jul 02', 'Budget Response Divergence', 'Active', 'neu'],
+    ['Jul 01', 'KZN Instability', 'Active', 'neg'],
+    ['Jun 29', 'Anti-Corruption Coalition', 'Active', 'pos'],
+    ['Jun 27', 'Land Reform', 'Active', 'neu'],
+    ['Jun 25', 'Rise Mzansi Positioning', 'Active', 'pos'],
+    ['Jun 23', 'Afrikaner Rights', 'Declining', 'neu'],
+    ['Jun 20', 'Al Jama-ah Municipal Record', 'Active', 'neg'],
+    ['Jun 18', 'Small Party Consolidation', 'Declining', 'pos'],
+    ['Jun 15', 'Cadre Deployment Ruling', 'Declining', 'neg'],
+    ['Jun 12', 'NHI Implementation', 'Declining', 'neu'],
+    ['Jun 09', 'SONA Follow-through', 'Declining', 'neu'],
+    ['Jun 07', 'By-election Wave', 'Active', 'pos']
+  ];
+  var el = document.getElementById('timeline');
+  entries.forEach(function (e) {
+    var row = document.createElement('div');
+    row.className = 'tl-entry';
+    row.innerHTML =
+      '<span class="tl-date">' + e[0] + '</span>' +
+      '<span class="tl-dot ' + e[3] + '"></span>' +
+      '<span class="tl-name">' + e[1] + '</span>' +
+      '<span class="tl-status">' + e[2] + '</span>';
+    el.appendChild(row);
+  });
+})();
 
-/* 4a. Active narrative shifts — 10 cards */
-const SHIFTS = [
-  {
-    tag: 'Coalition Fragility', dir: 'neg', age: '4D',
-    entities: ['ANC', 'DA', 'IFP', 'Rise Mzansi'],
-    desc: 'GNU stability questioned after budget vote abstentions. Coverage frames the arrangement as one cabinet reshuffle away from collapse, with Rise Mzansi positioning itself as the honest-broker voice.',
-    velocity: '↑ 3.1x', articles: 142,
-  },
-  {
-    tag: 'Immigration Discourse', dir: 'neg', age: '6D',
-    entities: ['MK Party', 'ActionSA', 'Patriotic Alliance'],
-    desc: 'Hardline immigration positioning intensifies ahead of LGE 2026. MK Party, ActionSA and the Patriotic Alliance are competing for the same enforcement-first framing across metro coverage.',
-    velocity: '↑ 2.8x', articles: 118,
-  },
-  {
-    tag: 'Land Reform', dir: 'mix', age: '3D',
-    entities: ['ANC', 'EFF', 'DA'],
-    desc: 'Expropriation amendment debate reignites after the Limpopo rally. EFF drives the populist framing, DA the property-rights counter, and the ANC is covered as caught between both.',
-    velocity: '↑ 2.4x', articles: 87,
-  },
-  {
-    tag: 'Municipal Failure', dir: 'neg', age: '9D',
-    entities: ['ANC', 'DA', 'EFF'],
-    desc: 'Worsening audit outcomes in Eastern Cape and Gauteng metros anchor a competence narrative. Water and roads infrastructure stories are being aggregated into a single failure frame.',
-    velocity: '↑ 1.6x', articles: 104,
-  },
-  {
-    tag: 'Anti-Corruption Pact', dir: 'pos', age: '2D',
-    entities: ['DA', 'GOOD', 'BOSA', 'ACDP'],
-    desc: 'The multiparty metro anti-corruption pact is landing as a rare positive-governance story. GOOD and BOSA gain outsized coverage share relative to their size; ACDP framed as the values anchor.',
-    velocity: '↑ 2.2x', articles: 63,
-  },
-  {
-    tag: 'Load Shedding Accountability', dir: 'mix', age: '5D',
-    entities: ['ANC', 'DA', 'EFF'],
-    desc: '100 days without load shedding triggers a credit contest: ANC claims delivery, DA cites private generation reform, EFF disputes the baseline. Framing is split by outlet.',
-    velocity: '↑ 1.4x', articles: 96,
-  },
-  {
-    tag: 'KZN Instability', dir: 'neg', age: '12D',
-    entities: ['MK Party', 'IFP', 'ANC'],
-    desc: 'Targeted councillor shootings and provincial coalition strain feed a political-violence narrative. IFP calls for calm are covered sympathetically; MK mobilisation coverage is ambivalent.',
-    velocity: '↑ 1.9x', articles: 88,
-  },
-  {
-    tag: 'Budget Speech Response', dir: 'mix', age: '7D',
-    entities: ['ANC', 'DA', 'EFF', 'MK Party', 'FF Plus', 'UDM'],
-    desc: 'Reaction coverage to the adjusted budget splits on the VAT question. FF Plus and UDM earn rare national coverage via committee interventions; EFF walkout dominates broadcast clips.',
-    velocity: '↑ 1.2x', articles: 131,
-  },
-  {
-    tag: 'Kingmaker Mathematics', dir: 'mix', age: '8D',
-    entities: ['UDM', 'ACDP', 'Al Jama-ah'],
-    desc: 'Smaller-party leverage narrative builds as hung-council projections circulate. UDM, ACDP and Al Jama-ah are profiled as potential kingmakers in Nelson Mandela Bay and Johannesburg.',
-    velocity: '↑ 1.3x', articles: 41,
-  },
-  {
-    tag: 'Afrikaner Rights', dir: 'mix', age: '11D',
-    entities: ['FF Plus'],
-    desc: 'FF Plus cultural-rights campaign resurfaces around language policy in schools. Coverage is regionally split: sympathetic in agricultural weeklies, critical in metro dailies.',
-    velocity: '↑ 1.1x', articles: 34,
-  },
-];
-
-/* 4b. Timeline — 12 entries over last 30 days */
-const TIMELINE = [
-  { date: '05 Jul', name: 'Anti-Corruption Pact',         dir: 'pos', status: ['s-accel',  'Accelerating'] },
-  { date: '04 Jul', name: 'Land Reform',                  dir: 'mix', status: ['s-accel',  'Accelerating'] },
-  { date: '03 Jul', name: 'Coalition Fragility',          dir: 'neg', status: ['s-accel',  'Accelerating'] },
-  { date: '01 Jul', name: 'Immigration Discourse',        dir: 'neg', status: ['s-accel',  'Accelerating'] },
-  { date: '30 Jun', name: 'Load Shedding Accountability', dir: 'mix', status: ['s-active', 'Active'] },
-  { date: '29 Jun', name: 'Budget Speech Response',       dir: 'mix', status: ['s-active', 'Active'] },
-  { date: '28 Jun', name: 'Kingmaker Mathematics',        dir: 'mix', status: ['s-active', 'Active'] },
-  { date: '27 Jun', name: 'Municipal Failure',            dir: 'neg', status: ['s-active', 'Active'] },
-  { date: '25 Jun', name: 'Afrikaner Rights',             dir: 'mix', status: ['s-active', 'Active'] },
-  { date: '24 Jun', name: 'KZN Instability',              dir: 'neg', status: ['s-active', 'Active'] },
-  { date: '15 Jun', name: 'NHI Implementation',           dir: 'neg', status: ['s-decl',   'Declining'] },
-  { date: '07 Jun', name: 'Youth Unemployment March',     dir: 'neg', status: ['s-decl',   'Declining'] },
-];
-
-/* 5. Entity narrative exposure — 10 entities x 5 categories
-   involvement: 2 strong, 1 minor, 0 none; colour: neg/pos/mix   */
-const MATRIX = [
-  { name: 'ANC',                type: 'Party',  cells: [[2,'mix'], [2,'neg'], [2,'neg'], [2,'mix'], [1,'neg']] },
-  { name: 'DA',                 type: 'Party',  cells: [[2,'pos'], [2,'pos'], [2,'mix'], [2,'pos'], [1,'mix']] },
-  { name: 'EFF',                type: 'Party',  cells: [[2,'neg'], [1,'neg'], [0,null],  [2,'neg'], [1,'neg']] },
-  { name: 'MK Party',           type: 'Party',  cells: [[1,'mix'], [1,'neg'], [2,'mix'], [1,'neg'], [2,'neg']] },
-  { name: 'IFP',                type: 'Party',  cells: [[0,null],  [1,'pos'], [2,'mix'], [0,null],  [2,'pos']] },
-  { name: 'ActionSA',           type: 'Party',  cells: [[0,null],  [2,'pos'], [1,'mix'], [1,'pos'], [2,'mix']] },
-  { name: 'Patriotic Alliance', type: 'Party',  cells: [[0,null],  [1,'mix'], [2,'mix'], [0,null],  [2,'neg']] },
-  { name: 'FF Plus',            type: 'Party',  cells: [[2,'mix'], [1,'pos'], [1,'mix'], [1,'mix'], [0,null]] },
-  { name: 'Cyril Ramaphosa',    type: 'Person', cells: [[1,'mix'], [2,'neg'], [2,'mix'], [2,'mix'], [1,'mix']] },
-  { name: 'Julius Malema',      type: 'Person', cells: [[2,'neg'], [1,'neg'], [0,null],  [1,'neg'], [1,'neg']] },
-];
-
-/* ============================================================
-   Builders
-   ============================================================ */
-const chips = (list) => '<span class="chips">' + list.map((c) => '<span class="chip">' + c + '</span>').join('') + '</span>';
-
-document.getElementById('velocity-strip').innerHTML = VELOCITY.map((v) =>
-  '<span class="velocity-chip"><span class="velocity-tag">' + v.tag + '</span>' +
-  '<span class="velocity-score ' + v.dir + '">' + v.score + '</span></span>'
-).join('');
-
-document.getElementById('shift-list').innerHTML = SHIFTS.map((s) =>
-  '<article class="shift-card dir-' + s.dir + '">' +
-    '<div class="shift-top"><span class="shift-tag">' + s.tag + '</span>' +
-      chips(s.entities) +
-      '<span class="shift-age">' + s.age + '</span></div>' +
-    '<p class="shift-desc">' + s.desc + '</p>' +
-    '<div class="shift-foot">' +
-      '<span class="shift-metric v-' + s.dir + '">' + s.velocity + '</span>' +
-      '<span class="shift-articles">' + s.articles + ' articles</span>' +
-      chips(s.entities) +
-    '</div>' +
-  '</article>'
-).join('');
-
-document.getElementById('timeline').innerHTML = TIMELINE.map((t) =>
-  '<div class="timeline-entry">' +
-    '<span class="timeline-date">' + t.date + '</span>' +
-    '<span class="timeline-rail"><span class="timeline-dot dir-' + t.dir + '"></span></span>' +
-    '<span class="timeline-body"><span class="timeline-name">' + t.name + '</span>' +
-    '<span class="status ' + t.status[0] + '">' + t.status[1] + '</span></span>' +
-  '</div>'
-).join('');
-
-document.getElementById('matrix-body').innerHTML = MATRIX.map((row) =>
-  '<tr>' +
-    '<td><span class="entity-name">' + row.name + '</span><span class="micro entity-type">' + row.type + '</span></td>' +
-    row.cells.map(([level, colour]) => {
-      if (level === 0) return '<td><span class="m-dot none"></span></td>';
-      const size = level === 2 ? 'strong' : 'minor';
-      return '<td><span class="m-dot ' + size + ' c-' + colour + '"></span></td>';
-    }).join('') +
-  '</tr>'
-).join('');
+/* ── Party narrative exposure matrix (all 14 parties) ────────── */
+(function () {
+  // 2 = ● high, 1.5 = ◐ medium, 1 = ○ low, 0 = · none
+  var GLYPH = { 2: ['●', 'high'], 1.5: ['◐', 'med'], 1: ['○', 'low'], 0: ['·', 'none'] };
+  var rows = [
+    ['ANC',                [2, 2, 2, 2, 1.5]],
+    ['DA',                 [2, 1.5, 2, 2, 1]],
+    ['EFF',                [1.5, 2, 2, 1.5, 1]],
+    ['MK Party',           [2, 1, 1.5, 1, 2]],
+    ['IFP',                [2, 0, 1.5, 1, 2]],
+    ['ActionSA',           [1.5, 0, 2, 1.5, 1.5]],
+    ['Patriotic Alliance', [1, 0, 1.5, 1, 2]],
+    ['Rise Mzansi',        [2, 1, 1.5, 1.5, 0]],
+    ['FF Plus',            [1.5, 2, 1, 1, 1.5]],
+    ['BOSA',               [1.5, 0, 1.5, 2, 0]],
+    ['GOOD',               [2, 1, 1.5, 1, 0]],
+    ['Al Jama-ah',         [1, 0, 2, 0, 1]],
+    ['ACDP',               [1.5, 0, 1, 1, 0]],
+    ['UDM',                [1.5, 0, 1, 1, 0]]
+  ];
+  var body = document.getElementById('matrixBody');
+  rows.forEach(function (r) {
+    var tr = document.createElement('tr');
+    var cells = r[1].map(function (v) {
+      var g = GLYPH[v];
+      return '<td class="c"><span class="glyph ' + g[1] + '">' + g[0] + '</span></td>';
+    }).join('');
+    tr.innerHTML = '<td><span class="party-name">' + r[0] + '</span></td>' + cells;
+    body.appendChild(tr);
+  });
+})();
 </script>
 </body>
 </html>

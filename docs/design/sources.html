@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OpenPulse — Source Registry</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Playfair+Display:wght@500;600;700&display=swap');
+
+/* ── OpenPulse tokens — docs/design/DESIGN.md §3 ─────────────── */
+:root {
+  --op-bg:           #111111;
+  --op-surface:      #1A1A1A;
+  --op-surface-alt:  #161616;
+  --op-border:       #1F1F1F;
+  --op-text-primary: #EEEEEE;
+  --op-text-data:    #FFFFFF;
+  --op-text-meta:    #4A4A4A;
+  --op-text-label:   #666666;
+
+  --op-brand:    #C0392B;
+  --op-positive: #16A34A;
+  --op-negative: #C0392B;
+  --op-neutral:  #D97706;
+
+  --op-radius-none: 0px;
+  --op-radius-sm:   4px;
+  --op-font-data:   'JetBrains Mono', monospace;
+  --op-font-body:   system-ui, -apple-system, sans-serif;
+  --op-font-display:'Playfair Display', serif;
+  --op-gap-sm: 8px; --op-gap-md: 16px; --op-gap-lg: 24px; --op-gap-xl: 48px;
+  --op-motion-fast: 80ms; --op-motion-base: 100ms;
+}
+[data-theme="light"] {
+  --op-bg:           #F7F7F5;
+  --op-surface:      #FFFFFF;
+  --op-surface-alt:  #F0F0EE;
+  --op-border:       #E0E0DC;
+  --op-text-primary: #1A1A1A;
+  --op-text-data:    #000000;
+  --op-text-meta:    #999999;
+  --op-text-label:   #555555;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  background: var(--op-bg);
+  color: var(--op-text-primary);
+  font-family: var(--op-font-body);
+  font-size: 13px;
+}
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--op-bg); }
+::-webkit-scrollbar-thumb { background: var(--op-border); }
+
+/* ── Sidebar ─────────────────────────────────────────────────── */
+.sidebar {
+  position: fixed; inset: 0 auto 0 0; width: 200px;
+  background: var(--op-bg);
+  border-right: 1px solid var(--op-border);
+  display: flex; flex-direction: column;
+}
+.brand { padding: 20px; }
+.brand h1 { font-family: var(--op-font-display); font-size: 18px; font-weight: 600; color: var(--op-text-primary); }
+.brand span { display: block; margin-top: 4px; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--op-text-label); }
+.nav { flex: 1; margin-top: var(--op-gap-sm); }
+.nav a {
+  display: block; padding: 12px 20px;
+  font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--op-text-label); text-decoration: none;
+  border-left: 2px solid transparent;
+  transition: color var(--op-motion-fast);
+}
+.nav a:hover { color: var(--op-text-primary); }
+.nav a.active { color: var(--op-text-primary); border-left-color: var(--op-brand); background: var(--op-surface-alt); }
+.pipeline { padding: 20px; border-top: 1px solid var(--op-border); }
+.pipeline .row { display: flex; align-items: center; gap: var(--op-gap-sm); }
+.pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--op-neutral); animation: op-pulse 2s ease-in-out infinite; }
+.pipeline .lbl { font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--op-text-label); }
+.pipeline .sub { margin-top: 6px; font-size: 8px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--op-text-meta); }
+@keyframes op-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+.theme-toggle {
+  background: none; border: none; cursor: pointer;
+  font-family: var(--op-font-body);
+  font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--op-text-label);
+  transition: color var(--op-motion-fast);
+}
+.theme-toggle:hover { color: var(--op-text-primary); }
+
+/* ── Main ────────────────────────────────────────────────────── */
+.main { margin-left: 200px; }
+
+.page-head {
+  display: flex; justify-content: space-between; align-items: flex-end;
+  padding: var(--op-gap-lg) var(--op-gap-lg) var(--op-gap-md);
+}
+.page-head h2 { font-family: var(--op-font-display); font-size: 28px; font-weight: 600; color: var(--op-text-primary); }
+.page-head .sub { margin-top: 6px; font-size: 13px; color: var(--op-text-label); }
+.head-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.registry-stats {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--op-text-label);
+}
+.registry-stats .pulse-dot { width: 6px; height: 6px; }
+
+/* ── Health strip ────────────────────────────────────────────── */
+.health {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  border-top: 1px solid var(--op-border);
+  border-bottom: 1px solid var(--op-border);
+}
+.health .h-item { padding: var(--op-gap-md) var(--op-gap-lg); }
+.health .h-item + .h-item { border-left: 1px solid var(--op-border); }
+.health .h-lbl { font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--op-text-label); }
+.health .h-val { margin-top: 4px; font-family: var(--op-font-data); font-size: 20px; font-weight: 700; color: var(--op-text-data); }
+.health .h-val.bad { color: var(--op-negative); }
+
+/* ── Tables ──────────────────────────────────────────────────── */
+.section { padding: var(--op-gap-lg); }
+.section-label { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--op-text-label); font-weight: 500; }
+table { width: 100%; border-collapse: collapse; margin-top: var(--op-gap-md); }
+thead th {
+  text-align: left; font-size: 10px; font-weight: 500;
+  letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--op-text-label);
+  padding: 0 10px 8px;
+  border-bottom: 1px solid var(--op-border);
+}
+thead th.num { text-align: right; }
+tbody td { padding: 0 10px; height: 36px; vertical-align: middle; }
+tbody td.num { text-align: right; }
+tbody tr:nth-child(even) { background: var(--op-surface-alt); }
+tbody tr { transition: background var(--op-motion-fast); }
+tbody tr:hover { background: var(--op-surface); }
+tbody tr.failing td:first-child { border-left: 2px solid var(--op-negative); }
+
+.src-name { font-size: 12px; color: var(--op-text-primary); }
+.mono { font-family: var(--op-font-data); font-size: 11px; color: var(--op-text-data); }
+.rel { font-family: var(--op-font-data); font-size: 11px; }
+.rel.good { color: var(--op-positive); }
+.rel.mid { color: var(--op-neutral); }
+.rel.bad { color: var(--op-negative); }
+.status { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--op-text-primary); }
+.status .dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+.status .dot.ok { background: var(--op-positive); }
+.status .dot.slow { background: var(--op-neutral); }
+.status .dot.fail { background: var(--op-negative); }
+.meta { font-size: 10px; color: var(--op-text-meta); }
+.cat { font-size: 11px; color: var(--op-text-label); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="brand">
+    <h1>OpenPulse</h1>
+    <span>Intelligence Terminal</span>
+  </div>
+  <nav class="nav">
+    <a href="dashboard.html">Intelligence</a>
+    <a href="#">Signals</a>
+    <a href="#">Entities</a>
+    <a href="narratives.html">Narratives</a>
+    <a href="social.html">Social</a>
+    <a href="sources.html" class="active">Sources</a>
+    <a href="iec-matrix.html">IEC / LGE 2026</a>
+    <a href="agent.html">Agent</a>
+  </nav>
+  <div class="pipeline">
+    <div class="row"><span class="pulse-dot"></span><span class="lbl">Pipeline Live</span></div>
+    <div class="sub">SA Political Intelligence</div>
+  </div>
+</aside>
+
+<main class="main">
+  <div class="page-head">
+    <div>
+      <h2>Source Registry</h2>
+      <div class="sub">Ingestion health, reliability scores, and coverage metrics</div>
+    </div>
+    <div class="head-right">
+      <button class="theme-toggle" id="themeToggle">☀ Light</button>
+      <span class="registry-stats">37 RSS · 29 YouTube · <span class="pulse-dot"></span>Pipeline Live</span>
+    </div>
+  </div>
+
+  <div class="health">
+    <div class="h-item">
+      <div class="h-lbl">Articles Today</div>
+      <div class="h-val">344</div>
+    </div>
+    <div class="h-item">
+      <div class="h-lbl">Last Ingest</div>
+      <div class="h-val">4 mins ago</div>
+    </div>
+    <div class="h-item">
+      <div class="h-lbl">Failed Today</div>
+      <div class="h-val bad">2</div>
+    </div>
+  </div>
+
+  <section class="section">
+    <span class="section-label">RSS Feeds</span>
+    <table>
+      <thead>
+        <tr>
+          <th>Source</th>
+          <th class="num">Tier</th>
+          <th class="num">Articles Today</th>
+          <th class="num">Reliability</th>
+          <th>Health</th>
+          <th>Last Article</th>
+        </tr>
+      </thead>
+      <tbody id="rssBody"></tbody>
+    </table>
+  </section>
+
+  <section class="section">
+    <span class="section-label">YouTube Channels</span>
+    <table>
+      <thead>
+        <tr>
+          <th>Channel</th>
+          <th>Category</th>
+          <th class="num">Videos 7D</th>
+          <th>Last Video</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="ytBody"></tbody>
+    </table>
+  </section>
+
+  <section class="section">
+    <span class="section-label">Circuit Breakers</span>
+    <table>
+      <thead>
+        <tr>
+          <th>Source</th>
+          <th class="num">Trips</th>
+          <th>Status</th>
+          <th>Last Error</th>
+        </tr>
+      </thead>
+      <tbody id="cbBody"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+/* ── Theme toggle ────────────────────────────────────────────── */
+(function () {
+  var root = document.documentElement;
+  var btn = document.getElementById('themeToggle');
+  function apply(t) {
+    root.setAttribute('data-theme', t);
+    btn.textContent = t === 'dark' ? '☀ Light' : '☾ Dark';
+  }
+  var saved = 'dark';
+  try { saved = localStorage.getItem('op-theme') || 'dark'; } catch (e) {}
+  apply(saved);
+  btn.addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem('op-theme', next); } catch (e) {}
+    apply(next);
+  });
+})();
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    var t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/* ── RSS feeds: 37 SA sources ────────────────────────────────── */
+(function () {
+  // [name, tier] — health derived; two named sources are failing
+  var feeds = [
+    ['eNCA', 1], ['News24', 1], ['Daily Maverick', 1], ['SABC News', 1],
+    ['IOL', 1], ['TimesLive', 1], ['Mail & Guardian', 1], ['Newzroom Afrika', 1],
+    ['Sowetan', 2], ['City Press', 2], ['The Citizen', 2], ['Eyewitness News', 2],
+    ['Sunday Times', 2], ['BusinessDay', 2], ['Financial Mail', 2], ['Moneyweb', 2],
+    ['BusinessTech', 2], ['Politicsweb', 2], ['GroundUp', 2], ['Netwerk24', 2],
+    ['The Daily Vox', 3], ['The South African', 3], ['Rapport', 3], ['The Witness', 3],
+    ['The Mercury', 3], ['Daily News', 3], ['Cape Argus', 3], ['Cape Times', 3],
+    ['Pretoria News', 3], ['Herald Live', 3], ['Daily Dispatch', 3], ['Polity', 3],
+    ['Zululand Observer', 4], ['Lowvelder', 4], ['Bloemfontein Courant', 4],
+    ['Diamond Fields Advertiser', 4], ['DefenceWeb', 4]
+  ];
+  var failing = { 'Cape Times': true, 'Diamond Fields Advertiser': true };
+  var slow = { 'Rapport': true, 'Zululand Observer': true, 'Lowvelder': true };
+  var rnd = mulberry32(2026);
+  var body = document.getElementById('rssBody');
+  feeds.forEach(function (f) {
+    var isFail = !!failing[f[0]];
+    var isSlow = !!slow[f[0]];
+    var articles = isFail ? 0 : Math.max(1, Math.round((5 - f[1]) * 8 * (0.5 + rnd())));
+    var rel = isFail ? 0.31 + rnd() * 0.1
+            : isSlow ? 0.62 + rnd() * 0.1
+            : Math.min(0.99, 0.82 + rnd() * 0.16 - f[1] * 0.02);
+    var relCls = rel >= 0.75 ? 'good' : (rel >= 0.5 ? 'mid' : 'bad');
+    var last = isFail ? '—'
+             : isSlow ? (2 + Math.round(rnd() * 4)) + 'h ago'
+             : (4 + Math.round(rnd() * 50)) + 'm ago';
+    var health = isFail ? ['fail', 'Failing'] : isSlow ? ['slow', 'Slow'] : ['ok', 'Healthy'];
+    var tr = document.createElement('tr');
+    if (isFail) tr.className = 'failing';
+    tr.innerHTML =
+      '<td><span class="src-name">' + f[0] + '</span></td>' +
+      '<td class="num"><span class="mono">' + f[1] + '</span></td>' +
+      '<td class="num"><span class="mono">' + articles + '</span></td>' +
+      '<td class="num"><span class="rel ' + relCls + '">' + rel.toFixed(2) + '</span></td>' +
+      '<td><span class="status"><span class="dot ' + health[0] + '"></span>' + health[1] + '</span></td>' +
+      '<td><span class="meta">' + last + '</span></td>';
+    body.appendChild(tr);
+  });
+})();
+
+/* ── YouTube channels: 29 SA political channels ──────────────── */
+(function () {
+  // [channel, category]
+  var channels = [
+    ['SABC News', 'Broadcaster'], ['eNCA', 'Broadcaster'], ['Newzroom Afrika', 'Broadcaster'],
+    ['Parliament of RSA', 'Institutional'], ['GCIS', 'Institutional'],
+    ['SMWX', 'Commentary'], ['The Clement Manyathela Show', 'Radio'],
+    ['702', 'Radio'], ['CapeTalk', 'Radio'], ['PowerFM 98.7', 'Radio'],
+    ['Jacaranda FM News', 'Radio'], ['Ukhozi FM Current Affairs', 'Radio'],
+    ['MYANC Media', 'Party'], ['DA TV', 'Party'], ['EFF Media', 'Party'],
+    ['MK Party Official', 'Party'], ['IFP Media', 'Party'], ['ActionSA Media', 'Party'],
+    ['Rise Mzansi', 'Party'], ['Build One South Africa', 'Party'],
+    ['Daily Maverick', 'Publisher'], ['News24 Video', 'Publisher'],
+    ['Sunday Times Politics', 'Publisher'], ['Mail & Guardian', 'Publisher'],
+    ['BizNews', 'Commentary'], ['The Insight Factor', 'Commentary'],
+    ['Penuel The Black Pen', 'Commentary'], ['Crux Vault', 'Commentary'],
+    ['SA Elections Hub', 'Commentary']
+  ];
+  var rnd = mulberry32(707);
+  var body = document.getElementById('ytBody');
+  channels.forEach(function (c) {
+    var vids = Math.round(rnd() * 22);
+    var quiet = vids === 0;
+    var last = quiet ? (8 + Math.round(rnd() * 12)) + 'd ago'
+                     : (1 + Math.round(rnd() * 46)) + 'h ago';
+    var tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td><span class="src-name">' + c[0] + '</span></td>' +
+      '<td><span class="cat">' + c[1] + '</span></td>' +
+      '<td class="num"><span class="mono">' + vids + '</span></td>' +
+      '<td><span class="meta">' + last + '</span></td>' +
+      '<td><span class="status"><span class="dot ' + (quiet ? 'slow' : 'ok') + '"></span>' +
+        (quiet ? 'Quiet' : 'Active') + '</span></td>';
+    body.appendChild(tr);
+  });
+})();
+
+/* ── Circuit breakers ────────────────────────────────────────── */
+(function () {
+  // [source, trips, status class, status text, last error]
+  var breakers = [
+    ['Cape Times RSS', 3, 'fail', 'Open', 'HTTP 503 — upstream timeout · 42m ago'],
+    ['Diamond Fields Advertiser RSS', 2, 'fail', 'Open', 'Feed parse error — malformed XML · 1h ago'],
+    ['IOL RSS', 1, 'slow', 'Half-open', 'HTTP 429 — rate limited · 3h ago'],
+    ['YouTube Data API', 1, 'ok', 'Closed', 'Quota exceeded — recovered · yesterday']
+  ];
+  var body = document.getElementById('cbBody');
+  breakers.forEach(function (b) {
+    var tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td><span class="src-name">' + b[0] + '</span></td>' +
+      '<td class="num"><span class="mono">' + b[1] + '</span></td>' +
+      '<td><span class="status"><span class="dot ' + b[2] + '"></span>' + b[3] + '</span></td>' +
+      '<td><span class="meta">' + b[4] + '</span></td>';
+    body.appendChild(tr);
+  });
+})();
+</script>
+</body>
+</html>

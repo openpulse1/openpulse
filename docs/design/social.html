@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OpenPulse — Social Signals</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Playfair+Display:wght@500;600;700&display=swap');
+
+/* ── OpenPulse tokens — docs/design/DESIGN.md §3 ─────────────── */
+:root {
+  --op-bg:           #111111;
+  --op-surface:      #1A1A1A;
+  --op-surface-alt:  #161616;
+  --op-border:       #1F1F1F;
+  --op-text-primary: #EEEEEE;
+  --op-text-data:    #FFFFFF;
+  --op-text-meta:    #4A4A4A;
+  --op-text-label:   #666666;
+
+  --op-brand:    #C0392B;
+  --op-positive: #16A34A;
+  --op-negative: #C0392B;
+  --op-neutral:  #D97706;
+
+  --op-radius-none: 0px;
+  --op-radius-sm:   4px;
+  --op-font-data:   'JetBrains Mono', monospace;
+  --op-font-body:   system-ui, -apple-system, sans-serif;
+  --op-font-display:'Playfair Display', serif;
+  --op-gap-sm: 8px; --op-gap-md: 16px; --op-gap-lg: 24px; --op-gap-xl: 48px;
+  --op-motion-fast: 80ms; --op-motion-base: 100ms;
+}
+[data-theme="light"] {
+  --op-bg:           #F7F7F5;
+  --op-surface:      #FFFFFF;
+  --op-surface-alt:  #F0F0EE;
+  --op-border:       #E0E0DC;
+  --op-text-primary: #1A1A1A;
+  --op-text-data:    #000000;
+  --op-text-meta:    #999999;
+  --op-text-label:   #555555;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  background: var(--op-bg);
+  color: var(--op-text-primary);
+  font-family: var(--op-font-body);
+  font-size: 13px;
+}
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--op-bg); }
+::-webkit-scrollbar-thumb { background: var(--op-border); }
+
+/* ── Sidebar ─────────────────────────────────────────────────── */
+.sidebar {
+  position: fixed; inset: 0 auto 0 0; width: 200px;
+  background: var(--op-bg);
+  border-right: 1px solid var(--op-border);
+  display: flex; flex-direction: column;
+}
+.brand { padding: 20px; }
+.brand h1 { font-family: var(--op-font-display); font-size: 18px; font-weight: 600; color: var(--op-text-primary); }
+.brand span { display: block; margin-top: 4px; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--op-text-label); }
+.nav { flex: 1; margin-top: var(--op-gap-sm); }
+.nav a {
+  display: block; padding: 12px 20px;
+  font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--op-text-label); text-decoration: none;
+  border-left: 2px solid transparent;
+  transition: color var(--op-motion-fast);
+}
+.nav a:hover { color: var(--op-text-primary); }
+.nav a.active { color: var(--op-text-primary); border-left-color: var(--op-brand); background: var(--op-surface-alt); }
+.pipeline { padding: 20px; border-top: 1px solid var(--op-border); }
+.pipeline .row { display: flex; align-items: center; gap: var(--op-gap-sm); }
+.pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--op-neutral); animation: op-pulse 2s ease-in-out infinite; }
+.pipeline .lbl { font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--op-text-label); }
+.pipeline .sub { margin-top: 6px; font-size: 8px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--op-text-meta); }
+@keyframes op-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+.theme-toggle {
+  background: none; border: none; cursor: pointer;
+  font-family: var(--op-font-body);
+  font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--op-text-label);
+  transition: color var(--op-motion-fast);
+}
+.theme-toggle:hover { color: var(--op-text-primary); }
+
+/* ── Main ────────────────────────────────────────────────────── */
+.main { margin-left: 200px; }
+
+.page-head {
+  display: flex; justify-content: space-between; align-items: flex-end;
+  padding: var(--op-gap-lg) var(--op-gap-lg) var(--op-gap-md);
+}
+.page-head h2 { font-family: var(--op-font-display); font-size: 28px; font-weight: 600; color: var(--op-text-primary); }
+.page-head .sub { margin-top: 6px; font-size: 13px; color: var(--op-text-label); }
+.head-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.monitored { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--op-text-label); }
+
+/* ── Tier strip ──────────────────────────────────────────────── */
+.tiers {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  border-top: 1px solid var(--op-border);
+  border-bottom: 1px solid var(--op-border);
+}
+.tier {
+  padding: 12px var(--op-gap-md); text-align: center;
+  font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--op-text-label);
+}
+.tier + .tier { border-left: 1px solid var(--op-border); }
+.tier .n { font-family: var(--op-font-data); color: var(--op-text-data); }
+
+/* ── Columns ─────────────────────────────────────────────────── */
+.grid { display: grid; grid-template-columns: 28fr 44fr 28fr; }
+.grid > section { padding: var(--op-gap-lg); min-width: 0; }
+.grid > section + section { border-left: 1px solid var(--op-border); }
+.section-label { display: block; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--op-text-label); font-weight: 500; padding-bottom: 10px; border-bottom: 1px solid var(--op-border); }
+
+/* ── Account list ────────────────────────────────────────────── */
+.account-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--op-border);
+  transition: background var(--op-motion-fast);
+}
+.account-row:hover { background: var(--op-surface-alt); }
+.handle { font-family: var(--op-font-data); font-size: 12px; color: var(--op-text-primary); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tier-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.tier-dot.official { background: var(--op-brand); }
+.tier-dot.politician { background: var(--op-neutral); }
+.tier-dot.journalist { background: var(--op-text-label); }
+.last-post { font-size: 10px; color: var(--op-text-meta); white-space: nowrap; }
+
+/* ── Post feed ───────────────────────────────────────────────── */
+.post-row {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--op-border);
+  transition: background var(--op-motion-fast);
+}
+.post-row:hover { background: var(--op-surface-alt); }
+.post-row.viral { border-left: 2px solid var(--op-negative); padding-left: 10px; }
+.post-meta { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--op-text-meta); }
+.post-meta .tier-dot { width: 6px; height: 6px; }
+.post-text {
+  margin-top: 5px; font-size: 13px; color: var(--op-text-primary); line-height: 1.5;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.post-foot { margin-top: 5px; font-size: 10px; color: var(--op-text-meta); }
+.post-foot .score { font-family: var(--op-font-data); }
+.post-foot .score.pos { color: var(--op-positive); }
+.post-foot .score.neg { color: var(--op-negative); }
+.post-foot .score.neu { color: var(--op-text-label); }
+
+/* ── Discourse summary ───────────────────────────────────────── */
+.topic-row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--op-border);
+}
+.topic-name { font-size: 12px; color: var(--op-text-primary); flex: 1; }
+.topic-count { font-family: var(--op-font-data); font-size: 11px; color: var(--op-text-data); }
+.topic-dir { font-size: 11px; }
+.topic-dir.pos { color: var(--op-positive); }
+.topic-dir.neg { color: var(--op-negative); }
+.topic-dir.neu { color: var(--op-neutral); }
+
+.tags-title { margin-top: var(--op-gap-lg); }
+.tag-row { padding: 7px 0; font-size: 11px; color: var(--op-text-primary); border-bottom: 1px solid var(--op-border); }
+.tag-row .count { font-size: 10px; color: var(--op-text-meta); font-family: var(--op-font-data); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="brand">
+    <h1>OpenPulse</h1>
+    <span>Intelligence Terminal</span>
+  </div>
+  <nav class="nav">
+    <a href="dashboard.html">Intelligence</a>
+    <a href="#">Signals</a>
+    <a href="#">Entities</a>
+    <a href="narratives.html">Narratives</a>
+    <a href="social.html" class="active">Social</a>
+    <a href="sources.html">Sources</a>
+    <a href="iec-matrix.html">IEC / LGE 2026</a>
+    <a href="agent.html">Agent</a>
+  </nav>
+  <div class="pipeline">
+    <div class="row"><span class="pulse-dot"></span><span class="lbl">Pipeline Live</span></div>
+    <div class="sub">SA Political Intelligence</div>
+  </div>
+</aside>
+
+<main class="main">
+  <div class="page-head">
+    <div>
+      <h2>Social Signals</h2>
+      <div class="sub">Curated Twitter/X — SA political verified accounts</div>
+    </div>
+    <div class="head-right">
+      <button class="theme-toggle" id="themeToggle">☀ Light</button>
+      <span class="monitored">94 Accounts Monitored</span>
+    </div>
+  </div>
+
+  <div class="tiers">
+    <div class="tier">Official Party Accounts (<span class="n">14</span>)</div>
+    <div class="tier">Politicians &amp; Party Leaders (<span class="n">38</span>)</div>
+    <div class="tier">Journalists &amp; Commentators (<span class="n">42</span>)</div>
+  </div>
+
+  <div class="grid">
+    <section>
+      <span class="section-label">Monitored Accounts</span>
+      <div id="accounts"></div>
+    </section>
+    <section>
+      <span class="section-label">Recent Signals</span>
+      <div id="posts"></div>
+    </section>
+    <section>
+      <span class="section-label">Discourse Summary</span>
+      <div id="topics"></div>
+      <span class="section-label tags-title">Trending Tags</span>
+      <div id="tags"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+/* ── Theme toggle ────────────────────────────────────────────── */
+(function () {
+  var root = document.documentElement;
+  var btn = document.getElementById('themeToggle');
+  function apply(t) {
+    root.setAttribute('data-theme', t);
+    btn.textContent = t === 'dark' ? '☀ Light' : '☾ Dark';
+  }
+  var saved = 'dark';
+  try { saved = localStorage.getItem('op-theme') || 'dark'; } catch (e) {}
+  apply(saved);
+  btn.addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem('op-theme', next); } catch (e) {}
+    apply(next);
+  });
+})();
+
+/* ── Monitored accounts (all 14 party accounts + leaders + press) ── */
+(function () {
+  // [handle, tier, last post]
+  var accounts = [
+    ['@MYANC', 'official', '22m'],
+    ['@Our_DA', 'official', '38m'],
+    ['@EFFSouthAfrica', 'official', '1h'],
+    ['@MkhontoWeSizwe', 'official', '45m'],
+    ['@IFPNational', 'official', '3h'],
+    ['@Action4SA', 'official', '2h'],
+    ['@PatrioticZA', 'official', '5h'],
+    ['@RiseMzansi', 'official', '5h'],
+    ['@VFPlus', 'official', '7h'],
+    ['@Build1SA', 'official', '4h'],
+    ['@ForGOODza', 'official', '9h'],
+    ['@AlJamaahSA', 'official', '8h'],
+    ['@A_C_D_P', 'official', '11h'],
+    ['@UDMSouthAfrica', 'official', '13h'],
+    ['@CyrilRamaphosa', 'politician', '2h'],
+    ['@Julius_S_Malema', 'politician', '1h'],
+    ['@jsteenhuisen', 'politician', '2h'],
+    ['@HermanMashaba', 'politician', '4h'],
+    ['@ferialhaffajee', 'journalist', '6h'],
+    ['@adriaanbasson', 'journalist', '3h']
+  ];
+  var el = document.getElementById('accounts');
+  accounts.forEach(function (a) {
+    var row = document.createElement('div');
+    row.className = 'account-row';
+    row.innerHTML =
+      '<span class="handle">' + a[0] + '</span>' +
+      '<span class="tier-dot ' + a[1] + '"></span>' +
+      '<span class="last-post">' + a[2] + '</span>';
+    el.appendChild(row);
+  });
+})();
+
+/* ── Recent signals ──────────────────────────────────────────── */
+(function () {
+  // [handle, tier, time, text, engagement, sentiment]
+  var posts = [
+    ['@MYANC', 'official', '22m', 'The NEC has concluded its special sitting on coalition frameworks ahead of LGE 2026. Full statement to follow this afternoon.', 412, 0.18],
+    ['@Julius_S_Malema', 'politician', '1h', 'We will not apologise for demanding land for our people. The Portfolio Committee walkout was a principled stand against a captured process.', 1847, -0.34],
+    ['@jsteenhuisen', 'politician', '2h', 'The DA difference in government is measurable: cleanest audits, fastest service turnaround times, lowest vacancy rates. Voters can see it.', 623, 0.41],
+    ['@IFPNational', 'official', '3h', 'The IFP calls for calm in Nquthu. Dialogue, not disruption, will resolve the council impasse. Our structures are engaging all parties.', 289, 0.22],
+    ['@HermanMashaba', 'politician', '4h', 'Joburg water contracts must be published in full. ActionSA has tabled the motion. Transparency is not optional in a city this broken.', 498, 0.15],
+    ['@RiseMzansi', 'official', '5h', 'Young South Africans deserve a politics of solutions. Our youth jobs compact with BOSA is that start — details at Friday briefing.', 176, 0.38],
+    ['@ferialhaffajee', 'journalist', '6h', 'Budget divergence between GNU partners is now the sharpest since formation. Watch the appropriations vote — abstentions will tell the story.', 342, -0.12],
+    ['@AlJamaahSA', 'official', '8h', 'Our record in Johannesburg speaks through delivery, not headlines. Judge us on the clinics opened and the debts settled.', 87, -0.08]
+  ];
+  var el = document.getElementById('posts');
+  posts.forEach(function (p) {
+    var row = document.createElement('div');
+    row.className = 'post-row' + (p[4] > 500 ? ' viral' : '');
+    var cls = p[5] > 0.1 ? 'pos' : (p[5] < -0.1 ? 'neg' : 'neu');
+    var sc = (p[5] >= 0 ? '+' : '') + p[5].toFixed(2);
+    row.innerHTML =
+      '<div class="post-meta"><span>' + p[0] + '</span><span>·</span><span>' + p[2] +
+      '</span><span class="tier-dot ' + p[1] + '"></span></div>' +
+      '<div class="post-text">' + p[3] + '</div>' +
+      '<div class="post-foot">Engagement: ' + p[4].toLocaleString('en-US') +
+      ' · <span class="score ' + cls + '">' + sc + '</span></div>';
+    el.appendChild(row);
+  });
+})();
+
+/* ── Discourse summary + trending tags ───────────────────────── */
+(function () {
+  var topics = [
+    ['Coalition Talks', 1204, '↓', 'neg'],
+    ['Immigration', 987, '↑', 'neg'],
+    ['Land Reform', 743, '↑', 'neu'],
+    ['Service Delivery', 612, '↓', 'neg'],
+    ['Youth Jobs', 418, '↑', 'pos']
+  ];
+  var el = document.getElementById('topics');
+  topics.forEach(function (t) {
+    var row = document.createElement('div');
+    row.className = 'topic-row';
+    row.innerHTML =
+      '<span class="topic-name">' + t[0] + '</span>' +
+      '<span class="topic-count">' + t[1].toLocaleString('en-US') + '</span>' +
+      '<span class="topic-dir ' + t[3] + '">' + t[2] + '</span>';
+    el.appendChild(row);
+  });
+
+  var tags = [
+    ['#LGE2026', 4812], ['#CoalitionWatch', 3904], ['#LoadShedding', 3377],
+    ['#GNU', 2988], ['#LandReform', 2541], ['#ServiceDelivery', 2214],
+    ['#KZNPolitics', 1876], ['#Joburg', 1455], ['#YouthJobs', 1208],
+    ['#BudgetVote', 994]
+  ];
+  var tagEl = document.getElementById('tags');
+  tags.forEach(function (t) {
+    var row = document.createElement('div');
+    row.className = 'tag-row';
+    row.innerHTML = t[0] + ' <span class="count">(' + t[1].toLocaleString('en-US') + ')</span>';
+    tagEl.appendChild(row);
+  });
+})();
+</script>
+</body>
+</html>
