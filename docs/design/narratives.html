@@ -62,7 +62,7 @@ body {
   display: flex; flex-direction: column;
 }
 .brand { padding: 20px; }
-.brand h1 { font-family: var(--op-font-display); font-size: 18px; font-weight: 600; color: var(--op-text-primary); }
+.brand h1 { font-family: var(--op-font-display); font-size: 18px; font-weight: 600; color: var(--op-brand); }
 .brand span { display: block; margin-top: 4px; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--op-text-label); }
 .nav { flex: 1; margin-top: var(--op-gap-sm); }
 .nav a {
@@ -84,7 +84,7 @@ body {
 .theme-toggle {
   background: none; border: none; cursor: pointer;
   font-family: var(--op-font-body);
-  font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase;
+  font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--op-text-label);
   transition: color var(--op-motion-fast);
 }
@@ -173,10 +173,11 @@ tbody tr:nth-child(even) { background: var(--op-surface-alt); }
 tbody tr { transition: background var(--op-motion-fast); }
 tbody tr:hover { background: var(--op-surface); }
 .party-name { font-size: 12px; color: var(--op-text-primary); }
-.glyph { font-size: 12px; }
-.glyph.high { color: var(--op-text-data); }
-.glyph.med { color: var(--op-text-label); }
-.glyph.low { color: var(--op-text-meta); }
+.glyph { font-family: var(--op-font-data); font-size: 13px; }
+.glyph.pos { color: var(--op-positive); }
+.glyph.neg { color: var(--op-negative); }
+.glyph.mix { color: var(--op-neutral); }
+.glyph.low { opacity: 0.5; }
 .glyph.none { color: var(--op-text-meta); }
 .legend { margin-top: 10px; font-size: 10px; color: var(--op-text-meta); }
 
@@ -215,7 +216,7 @@ tbody tr:hover { background: var(--op-surface); }
       <div class="sub">Active shifts across SA political discourse</div>
     </div>
     <div class="head-right">
-      <button class="theme-toggle" id="themeToggle">☀ Light</button>
+      <button class="theme-toggle" id="themeToggle">Light</button>
       <span class="active-count">16 Active</span>
     </div>
   </div>
@@ -254,7 +255,7 @@ tbody tr:hover { background: var(--op-surface); }
       </thead>
       <tbody id="matrixBody"></tbody>
     </table>
-    <div class="legend">● High &nbsp; ◐ Medium &nbsp; ○ Low &nbsp; · None</div>
+    <div class="legend"><span class="glyph">██</span> High &nbsp; <span class="glyph">█░</span> Medium &nbsp; <span class="glyph low">░░</span> Low &nbsp; — None</div>
   </section>
 </main>
 
@@ -265,7 +266,7 @@ tbody tr:hover { background: var(--op-surface); }
   var btn = document.getElementById('themeToggle');
   function apply(t) {
     root.setAttribute('data-theme', t);
-    btn.textContent = t === 'dark' ? '☀ Light' : '☾ Dark';
+    btn.textContent = t === 'dark' ? 'Light' : 'Dark';
   }
   var saved = 'dark';
   try { saved = localStorage.getItem('op-theme') || 'dark'; } catch (e) {}
@@ -344,30 +345,32 @@ tbody tr:hover { background: var(--op-surface); }
 
 /* ── Party narrative exposure matrix (all 14 parties) ────────── */
 (function () {
-  // 2 = ● high, 1.5 = ◐ medium, 1 = ○ low, 0 = · none
-  var GLYPH = { 2: ['●', 'high'], 1.5: ['◐', 'med'], 1: ['○', 'low'], 0: ['·', 'none'] };
+  // Level: 2 = ██ high, 1.5 = █░ medium, 1 = ░░ low (50% opacity), 0 = — none
+  // Valence colors the blocks: pos / neg / mix (positive, negative, contested framing)
+  var BLOCK = { 2: '██', 1.5: '█░', 1: '░░' };
   var rows = [
-    ['ANC',                [2, 2, 2, 2, 1.5]],
-    ['DA',                 [2, 1.5, 2, 2, 1]],
-    ['EFF',                [1.5, 2, 2, 1.5, 1]],
-    ['MK Party',           [2, 1, 1.5, 1, 2]],
-    ['IFP',                [2, 0, 1.5, 1, 2]],
-    ['ActionSA',           [1.5, 0, 2, 1.5, 1.5]],
-    ['Patriotic Alliance', [1, 0, 1.5, 1, 2]],
-    ['Rise Mzansi',        [2, 1, 1.5, 1.5, 0]],
-    ['FF Plus',            [1.5, 2, 1, 1, 1.5]],
-    ['BOSA',               [1.5, 0, 1.5, 2, 0]],
-    ['GOOD',               [2, 1, 1.5, 1, 0]],
-    ['Al Jama-ah',         [1, 0, 2, 0, 1]],
-    ['ACDP',               [1.5, 0, 1, 1, 0]],
-    ['UDM',                [1.5, 0, 1, 1, 0]]
+    ['ANC',                [[2, 'neg'], [2, 'mix'], [2, 'neg'], [2, 'neg'], [1.5, 'mix']]],
+    ['DA',                 [[2, 'mix'], [1.5, 'mix'], [2, 'pos'], [2, 'pos'], [1, 'mix']]],
+    ['EFF',                [[1.5, 'neg'], [2, 'mix'], [2, 'neg'], [1.5, 'neg'], [1, 'neg']]],
+    ['MK Party',           [[2, 'mix'], [1, 'mix'], [1.5, 'neg'], [1, 'neg'], [2, 'neg']]],
+    ['IFP',                [[2, 'pos'], [0], [1.5, 'pos'], [1, 'mix'], [2, 'mix']]],
+    ['ActionSA',           [[1.5, 'pos'], [0], [2, 'pos'], [1.5, 'pos'], [1.5, 'neg']]],
+    ['Patriotic Alliance', [[1, 'mix'], [0], [1.5, 'neg'], [1, 'mix'], [2, 'neg']]],
+    ['Rise Mzansi',        [[2, 'pos'], [1, 'mix'], [1.5, 'pos'], [1.5, 'pos'], [0]]],
+    ['FF Plus',            [[1.5, 'mix'], [2, 'neg'], [1, 'mix'], [1, 'mix'], [1.5, 'mix']]],
+    ['BOSA',               [[1.5, 'pos'], [0], [1.5, 'pos'], [2, 'pos'], [0]]],
+    ['GOOD',               [[2, 'pos'], [1, 'mix'], [1.5, 'pos'], [1, 'pos'], [0]]],
+    ['Al Jama-ah',         [[1, 'mix'], [0], [2, 'neg'], [0], [1, 'mix']]],
+    ['ACDP',               [[1.5, 'pos'], [0], [1, 'pos'], [1, 'mix'], [0]]],
+    ['UDM',                [[1.5, 'pos'], [0], [1, 'mix'], [1, 'mix'], [0]]]
   ];
   var body = document.getElementById('matrixBody');
   rows.forEach(function (r) {
     var tr = document.createElement('tr');
-    var cells = r[1].map(function (v) {
-      var g = GLYPH[v];
-      return '<td class="c"><span class="glyph ' + g[1] + '">' + g[0] + '</span></td>';
+    var cells = r[1].map(function (c) {
+      if (c[0] === 0) return '<td class="c"><span class="glyph none">—</span></td>';
+      var cls = c[1] + (c[0] === 1 ? ' low' : '');
+      return '<td class="c"><span class="glyph ' + cls + '">' + BLOCK[c[0]] + '</span></td>';
     }).join('');
     tr.innerHTML = '<td><span class="party-name">' + r[0] + '</span></td>' + cells;
     body.appendChild(tr);

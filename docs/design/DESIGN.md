@@ -355,7 +355,9 @@ allowed) → request access → footer.
 
 Plain-text header → velocity strip (5 items, 1px vertical separators) →
 active shifts table 62% | narrative timeline 38% → full-width party
-narrative exposure matrix (glyph dots ● ◐ ○ ·).
+narrative exposure matrix. Matrix glyphs are 13px JetBrains Mono block
+characters — ██ high, █░ medium, ░░ low (50% opacity), — none — colored
+by framing valence: `--op-positive`, `--op-negative`, or `--op-neutral`.
 
 ### 8.7 Social
 

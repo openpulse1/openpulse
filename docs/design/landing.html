@@ -66,13 +66,13 @@ body {
   border-bottom: 1px solid var(--op-border);
 }
 .nav-brand { display: flex; align-items: baseline; gap: 10px; }
-.nav-brand .wordmark { font-family: var(--op-font-display); font-size: 20px; font-weight: 600; color: var(--op-text-primary); }
+.nav-brand .wordmark { font-family: var(--op-font-display); font-size: 20px; font-weight: 600; color: var(--op-brand); }
 .nav-brand .tag { font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--op-text-label); }
 .nav-right { display: flex; align-items: center; gap: var(--op-gap-lg); }
 .theme-toggle {
   background: none; border: none; cursor: pointer;
   font-family: var(--op-font-body);
-  font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase;
+  font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--op-text-label);
   transition: color var(--op-motion-fast);
 }
@@ -230,7 +230,7 @@ body {
     <span class="tag">Intelligence Terminal</span>
   </div>
   <div class="nav-right">
-    <button class="theme-toggle" id="themeToggle">☀ Light</button>
+    <button class="theme-toggle" id="themeToggle">Light</button>
     <a class="cta" href="#request">Request Access</a>
   </div>
 </nav>
@@ -318,7 +318,7 @@ body {
   var btn = document.getElementById('themeToggle');
   function apply(t) {
     root.setAttribute('data-theme', t);
-    btn.textContent = t === 'dark' ? '☀ Light' : '☾ Dark';
+    btn.textContent = t === 'dark' ? 'Light' : 'Dark';
   }
   var saved = 'dark';
   try { saved = localStorage.getItem('op-theme') || 'dark'; } catch (e) {}

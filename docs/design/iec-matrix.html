@@ -62,7 +62,7 @@ body {
   display: flex; flex-direction: column;
 }
 .brand { padding: 20px; }
-.brand h1 { font-family: var(--op-font-display); font-size: 18px; font-weight: 600; color: var(--op-text-primary); }
+.brand h1 { font-family: var(--op-font-display); font-size: 18px; font-weight: 600; color: var(--op-brand); }
 .brand span { display: block; margin-top: 4px; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--op-text-label); }
 .nav { flex: 1; margin-top: var(--op-gap-sm); }
 .nav a {
@@ -84,7 +84,7 @@ body {
 .theme-toggle {
   background: none; border: none; cursor: pointer;
   font-family: var(--op-font-body);
-  font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase;
+  font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--op-text-label);
   transition: color var(--op-motion-fast);
 }
@@ -184,7 +184,7 @@ tbody tr:hover { background: var(--op-surface); }
       <div class="sub">2024 National · 2021 LGE · 2026 Projection</div>
     </div>
     <div class="head-right">
-      <button class="theme-toggle" id="themeToggle">☀ Light</button>
+      <button class="theme-toggle" id="themeToggle">Light</button>
       <span class="updated-lbl">Last Updated</span>
       <span class="updated-ts">2026-07-07 08:12 SAST</span>
     </div>
@@ -235,7 +235,7 @@ tbody tr:hover { background: var(--op-surface); }
   var btn = document.getElementById('themeToggle');
   function apply(t) {
     root.setAttribute('data-theme', t);
-    btn.textContent = t === 'dark' ? '☀ Light' : '☾ Dark';
+    btn.textContent = t === 'dark' ? 'Light' : 'Dark';
   }
   var saved = 'dark';
   try { saved = localStorage.getItem('op-theme') || 'dark'; } catch (e) {}
