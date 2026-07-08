@@ -242,7 +242,7 @@ body {
 </div>
 
 <div class="response-panel">
-  <div class="response-top"><button class="theme-toggle" id="themeToggle">Light</button></div>
+  <div class="response-top"><button class="theme-toggle" id="themeToggle">☀ Light</button></div>
   <div class="response-scroll">
 
     <!-- Completed brief -->
@@ -313,7 +313,7 @@ body {
   var btn = document.getElementById('themeToggle');
   function apply(t) {
     root.setAttribute('data-theme', t);
-    btn.textContent = t === 'dark' ? 'Light' : 'Dark';
+    btn.textContent = t === 'dark' ? '☀ Light' : '☾ Dark';
   }
   var saved = 'dark';
   try { saved = localStorage.getItem('op-theme') || 'dark'; } catch (e) {}

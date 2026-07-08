@@ -209,7 +209,7 @@ body {
       <div class="sub">Curated Twitter/X — SA political verified accounts</div>
     </div>
     <div class="head-right">
-      <button class="theme-toggle" id="themeToggle">Light</button>
+      <button class="theme-toggle" id="themeToggle">☀ Light</button>
       <span class="monitored">94 Accounts Monitored</span>
     </div>
   </div>
@@ -245,7 +245,7 @@ body {
   var btn = document.getElementById('themeToggle');
   function apply(t) {
     root.setAttribute('data-theme', t);
-    btn.textContent = t === 'dark' ? 'Light' : 'Dark';
+    btn.textContent = t === 'dark' ? '☀ Light' : '☾ Dark';
   }
   var saved = 'dark';
   try { saved = localStorage.getItem('op-theme') || 'dark'; } catch (e) {}

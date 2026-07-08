@@ -230,7 +230,7 @@ body {
     <span class="tag">Intelligence Terminal</span>
   </div>
   <div class="nav-right">
-    <button class="theme-toggle" id="themeToggle">Light</button>
+    <button class="theme-toggle" id="themeToggle">☀ Light</button>
     <a class="cta" href="#request">Request Access</a>
   </div>
 </nav>
@@ -318,7 +318,7 @@ body {
   var btn = document.getElementById('themeToggle');
   function apply(t) {
     root.setAttribute('data-theme', t);
-    btn.textContent = t === 'dark' ? 'Light' : 'Dark';
+    btn.textContent = t === 'dark' ? '☀ Light' : '☾ Dark';
   }
   var saved = 'dark';
   try { saved = localStorage.getItem('op-theme') || 'dark'; } catch (e) {}
