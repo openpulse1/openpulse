@@ -94,17 +94,19 @@ interface WhatChangedItem {
   articleCount?: number;
   articleId?: string;
   severity?: string;
+  score?: number;
+  emergingEntity?: EmergingEntity;
   prompt: string;
 }
 
 const YOUTUBE_PAGE_SIZE = 20;
 
-function volumeLabel(count7d: number | undefined): { label: string; color: string } {
+function volumeLabel(count7d: number | undefined): string {
   const n = count7d ?? 0;
-  if (n >= 20) return { label: 'HIGH VOLUME', color: 'var(--accent)' };
-  if (n >= 5) return { label: 'NORMAL', color: 'var(--ink-secondary)' };
-  if (n > 0) return { label: 'LOW COVERAGE', color: 'var(--ink-muted)' };
-  return { label: 'NO COVERAGE', color: 'var(--ink-muted)' };
+  if (n >= 20) return 'HIGH VOLUME';
+  if (n >= 5) return 'NORMAL';
+  if (n > 0) return 'LOW COVERAGE';
+  return 'NO COVERAGE';
 }
 
 function formatScore(score: number | null): string {
@@ -114,22 +116,15 @@ function formatScore(score: number | null): string {
 }
 
 function scoreColor(score: number | null): string {
-  if (score === null) return 'var(--ink-muted)';
-  if (score > 0.1) return 'var(--positive)';
-  if (score < -0.1) return 'var(--negative)';
-  return 'var(--ink-secondary)';
+  if (score === null) return 'var(--op-text-label)';
+  if (score > 0.1) return 'var(--op-positive)';
+  if (score < -0.1) return 'var(--op-negative)';
+  return 'var(--op-text-label)';
 }
 
-function trendChar(trend: string): string {
-  if (trend === 'rising') return '↑';
-  if (trend === 'falling') return '↓';
-  return '→';
-}
-
-function trendColor(trend: string): string {
-  if (trend === 'rising') return 'var(--positive)';
-  if (trend === 'falling') return 'var(--negative)';
-  return 'var(--ink-secondary)';
+function signalBarClass(score: number | undefined): string {
+  if (typeof score !== 'number' || Math.abs(score) <= 0.6) return '';
+  return score < 0 ? ' op-bar-neg' : ' op-bar-pos';
 }
 
 function timeAgo(dateStr: string | null | undefined): string {
@@ -148,22 +143,10 @@ function agentPromptHref(prompt: string, articleId?: string): string {
   return `/dashboard/agent?${params.toString()}`;
 }
 
-function borderClass(score: number): string {
-  if (score < -0.3) return 'border-l-[3px] border-l-[var(--accent)]';
-  if (score > 0.3) return 'border-l-[3px] border-l-[var(--positive)]';
-  return '';
-}
-
 function severityLabel(sev: string): string {
   if (sev === 'high' || sev === 'critical') return 'CRITICAL';
   if (sev === 'medium') return 'WARNING';
   return 'INFO';
-}
-
-function severityColor(sev?: string): string {
-  if (sev === 'high' || sev === 'critical') return 'var(--accent)';
-  if (sev === 'medium') return 'var(--warning)';
-  return 'var(--ink-muted)';
 }
 
 function classifySignal(score: number): string {
@@ -174,34 +157,140 @@ function classifySignal(score: number): string {
   return 'CRITICAL ALERT';
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function getThumb(v: any): string {
-  if (v.thumbnail_url) return v.thumbnail_url;
-  if (v.metadata?.thumbnail) return v.metadata.thumbnail;
-  if (v.metadata?.thumbnailUrl) return v.metadata.thumbnailUrl;
-  if (v.metadata?.thumbnails?.medium?.url) return v.metadata.thumbnails.medium.url;
-  if (v.metadata?.thumbnails?.default?.url) return v.metadata.thumbnails.default.url;
-  const videoId = v.metadata?.videoId;
-  if (videoId) return `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`;
-  return '';
-}
-
-function linkedEntityLabel(article: Article): string | null {
-  const firstMention = article.entity_mentions?.find((mention) => mention.entity_name || mention.name || mention.entity_id);
-  if (!firstMention) return null;
-  return firstMention.entity_name ?? firstMention.name ?? 'linked entity';
-}
-
-function getRiskLevel(score: number | null) {
-  if (score === null) return { label: 'NO DATA', color: 'var(--ink-muted)' };
-  if (score <= -0.5) return { label: 'HIGH RISK', color: 'var(--negative)' };
-  if (score <= -0.2) return { label: 'ELEVATED', color: 'var(--warning)' };
-  if (score >= 0.3) return { label: 'POSITIVE', color: 'var(--positive)' };
-  return { label: 'STABLE', color: 'var(--ink-muted)' };
-}
-
 function narrativeTitle(narrative: NarrativeShift): string {
   return cleanNarrativeLabel(narrative.narrative_tag ?? narrative.shift_type ?? 'Narrative shift');
+}
+
+function mapArticles(data: Record<string, unknown>[]): Article[] {
+  return data.map((a) => {
+    const mentions = Array.isArray(a.entity_mentions) ? a.entity_mentions as Array<{ sentiment_score: number }> : [];
+    const avg = mentions.length > 0
+      ? mentions.reduce((sum, m) => sum + (m.sentiment_score || 0), 0) / mentions.length
+      : 0;
+    return {
+      id: a.id as string,
+      title: (a.title as string) || '',
+      url: (a.url as string) || null,
+      source_name: (a.source_name as string) || 'Unknown',
+      published_at: typeof a.published_at === 'string' ? a.published_at : null,
+      created_at: typeof a.created_at === 'string' ? a.created_at : null,
+      platform: typeof a.platform === 'string' ? a.platform : null,
+      entity_mentions: Array.isArray(a.entity_mentions) ? a.entity_mentions as Article['entity_mentions'] : [],
+      sentiment_score: Math.round(avg * 100) / 100,
+      signal_type: classifySignal(avg),
+      body_preview: '',
+      tags: [] as string[],
+    };
+  });
+}
+
+function mapYoutubeArticles(data: Record<string, unknown>[]): Article[] {
+  return data.map((a) => {
+    const meta = (a.metadata as Record<string, unknown>) || {};
+    return {
+      id: a.id as string,
+      title: (a.title as string) || '',
+      url: (a.url as string) || null,
+      source_name: (a.source_name as string) || 'YouTube',
+      published_at: typeof a.published_at === 'string' ? a.published_at : null,
+      created_at: typeof a.created_at === 'string' ? a.created_at : null,
+      platform: typeof a.platform === 'string' ? a.platform : 'youtube',
+      entity_mentions: Array.isArray(a.entity_mentions) ? a.entity_mentions as Article['entity_mentions'] : [],
+      sentiment_score: 0,
+      signal_type: 'VIDEO EVIDENCE',
+      body_preview: '',
+      tags: [] as string[],
+      thumbnail_url: (a.thumbnail_url as string) || null,
+      metadata: meta,
+    };
+  });
+}
+
+function metaLine(parts: Array<string | null | undefined>): string {
+  return parts.filter(Boolean).join(' · ');
+}
+
+function InboxRow({
+  item,
+  addingSignalId,
+  onAddEntity,
+}: {
+  item: WhatChangedItem;
+  addingSignalId: string | null;
+  onAddEntity: (entity: EmergingEntity) => void;
+}) {
+  const meta = metaLine([
+    item.signalType.toUpperCase(),
+    item.entityTopic,
+    item.time ? timeAgo(item.time) : null,
+    typeof item.sourceCount === 'number' ? `${item.sourceCount} SOURCES` : null,
+    typeof item.mentionCount === 'number' ? `${item.mentionCount} MENTIONS` : null,
+    typeof item.articleCount === 'number' ? `${item.articleCount} ARTICLES` : null,
+  ]);
+
+  return (
+    <div className={`op-signal-row${signalBarClass(item.score)}`}>
+      <div style={{ minWidth: 0 }}>
+        <div className="op-signal-meta">{meta}</div>
+        <div className="op-signal-headline">{item.title}</div>
+      </div>
+      <div className="op-signal-side">
+        {typeof item.score === 'number' && (
+          <span className="op-score" style={{ color: scoreColor(item.score) }}>
+            {formatScore(item.score)}
+          </span>
+        )}
+        {item.emergingEntity && (
+          <button
+            onClick={() => onAddEntity(item.emergingEntity as EmergingEntity)}
+            disabled={addingSignalId === item.emergingEntity.entity_id}
+            className="op-add-btn"
+          >
+            {addingSignalId === item.emergingEntity.entity_id ? 'adding…' : 'Add to Watchlist'}
+          </button>
+        )}
+        <Link href={agentPromptHref(item.prompt, item.articleId)} className="op-ask-pulse">
+          Ask Pulse →
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function EvidenceRow({ article }: { article: Article }) {
+  const meta = metaLine([
+    article.source_name,
+    timeAgo(article.published_at),
+    article.signal_type,
+  ]);
+
+  return (
+    <div className={`op-signal-row${signalBarClass(article.sentiment_score)}`}>
+      <div style={{ minWidth: 0 }}>
+        <div className="op-signal-meta">{meta}</div>
+        <div className="op-signal-headline">
+          {article.url ? (
+            <a href={article.url} target="_blank" rel="noopener noreferrer">
+              {article.title}
+            </a>
+          ) : (
+            article.title
+          )}
+        </div>
+      </div>
+      <div className="op-signal-side">
+        <span className="op-score" style={{ color: scoreColor(article.sentiment_score) }}>
+          {formatScore(article.sentiment_score)}
+        </span>
+        <Link
+          href={agentPromptHref(`Summarise the latest evidence around ${article.title} using OpenPulse context.`, article.id)}
+          className="op-ask-pulse"
+        >
+          Ask Pulse →
+        </Link>
+      </div>
+    </div>
+  );
 }
 
 export default function CommandCenter() {
@@ -212,7 +301,6 @@ export default function CommandCenter() {
   const [articlesLoading, setArticlesLoading] = useState(true);
   const [watchlistError, setWatchlistError] = useState<string | null>(null);
   const [articlesError, setArticlesError] = useState<string | null>(null);
-  const [expandedArticle, setExpandedArticle] = useState<string | null>(null);
   const [articlesPage, setArticlesPage] = useState(1);
   const [hasMoreArticles, setHasMoreArticles] = useState(true);
   const [loadingMoreArticles, setLoadingMoreArticles] = useState(false);
@@ -225,14 +313,7 @@ export default function CommandCenter() {
   const [addingSignalId, setAddingSignalId] = useState<string | null>(null);
   const [narratives, setNarratives] = useState<NarrativeShift[]>([]);
   const [narrativesLoading, setNarrativesLoading] = useState(true);
-  const [youtubeOffset, setYoutubeOffset] = useState(0);
-  const [hasMoreYoutube, setHasMoreYoutube] = useState(true);
-  const [youtubeLoading, setYoutubeLoading] = useState(true);
-  const [youtubeLoadingMore, setYoutubeLoadingMore] = useState(false);
-  const [youtubeError, setYoutubeError] = useState<string | null>(null);
   const commandScrollRef = useRef<HTMLDivElement | null>(null);
-  const youtubeSentinelRef = useRef<HTMLDivElement | null>(null);
-  const youtubeLoadingRef = useRef(false);
 
   const loadWatchlist = async (): Promise<string[]> => {
     setWatchlistLoading(true);
@@ -247,33 +328,10 @@ export default function CommandCenter() {
       return wl.map((e: WatchlistEntity) => e.entity_id).filter(Boolean);
     } catch (err) {
       console.error('Watchlist fetch failed:', err);
-      setWatchlistError('Failed to load. Refresh to retry.');
+      setWatchlistError('Failed to load watchlist. Refresh to retry.');
       setWatchlistLoading(false);
       return [];
     }
-  };
-
-  const mapArticles = (data: Record<string, unknown>[]): Article[] => {
-    return data.map((a) => {
-      const mentions = Array.isArray(a.entity_mentions) ? a.entity_mentions as Array<{ sentiment_score: number }> : [];
-      const avg = mentions.length > 0
-        ? mentions.reduce((sum, m) => sum + (m.sentiment_score || 0), 0) / mentions.length
-        : 0;
-      return {
-        id: a.id as string,
-        title: (a.title as string) || '',
-        url: (a.url as string) || null,
-        source_name: (a.source_name as string) || 'Unknown',
-        published_at: typeof a.published_at === 'string' ? a.published_at : null,
-        created_at: typeof a.created_at === 'string' ? a.created_at : null,
-        platform: typeof a.platform === 'string' ? a.platform : null,
-        entity_mentions: Array.isArray(a.entity_mentions) ? a.entity_mentions as Article['entity_mentions'] : [],
-        sentiment_score: Math.round(avg * 100) / 100,
-        signal_type: classifySignal(avg),
-        body_preview: '',
-        tags: [] as string[],
-      };
-    });
   };
 
   const loadArticles = async () => {
@@ -369,6 +427,19 @@ export default function CommandCenter() {
     setEmergingLoading(false);
   };
 
+  const loadYoutubeSignals = async () => {
+    try {
+      const res = await fetch(`/api/dashboard/articles?platforms=youtube&limit=${YOUTUBE_PAGE_SIZE}&offset=0`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const payload = await res.json();
+      const rawArticles = Array.isArray(payload.articles) ? payload.articles : [];
+      setYtVideos(mapYoutubeArticles(rawArticles));
+    } catch (err) {
+      console.error('YouTube fetch failed:', err);
+      setYtVideos([]);
+    }
+  };
+
   const addEmergingEntity = async (entity: EmergingEntity) => {
     setAddingSignalId(entity.entity_id);
     try {
@@ -387,65 +458,6 @@ export default function CommandCenter() {
     }
   };
 
-  const mapYoutubeArticles = useCallback((data: Record<string, unknown>[]): Article[] => {
-    return data.map((a) => {
-      const meta = (a.metadata as Record<string, unknown>) || {};
-      return {
-        id: a.id as string,
-        title: (a.title as string) || '',
-        url: (a.url as string) || null,
-        source_name: (a.source_name as string) || 'YouTube',
-        published_at: typeof a.published_at === 'string' ? a.published_at : null,
-        created_at: typeof a.created_at === 'string' ? a.created_at : null,
-        platform: typeof a.platform === 'string' ? a.platform : 'youtube',
-        entity_mentions: Array.isArray(a.entity_mentions) ? a.entity_mentions as Article['entity_mentions'] : [],
-        sentiment_score: 0,
-        signal_type: 'VIDEO EVIDENCE',
-        body_preview: '',
-        tags: [] as string[],
-        thumbnail_url: (a.thumbnail_url as string) || null,
-        metadata: meta,
-      };
-    });
-  }, []);
-
-  const loadYoutubePage = useCallback(async (offset: number, reset = false) => {
-    if (youtubeLoadingRef.current) return;
-
-    youtubeLoadingRef.current = true;
-    if (reset) {
-      setYoutubeLoading(true);
-      setYoutubeError(null);
-    } else {
-      setYoutubeLoadingMore(true);
-    }
-
-    try {
-      const res = await fetch(`/api/dashboard/articles?platforms=youtube&limit=${YOUTUBE_PAGE_SIZE}&offset=${offset}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const payload = await res.json();
-      const rawArticles = Array.isArray(payload.articles) ? payload.articles : [];
-      const mapped = mapYoutubeArticles(rawArticles);
-
-      setYtVideos((prev) => {
-        if (reset) return mapped;
-        const seen = new Set(prev.map((video) => video.id));
-        return [...prev, ...mapped.filter((video) => !seen.has(video.id))];
-      });
-      setYoutubeOffset(offset + rawArticles.length);
-      setHasMoreYoutube(Boolean(payload.hasMore) && rawArticles.length > 0);
-    } catch (err) {
-      console.error('YouTube fetch failed:', err);
-      setYoutubeError('Could not load YouTube signals.');
-      if (reset) setYtVideos([]);
-      setHasMoreYoutube(false);
-    } finally {
-      youtubeLoadingRef.current = false;
-      setYoutubeLoading(false);
-      setYoutubeLoadingMore(false);
-    }
-  }, [mapYoutubeArticles]);
-
   useEffect(() => {
     const init = async () => {
       await loadWatchlist();
@@ -454,13 +466,10 @@ export default function CommandCenter() {
       loadMetrics();
       loadNarratives();
       loadEmergingSignals();
+      loadYoutubeSignals();
     };
     init();
   }, []);
-
-  useEffect(() => {
-    loadYoutubePage(0, true);
-  }, [loadYoutubePage]);
 
   const loadMoreRef = useRef(loadMoreArticles);
   loadMoreRef.current = loadMoreArticles;
@@ -472,29 +481,6 @@ export default function CommandCenter() {
     if (pct >= 0.86) loadMoreRef.current();
   }, [loadingMoreArticles, hasMoreArticles]);
 
-  useEffect(() => {
-    const sentinel = youtubeSentinelRef.current;
-    const root = commandScrollRef.current;
-    if (!sentinel || !root || !hasMoreYoutube || youtubeLoading || youtubeLoadingMore) return;
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting || youtubeLoadingRef.current || !hasMoreYoutube) return;
-        loadYoutubePage(youtubeOffset, false);
-      },
-      { root, rootMargin: '220px 0px', threshold: 0.01 },
-    );
-
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [hasMoreYoutube, loadYoutubePage, youtubeLoading, youtubeLoadingMore, youtubeOffset, ytVideos.length]);
-
-  const today = new Date().toLocaleDateString('en-ZA', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
-
   const sortedWatchlist = useMemo(() => {
     return [...watchlist].sort((a, b) => {
       const volumeDelta = (b.article_count_7d ?? 0) - (a.article_count_7d ?? 0);
@@ -502,11 +488,6 @@ export default function CommandCenter() {
       return Math.abs(b.current_score ?? 0) - Math.abs(a.current_score ?? 0);
     });
   }, [watchlist]);
-
-  const emergingItems = useMemo(() => [
-    ...emergingEntities.slice(0, 3).map((entity) => ({ kind: 'entity' as const, entity })),
-    ...emergingTopics.slice(0, 2).map((topic) => ({ kind: 'topic' as const, topic })),
-  ].slice(0, 5), [emergingEntities, emergingTopics]);
 
   const whatChangedItems = useMemo<WhatChangedItem[]>(() => {
     const items: WhatChangedItem[] = [];
@@ -519,9 +500,10 @@ export default function CommandCenter() {
         id: `watchlist-${entity.entity_id}`,
         signalType: 'Watchlist',
         title: `${entity.entity_name} moved inside the watchlist`,
-        reason: `${volume.label.toLowerCase()} with ${entity.article_count_7d ?? 0} articles in 7 days and sentiment ${formatScore(entity.current_score)}.`,
+        reason: `${volume.toLowerCase()} with ${entity.article_count_7d ?? 0} articles in 7 days and sentiment ${formatScore(entity.current_score)}.`,
         entityTopic: entity.entity_name,
         articleCount: entity.article_count_7d ?? 0,
+        score: entity.current_score ?? undefined,
         prompt: `Explain what changed around ${entity.entity_name} using OpenPulse evidence.`,
       });
     }
@@ -571,6 +553,7 @@ export default function CommandCenter() {
         time: entity.latest_seen_at,
         sourceCount: entity.source_count,
         mentionCount: entity.mention_count,
+        emergingEntity: entity,
         prompt: `Why is ${entity.name} emerging in recent OpenPulse coverage?`,
       });
     }
@@ -600,6 +583,7 @@ export default function CommandCenter() {
         entityTopic: highSignalArticle.source_name,
         time: highSignalArticle.published_at,
         articleId: highSignalArticle.id,
+        score: highSignalArticle.sentiment_score,
         prompt: `Summarise the latest evidence around ${highSignalArticle.title} using OpenPulse context.`,
       });
     }
@@ -618,8 +602,10 @@ export default function CommandCenter() {
       });
     }
 
-    return items.slice(0, 5);
+    return items.slice(0, 6);
   }, [alerts, articles, emergingEntities, emergingTopics, narratives, sortedWatchlist, ytVideos]);
+
+  const inboxLoading = watchlistLoading && articlesLoading && emergingLoading && narrativesLoading;
 
   return (
     <div
@@ -629,668 +615,273 @@ export default function CommandCenter() {
         flexDirection: 'column',
         height: 'calc(100vh - 72px)',
         overflow: 'hidden',
+        background: 'var(--op-bg)',
       }}
     >
       <style>{`
-        @keyframes slideIn {
-          from { opacity: 0; transform: translateY(8px); }
-          to { opacity: 1; transform: translateY(0); }
+        .op-kpi-strip {
+          flex-shrink: 0;
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          border-bottom: 1px solid var(--op-border);
         }
-        .panel-enter {
-          animation: slideIn 0.3s ease forwards;
-          opacity: 0;
-        }
-        .panel-enter-1 { animation-delay: 0.05s; }
-        .panel-enter-2 { animation-delay: 0.15s; }
-        .panel-enter-3 { animation-delay: 0.25s; }
-        .panel-header-text {
-          font-size: 11px;
+        .op-kpi { padding: 18px 24px; }
+        .op-kpi + .op-kpi { border-left: 1px solid var(--op-border); }
+        .op-kpi-value {
+          font-family: var(--op-font-data);
           font-weight: 700;
-          letter-spacing: 0.12em;
-          color: var(--ink);
+          font-size: 28px;
+          color: var(--op-text-data);
+          line-height: 1.1;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+        .op-kpi-label {
+          margin-top: 4px;
+          font-size: 10px;
+          letter-spacing: 0.06em;
           text-transform: uppercase;
+          color: var(--op-text-label);
         }
-        .signal-card {
-          transition: border-color 140ms ease, background 140ms ease, transform 140ms ease, box-shadow 140ms ease, filter 140ms ease;
+        .op-kpi-delta { margin-top: 4px; font-size: 11px; color: var(--op-text-label); }
+        .op-dot {
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          background: var(--op-positive);
+          display: inline-block;
         }
-        .signal-card:hover {
-          border-color: var(--border-strong);
-          background: var(--bg-elevated);
-          transform: translateY(-1px);
-          filter: brightness(1.03);
-        }
-        .pulse-action {
-          transition: color 140ms ease, opacity 140ms ease;
-        }
-        .pulse-action::after {
-          content: " ->";
-          color: var(--ink-muted);
-          transition: color 140ms ease;
-        }
-        .pulse-action:hover {
-          color: var(--accent);
-          opacity: 0.85;
-        }
-        .pulse-action:hover::after {
-          color: var(--accent);
-        }
-        .command-grid {
+        .op-mid {
           display: grid;
-          grid-template-columns: minmax(260px, 0.9fr) minmax(0, 1.35fr);
-          gap: 18px;
+          grid-template-columns: 55fr 45fr;
+          border-bottom: 1px solid var(--op-border);
         }
-        .evidence-grid {
-          display: grid;
-          grid-template-columns: minmax(0, 1fr) minmax(280px, 320px);
-          gap: 18px;
-          align-items: start;
+        .op-mid > section { padding: var(--op-gap-lg); }
+        .op-mid > section + section { border-left: 1px solid var(--op-border); }
+        .op-feeds { display: grid; grid-template-columns: 1fr 1fr; }
+        .op-feeds > section { padding: var(--op-gap-lg); min-width: 0; }
+        .op-feeds > section + section { border-left: 1px solid var(--op-border); }
+        .op-section-label {
+          display: block;
+          font-size: 10px;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+          color: var(--op-text-label);
+          font-weight: 500;
+          padding-bottom: 10px;
+          border-bottom: 1px solid var(--op-border);
         }
+        .op-coming-soon {
+          margin-top: var(--op-gap-md);
+          height: 180px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          border: 1px dashed var(--op-border);
+        }
+        .op-coming-soon span {
+          font-family: var(--op-font-data);
+          font-size: 11px;
+          letter-spacing: 0.1em;
+          color: var(--op-text-meta);
+        }
+        .op-signal-row {
+          min-height: 50px;
+          padding: 10px 0;
+          border-bottom: 1px solid var(--op-border);
+          display: flex;
+          align-items: flex-start;
+          justify-content: space-between;
+          gap: var(--op-gap-md);
+          transition: background var(--op-motion-fast);
+        }
+        .op-signal-row:hover { background: var(--op-surface-alt); }
+        .op-signal-row.op-bar-neg { border-left: 2px solid var(--op-negative); padding-left: 10px; }
+        .op-signal-row.op-bar-pos { border-left: 2px solid var(--op-positive); padding-left: 10px; }
+        .op-signal-meta { font-size: 10px; color: var(--op-text-meta); }
+        .op-signal-headline {
+          margin-top: 3px;
+          font-size: 13px;
+          font-weight: 500;
+          color: var(--op-text-primary);
+        }
+        .op-signal-headline a { color: inherit; text-decoration: none; }
+        .op-signal-headline a:hover { text-decoration: underline; }
+        .op-signal-side {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+          gap: 4px;
+          white-space: nowrap;
+          padding-top: 2px;
+        }
+        .op-score { font-family: var(--op-font-data); font-size: 11px; }
+        .op-ask-pulse {
+          font-size: 10px;
+          font-variant: small-caps;
+          letter-spacing: 0.04em;
+          color: var(--op-brand);
+          text-decoration: none;
+        }
+        .op-ask-pulse:hover { text-decoration: underline; }
+        .op-add-btn {
+          background: none;
+          border: none;
+          padding: 0;
+          cursor: pointer;
+          font-size: 10px;
+          font-variant: small-caps;
+          letter-spacing: 0.04em;
+          color: var(--op-text-label);
+          transition: color var(--op-motion-fast);
+        }
+        .op-add-btn:hover { color: var(--op-text-primary); }
+        .op-add-btn:disabled { opacity: 0.5; cursor: default; }
+        .op-feed-status {
+          padding: 12px 0;
+          font-size: 10px;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+          color: var(--op-text-meta);
+          font-family: var(--op-font-data);
+        }
+        .op-retry-btn {
+          background: none;
+          border: none;
+          padding: 12px 0;
+          cursor: pointer;
+          font-size: 11px;
+          color: var(--op-brand);
+        }
+        .op-retry-btn:hover { text-decoration: underline; }
+        .op-inline-link { font-size: 11px; color: var(--op-brand); text-decoration: none; }
+        .op-inline-link:hover { text-decoration: underline; }
         @media (max-width: 1100px) {
-          .command-grid,
-          .evidence-grid {
-            grid-template-columns: 1fr;
+          .op-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .op-mid, .op-feeds { grid-template-columns: 1fr; }
+          .op-mid > section + section, .op-feeds > section + section {
+            border-left: none;
+            border-top: 1px solid var(--op-border);
           }
         }
       `}</style>
 
-      {metrics && (
-        <div
-          style={{
-            flexShrink: 0,
-            display: 'grid',
-            gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
-            gap: '12px',
-            padding: '12px 32px',
-            borderBottom: '1px solid var(--border)',
-            background: 'var(--background)',
-          }}
-        >
-          {[
-            { val: metrics.articles_24h, label: '24H ARTICLES' },
-            { val: metrics.articles_7d, label: '7D ARTICLES' },
-            { val: metrics.active_shifts, label: 'ACTIVE SHIFTS' },
-            { val: metrics.youtube_videos_24h, label: '24H YOUTUBE' },
-            { val: metrics.active_feed_count, label: 'ACTIVE FEEDS' },
-          ].map((m) => (
-            <div key={m.label}>
-              <span style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: '18px',
-                color: 'var(--ink)',
-                display: 'block',
-                lineHeight: 1.1,
-              }}>{m.val.toLocaleString()}</span>
-              <span style={{
-                fontSize: '9px',
-                letterSpacing: '0.1em',
-                textTransform: 'uppercase',
-                color: 'var(--ink-muted)',
-                fontFamily: 'var(--font-mono)',
-                display: 'block',
-                marginTop: '2px',
-              }}>{m.label}</span>
-            </div>
-          ))}
+      <div className="op-kpi-strip">
+        <div className="op-kpi">
+          <div className="op-kpi-value">{metrics ? metrics.articles_24h.toLocaleString() : '—'}</div>
+          <div className="op-kpi-label">Articles · 24H</div>
+          <div className="op-kpi-delta">
+            {metrics ? `${metrics.articles_7d.toLocaleString()} in 7 days` : 'loading'}
+          </div>
         </div>
-      )}
+        <div className="op-kpi">
+          <div className="op-kpi-value">{watchlistLoading ? '—' : watchlist.length.toLocaleString()}</div>
+          <div className="op-kpi-label">Entities Tracked</div>
+          <div className="op-kpi-delta">on watchlist</div>
+        </div>
+        <div className="op-kpi">
+          <div className="op-kpi-value">{metrics ? metrics.active_shifts.toLocaleString() : '—'}</div>
+          <div className="op-kpi-label">Active Shifts</div>
+          <div className="op-kpi-delta">
+            {metrics && metrics.active_shifts > 0 ? 'narrative movement' : 'stable'}
+          </div>
+        </div>
+        <div className="op-kpi">
+          <div className="op-kpi-value">
+            {metrics ? (
+              <>
+                <span className="op-dot op-pulse" />
+                LIVE
+              </>
+            ) : (
+              '—'
+            )}
+          </div>
+          <div className="op-kpi-label">Pipeline</div>
+          <div className="op-kpi-delta">
+            {metrics ? `${metrics.active_feed_count} feeds active` : 'connecting'}
+          </div>
+        </div>
+      </div>
 
       <div
         ref={commandScrollRef}
         onScroll={handleCommandScroll}
-        className="panel-scroll"
-        style={{
-          flex: 1,
-          minHeight: 0,
-          overflowY: 'auto',
-          overflowX: 'hidden',
-          padding: '20px 32px 92px',
-          background: 'var(--background)',
-        }}
+        style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}
       >
-        <div style={{ display: 'grid', gap: 18, maxWidth: 1280, margin: '0 auto' }}>
-          <section
-            className="panel-enter panel-enter-1"
-            style={{
-              border: '1px solid var(--border)',
-              background: 'var(--bg-surface)',
-              padding: 18,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 16, marginBottom: 14 }}>
-              <div>
-                <div className="panel-header-text">WHAT CHANGED</div>
-                <p className="text-xs text-[var(--ink-muted)] mt-1">
-                  The most important movement across tracked entities, narratives, emerging signals, evidence, and video.
-                </p>
-              </div>
-              <div className="flex items-center gap-3">
-                <Link href="/dashboard/signals" className="text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline">
-                  Signal Inbox
-                </Link>
-                <span className="label-caps">{today}</span>
-              </div>
+        <div className="op-mid">
+          <section>
+            <span className="op-section-label" style={{ borderBottom: 'none', paddingBottom: 0 }}>
+              Entity Sentiment · 14 Days
+            </span>
+            <div className="op-coming-soon">
+              <span>COMING SOON</span>
             </div>
+          </section>
+          <section>
+            <span className="op-section-label" style={{ borderBottom: 'none', paddingBottom: 0 }}>
+              Party Sentiment · 30 Days
+            </span>
+            <div className="op-coming-soon">
+              <span>COMING SOON</span>
+            </div>
+          </section>
+        </div>
 
-            {watchlistLoading && articlesLoading && emergingLoading && narrativesLoading ? (
-              <div className="grid gap-3">
-                {[1, 2, 3].map((i) => <div key={i} className="skeleton-line w-2/3" />)}
-              </div>
+        <div className="op-feeds">
+          <section>
+            <span className="op-section-label">Signal Inbox</span>
+            {inboxLoading ? (
+              <div className="op-feed-status">Loading signals…</div>
             ) : whatChangedItems.length === 0 ? (
-              <p className="text-sm text-[var(--ink-muted)]">No command-centre movement detected yet.</p>
+              <div className="op-feed-status">
+                {watchlistError ?? emergingError ?? 'No signal movement detected yet.'}
+              </div>
             ) : (
-              <div style={{ display: 'grid', gap: 10 }}>
+              <div>
                 {whatChangedItems.map((item) => (
-                  <div
+                  <InboxRow
                     key={item.id}
-                    className="signal-card"
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'minmax(0, 1fr) auto',
-                      gap: 14,
-                      alignItems: 'start',
-                      padding: '13px 14px',
-                      border: '1px solid var(--border)',
-                      background: 'var(--bg-elevated)',
-                    }}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 5 }}>
-                        <span
-                          className="label-caps text-[0.5625rem]"
-                          style={{ color: item.severity ? severityColor(item.severity) : 'var(--accent)' }}
-                        >
-                          {item.signalType.toUpperCase()}
-                        </span>
-                        {item.entityTopic && (
-                          <span className="label-caps text-[0.5625rem]">{item.entityTopic}</span>
-                        )}
-                        {item.time && (
-                          <span className="label-caps text-[0.5625rem]">{timeAgo(item.time)}</span>
-                        )}
-                      </div>
-                      <h2 className="font-display text-base font-medium text-[var(--ink)] leading-snug line-clamp-2">
-                        {item.title}
-                      </h2>
-                      <p className="text-xs text-[var(--ink-secondary)] mt-1 leading-relaxed line-clamp-2">
-                        {item.reason}
-                      </p>
-                      <div className="flex items-center gap-3 mt-2 text-[0.625rem] tracking-[0.08em] uppercase text-[var(--ink-muted)]">
-                        {typeof item.sourceCount === 'number' && <span>{item.sourceCount} sources</span>}
-                        {typeof item.mentionCount === 'number' && <span>{item.mentionCount} mentions</span>}
-                        {typeof item.articleCount === 'number' && <span>{item.articleCount} articles</span>}
-                      </div>
-                    </div>
-                    <Link
-                      href={agentPromptHref(item.prompt, item.articleId)}
-                      className="pulse-action shrink-0 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
-                    >
-                      Ask PULSE
-                    </Link>
-                  </div>
+                    item={item}
+                    addingSignalId={addingSignalId}
+                    onAddEntity={addEmergingEntity}
+                  />
                 ))}
               </div>
             )}
           </section>
 
-          <div className="command-grid panel-enter panel-enter-2">
-            <section
-              style={{
-                border: '1px solid var(--border)',
-                background: 'var(--bg-surface)',
-                padding: 16,
-                minWidth: 0,
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', marginBottom: 12 }}>
-                <div>
-                  <div className="panel-header-text">WATCHLIST MOVEMENT</div>
-                  <p className="text-xs text-[var(--ink-muted)] mt-1">
-                    Monitored entities ranked by recent coverage and sentiment movement.
+          <section>
+            <span className="op-section-label">Latest Evidence</span>
+            {articlesLoading ? (
+              <div className="op-feed-status">Loading evidence…</div>
+            ) : articlesError ? (
+              <button onClick={() => loadArticles()} className="op-retry-btn">
+                {articlesError}
+              </button>
+            ) : articles.length === 0 ? (
+              watchlist.length === 0 ? (
+                <div style={{ padding: '12px 0' }}>
+                  <p style={{ fontSize: 12, color: 'var(--op-text-label)' }}>
+                    Add entities to your watchlist to see relevant evidence.
                   </p>
+                  <Link href="/dashboard/entities" className="op-inline-link">
+                    Go to Entities →
+                  </Link>
                 </div>
-                <Link href="/dashboard/entities" className="text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline">
-                  Manage
-                </Link>
-              </div>
-
-              {watchlistLoading ? (
-                <div className="space-y-3">
-                  {[1, 2, 3].map((i) => <div key={i} className="skeleton-line w-full" />)}
-                </div>
-              ) : watchlistError ? (
-                <button onClick={loadWatchlist} className="text-sm text-[var(--accent)] hover:underline">
-                  {watchlistError}
-                </button>
-              ) : sortedWatchlist.length === 0 ? (
-                <p className="text-sm text-[var(--ink-muted)]">No watchlist movement detected yet.</p>
               ) : (
-                <div style={{ display: 'grid', gap: 8 }}>
-                  {sortedWatchlist.slice(0, 8).map((entity) => {
-                    const risk = getRiskLevel(entity.current_score);
-                    const volume = volumeLabel(entity.article_count_7d);
-                    return (
-                      <Link
-                        key={entity.entity_id}
-                        href={`/dashboard/entities?id=${entity.entity_id}`}
-                        className="signal-card block"
-                        style={{
-                          border: '1px solid var(--border)',
-                          background: 'var(--bg-elevated)',
-                          padding: '11px 12px',
-                          textDecoration: 'none',
-                        }}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="text-sm font-medium text-[var(--ink)] truncate">{entity.entity_name}</div>
-                            <div className="flex items-center gap-2 mt-2 flex-wrap text-[0.625rem] tracking-[0.08em] uppercase">
-                              <span style={{ color: volume.color }}>{volume.label}</span>
-                              <span className="text-[var(--ink-muted)]">{entity.article_count_7d ?? 0} / 7D</span>
-                              <span style={{ color: risk.color }}>{risk.label}</span>
-                            </div>
-                          </div>
-                          <div className="shrink-0 text-right">
-                            <div className="font-mono text-sm font-medium" style={{ color: scoreColor(entity.current_score) }}>
-                              {formatScore(entity.current_score)}
-                            </div>
-                            <div className="font-mono text-sm mt-1" style={{ color: trendColor(entity.trend) }}>
-                              {trendChar(entity.trend)}
-                            </div>
-                          </div>
-                        </div>
-                      </Link>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            <section
-              style={{
-                border: '1px solid var(--border)',
-                background: 'var(--bg-surface)',
-                padding: 16,
-                minWidth: 0,
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', marginBottom: 12 }}>
-                <div>
-                  <div className="panel-header-text">EMERGING SIGNALS</div>
-                  <p className="text-xs text-[var(--ink-muted)] mt-1">
-                    Untracked entities and topics gaining recent momentum.
-                  </p>
-                </div>
-                <Link href="/dashboard/entities" className="text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline">
-                  Manage
-                </Link>
+                <div className="op-feed-status">No evidence items in the current window.</div>
+              )
+            ) : (
+              <div>
+                {articles.map((article) => (
+                  <EvidenceRow key={article.id} article={article} />
+                ))}
+                {loadingMoreArticles && <div className="op-feed-status">Loading more…</div>}
               </div>
-
-              {emergingLoading ? (
-                <div className="space-y-2">
-                  {[1, 2].map((i) => <div key={i} className="skeleton-line w-2/3" />)}
-                </div>
-              ) : emergingError ? (
-                <p className="text-sm text-[var(--ink-muted)]">{emergingError}</p>
-              ) : emergingItems.length === 0 ? (
-                <p className="text-sm text-[var(--ink-muted)]">
-                  No emerging signals outside your watchlist right now.
-                </p>
-              ) : (
-                <div className="grid gap-3">
-                  {emergingItems.map((item) => {
-                    if (item.kind === 'entity') {
-                      const entity = item.entity;
-                      return (
-                        <div key={`entity-${entity.entity_id}`} className="signal-card border border-[var(--border)] bg-[var(--bg-elevated)] p-3">
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-sm font-medium text-[var(--ink)]">{entity.name}</span>
-                                <span className="label-caps text-[0.5625rem]">{entity.type.replace(/_/g, ' ')}</span>
-                              </div>
-                              <p className="text-xs text-[var(--ink-secondary)] mt-1 line-clamp-2">{entity.reason}</p>
-                              <div className="flex items-center gap-3 mt-2 text-[0.625rem] tracking-[0.08em] uppercase text-[var(--ink-muted)]">
-                                <span>{entity.mention_count} mentions</span>
-                                <span>{entity.source_count} sources</span>
-                                <span>{timeAgo(entity.latest_seen_at)}</span>
-                              </div>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-2">
-                              <button
-                                onClick={() => addEmergingEntity(entity)}
-                                disabled={addingSignalId === entity.entity_id}
-                                className="border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50 transition-colors"
-                              >
-                                {addingSignalId === entity.entity_id ? 'Adding' : 'Add'}
-                              </button>
-                              <Link
-                                href={agentPromptHref(`Why is ${entity.name} emerging in recent OpenPulse coverage?`)}
-                                className="pulse-action text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
-                              >
-                                Ask PULSE
-                              </Link>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    }
-
-                    const topic = item.topic;
-                    return (
-                      <div key={`topic-${topic.topic}`} className="signal-card border border-[var(--border)] bg-[var(--bg-elevated)] p-3">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="text-sm font-medium text-[var(--ink)]">{topic.label}</div>
-                            <p className="text-xs text-[var(--ink-secondary)] mt-1 line-clamp-2">{topic.reason}</p>
-                            <div className="flex items-center gap-3 mt-2 text-[0.625rem] tracking-[0.08em] uppercase text-[var(--ink-muted)]">
-                              <span>{topic.article_count} articles</span>
-                              <span>{topic.source_count} sources</span>
-                              <span>{timeAgo(topic.latest_seen_at)}</span>
-                            </div>
-                          </div>
-                          <Link
-                            href={agentPromptHref(`Explain the emerging signal around ${topic.label} using OpenPulse evidence.`)}
-                            className="pulse-action shrink-0 text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
-                          >
-                            Ask PULSE
-                          </Link>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          </div>
-
-          <div className="evidence-grid panel-enter panel-enter-3">
-            <section
-              style={{
-                border: '1px solid var(--border)',
-                background: 'var(--bg-surface)',
-                minWidth: 0,
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'baseline',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  padding: '16px 16px 10px',
-                  borderBottom: '1px solid var(--border)',
-                }}
-              >
-                <div>
-                  <div className="panel-header-text">LATEST EVIDENCE</div>
-                  <p className="text-xs text-[var(--ink-muted)] mt-1">
-                    Recent articles supporting the current intelligence read.
-                  </p>
-                </div>
-                <span className="label-caps">{articles.length} loaded</span>
-              </div>
-
-              <div style={{ padding: '4px 0' }}>
-                {articlesLoading ? (
-                  <div className="space-y-6 p-4">
-                    {[1, 2, 3].map((i) => (
-                      <div key={i} className="space-y-2">
-                        <div className="skeleton-line w-1/4" />
-                        <div className="skeleton-line w-3/4" />
-                        <div className="skeleton-line w-full" />
-                      </div>
-                    ))}
-                  </div>
-                ) : articlesError ? (
-                  <button onClick={() => loadArticles()} className="text-sm text-[var(--accent)] hover:underline m-4">
-                    {articlesError}
-                  </button>
-                ) : articles.length === 0 ? (
-                  watchlist.length === 0 ? (
-                    <div className="p-4">
-                      <p className="text-sm text-[var(--ink-muted)]">Add entities to your watchlist to see relevant evidence.</p>
-                      <Link href="/dashboard/entities" className="text-sm text-[var(--accent)] hover:underline mt-2 inline-block">
-                        Go to Entities →
-                      </Link>
-                    </div>
-                  ) : (
-                    <p className="text-sm text-[var(--ink-muted)] p-4">No evidence items in the current window.</p>
-                  )
-                ) : (
-                  <div className="space-y-0">
-                    {articles.map((article) => (
-                      <div key={article.id}>
-                        <div
-                          onClick={() =>
-                            setExpandedArticle(expandedArticle === article.id ? null : article.id)
-                          }
-                          className={`signal-card ${borderClass(article.sentiment_score)}`}
-                          style={{
-                            padding: '16px 16px',
-                            borderBottom: '1px solid var(--border)',
-                            cursor: 'pointer',
-                            transition: 'all 0.2s ease',
-                          }}
-                          onMouseEnter={(e) => {
-                            e.currentTarget.style.background = 'var(--bg-elevated)';
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.background = 'transparent';
-                          }}
-                        >
-                          <div className="flex items-center gap-3 mb-1">
-                            <span className="label-caps text-[0.625rem]">{article.source_name}</span>
-                            <span className="label-caps text-[0.625rem]">{timeAgo(article.published_at)}</span>
-                            <span className="label-caps text-[0.625rem]">{article.signal_type}</span>
-                          </div>
-                          {article.url ? (
-                            <a
-                              href={article.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              style={{ textDecoration: 'none', display: 'block' }}
-                              onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--accent)'; }}
-                              onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--ink)'; }}
-                            >
-                              <h3 className="font-display text-base font-medium mt-1 leading-snug line-clamp-2" style={{ color: 'inherit' }}>
-                                {article.title}
-                              </h3>
-                            </a>
-                          ) : (
-                            <h3 className="font-display text-base font-medium text-[var(--ink)] mt-1 leading-snug line-clamp-2">
-                              {article.title}
-                            </h3>
-                          )}
-                          <div className="flex items-center gap-3 mt-2">
-                            <span
-                              className="font-mono text-xs font-medium"
-                              style={{ color: scoreColor(article.sentiment_score) }}
-                            >
-                              {formatScore(article.sentiment_score)}
-                            </span>
-                            <Link
-                              href={agentPromptHref(`Summarise the latest evidence around ${article.title} using OpenPulse context.`, article.id)}
-                              onClick={(e) => e.stopPropagation()}
-                              className="pulse-action ml-auto text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
-                            >
-                              Ask PULSE
-                            </Link>
-                          </div>
-                        </div>
-                        {expandedArticle === article.id && (
-                          <div className="bg-[var(--bg-elevated)] px-5 py-4 border-b border-[var(--border)]">
-                            <div className="flex items-center gap-4 label-caps text-[0.625rem] mb-2 flex-wrap">
-                              <span>SOURCE: {article.source_name}</span>
-                              <span>PUBLISHED: {timeAgo(article.published_at)}</span>
-                              <span>SIGNAL: {article.signal_type}</span>
-                            </div>
-                            <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">
-                              {article.body_preview || 'Evidence item loaded from current OpenPulse article data.'}
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                    {loadingMoreArticles && (
-                      <div style={{
-                        textAlign: 'center',
-                        padding: '12px',
-                        fontSize: '11px',
-                        letterSpacing: '0.1em',
-                        color: 'var(--ink-muted)',
-                        fontFamily: 'var(--font-mono)',
-                      }}>
-                        LOADING MORE...
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </section>
-
-            <section
-              style={{
-                border: '1px solid var(--border)',
-                background: 'var(--bg-surface)',
-                padding: 16,
-                minWidth: 0,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
-                <div>
-                  <div className="panel-header-text">YOUTUBE SIGNALS</div>
-                  <p className="text-xs text-[var(--ink-muted)] mt-1">
-                    Recent video items treated as OpenPulse intelligence signals.
-                  </p>
-                </div>
-                <span className="label-caps">{ytVideos.length} loaded</span>
-              </div>
-
-              {youtubeLoading && ytVideos.length === 0 ? (
-                <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>Loading YouTube signals...</div>
-              ) : youtubeError && ytVideos.length === 0 ? (
-                <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>{youtubeError}</div>
-              ) : ytVideos.length === 0 ? (
-                <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>No recent YouTube signals available.</div>
-              ) : (
-                <div style={{ display: 'grid', gap: 10 }}>
-                  {ytVideos.map((v) => {
-                    const thumb = getThumb(v);
-                    const linkedEntity = linkedEntityLabel(v);
-                    const timestamp = v.published_at ?? v.created_at ?? null;
-                    return (
-                      <div
-                        key={v.id}
-                        className="signal-card"
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: '80px minmax(0, 1fr)',
-                          gap: '10px',
-                          padding: '9px',
-                          border: '1px solid var(--border)',
-                          background: 'var(--bg-elevated)',
-                        }}
-                      >
-                        {v.url ? (
-                          <a href={v.url} target="_blank" rel="noopener noreferrer" style={{ display: 'block' }}>
-                            {thumb ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={thumb}
-                                alt=""
-                                style={{
-                                  width: '80px',
-                                  height: '50px',
-                                  objectFit: 'cover',
-                                  borderRadius: '2px',
-                                }}
-                              />
-                            ) : (
-                              <div style={{ width: '80px', height: '50px', background: 'var(--bg-elevated)', borderRadius: '2px' }} />
-                            )}
-                          </a>
-                        ) : (
-                          <div style={{ width: '80px', height: '50px', background: 'var(--bg-elevated)', borderRadius: '2px' }} />
-                        )}
-                        <div style={{ minWidth: 0 }}>
-                          <div className="flex items-center gap-2 mb-1 flex-wrap">
-                            <span className="label-caps text-[0.5625rem]">YOUTUBE</span>
-                            {linkedEntity && (
-                              <span className="label-caps text-[0.5625rem]">{linkedEntity}</span>
-                            )}
-                          </div>
-                          <a
-                            href={v.url || undefined}
-                            target={v.url ? '_blank' : undefined}
-                            rel={v.url ? 'noopener noreferrer' : undefined}
-                            style={{
-                              fontSize: '11px',
-                              color: 'var(--ink)',
-                              lineHeight: 1.35,
-                              display: '-webkit-box',
-                              WebkitLineClamp: 2,
-                              WebkitBoxOrient: 'vertical' as const,
-                              overflow: 'hidden',
-                              textDecoration: 'none',
-                            }}
-                          >
-                            {v.title}
-                          </a>
-                          <div style={{
-                            fontSize: '9px',
-                            letterSpacing: '0.08em',
-                            color: 'var(--ink-muted)',
-                            fontFamily: 'var(--font-mono)',
-                            marginTop: '4px',
-                            textTransform: 'uppercase',
-                          }}>
-                            {v.source_name} / {timeAgo(timestamp)}
-                          </div>
-                          <div className="mt-2 flex items-center gap-3">
-                            <Link
-                              href={agentPromptHref('Analyse this YouTube signal using the available OpenPulse metadata and evidence.', v.id)}
-                              className="pulse-action text-[0.625rem] tracking-[0.12em] uppercase text-[var(--accent)] hover:underline"
-                            >
-                              Ask PULSE
-                            </Link>
-                            {v.url && (
-                              <a
-                                href={v.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="pulse-action text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)] hover:underline"
-                              >
-                                Open
-                              </a>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {hasMoreYoutube && (
-                    <div
-                      ref={youtubeSentinelRef}
-                      className={youtubeLoadingMore ? 'py-2 text-center text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)]' : 'h-px'}
-                    >
-                      {youtubeLoadingMore ? 'Loading older YouTube signals...' : null}
-                    </div>
-                  )}
-                  {youtubeError && ytVideos.length > 0 && (
-                    <div className="py-2 text-center text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)]">
-                      Could not load more YouTube signals.
-                    </div>
-                  )}
-                  {!hasMoreYoutube && !youtubeLoadingMore && (
-                    <div className="py-2 text-center text-[0.625rem] tracking-[0.12em] uppercase text-[var(--ink-muted)]">
-                      End of loaded YouTube signals.
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
-          </div>
+            )}
+          </section>
         </div>
       </div>
     </div>

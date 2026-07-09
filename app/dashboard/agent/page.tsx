@@ -8,19 +8,53 @@ interface Message {
   content: string;
 }
 
+interface ParsedBrief {
+  body: string;
+  actionable: string | null;
+  confidence: string | null;
+  sources: string | null;
+}
+
+// Pulse responses stream as plain text; surface confidence, sources, and an
+// actionable-signal section in the brief chrome when the text carries them.
+function parseBrief(content: string): ParsedBrief {
+  let body = content;
+  let actionable: string | null = null;
+  const actionableMatch = body.match(/(?:^|\n)[ \t]*\**actionable signal\**[ \t:-]*\n?/i);
+  if (actionableMatch && typeof actionableMatch.index === 'number') {
+    actionable = body.slice(actionableMatch.index + actionableMatch[0].length).trim() || null;
+    body = body.slice(0, actionableMatch.index).trimEnd();
+  }
+  const confMatch = content.match(/confidence[:\s]+([01](?:\.\d+)?)/i);
+  const srcMatch = content.match(/sources?[:\s]+([^\n]+)/i);
+  return {
+    body,
+    actionable,
+    confidence: confMatch ? confMatch[1] : null,
+    sources: srcMatch ? srcMatch[1].trim() : null,
+  };
+}
+
 function PulseTypingIndicator() {
   return (
     <div
       role="status"
       aria-live="polite"
       aria-label="PULSE is generating a response"
-      className="inline-flex items-center gap-1.5 rounded-sm border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2"
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
     >
       {[0, 1, 2].map((dot) => (
         <span
           key={dot}
-          className="h-1.5 w-1.5 rounded-full bg-[var(--accent)] animate-pulse-dot"
-          style={{ animationDelay: `${dot * 180}ms` }}
+          className="op-pulse"
+          style={{
+            width: 6,
+            height: 6,
+            borderRadius: '50%',
+            background: 'var(--op-brand)',
+            display: 'inline-block',
+            animationDelay: `${dot * 180}ms`,
+          }}
         />
       ))}
       <span className="sr-only">PULSE is generating a response</span>
@@ -28,20 +62,80 @@ function PulseTypingIndicator() {
   );
 }
 
+function BriefMessage({
+  subject,
+  content,
+  isStreaming,
+}: {
+  subject: string;
+  content: string;
+  isStreaming: boolean;
+}) {
+  const parsed = parseBrief(content);
+  const confidenceValue = parsed.confidence ? Number.parseFloat(parsed.confidence) : null;
+
+  return (
+    <div className="op-brief">
+      <div>
+        <div className="op-subject-lbl">Subject</div>
+        <div className="op-subject">{subject}</div>
+      </div>
+      {(parsed.confidence !== null || parsed.sources !== null) && (
+        <div className="op-brief-meta">
+          {parsed.confidence !== null && (
+            <>
+              Confidence:{' '}
+              <span
+                className="op-conf"
+                style={{
+                  color:
+                    confidenceValue !== null && confidenceValue >= 0.75
+                      ? 'var(--op-positive)'
+                      : 'var(--op-neutral)',
+                }}
+              >
+                {parsed.confidence}
+              </span>
+            </>
+          )}
+          {parsed.confidence !== null && parsed.sources !== null && ' · '}
+          {parsed.sources !== null && <span className="op-sources">Sources: {parsed.sources}</span>}
+        </div>
+      )}
+      <hr className="op-brief-sep" />
+      <div className="op-brief-body">
+        {content && (
+          <p>
+            {parsed.body}
+            {isStreaming && <span className="op-cursor">&nbsp;</span>}
+          </p>
+        )}
+        {!content && isStreaming && <PulseTypingIndicator />}
+      </div>
+      {parsed.actionable !== null && (
+        <div className="op-actionable">
+          <div className="op-a-lbl">Actionable Signal</div>
+          <div className="op-a-text">{parsed.actionable}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function AgentPage() {
+  const searchParams = useSearchParams();
+  const entityIdParam = searchParams?.get('entityId') ?? null;
+  const articleIdParam = searchParams?.get('articleId') ?? null;
+  const promptParam = searchParams?.get('prompt') ?? null;
+
   const [clientReady, setClientReady] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(() => promptParam ?? '');
   const [streaming, setStreaming] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [visibleIndices, setVisibleIndices] = useState<number[]>([0, 1, 2, 3, 4, 5]);
   const [nextIndex, setNextIndex] = useState(6);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const prefilledPromptRef = useRef<string | null>(null);
-  const searchParams = useSearchParams();
-  const entityIdParam = searchParams?.get('entityId') ?? null;
-  const articleIdParam = searchParams?.get('articleId') ?? null;
-  const promptParam = searchParams?.get('prompt') ?? null;
 
   useEffect(() => {
     fetch('/api/dashboard/me')
@@ -66,12 +160,6 @@ export default function AgentPage() {
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages]);
-
-  useEffect(() => {
-    if (!promptParam || prefilledPromptRef.current === promptParam) return;
-    setInput(promptParam);
-    prefilledPromptRef.current = promptParam;
-  }, [promptParam]);
 
   const sendMessage = async (text: string) => {
     if (!text.trim() || streaming || !clientReady) return;
@@ -237,91 +325,235 @@ export default function AgentPage() {
     setStreaming(false);
   };
 
-  return (
-    <div className="-mx-8 -mt-6 h-[calc(100vh-3rem)] min-h-0 overflow-hidden">
-    <div className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-0 lg:grid-cols-[240px_minmax(0,1fr)] lg:grid-rows-none">
-      {/* Left context panel */}
-      <div className="min-h-0 border-b border-[var(--border)] px-5 pt-6 flex flex-col overflow-hidden lg:border-b-0 lg:border-r">
-        <h2 className="label-caps mb-1">INTELLIGENCE ANALYST</h2>
-        <p className="label-caps text-[var(--accent)] mb-4">PULSE — AI-POWERED ANALYSIS</p>
-        <hr className="border-[var(--border)] mb-4" />
+  const handleSuggestionClick = (suggestion: string, slotIdx: number) => {
+    sendMessage(suggestion);
+    if (nextIndex < suggestions.length) {
+      const rotateTo = nextIndex;
+      setVisibleIndices((prev) => prev.map((v, i) => (i === slotIdx ? rotateTo : v)));
+      setNextIndex((n) => n + 1);
+    }
+  };
 
-        <h3 className="label-caps mb-3">SUGGESTED QUERIES</h3>
-        <div className="min-h-0 flex-1 space-y-0 overflow-y-auto pr-1 panel-scroll">
+  return (
+    <div className="-mx-8 -mt-6 op-agent-grid">
+      <style>{`
+        .op-agent-grid {
+          height: calc(100vh - 3rem);
+          min-height: 0;
+          overflow: hidden;
+          display: grid;
+          grid-template-columns: 260px minmax(0, 1fr);
+          background: var(--op-bg);
+        }
+        .op-query-panel {
+          display: flex;
+          flex-direction: column;
+          min-height: 0;
+          border-right: 1px solid var(--op-border);
+        }
+        .op-panel-title {
+          padding: var(--op-gap-md);
+          font-size: 9px;
+          letter-spacing: 0.1em;
+          text-transform: uppercase;
+          color: var(--op-text-label);
+          border-bottom: 1px solid var(--op-border);
+        }
+        .op-panel-title .op-pulse-name { color: var(--op-brand); }
+        .op-query-list { flex: 1; overflow-y: auto; min-height: 0; }
+        .op-query-item {
+          width: 100%;
+          text-align: left;
+          background: none;
+          min-height: 40px;
+          padding: 8px var(--op-gap-md);
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          font-size: 13px;
+          font-family: var(--op-font-body);
+          color: var(--op-text-label);
+          border: none;
+          border-bottom: 1px solid var(--op-border);
+          cursor: pointer;
+          transition: background var(--op-motion-fast), color var(--op-motion-fast);
+        }
+        .op-query-item:hover { background: var(--op-surface-alt); color: var(--op-text-primary); }
+        .op-query-item:disabled { opacity: 0.4; cursor: default; }
+        .op-query-item .op-arrow { color: var(--op-brand); opacity: 0; transition: opacity var(--op-motion-fast); }
+        .op-query-item:hover .op-arrow { opacity: 1; }
+        .op-brief-btn {
+          display: block;
+          width: 100%;
+          background: var(--op-brand);
+          color: var(--op-on-brand);
+          border: none;
+          border-radius: var(--op-radius-none);
+          padding: 14px;
+          font-family: var(--op-font-body);
+          font-size: 11px;
+          letter-spacing: 0.1em;
+          text-transform: uppercase;
+          cursor: pointer;
+          transition: opacity var(--op-motion-fast);
+        }
+        .op-brief-btn:hover { opacity: 0.9; }
+        .op-brief-btn:disabled { opacity: 0.5; cursor: default; }
+        .op-response-panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+        .op-response-scroll { flex: 1; overflow-y: auto; min-height: 0; padding: var(--op-gap-lg); }
+        .op-brief {
+          background: var(--op-surface);
+          border: 1px solid var(--op-border);
+          border-radius: var(--op-radius-sm);
+          padding: var(--op-gap-md);
+          max-width: 720px;
+        }
+        .op-subject-lbl {
+          font-size: 9px;
+          letter-spacing: 0.1em;
+          text-transform: uppercase;
+          color: var(--op-text-label);
+        }
+        .op-subject { margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--op-text-primary); }
+        .op-brief-meta { margin-top: 8px; font-size: 11px; color: var(--op-text-label); }
+        .op-brief-meta .op-conf { font-family: var(--op-font-data); }
+        .op-brief-meta .op-sources { color: var(--op-text-meta); }
+        .op-brief-sep { border: none; border-top: 1px solid var(--op-border); margin: 12px 0; }
+        .op-brief-body p {
+          font-size: 13px;
+          line-height: 1.6;
+          color: var(--op-text-primary);
+          white-space: pre-wrap;
+          overflow-wrap: break-word;
+        }
+        .op-cursor {
+          display: inline-block;
+          width: 7px;
+          background: var(--op-text-primary);
+          animation: op-blink 0.9s steps(1) infinite;
+        }
+        @keyframes op-blink { 50% { opacity: 0; } }
+        .op-actionable {
+          margin-top: 12px;
+          border-left: 2px solid var(--op-neutral);
+          background: var(--op-surface-alt);
+          padding: 12px 12px 12px 14px;
+        }
+        .op-a-lbl { font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--op-neutral); }
+        .op-a-text { margin-top: 4px; font-size: 12px; color: var(--op-text-primary); line-height: 1.5; }
+        .op-user-msg {
+          max-width: min(28rem, 100%);
+          margin-left: auto;
+          background: var(--op-surface);
+          border: 1px solid var(--op-border);
+          border-radius: var(--op-radius-sm);
+          padding: 12px var(--op-gap-md);
+          font-size: 13px;
+          color: var(--op-text-primary);
+          overflow-wrap: break-word;
+        }
+        .op-msg + .op-msg { margin-top: var(--op-gap-lg); }
+        .op-empty-state { text-align: center; padding-top: 80px; }
+        .op-empty-state h2 {
+          font-family: var(--op-font-display);
+          font-size: 24px;
+          font-weight: 600;
+          color: var(--op-text-primary);
+        }
+        .op-empty-state p { margin-top: 8px; font-size: 13px; color: var(--op-text-label); }
+        .op-input-bar {
+          display: flex;
+          gap: var(--op-gap-sm);
+          padding: var(--op-gap-md) var(--op-gap-lg);
+          border-top: 1px solid var(--op-border);
+        }
+        .op-input-bar input {
+          flex: 1;
+          min-width: 0;
+          background: var(--op-surface);
+          border: 1px solid var(--op-border);
+          border-radius: var(--op-radius-none);
+          padding: 14px;
+          font-family: var(--op-font-body);
+          font-size: 13px;
+          color: var(--op-text-primary);
+        }
+        .op-input-bar input::placeholder { color: var(--op-text-label); }
+        .op-input-bar input:focus { outline: none; border-color: var(--op-text-label); }
+        .op-input-bar input:disabled { opacity: 0.5; }
+        .op-input-bar button {
+          background: var(--op-surface);
+          border: 1px solid var(--op-border);
+          border-radius: var(--op-radius-none);
+          padding: 14px 20px;
+          font-family: var(--op-font-body);
+          font-size: 10px;
+          letter-spacing: 0.1em;
+          text-transform: uppercase;
+          color: var(--op-brand);
+          cursor: pointer;
+          transition: background var(--op-motion-fast);
+        }
+        .op-input-bar button:hover { background: var(--op-surface-alt); }
+        .op-input-bar button:disabled { opacity: 0.3; cursor: default; }
+        @media (max-width: 1024px) {
+          .op-agent-grid { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+          .op-query-panel { border-right: none; border-bottom: 1px solid var(--op-border); max-height: 40vh; }
+        }
+      `}</style>
+
+      <div className="op-query-panel">
+        <div className="op-panel-title">
+          <span className="op-pulse-name">Pulse</span> — Intelligence Analyst
+          <div style={{ marginTop: 6 }}>Suggested Queries</div>
+        </div>
+        <div className="op-query-list">
           {visibleIndices.map((sugIdx, slotIdx) => {
             const s = suggestions[sugIdx];
             if (!s) return null;
             return (
               <button
                 key={`${slotIdx}-${sugIdx}`}
-                onClick={() => {
-                  sendMessage(s);
-                  if (nextIndex < suggestions.length) {
-                    const rotateTo = nextIndex;
-                    setVisibleIndices((prev) =>
-                      prev.map((v, i) => (i === slotIdx ? rotateTo : v))
-                    );
-                    setNextIndex((n) => n + 1);
-                  }
-                }}
+                onClick={() => handleSuggestionClick(s, slotIdx)}
                 disabled={streaming || !clientReady}
-                className="w-full text-left py-2 text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] border-b border-[var(--border)] transition-colors flex items-start gap-2 disabled:opacity-40 cursor-pointer"
+                className="op-query-item"
               >
-                <span className="min-w-0 flex-1 whitespace-normal break-words leading-snug line-clamp-2">{s}</span>
-                <span className="text-[var(--ink-muted)] mt-0.5 shrink-0">→</span>
+                <span style={{ minWidth: 0, flex: 1, whiteSpace: 'normal', lineHeight: 1.35 }}>{s}</span>
+                <span className="op-arrow">→</span>
               </button>
             );
           })}
         </div>
-
-        <div className="mt-auto shrink-0 pb-6 pt-4">
-          <button
-            onClick={requestMorningBrief}
-            disabled={streaming}
-            className="w-full py-2.5 bg-[var(--accent)] text-white text-sm font-medium tracking-[0.08em] hover:bg-[var(--accent-dark)] transition-colors disabled:opacity-50"
-          >
-            MORNING BRIEF
-          </button>
-        </div>
+        <button onClick={requestMorningBrief} disabled={streaming} className="op-brief-btn">
+          Morning Brief
+        </button>
       </div>
 
-      {/* Right conversation area */}
-      <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
-        <div
-          ref={scrollRef}
-          className="panel-scroll min-h-0 flex-1 overflow-y-auto px-6 py-6 space-y-6 lg:px-8"
-        >
+      <div className="op-response-panel">
+        <div ref={scrollRef} className="op-response-scroll">
           {messages.length === 0 && (
-            <div className="text-center pt-20">
-              <p className="font-display text-2xl font-semibold text-[var(--ink)]">Intelligence Agent</p>
-              <p className="text-sm text-[var(--ink-muted)] mt-2">
-                Ask questions about SA political sentiment, entity analysis, or request a morning brief.
-              </p>
+            <div className="op-empty-state">
+              <h2>Intelligence Agent</h2>
+              <p>Ask questions about SA political sentiment, entity analysis, or request a morning brief.</p>
             </div>
           )}
           {messages.map((msg, i) => (
-            <div key={i} className={msg.role === 'user' ? 'flex justify-end' : ''}>
+            <div key={i} className="op-msg">
               {msg.role === 'assistant' ? (
-                <div className="max-w-3xl">
-                  <span className="label-caps text-[var(--accent)] text-[0.625rem] mb-1 block">PULSE</span>
-                  <div className="text-sm text-[var(--ink)] leading-relaxed whitespace-pre-wrap break-words">
-                    {msg.content || (streaming && i === messages.length - 1 ? <PulseTypingIndicator /> : null)}
-                    {msg.content && streaming && i === messages.length - 1 && (
-                      <span className="inline-block w-[2px] h-[14px] bg-[var(--accent)] ml-0.5 animate-blink" />
-                    )}
-                  </div>
-                </div>
+                <BriefMessage
+                  subject={messages[i - 1]?.content ?? 'Intelligence query'}
+                  content={msg.content}
+                  isStreaming={streaming && i === messages.length - 1}
+                />
               ) : (
-                <div className="max-w-[min(28rem,100%)] bg-[var(--bg-elevated)] border border-[var(--border)] px-4 py-3">
-                  <p className="text-sm text-[var(--ink)] break-words">{msg.content}</p>
-                </div>
+                <div className="op-user-msg">{msg.content}</div>
               )}
             </div>
           ))}
         </div>
 
-        {/* Input */}
-        <div className="shrink-0 border-t border-[var(--border)] px-6 py-3 flex items-center gap-3 lg:px-8">
+        <div className="op-input-bar">
           <input
             id="agent-input"
             type="text"
@@ -334,22 +566,13 @@ export default function AgentPage() {
               }
             }}
             placeholder="Ask the intelligence analyst..."
-            className="min-w-0 flex-1 bg-transparent border border-[var(--border-strong)] px-4 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
             disabled={streaming}
           />
-          <button
-            onClick={() => sendMessage(input)}
-            disabled={streaming || !input.trim() || !clientReady}
-            className="text-sm font-medium text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors disabled:opacity-30 tracking-[0.08em]"
-          >
-            SEND
+          <button onClick={() => sendMessage(input)} disabled={streaming || !input.trim() || !clientReady}>
+            Send
           </button>
         </div>
       </div>
     </div>
-    </div>
   );
 }
-// test deploy Wed Apr 29 12:37:53 SAST 2026
-// test deploy Wed Apr 29 12:50:42 SAST 2026
-// test deploy Wed Apr 29 13:05:53 SAST 2026

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Playfair_Display, IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
+import "./design-system.css";
 
 const playfair = Playfair_Display({
   subsets: ["latin"],
@@ -50,6 +51,8 @@ export default function RootLayout({
         <body
           className={`${playfair.variable} ${ibmPlexSans.variable} ${ibmPlexMono.variable} antialiased`}
         >
+          <link rel="preconnect" href="https://fonts.googleapis.com" />
+          <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
           {children}
         </body>
       </html>

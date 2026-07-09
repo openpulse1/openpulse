@@ -3,7 +3,7 @@
 import { UserButton } from '@clerk/nextjs';
 import Link from 'next/link';
 import { Bell } from 'lucide-react';
-import { ThemeToggle } from '@/components/ThemeToggle';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { PipelineStatus } from '@/components/dashboard/PipelineStatus';
 
 interface TopBarProps {

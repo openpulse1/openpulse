@@ -1,0 +1,94 @@
+/* OpenPulse Design System v2 — Option A global token file.
+   Token values are the contract in docs/design/DESIGN.md §3.
+   Component code references var(--op-*) only — no raw hex outside this file. */
+
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Playfair+Display:wght@400;500;700&display=swap');
+
+:root {
+  --op-bg:           #111111;
+  --op-surface:      #1A1A1A;
+  --op-surface-alt:  #161616;
+  --op-border:       #1F1F1F;
+  --op-text-primary: #EEEEEE;
+  --op-text-data:    #FFFFFF;
+  --op-text-meta:    #4A4A4A;
+  --op-text-label:   #666666;
+  --op-brand:        #C0392B;
+  --op-positive:     #16A34A;
+  --op-negative:     #C0392B;
+  --op-neutral:      #D97706;
+  --op-on-brand:     #FFFFFF;
+  --op-radius-none:  0px;
+  --op-radius-sm:    4px;
+  --op-font-data:    'JetBrains Mono', monospace;
+  --op-font-body:    system-ui, -apple-system, sans-serif;
+  --op-font-display: 'Playfair Display', serif;
+  --op-gap-sm:       8px;
+  --op-gap-md:       16px;
+  --op-gap-lg:       24px;
+  --op-gap-xl:       48px;
+  --op-motion-fast:  80ms;
+  --op-motion-base:  100ms;
+  --op-sidebar:      200px;
+}
+
+[data-theme="light"] {
+  --op-bg:           #F7F7F5;
+  --op-surface:      #FFFFFF;
+  --op-surface-alt:  #F0F0EE;
+  --op-border:       #E0E0DC;
+  --op-text-primary: #1A1A1A;
+  --op-text-data:    #000000;
+  --op-text-meta:    #999999;
+  --op-text-label:   #555555;
+  --op-positive:     #15803D;
+  --op-neutral:      #B45309;
+}
+
+/* Base resets that apply design system defaults */
+body {
+  background-color: var(--op-bg);
+  color: var(--op-text-primary);
+  font-family: var(--op-font-body);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Utility classes using tokens */
+.op-font-data { font-family: var(--op-font-data); }
+.op-font-display { font-family: var(--op-font-display); }
+.op-text-data { color: var(--op-text-data); }
+.op-text-label {
+  color: var(--op-text-label);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.op-text-meta { color: var(--op-text-meta); font-size: 10px; }
+.op-brand { color: var(--op-brand); }
+.op-positive { color: var(--op-positive); }
+.op-negative { color: var(--op-negative); }
+.op-neutral { color: var(--op-neutral); }
+.op-surface {
+  background: var(--op-surface);
+  border: 1px solid var(--op-border);
+  border-radius: var(--op-radius-sm);
+}
+
+/* Scrollbar styling */
+* { scrollbar-width: thin; scrollbar-color: var(--op-border) transparent; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--op-border); border-radius: 3px; }
+
+/* Pipeline LIVE pulse animation */
+@keyframes op-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+.op-pulse { animation: op-pulse 2s ease-in-out infinite; }
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; }
+}
