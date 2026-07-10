@@ -2,6 +2,14 @@ import { NextResponse } from 'next/server';
 import { getCurrentClientOrThrow, handleAuthError } from '@/lib/auth/get-client';
 import { createServiceClient } from '@/lib/supabase/server';
 
+type ScoreRow = {
+  entity_id: string;
+  period_start: string;
+  period_end: string;
+  avg_sentiment: number;
+  sample_count: number | null;
+};
+
 export async function GET() {
   try {
     const client = await getCurrentClientOrThrow();
@@ -32,34 +40,36 @@ export async function GET() {
       .select('id, name, type')
       .in('id', entityIds);
 
-    const sevenDaysAgoIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-    const fourteenDaysAgoIso = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
-    const thirtyDaysAgoIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const nowMs = Date.now();
+    const sevenDaysAgoMs = nowMs - 7 * 24 * 60 * 60 * 1000;
+    const fourteenDaysAgoMs = nowMs - 14 * 24 * 60 * 60 * 1000;
+    const sevenDaysAgoIso = new Date(sevenDaysAgoMs).toISOString();
+    const fourteenDaysAgoIso = new Date(fourteenDaysAgoMs).toISOString();
+    const thirtyDaysAgoIso = new Date(nowMs - 30 * 24 * 60 * 60 * 1000).toISOString();
+
+    // One batched query replaces the former two-per-entity score lookups and also
+    // feeds the 14-day sparklines and the detail view's 30-day volume bars
+    const { data: scoreRows } = await db
+      .from('sentiment_scores')
+      .select('entity_id, period_start, period_end, avg_sentiment, sample_count')
+      .in('entity_id', entityIds)
+      .gte('period_start', thirtyDaysAgoIso)
+      .order('period_start', { ascending: true });
+
+    const scoresByEntity = new Map<string, ScoreRow[]>();
+    for (const row of (scoreRows ?? []) as ScoreRow[]) {
+      const list = scoresByEntity.get(row.entity_id);
+      if (list) list.push(row);
+      else scoresByEntity.set(row.entity_id, [row]);
+    }
 
     const watchlist = await Promise.all(
       (entities ?? []).map(async (entity) => {
         const [
-          latestScoreRes,
-          prevScoreRes,
           count7dRes,
           count30dRes,
           countPrev7dRes,
         ] = await Promise.all([
-          db
-            .from('sentiment_scores')
-            .select('avg_sentiment, period_end')
-            .eq('entity_id', entity.id)
-            .order('period_end', { ascending: false })
-            .limit(1)
-            .maybeSingle(),
-          db
-            .from('sentiment_scores')
-            .select('avg_sentiment')
-            .eq('entity_id', entity.id)
-            .lte('period_end', sevenDaysAgoIso)
-            .order('period_end', { ascending: false })
-            .limit(1)
-            .maybeSingle(),
           db
             .from('articles')
             .select('id', { count: 'exact', head: true })
@@ -81,8 +91,15 @@ export async function GET() {
             .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entity.id }])),
         ]);
 
-        const latestScore = latestScoreRes.data;
-        const prevScore = prevScoreRes.data;
+        const history = scoresByEntity.get(entity.id) ?? [];
+        const latestScore = history.length > 0 ? history[history.length - 1] : null;
+        let prevScore: ScoreRow | null = null;
+        for (let i = history.length - 1; i >= 0; i--) {
+          if (new Date(history[i].period_end).getTime() <= sevenDaysAgoMs) {
+            prevScore = history[i];
+            break;
+          }
+        }
 
         let trend: 'rising' | 'falling' | 'stable' = 'stable';
         if (latestScore && prevScore) {
@@ -104,6 +121,18 @@ export async function GET() {
           volume_trend = 'rising';
         }
 
+        const sparkline_data = history
+          .filter((row) => new Date(row.period_start).getTime() >= fourteenDaysAgoMs)
+          .map((row) => ({
+            date: row.period_start.split('T')[0],
+            score: Math.round(Number(row.avg_sentiment) * 100) / 100,
+          }));
+
+        const volume_history = history.map((row) => ({
+          date: row.period_start.split('T')[0],
+          volume: row.sample_count ?? 0,
+        }));
+
         return {
           entity_id: entity.id,
           entity_name: entity.name,
@@ -114,6 +143,8 @@ export async function GET() {
           article_count_7d: count7d,
           article_count_30d: count30d,
           volume_trend,
+          sparkline_data,
+          volume_history,
         };
       })
     );
