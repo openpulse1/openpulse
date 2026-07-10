@@ -21,7 +21,7 @@ type ProviderErrorShape = {
 };
 
 function extractMemories(text: string): Array<{ key: string; value: string }> {
-  const pattern = /\[REMEMBER:\s*(.+?)\s*=\s*(.+?)\]/g;
+  const pattern = /\[REMEMBER:([^=]+)=([^\]]+)\]/g;
   const memories: Array<{ key: string; value: string }> = [];
   let match;
   while ((match = pattern.exec(text)) !== null) {
@@ -63,7 +63,7 @@ function formatAgentResponseForDisplay(text: string, queryText: string): string 
   let output = normalizeKnowledgeSourceTitlesInText(text)
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\*\*([^*\n]+)\*\*/g, '$1')
-    .replace(/^\s*\*\s+/gm, '- ');
+    .replace(/^[ \t]*\*\s+/gm, '- ');
 
   if (!wantsEvidenceDetail) {
     output = output
@@ -71,12 +71,12 @@ function formatAgentResponseForDisplay(text: string, queryText: string): string 
       .filter((line) => {
         const trimmed = line.trim();
         if (/^confidence\s*:/i.test(trimmed)) return false;
-        if (/^evidence from openpulse\s*:?\s*$/i.test(trimmed)) return false;
+        if (/^evidence from openpulse\s*:?$/i.test(trimmed)) return false;
         if (/^(similarity|retrieval method|retrieval_method|score)\s*:/i.test(trimmed)) return false;
         return true;
       })
       .join('\n')
-      .replace(/\b(similarity|confidence)\s*[:=]?\s*\d+(?:\.\d+)?%/gi, '');
+      .replace(/\b(similarity|confidence)\s*(?:[:=]\s*)?\d+(?:\.\d+)?%/gi, '');
   }
 
   return output.replace(/\n{3,}/g, '\n\n').trim();
@@ -95,7 +95,9 @@ function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
-function toStatusOrCode(value: unknown): string | number | null {
+type StatusOrCode = string | number | null;
+
+function toStatusOrCode(value: unknown): StatusOrCode {
   if (typeof value === 'number' || typeof value === 'string') return value;
   return null;
 }
@@ -293,6 +295,7 @@ export async function POST(request: NextRequest) {
     if (deterministicResponse) {
       return streamBufferedResponse(
         deterministicResponse,
+        deterministicResponse,
         clientId,
         messageText || '(empty)',
         'deterministic-intent',
@@ -417,7 +420,7 @@ HARD RULES — NEVER say these things to a user:
     }
 
     const fullText = formatAgentResponseForDisplay(stripMemoryNotation(responseText), messageText);
-    return streamBufferedResponse(fullText, clientId, messageText, modelUsed, session_id);
+    return streamBufferedResponse(fullText, responseText, clientId, messageText, modelUsed, session_id);
 
   } catch (err: unknown) {
     logAgentFailure('top-level', err);
@@ -436,9 +439,35 @@ HARD RULES — NEVER say these things to a user:
   }
 }
 
-// Buffer full response, strip memory tags, then stream as SSE
+// Buffer full response (provider calls are non-streaming and post-processing
+// is whole-text), then emit paced word-group SSE events for incremental display
+const STREAM_WORDS_PER_CHUNK = 5;
+const STREAM_CHUNK_DELAY_MS = 24;
+const STREAM_MAX_PACING_MS = 4000;
+
+function chunkByWords(text: string, wordsPerChunk: number): string[] {
+  const parts = text.split(/(\s+)/);
+  const chunks: string[] = [];
+  let current = '';
+  let words = 0;
+  for (const part of parts) {
+    current += part;
+    if (part.trim()) words++;
+    if (words >= wordsPerChunk) {
+      chunks.push(current);
+      current = '';
+      words = 0;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+// rawText is the pre-stripMemoryNotation model output; memory extraction must
+// see it because [REMEMBER: ...] tags are removed from fullText before display
 function streamBufferedResponse(
   fullText: string,
+  rawText: string,
   clientId: string,
   queryText: string,
   modelUsed: string,
@@ -446,17 +475,28 @@ function streamBufferedResponse(
 ): Response {
   const encoder = new TextEncoder();
   const readable = new ReadableStream({
-    start(controller) {
-      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', text: fullText })}\n\n`));
+    async start(controller) {
+      const chunks = chunkByWords(fullText, STREAM_WORDS_PER_CHUNK);
+      const delayMs = chunks.length > 1
+        ? Math.min(STREAM_CHUNK_DELAY_MS, Math.floor(STREAM_MAX_PACING_MS / chunks.length))
+        : 0;
+      for (const chunk of chunks) {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', text: chunk })}\n\n`));
+        if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
       controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: 0 })}\n\n`));
       controller.close();
-
-      logQuery(clientId, queryText, fullText, 0, modelUsed, sessionId);
+      logQuery(clientId, queryText, fullText, rawText, 0, modelUsed, sessionId);
     },
   });
 
   return new Response(readable, {
-    headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' },
+    headers: {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      'Connection': 'keep-alive',
+      'X-Accel-Buffering': 'no'
+    },
   });
 }
 
@@ -464,6 +504,7 @@ function logQuery(
   clientId: string,
   queryText: string,
   fullText: string,
+  rawText: string,
   tokensUsed: number,
   modelUsed: string,
   sessionId?: string
@@ -507,7 +548,7 @@ function logQuery(
       } catch { /* non-fatal */ }
 
       try {
-        const memories = extractMemories(fullText);
+        const memories = extractMemories(rawText);
         for (const mem of memories) {
           await db.from('client_memory').upsert({
             client_id: clientId,
