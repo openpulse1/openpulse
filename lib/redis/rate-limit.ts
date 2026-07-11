@@ -25,20 +25,36 @@ export async function checkRateLimit(
 ): Promise<{ allowed: boolean; remaining: number; resetAt: number }> {
   const windowKey = Math.floor(Date.now() / 1000 / WINDOW_SECONDS);
   const key = `ratelimit:${endpoint}:${identifier}:${windowKey}`;
-
-  const count = await redis.incr(key);
-
-  // Set expiry only on the first increment
-  if (count === 1) {
-    await redis.expire(key, WINDOW_SECONDS);
-  }
-
-  const remaining = Math.max(0, MAX_REQUESTS - count);
   const resetAt = (windowKey + 1) * WINDOW_SECONDS;
 
-  return {
-    allowed: count <= MAX_REQUESTS,
-    remaining,
-    resetAt,
-  };
+  try {
+    const count = await redis.incr(key);
+
+    // Set expiry only on the first increment
+    if (count === 1) {
+      await redis.expire(key, WINDOW_SECONDS);
+    }
+
+    const remaining = Math.max(0, MAX_REQUESTS - count);
+
+    return {
+      allowed: count <= MAX_REQUESTS,
+      remaining,
+      resetAt,
+    };
+  } catch (err) {
+    // Fail open: rate limiting is a protection mechanism, not a correctness
+    // requirement. A Redis outage must not take down every route that calls
+    // this (see 2026-07-02 pipeline outage: WRONGPASS after token rotation
+    // 500'd rss/classify/sentiment/bluesky for 9 days).
+    console.warn(
+      `[rate-limit] Redis unavailable for ${endpoint}:${identifier} — failing open:`,
+      err instanceof Error ? err.message : err
+    );
+    return {
+      allowed: true,
+      remaining: MAX_REQUESTS,
+      resetAt,
+    };
+  }
 }
