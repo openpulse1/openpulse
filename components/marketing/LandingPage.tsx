@@ -1,27 +1,171 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import Link from 'next/link';
+import React, { useEffect, useRef, useState } from 'react';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 
-export default function LandingPage() {
-  const [isDark, setIsDark] = useState(false);
-  const [modalOpen, setModalOpen] = React.useState(false);
-  const [formState, setFormState] = React.useState({
-    name: '',
-    organisation: '',
-    email: '',
-    role_title: '',
-    intended_use: '',
-  });
-  const [submitting, setSubmitting] = React.useState(false);
-  const [submitted, setSubmitted] = React.useState(false);
-  const [submitError, setSubmitError] = React.useState<string | null>(null);
+export interface LandingStats {
+  articles: number;
+  entities: number;
+  activeShifts: number;
+  municipalities: number;
+}
+
+const EMPTY_FORM = {
+  name: '',
+  organisation: '',
+  email: '',
+  role_title: '',
+  intended_use: '',
+};
+
+type FormState = typeof EMPTY_FORM;
+
+const FORM_FIELDS: Array<{
+  key: keyof FormState;
+  label: string;
+  placeholder: string;
+  required: boolean;
+  multiline?: boolean;
+}> = [
+  { key: 'name', label: 'Full name', placeholder: 'Your name', required: true },
+  { key: 'organisation', label: 'Organisation', placeholder: 'Party, NGO, or firm', required: false },
+  { key: 'email', label: 'Email address', placeholder: 'you@organisation.com', required: true },
+  { key: 'role_title', label: 'Role title', placeholder: 'Your role', required: false },
+  { key: 'intended_use', label: 'Intended use', placeholder: 'Tell us how you plan to use OpenPulse', required: true, multiline: true },
+];
+
+function formatCount(n: number): string {
+  return n.toLocaleString('en-US');
+}
+
+/* Count-up stat: IntersectionObserver + rAF, 1200ms cubic ease-out,
+   immediate value under prefers-reduced-motion. */
+function StatValue({ value }: { value: number }) {
+  const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const isDarkMode = document.documentElement.classList.contains('light') === false
-      && document.documentElement.classList.contains('dark') === true;
-    setIsDark(isDarkMode);
-  }, []);
+    const el = ref.current;
+    if (!el) return;
+
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      el.textContent = formatCount(value);
+      return;
+    }
+
+    let raf = 0;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          io.unobserve(entry.target);
+          let start: number | null = null;
+          const DURATION = 1200;
+          const step = (ts: number) => {
+            if (start === null) start = ts;
+            const t = Math.min(1, (ts - start) / DURATION);
+            const eased = 1 - Math.pow(1 - t, 3);
+            el.textContent = formatCount(Math.round(value * eased));
+            if (t < 1) raf = requestAnimationFrame(step);
+          };
+          raf = requestAnimationFrame(step);
+        }
+      },
+      { threshold: 0.4 }
+    );
+    io.observe(el);
+
+    return () => {
+      io.disconnect();
+      cancelAnimationFrame(raf);
+    };
+  }, [value]);
+
+  return (
+    <div className="lp-stat-value" ref={ref}>
+      0
+    </div>
+  );
+}
+
+/* One pass of the marquee sequence. Rendered several times per track half
+   so translateX(-50%) lands exactly on the seam. */
+function TickerRun({ stats }: { stats: LandingStats }) {
+  const entries = [
+    { num: formatCount(stats.articles), label: 'Articles' },
+    { num: formatCount(stats.entities), label: 'Entities' },
+    { num: formatCount(stats.activeShifts), label: 'Active Shifts' },
+    { num: '9', label: 'Provinces' },
+    { num: formatCount(stats.municipalities), label: 'Municipalities' },
+  ];
+
+  return (
+    <>
+      <span className="lp-ticker-dot">●</span>
+      <span>Pipeline Live</span>
+      {entries.map((entry) => (
+        <React.Fragment key={entry.label}>
+          <span>·</span>
+          <span>
+            <span className="lp-ticker-num">{entry.num}</span> {entry.label}
+          </span>
+        </React.Fragment>
+      ))}
+      <span>·</span>
+    </>
+  );
+}
+
+const TICKER_RUNS = ['run-a', 'run-b', 'run-c'];
+
+/* Illustrative mock data for the marketing heatmap — deliberately static,
+   not a live fetch. Same 5-level bucket scale as the dashboard heatmap. */
+const HEATMAP_ROWS: Array<{ name: string; scores: number[] }> = [
+  { name: 'ANC', scores: [-0.12, -0.18, -0.25, -0.08, -0.31, -0.42, -0.38] },
+  { name: 'DA', scores: [0.28, 0.31, 0.24, 0.35, 0.29, 0.22, 0.33] },
+  { name: 'EFF', scores: [-0.55, 0.18, -0.34, -0.62, 0.05, -0.28, -0.51] },
+  { name: 'MK Party', scores: [-0.05, 0.02, 0.12, 0.18, 0.26, 0.34, 0.41] },
+  { name: 'IFP', scores: [0.14, 0.08, 0.16, 0.11, 0.19, 0.15, 0.12] },
+  { name: 'ActionSA', scores: [0.22, 0.18, 0.56, 0.31, 0.25, 0.19, 0.24] },
+];
+
+const HEAT_DAY_LABELS = ['-6', '-5', '-4', '-3', '-2', '-1', 'NOW'];
+
+function heatBucket(score: number): string {
+  if (score > 0.5) return ' lp-heat-sp';
+  if (score > 0.1) return ' lp-heat-mp';
+  if (score >= -0.1) return '';
+  if (score >= -0.5) return ' lp-heat-mn';
+  return ' lp-heat-sn';
+}
+
+function formatScore(score: number): string {
+  return `${score >= 0 ? '+' : ''}${score.toFixed(2)}`;
+}
+
+const HOW_STEPS = [
+  {
+    num: '01',
+    title: 'Ingest everything',
+    body: '37 RSS feeds, curated Twitter/X accounts, and YouTube channels stream into one pipeline — deduplicated, classified, and scored continuously.',
+  },
+  {
+    num: '02',
+    title: 'Score every entity',
+    body: 'Each article is read for every party and politician it mentions. Per-entity sentiment, with confidence attached — never a single score per story.',
+  },
+  {
+    num: '03',
+    title: 'Surface the shift',
+    body: 'Narrative velocity detection flags what is accelerating before it peaks. Ask the agent for a brief on any entity, province, or storyline.',
+  },
+];
+
+export default function LandingPage({ stats }: { stats: LandingStats }) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const [formState, setFormState] = useState<FormState>(EMPTY_FORM);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     const html = document.documentElement;
@@ -44,18 +188,6 @@ export default function LandingPage() {
     };
   }, []);
 
-  const toggleTheme = () => {
-    if (isDark) {
-      document.documentElement.classList.remove('dark');
-      document.documentElement.classList.add('light');
-      setIsDark(false);
-    } else {
-      document.documentElement.classList.remove('light');
-      document.documentElement.classList.add('dark');
-      setIsDark(true);
-    }
-  };
-
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!formState.name || !formState.email || !formState.intended_use) return;
@@ -77,43 +209,12 @@ export default function LandingPage() {
       }
 
       setSubmitted(true);
-      setFormState({
-        name: '',
-        organisation: '',
-        email: '',
-        role_title: '',
-        intended_use: '',
-      });
+      setFormState({ ...EMPTY_FORM });
     } catch {
       setSubmitError('We couldn’t submit the request. Please try again.');
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const requestAccessStyle: React.CSSProperties = {
-    display: 'inline-block',
-    background: 'var(--accent)',
-    color: '#FAFAF8',
-    padding: '6px 14px',
-    fontSize: '13px',
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    textDecoration: 'none',
-    border: 'none',
-    cursor: 'pointer',
-    transition: 'background 0.2s ease, transform 0.1s ease',
-    borderRadius: '2px',
-    fontFamily: 'inherit',
-  };
-
-  const handleBtnEnter = (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.currentTarget.style.background = 'var(--accent-dark, #9E2A13)';
-    e.currentTarget.style.transform = 'translateY(-1px)';
-  };
-  const handleBtnLeave = (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.currentTarget.style.background = 'var(--accent)';
-    e.currentTarget.style.transform = 'translateY(0)';
   };
 
   const openRequestModal = () => {
@@ -122,637 +223,572 @@ export default function LandingPage() {
     setModalOpen(true);
   };
 
+  const canSubmit = Boolean(formState.name && formState.email && formState.intended_use);
+
+  const successMessage = (
+    <div className="lp-success">
+      <p className="lp-success-title">Request received.</p>
+      <p className="lp-success-sub">We’ll review it and respond with onboarding details.</p>
+    </div>
+  );
+
+  const accessForm = (
+    <form className="lp-form" onSubmit={handleSubmit}>
+      {FORM_FIELDS.map((field) => (
+        <div key={field.key} className="lp-field">
+          <label className="lp-field-label">
+            {field.label}
+            {field.required && ' *'}
+          </label>
+          {field.multiline ? (
+            <textarea
+              className="lp-input"
+              placeholder={field.placeholder}
+              value={formState[field.key]}
+              onChange={(e) =>
+                setFormState((prev) => ({ ...prev, [field.key]: e.target.value }))
+              }
+              rows={4}
+            />
+          ) : (
+            <input
+              className="lp-input"
+              type={field.key === 'email' ? 'email' : 'text'}
+              placeholder={field.placeholder}
+              value={formState[field.key]}
+              onChange={(e) =>
+                setFormState((prev) => ({ ...prev, [field.key]: e.target.value }))
+              }
+            />
+          )}
+        </div>
+      ))}
+
+      {submitError && <p className="lp-form-error">{submitError}</p>}
+
+      <button className="lp-submit" type="submit" disabled={submitting || !canSubmit}>
+        {submitting ? 'SENDING...' : 'SEND REQUEST'}
+      </button>
+
+      <p className="lp-form-note">We onboard by invitation only. Access is granted within 24 hours.</p>
+    </form>
+  );
+
   return (
-    <div className="min-h-screen bg-[var(--bg-base)] text-[var(--ink)]">
+    <div className="lp-root">
       <style>{`
-        @keyframes pulse {
-          0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(16,185,129,0.4); }
-          50% { opacity: 0.8; box-shadow: 0 0 0 6px rgba(16,185,129,0); }
+        .lp-root {
+          min-height: 100vh;
+          background: var(--op-bg);
+          color: var(--op-text-primary);
+          font-family: var(--op-font-body);
+          font-size: 14px;
         }
-        @keyframes fadeUp {
-          from { opacity: 0; transform: translateY(24px); }
-          to { opacity: 1; transform: translateY(0); }
+
+        .lp-topnav {
+          position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+          height: 56px;
+          display: flex; align-items: center; justify-content: space-between;
+          padding: 0 var(--op-gap-lg);
+          background: var(--op-bg);
+          border-bottom: 1px solid var(--op-border);
         }
-        .fade-up {
-          animation: fadeUp 0.6s ease forwards;
-          opacity: 0;
+        .lp-brand { display: flex; align-items: baseline; gap: 10px; }
+        .lp-wordmark {
+          font-family: var(--op-font-display);
+          font-size: 20px; font-weight: 600;
+          color: var(--op-brand);
         }
-        .fade-up-1 { animation-delay: 0.1s; }
-        .fade-up-2 { animation-delay: 0.25s; }
-        .fade-up-3 { animation-delay: 0.4s; }
-        .fade-up-4 { animation-delay: 0.55s; }
-        @media (max-width: 768px) {
-          .marketing-nav-links { display: none !important; }
-          .hero-headline { font-size: 2.2rem !important; line-height: 1.15 !important; }
-          .hero-sub { font-size: 1rem !important; }
-          .hero-ctas { flex-direction: column !important; align-items: flex-start !important; gap: 12px !important; }
-          .hero-cta-primary { width: 100% !important; text-align: center !important; }
-          .marketing-container { padding: 0 20px !important; }
-          .features-grid { grid-template-columns: 1fr !important; }
-          .pipeline-bar { flex-wrap: wrap !important; gap: 16px !important; }
-          .pricing-overflow { overflow-x: auto !important; -webkit-overflow-scrolling: touch !important; }
-          .pricing-table { min-width: 560px !important; }
+        .lp-brand-tag {
+          font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase;
+          color: var(--op-text-label);
+        }
+        .lp-nav-right { display: flex; align-items: center; gap: var(--op-gap-lg); }
+
+        .lp-cta {
+          display: inline-block;
+          background: var(--op-brand); color: var(--op-on-brand);
+          border: none; border-radius: var(--op-radius-none);
+          padding: 10px 20px;
+          font-family: var(--op-font-body);
+          font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase;
+          text-decoration: none; cursor: pointer;
+          transition: box-shadow var(--op-motion-base);
+        }
+        .lp-cta:hover { box-shadow: 0 0 16px rgba(192, 57, 43, 0.4); }
+        .lp-cta-ghost {
+          display: inline-block;
+          background: transparent; color: var(--op-text-primary);
+          border: 1px solid var(--op-border); border-radius: var(--op-radius-none);
+          padding: 10px 20px;
+          font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase;
+          text-decoration: none; cursor: pointer;
+          transition: border-color var(--op-motion-fast);
+        }
+        .lp-cta-ghost:hover { border-color: var(--op-text-label); }
+
+        .lp-hero {
+          min-height: 100vh;
+          display: flex; flex-direction: column; align-items: center; justify-content: center;
+          text-align: center;
+          padding: 96px var(--op-gap-lg) var(--op-gap-xl);
+        }
+        .lp-hero-pre {
+          font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase;
+          color: var(--op-brand);
+          margin-bottom: 20px;
+        }
+        .lp-hero-title {
+          font-family: var(--op-font-display);
+          font-size: 56px; font-weight: 600; line-height: 1.15;
+          color: var(--op-text-primary);
+        }
+        .lp-hero-sub {
+          margin-top: 20px; max-width: 400px;
+          font-size: 16px; line-height: 1.6;
+          color: var(--op-text-label);
+        }
+        .lp-hero-audience {
+          margin-top: var(--op-gap-md);
+          font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase;
+          color: var(--op-text-label);
+        }
+        .lp-hero-ctas { margin-top: var(--op-gap-lg); display: flex; gap: var(--op-gap-md); }
+
+        .lp-ticker {
+          height: 36px; overflow: hidden;
+          background: var(--op-surface-alt);
+          border-top: 1px solid var(--op-border);
+          border-bottom: 1px solid var(--op-border);
+          display: flex; align-items: center;
+        }
+        .lp-ticker-track {
+          display: inline-flex; white-space: nowrap;
+          animation: lp-marquee 60s linear infinite;
+        }
+        .lp-ticker-seq {
+          display: inline-flex; align-items: center;
+          font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase;
+          color: var(--op-text-label);
+        }
+        .lp-ticker-seq > span { padding: 0 14px; }
+        .lp-ticker-dot { color: var(--op-brand); }
+        .lp-ticker-num { font-family: var(--op-font-data); color: var(--op-text-data); }
+        @keyframes lp-marquee { to { transform: translateX(-50%); } }
+
+        .lp-stats {
+          display: grid; grid-template-columns: repeat(4, 1fr);
+          padding: 56px var(--op-gap-lg);
+        }
+        .lp-stat { text-align: center; padding: 0 var(--op-gap-lg); }
+        .lp-stat + .lp-stat { border-left: 1px solid var(--op-border); }
+        .lp-stat-value {
+          font-family: var(--op-font-data);
+          font-weight: 700; font-size: 40px;
+          color: var(--op-text-data);
+        }
+        .lp-stat-label {
+          margin-top: 6px;
+          font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+          color: var(--op-text-label);
+        }
+
+        .lp-how {
+          background: var(--op-surface-alt);
+          border-top: 1px solid var(--op-border);
+          border-bottom: 1px solid var(--op-border);
+          padding: 72px var(--op-gap-lg);
+        }
+        .lp-how-title {
+          text-align: center;
+          font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase;
+          font-weight: 500; color: var(--op-text-label);
+        }
+        .lp-how-grid {
+          margin: var(--op-gap-xl) auto 0; max-width: 960px;
+          display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--op-gap-md);
+        }
+        .lp-how-card {
+          background: var(--op-surface);
+          border: 1px solid var(--op-border);
+          border-radius: var(--op-radius-sm);
+          padding: var(--op-gap-lg);
+        }
+        .lp-how-num { font-family: var(--op-font-data); font-size: 40px; color: var(--op-brand); }
+        .lp-how-card h3 {
+          margin-top: var(--op-gap-md);
+          font-size: 16px; font-weight: 600;
+          color: var(--op-text-primary);
+        }
+        .lp-how-card p {
+          margin-top: 8px;
+          font-size: 13px; line-height: 1.6;
+          color: var(--op-text-label);
+        }
+
+        .lp-terminal {
+          padding: 72px var(--op-gap-lg);
+          border-bottom: 1px solid var(--op-border);
+        }
+        .lp-terminal-inner { max-width: 640px; margin: 0 auto; text-align: center; }
+        .lp-terminal-label {
+          font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase;
+          color: var(--op-brand);
+        }
+        .lp-terminal-title {
+          margin-top: var(--op-gap-md);
+          font-family: var(--op-font-display);
+          font-size: 32px; font-weight: 600;
+          color: var(--op-text-primary);
+        }
+        .lp-heat-panel {
+          /* Heat scale hexes match docs/design/dashboard.html :root — these
+             tokens are not yet in design-system.css, so they are scoped here. */
+          --op-heat-strong-pos: #16A34A;
+          --op-heat-mild-pos:   #14532D;
+          --op-heat-mild-neg:   #450A0A;
+          --op-heat-strong-neg: #C0392B;
+          margin-top: var(--op-gap-lg);
+          background: var(--op-surface);
+          border: 1px solid var(--op-border);
+          border-radius: var(--op-radius-sm);
+          padding: var(--op-gap-lg);
+          text-align: left;
+        }
+        .lp-heat-section-label {
+          font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase;
+          color: var(--op-text-label); font-weight: 500;
+        }
+        .lp-heat-grid {
+          margin-top: var(--op-gap-md);
+          display: grid; grid-template-columns: 118px 1fr; row-gap: 3px;
+        }
+        .lp-heat-name {
+          font-size: 11px; color: var(--op-text-label); line-height: 26px;
+          padding-right: 10px;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .lp-heat-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+        .lp-heat-cell { height: 26px; background: var(--op-surface-alt); }
+        .lp-heat-cell.lp-heat-sp { background: var(--op-heat-strong-pos); }
+        .lp-heat-cell.lp-heat-mp { background: var(--op-heat-mild-pos); }
+        .lp-heat-cell.lp-heat-mn { background: var(--op-heat-mild-neg); }
+        .lp-heat-cell.lp-heat-sn { background: var(--op-heat-strong-neg); }
+        .lp-heat-days {
+          grid-column: 2;
+          display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px;
+          margin-top: 4px;
+        }
+        .lp-heat-days span {
+          font-size: 10px; font-family: var(--op-font-data);
+          color: var(--op-text-meta); text-align: center;
+        }
+        .lp-heat-note {
+          margin-top: var(--op-gap-md);
+          font-size: 10px; color: var(--op-text-label);
+        }
+        .lp-heat-caption {
+          margin-top: var(--op-gap-md);
+          font-size: 11px; color: var(--op-text-meta);
+        }
+
+        .lp-request { padding: 96px var(--op-gap-lg); }
+        .lp-request-inner { max-width: 480px; margin: 0 auto; text-align: center; }
+        .lp-request-title {
+          font-family: var(--op-font-display);
+          font-size: 44px; font-weight: 600;
+          color: var(--op-text-primary);
+        }
+        .lp-request-sub {
+          margin-top: var(--op-gap-md);
+          font-size: 14px; color: var(--op-text-label);
+        }
+
+        .lp-form { margin-top: var(--op-gap-lg); text-align: left; }
+        .lp-field { margin-bottom: 20px; }
+        .lp-field-label {
+          display: block;
+          font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase;
+          color: var(--op-text-label);
+          font-family: var(--op-font-data);
+          margin-bottom: 6px;
+        }
+        .lp-input {
+          width: 100%; box-sizing: border-box;
+          background: var(--op-surface);
+          border: 1px solid var(--op-border);
+          border-radius: var(--op-radius-none);
+          padding: 12px 14px;
+          font-family: var(--op-font-body); font-size: 13px;
+          color: var(--op-text-primary);
+          resize: vertical;
+        }
+        .lp-input::placeholder { color: var(--op-text-label); }
+        .lp-input:focus { outline: none; border-color: var(--op-text-label); }
+        .lp-form-error { font-size: 12px; color: var(--op-negative); margin-bottom: 12px; }
+        .lp-submit {
+          width: 100%;
+          background: var(--op-brand); color: var(--op-on-brand);
+          border: none; border-radius: var(--op-radius-none);
+          padding: 14px;
+          font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase;
+          font-family: var(--op-font-data);
+          cursor: pointer;
+          transition: box-shadow var(--op-motion-base);
+          margin-top: 8px;
+        }
+        .lp-submit:hover:enabled { box-shadow: 0 0 16px rgba(192, 57, 43, 0.4); }
+        .lp-submit:disabled {
+          background: var(--op-border); color: var(--op-text-label);
+          cursor: not-allowed;
+        }
+        .lp-form-note {
+          font-size: 11px; color: var(--op-text-meta);
+          margin-top: 16px; text-align: center;
+        }
+
+        .lp-success { text-align: center; padding: 24px 0; }
+        .lp-success-title {
+          font-family: var(--op-font-display);
+          font-size: 22px; color: var(--op-text-primary);
+          margin-bottom: 8px;
+        }
+        .lp-success-sub { font-size: 14px; color: var(--op-text-label); }
+
+        .lp-modal-overlay {
+          position: fixed; inset: 0; z-index: 1000;
+          background: rgba(0, 0, 0, 0.6);
+          display: flex; align-items: center; justify-content: center;
+          padding: var(--op-gap-lg);
+        }
+        .lp-modal {
+          background: var(--op-surface);
+          border: 1px solid var(--op-border);
+          border-radius: var(--op-radius-none);
+          padding: 40px;
+          max-width: 480px; width: 100%;
+          max-height: 90vh; overflow-y: auto;
+        }
+        .lp-modal-head {
+          display: flex; justify-content: space-between; align-items: flex-start;
+          margin-bottom: var(--op-gap-lg);
+        }
+        .lp-modal-label {
+          font-size: 10px; letter-spacing: 0.15em; text-transform: uppercase;
+          color: var(--op-text-label);
+          font-family: var(--op-font-data);
+          margin-bottom: 8px;
+        }
+        .lp-modal-title {
+          font-family: var(--op-font-display);
+          font-size: 22px; font-weight: 600;
+          color: var(--op-text-primary);
+          margin: 0;
+        }
+        .lp-modal-close {
+          background: none; border: none; cursor: pointer;
+          font-size: 22px; line-height: 1;
+          color: var(--op-text-label);
+          padding: 0 4px;
+        }
+        .lp-modal-close:hover { color: var(--op-text-primary); }
+
+        .lp-footer {
+          background: var(--op-surface-alt);
+          border-top: 1px solid var(--op-border);
+          padding: var(--op-gap-lg);
+          display: flex; align-items: center; justify-content: space-between;
+          gap: var(--op-gap-md);
+        }
+        .lp-footer-wordmark {
+          font-family: var(--op-font-display);
+          font-size: 15px; color: var(--op-text-primary);
+        }
+        .lp-footer-meta {
+          font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase;
+          color: var(--op-text-meta);
+        }
+        .lp-footer-links { display: flex; align-items: center; gap: var(--op-gap-md); }
+
+        @media (max-width: 900px) {
+          .lp-hero-title { font-size: 38px; }
+          .lp-stats, .lp-how-grid { grid-template-columns: 1fr; }
+          .lp-stat + .lp-stat {
+            border-left: none; border-top: 1px solid var(--op-border);
+            padding-top: var(--op-gap-lg); margin-top: var(--op-gap-lg);
+          }
+          .lp-brand-tag { display: none; }
+          .lp-footer { flex-direction: column; align-items: flex-start; }
         }
       `}</style>
 
       {/* Navigation */}
-      <nav className="border-b border-[var(--border)] px-8 py-4 flex items-center justify-between max-w-6xl mx-auto marketing-container">
-        <Link href="/" style={{ textDecoration: 'none' }}>
-          <span style={{
-            fontFamily: 'var(--font-display, "Playfair Display", serif)',
-            fontSize: '18px',
-            fontWeight: 700,
-            color: 'var(--accent)',
-            letterSpacing: '-0.01em',
-            cursor: 'pointer',
-          }}>
-            OPENPULSE
-          </span>
-        </Link>
-        <div className="flex items-center gap-8 marketing-nav-links">
-          <a href="#features" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors">
-            Features
-          </a>
-          <a href="#pricing" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors">
-            Pricing
-          </a>
-          <a href="#contact" className="text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors">
-            Contact
-          </a>
+      <nav className="lp-topnav">
+        <div className="lp-brand">
+          <span className="lp-wordmark">OpenPulse</span>
+          <span className="lp-brand-tag">Intelligence Terminal</span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <button
-            onClick={toggleTheme}
-            style={{
-              background: 'none',
-              border: '1px solid var(--border)',
-              padding: '5px 12px',
-              cursor: 'pointer',
-              fontSize: '11px',
-              letterSpacing: '0.12em',
-              color: 'var(--ink-secondary)',
-              fontFamily: 'var(--font-mono, "IBM Plex Mono", monospace)',
-              transition: 'all 0.15s ease',
-            }}
-            onMouseEnter={e => {
-              e.currentTarget.style.borderColor = 'var(--accent)';
-              e.currentTarget.style.color = 'var(--accent)';
-              document.documentElement.classList.toggle('dark');
-              document.documentElement.classList.toggle('light');
-            }}
-            onMouseLeave={e => {
-              e.currentTarget.style.borderColor = 'var(--border)';
-              e.currentTarget.style.color = 'var(--ink-secondary)';
-              document.documentElement.classList.toggle('dark');
-              document.documentElement.classList.toggle('light');
-            }}
-          >
-            {isDark ? 'LIGHT' : 'DARK'}
-          </button>
-          <button
-            onClick={openRequestModal}
-            style={requestAccessStyle}
-            onMouseEnter={handleBtnEnter}
-            onMouseLeave={handleBtnLeave}
-          >
+        <div className="lp-nav-right">
+          <ThemeToggle />
+          <button className="lp-cta" onClick={openRequestModal}>
             Request Access
           </button>
         </div>
       </nav>
 
       {/* Hero */}
-      <section className="max-w-3xl mx-auto px-8 pt-24 pb-20 marketing-container">
-        <h1
-          className="hero-headline fade-up fade-up-1"
-          style={{
-            fontFamily: 'var(--font-display, "Playfair Display", serif)',
-            fontSize: '2.75rem',
-            lineHeight: 1.15,
-            fontWeight: 700,
-            color: 'var(--ink)',
-          }}
-        >
-          Early Signals.
-          <span className="block mt-1">Structured Intelligence.</span>
+      <header className="lp-hero">
+        <div className="lp-hero-pre">South African Political Intelligence</div>
+        <h1 className="lp-hero-title">
+          The Intelligence Terminal
+          <br />
+          for SA Politics
         </h1>
-        <p
-          className="hero-sub fade-up fade-up-2"
-          style={{
-            fontSize: '1.125rem',
-            color: 'var(--ink-secondary)',
-            marginTop: '2rem',
-            lineHeight: 1.7,
-            maxWidth: '36rem',
-          }}
-        >
-          Every 30 minutes, OpenPulse processes thousands of news
-          articles, social posts, and government communications &mdash;
-          scoring sentiment, detecting narrative shifts, and surfacing
-          risk before it reaches your desk.
+        <p className="lp-hero-sub">
+          Real-time sentiment, narrative shifts, and electoral positioning across every party,
+          every province, every source.
         </p>
-        <div className="hero-ctas fade-up fade-up-3" style={{ display: 'flex', alignItems: 'center', gap: '24px', marginTop: '2.5rem' }}>
-          <button
-            onClick={openRequestModal}
-            className="hero-cta-primary"
-            style={requestAccessStyle}
-            onMouseEnter={handleBtnEnter}
-            onMouseLeave={handleBtnLeave}
-          >
-            REQUEST ACCESS &rarr;
+        <p className="lp-hero-audience">
+          Built for political parties, NGOs, media, and communications teams.
+        </p>
+        <div className="lp-hero-ctas">
+          <button className="lp-cta" onClick={openRequestModal}>
+            Request Access
           </button>
-          <a href="#features" style={{
-            color: 'var(--ink-secondary)',
-            fontSize: '14px',
-            textDecoration: 'none',
-            borderBottom: '1px solid var(--border)',
-            paddingBottom: '2px',
-          }}>
-            See how it works &rarr;
+          <a className="lp-cta-ghost" href="https://app.openpulse.co.za">
+            View Demo
           </a>
         </div>
-      </section>
+      </header>
 
-      {/* Pipeline live bar */}
-      <div style={{
-        borderTop: '1px solid var(--border)',
-        borderBottom: '1px solid var(--border)',
-        padding: '16px 0',
-        margin: '0',
-        background: 'var(--bg-elevated, var(--bg-surface))',
-        overflow: 'hidden',
-      }}>
-        <div className="pipeline-bar fade-up fade-up-4" style={{
-          maxWidth: '1200px',
-          margin: '0 auto',
-          padding: '0 32px',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '40px',
-          flexWrap: 'wrap',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: '#10B981',
-              display: 'inline-block',
-              animation: 'pulse 2s infinite',
-            }} />
-            <span style={{
-              fontSize: '11px',
-              letterSpacing: '0.15em',
-              textTransform: 'uppercase' as const,
-              color: 'var(--ink-muted, #8A8580)',
-              fontFamily: 'var(--font-mono, "IBM Plex Mono", monospace)',
-            }}>
-              PIPELINE LIVE
-            </span>
+      {/* Live ticker */}
+      <div className="lp-ticker">
+        <div className="lp-ticker-track">
+          <div className="lp-ticker-seq">
+            {TICKER_RUNS.map((run) => (
+              <TickerRun key={run} stats={stats} />
+            ))}
           </div>
-          {[
-            ['10,000+', 'ARTICLES ANALYSED'],
-            ['126', 'ENTITIES TRACKED'],
-            ['29', 'VIDEO CHANNELS'],
-            ['Every 30 min', 'PIPELINE RUNS'],
-          ].map(([num, label]) => (
-            <div key={label} style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
-              <span style={{
-                fontFamily: 'var(--font-mono, "IBM Plex Mono", monospace)',
-                fontSize: '16px',
-                fontWeight: 500,
-                color: 'var(--ink)',
-              }}>{num}</span>
-              <span style={{
-                fontSize: '10px',
-                letterSpacing: '0.12em',
-                textTransform: 'uppercase' as const,
-                color: 'var(--ink-muted, #8A8580)',
-              }}>{label}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* How it works */}
-      <section style={{
-        padding: '80px 0',
-        borderBottom: '1px solid var(--border)',
-      }}>
-        <div className="marketing-container" style={{
-          maxWidth: '1200px',
-          margin: '0 auto',
-          padding: '0 32px',
-        }}>
-          <p style={{
-            fontSize: '11px',
-            letterSpacing: '0.15em',
-            textTransform: 'uppercase' as const,
-            color: 'var(--ink-muted)',
-            marginBottom: '40px',
-            fontFamily: 'var(--font-mono, "IBM Plex Mono", monospace)',
-          }}>HOW IT WORKS</p>
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(3, 1fr)',
-            gap: '48px',
-          }} className="features-grid">
-            {[
-              {
-                num: '01',
-                title: 'Select your entities',
-                body: 'Choose the political parties, politicians, organisations, and issues that matter to your work. OpenPulse monitors up to 126 entities across the SA political landscape.'
-              },
-              {
-                num: '02',
-                title: 'Pipeline runs continuously',
-                body: 'Every 30 minutes, thousands of articles, social posts, and government communications are classified, scored for sentiment, and tagged for narrative shifts.'
-              },
-              {
-                num: '03',
-                title: 'Intelligence reaches you',
-                body: 'Alerts fire when thresholds are crossed. Your Monday morning brief arrives automatically. Your AI analyst answers questions from live data, any time.'
-              },
-            ].map(step => (
-              <div key={step.num} style={{ borderTop: '2px solid var(--accent)', paddingTop: '24px' }}>
-                <span style={{
-                  fontFamily: 'var(--font-mono, "IBM Plex Mono", monospace)',
-                  fontSize: '12px',
-                  color: 'var(--accent)',
-                  letterSpacing: '0.1em',
-                  display: 'block',
-                  marginBottom: '12px',
-                }}>{step.num}</span>
-                <h3 style={{
-                  fontFamily: 'var(--font-display, "Playfair Display", serif)',
-                  fontSize: '20px',
-                  fontWeight: 600,
-                  color: 'var(--ink)',
-                  marginBottom: '12px',
-                }}>{step.title}</h3>
-                <p style={{
-                  fontSize: '14px',
-                  lineHeight: 1.7,
-                  color: 'var(--ink-secondary)',
-                }}>{step.body}</p>
-              </div>
+          <div className="lp-ticker-seq" aria-hidden="true">
+            {TICKER_RUNS.map((run) => (
+              <TickerRun key={run} stats={stats} />
             ))}
           </div>
         </div>
+      </div>
+
+      {/* Stats strip */}
+      <section className="lp-stats">
+        {[
+          { value: stats.articles, label: 'Articles Indexed' },
+          { value: stats.entities, label: 'Entities Tracked' },
+          { value: stats.activeShifts, label: 'Active Shifts' },
+          { value: stats.municipalities, label: 'Municipalities' },
+        ].map((stat) => (
+          <div key={stat.label} className="lp-stat">
+            <StatValue value={stat.value} />
+            <div className="lp-stat-label">{stat.label}</div>
+          </div>
+        ))}
       </section>
 
-      {/* Features */}
-      <section id="features" className="max-w-6xl mx-auto px-8 py-20 marketing-container">
-        <div className="grid grid-cols-3 gap-12 features-grid">
-          <div>
-            <h3 className="label-caps text-[var(--ink)] mb-3">MEDIA INTELLIGENCE</h3>
-            <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">
-              Track sentiment across SA news, social media, and government
-              sources in real time. Entity-level scoring with confidence
-              metrics and source credibility tiers.
-            </p>
-          </div>
-          <div>
-            <h3 className="label-caps text-[var(--ink)] mb-3">INTELLIGENCE AGENT</h3>
-            <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">
-              Ask questions in plain English. Receive analyst-grade answers
-              from live data, informed by 15 party manifestos and SA political
-              history.
-            </p>
-          </div>
-          <div>
-            <h3 className="label-caps text-[var(--ink)] mb-3">LGE 2026 TRACKING</h3>
-            <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">
-              Province-level sentiment analysis and party tracking ahead of
-              South Africa&#39;s most contested local government elections.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Testimonial */}
-      <section style={{
-        padding: '80px 0',
-        borderBottom: '1px solid var(--border)',
-        background: 'var(--bg-elevated, var(--bg-surface))',
-      }}>
-        <div style={{
-          maxWidth: '700px',
-          margin: '0 auto',
-          padding: '0 32px',
-          textAlign: 'center' as const,
-        }}>
-          <blockquote style={{
-            fontFamily: 'var(--font-display, "Playfair Display", serif)',
-            fontSize: '22px',
-            fontStyle: 'italic',
-            fontWeight: 400,
-            lineHeight: 1.6,
-            color: 'var(--ink)',
-            margin: '0 0 24px 0',
-          }}>
-            &ldquo;The kind of political intelligence tool South Africa has been missing.&rdquo;
-          </blockquote>
-          <p style={{
-            fontSize: '11px',
-            letterSpacing: '0.15em',
-            textTransform: 'uppercase' as const,
-            color: 'var(--ink-muted)',
-            fontFamily: 'var(--font-mono, "IBM Plex Mono", monospace)',
-          }}>
-            &mdash; Communications Director, Major SA Political Party
-          </p>
-        </div>
-      </section>
-
-      {/* Pricing */}
-      <section id="pricing" className="border-t border-[var(--border)] py-20 px-8 marketing-container">
-        <div className="max-w-4xl mx-auto">
-          <h2 className="font-display text-2xl font-semibold text-[var(--ink)] mb-8">Pricing</h2>
-          <div className="pricing-overflow">
-            <div className="pricing-table">
-              <div className="flex items-center border-b border-[var(--border-strong)] pb-3">
-                <span className="label-caps flex-1">TIER</span>
-                <span className="label-caps w-36 text-right">PRICE</span>
-                <span className="label-caps w-24 text-right">ENTITIES</span>
-                <span className="label-caps w-28 text-right">AGENT QUERIES</span>
-                <span className="label-caps w-40 text-right">KEY FEATURE</span>
-                <span className="w-32" />
-              </div>
-              {[
-                { tier: 'Monitor', price: 'R900/month', entities: '30', queries: '5/day', feature: 'Weekly Brief' },
-                { tier: 'Intelligence', price: 'R3,500/month', entities: '80', queries: '20/day', feature: 'Live Dashboard + Agent' },
-                { tier: 'Enterprise', price: 'R15,000/month', entities: 'Unlimited', queries: '100/day', feature: 'Full access + API' },
-              ].map((row) => (
-                <div key={row.tier} className="flex items-center py-4 border-b border-[var(--border)]">
-                  <span className="text-sm font-medium text-[var(--ink)] flex-1">{row.tier}</span>
-                  <span className="font-mono text-sm text-[var(--ink)] w-36 text-right">{row.price}</span>
-                  <span className="font-mono text-sm text-[var(--ink-secondary)] w-24 text-right">{row.entities}</span>
-                  <span className="font-mono text-sm text-[var(--ink-secondary)] w-28 text-right">{row.queries}</span>
-                  <span className="text-sm text-[var(--ink-secondary)] w-40 text-right">{row.feature}</span>
-                  <span className="w-32 text-right">
-                    <button
-                      onClick={openRequestModal}
-                      style={{
-                        display: 'inline-block',
-                        background: 'var(--accent)',
-                        color: '#FAFAF8',
-                        padding: '6px 14px',
-                        fontSize: '13px',
-                        letterSpacing: '0.08em',
-                        textTransform: 'uppercase' as const,
-                        textDecoration: 'none',
-                        border: 'none',
-                        cursor: 'pointer',
-                        transition: 'background 0.2s ease, transform 0.1s ease',
-                        borderRadius: '2px',
-                        fontFamily: 'inherit',
-                      }}
-                      onMouseEnter={handleBtnEnter}
-                      onMouseLeave={handleBtnLeave}
-                    >
-                      ACCESS &rarr;
-                    </button>
-                  </span>
-                </div>
-              ))}
+      {/* How it works */}
+      <section className="lp-how">
+        <h2 className="lp-how-title">How It Works</h2>
+        <div className="lp-how-grid">
+          {HOW_STEPS.map((step) => (
+            <div key={step.num} className="lp-how-card">
+              <div className="lp-how-num">{step.num}</div>
+              <h3>{step.title}</h3>
+              <p>{step.body}</p>
             </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Product visual */}
+      <section className="lp-terminal">
+        <div className="lp-terminal-inner">
+          <div className="lp-terminal-label">See the Terminal</div>
+          <h2 className="lp-terminal-title">Entity sentiment, tracked daily</h2>
+          <div className="lp-heat-panel">
+            <span className="lp-heat-section-label">Entity Sentiment · 7 Days</span>
+            <div className="lp-heat-grid">
+              {HEATMAP_ROWS.map((row) => (
+                <React.Fragment key={row.name}>
+                  <div className="lp-heat-name">{row.name}</div>
+                  <div className="lp-heat-row">
+                    {row.scores.map((score, i) => (
+                      <div
+                        key={HEAT_DAY_LABELS[i]}
+                        className={`lp-heat-cell${heatBucket(score)}`}
+                        title={`${row.name} · ${HEAT_DAY_LABELS[i]} · ${formatScore(score)}`}
+                      />
+                    ))}
+                  </div>
+                </React.Fragment>
+              ))}
+              <div className="lp-heat-days">
+                {HEAT_DAY_LABELS.map((label) => (
+                  <span key={label}>{label}</span>
+                ))}
+              </div>
+            </div>
+            <p className="lp-heat-note">Darker cells = stronger sentiment, in either direction.</p>
           </div>
-          <p style={{
-            fontSize: '12px',
-            color: 'var(--ink-muted)',
-            marginTop: '16px',
-            fontFamily: 'var(--font-mono, "IBM Plex Mono", monospace)',
-            letterSpacing: '0.05em'
-          }}>
-            * Early access pricing. Entity limits will be reviewed post-launch.
+          <p className="lp-heat-caption">
+            Illustrative data — inside the terminal, sentiment is scored per entity, per day,
+            with confidence attached.
           </p>
         </div>
       </section>
 
-      {/* Contact */}
-      <section id="contact" className="border-t border-[var(--border)] py-16 px-8 marketing-container">
-        <div className="max-w-3xl mx-auto">
-          <h2 className="font-display text-2xl font-semibold text-[var(--ink)] mb-3">Get in touch</h2>
-          <p className="text-sm text-[var(--ink-secondary)] mb-6">
-            Request access or ask any questions about OpenPulse Intelligence.
+      {/* Request access */}
+      <section className="lp-request" id="request">
+        <div className="lp-request-inner">
+          <h2 className="lp-request-title">Request Access</h2>
+          <p className="lp-request-sub">
+            Currently in private testing. Request an invitation and we&rsquo;ll be in touch.
           </p>
-          <a
-            href="mailto:hello@openpulse.co.za"
-            className="text-sm font-medium text-[var(--accent)] hover:text-[var(--accent-dark)] transition-colors"
-          >
-            hello@openpulse.co.za
-          </a>
+          {submitted ? successMessage : accessForm}
         </div>
       </section>
 
       {/* Footer */}
-      <footer className="border-t border-[var(--border)] py-8 px-8 marketing-container">
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
-          <span className="text-sm text-[var(--ink-muted)]">
-            &copy; 2026 OpenPulse Intelligence (Pty) Ltd
+      <footer className="lp-footer">
+        <div>
+          <div className="lp-footer-wordmark">OpenPulse</div>
+          <div className="lp-footer-meta">SA Political Intelligence · app.openpulse.co.za</div>
+        </div>
+        <div className="lp-footer-links">
+          <span className="lp-footer-meta">&copy; 2026 OpenPulse Intelligence (Pty) Ltd</span>
+          <span className="lp-footer-meta" style={{ cursor: 'pointer' }}>
+            Privacy Policy
           </span>
-          <div className="flex items-center gap-6">
-            <span className="text-sm text-[var(--ink-muted)] hover:text-[var(--ink-secondary)] transition-colors cursor-pointer">
-              Privacy Policy
-            </span>
-            <span className="text-sm text-[var(--ink-muted)] hover:text-[var(--ink-secondary)] transition-colors cursor-pointer">
-              Terms of Service
-            </span>
-            <a href="mailto:hello@openpulse.co.za" className="text-sm text-[var(--ink-muted)] hover:text-[var(--ink-secondary)] transition-colors">
-              Contact
-            </a>
-          </div>
+          <span className="lp-footer-meta" style={{ cursor: 'pointer' }}>
+            Terms of Service
+          </span>
         </div>
       </footer>
 
       {/* Request Access Modal */}
       {modalOpen && (
-        <div
-          onClick={() => setModalOpen(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.6)',
-            zIndex: 1000,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '24px',
-          }}
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            style={{
-              background: 'var(--bg-surface)',
-              border: '1px solid var(--border)',
-              padding: '40px',
-              maxWidth: '480px',
-              width: '100%',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-            }}
-          >
+        <div className="lp-modal-overlay" onClick={() => setModalOpen(false)}>
+          <div className="lp-modal" onClick={(e) => e.stopPropagation()}>
             {submitted ? (
-              <div style={{ textAlign: 'center', padding: '24px 0' }}>
-                <p style={{
-                  fontFamily: 'var(--font-display,"Playfair Display",serif)',
-                  fontSize: '22px',
-                  color: 'var(--ink)',
-                  marginBottom: '8px',
-                }}>Request received.</p>
-                <p style={{ fontSize: '14px', color: 'var(--ink-secondary)' }}>
-                  We’ll review it and respond with onboarding details.
-                </p>
-              </div>
+              successMessage
             ) : (
               <>
-                <div style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'flex-start',
-                  marginBottom: '32px',
-                }}>
+                <div className="lp-modal-head">
                   <div>
-                    <p style={{
-                      fontSize: '11px',
-                      letterSpacing: '0.15em',
-                      textTransform: 'uppercase' as const,
-                      color: 'var(--ink-muted)',
-                      fontFamily: 'var(--font-mono,"IBM Plex Mono",monospace)',
-                      marginBottom: '8px',
-                    }}>REQUEST ACCESS</p>
-                    <h2 style={{
-                      fontFamily: 'var(--font-display,"Playfair Display",serif)',
-                      fontSize: '22px',
-                      fontWeight: 600,
-                      color: 'var(--ink)',
-                      margin: 0,
-                    }}>Get started with OpenPulse</h2>
+                    <p className="lp-modal-label">Request Access</p>
+                    <h2 className="lp-modal-title">Get started with OpenPulse</h2>
                   </div>
-                  <button
-                    onClick={() => setModalOpen(false)}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      fontSize: '22px',
-                      color: 'var(--ink-muted)',
-                      lineHeight: 1,
-                      padding: '0 4px',
-                    }}
-                  >&times;</button>
-                </div>
-
-                <form onSubmit={handleSubmit}>
-                  {[
-                    { key: 'name', label: 'Full name', placeholder: 'Your name', required: true },
-                    { key: 'organisation', label: 'Organisation', placeholder: 'Party, NGO, or firm', required: false },
-                    { key: 'email', label: 'Email address', placeholder: 'you@organisation.com', required: true },
-                    { key: 'role_title', label: 'Role title', placeholder: 'Your role', required: false },
-                    { key: 'intended_use', label: 'Intended use', placeholder: 'Tell us how you plan to use OpenPulse', required: true, multiline: true },
-                  ].map(field => (
-                    <div key={field.key} style={{ marginBottom: '20px' }}>
-                      <label style={{
-                        display: 'block',
-                        fontSize: '11px',
-                        letterSpacing: '0.12em',
-                        textTransform: 'uppercase' as const,
-                        color: 'var(--ink-muted)',
-                        fontFamily: 'var(--font-mono,"IBM Plex Mono",monospace)',
-                        marginBottom: '6px',
-                      }}>
-                        {field.label}{field.required && ' *'}
-                      </label>
-                      {field.multiline ? (
-                        <textarea
-                          placeholder={field.placeholder}
-                          value={formState[field.key as keyof typeof formState]}
-                          onChange={e => setFormState(prev => ({
-                            ...prev,
-                            [field.key]: e.target.value,
-                          }))}
-                          rows={4}
-                          style={{
-                            width: '100%',
-                            padding: '10px 12px',
-                            background: 'var(--bg-base)',
-                            border: '1px solid var(--border)',
-                            color: 'var(--ink)',
-                            fontSize: '14px',
-                            outline: 'none',
-                            boxSizing: 'border-box' as const,
-                            fontFamily: 'inherit',
-                            resize: 'vertical' as const,
-                          }}
-                        />
-                      ) : (
-                        <input
-                          type={field.key === 'email' ? 'email' : 'text'}
-                          placeholder={field.placeholder}
-                          value={formState[field.key as keyof typeof formState]}
-                          onChange={e => setFormState(prev => ({
-                            ...prev,
-                            [field.key]: e.target.value,
-                          }))}
-                          style={{
-                            width: '100%',
-                            padding: '10px 12px',
-                            background: 'var(--bg-base)',
-                            border: '1px solid var(--border)',
-                            color: 'var(--ink)',
-                            fontSize: '14px',
-                            outline: 'none',
-                            boxSizing: 'border-box' as const,
-                            fontFamily: 'inherit',
-                          }}
-                        />
-                      )}
-                    </div>
-                  ))}
-
-                  {submitError && (
-                    <p style={{
-                      fontSize: '12px',
-                      color: 'var(--negative)',
-                      marginBottom: '12px',
-                    }}>
-                      {submitError}
-                    </p>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={submitting || !formState.name || !formState.email || !formState.intended_use}
-                    style={{
-                      width: '100%',
-                      padding: '14px',
-                      background: (!formState.name || !formState.email || !formState.intended_use)
-                        ? 'var(--ink-muted)' : 'var(--accent)',
-                      color: '#FAFAF8',
-                      border: 'none',
-                      cursor: (!formState.name || !formState.email || !formState.intended_use)
-                        ? 'not-allowed' : 'pointer',
-                      fontSize: '12px',
-                      letterSpacing: '0.12em',
-                      textTransform: 'uppercase' as const,
-                      fontFamily: 'var(--font-mono,"IBM Plex Mono",monospace)',
-                      transition: 'background 0.2s ease',
-                      marginTop: '8px',
-                    }}
-                  >
-                    {submitting ? 'SENDING...' : 'SEND REQUEST'}
+                  <button className="lp-modal-close" onClick={() => setModalOpen(false)}>
+                    &times;
                   </button>
-                </form>
-
-                <p style={{
-                  fontSize: '11px',
-                  color: 'var(--ink-muted)',
-                  marginTop: '16px',
-                  textAlign: 'center',
-                }}>
-                  We onboard by invitation only.
-                  Access is granted within 24 hours.
-                </p>
+                </div>
+                {accessForm}
               </>
             )}
           </div>
