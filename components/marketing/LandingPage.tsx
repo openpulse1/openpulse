@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 
 export interface LandingStats {
@@ -762,12 +763,12 @@ export default function LandingPage({ stats }: { stats: LandingStats }) {
         </div>
         <div className="lp-footer-links">
           <span className="lp-footer-meta">&copy; 2026 OpenPulse Intelligence (Pty) Ltd</span>
-          <span className="lp-footer-meta" style={{ cursor: 'pointer' }}>
+          <Link href="/privacy" className="lp-footer-meta" style={{ textDecoration: 'none' }}>
             Privacy Policy
-          </span>
-          <span className="lp-footer-meta" style={{ cursor: 'pointer' }}>
+          </Link>
+          <Link href="/terms" className="lp-footer-meta" style={{ textDecoration: 'none' }}>
             Terms of Service
-          </span>
+          </Link>
         </div>
       </footer>
 
