@@ -8,6 +8,7 @@ import type { RssFeed } from '@/types';
 
 const CIRCUIT_BREAKER_THRESHOLD = 10;
 const CIRCUIT_BREAKER_RESET_HOURS = 6;
+const MAX_RESET_CYCLES = 3;
 
 export const maxDuration = 300;
 
@@ -16,7 +17,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const { allowed, remaining, resetAt } = await checkRateLimit(getClientIp(request), 'ingest-rss');
+  const { allowed, resetAt } = await checkRateLimit(getClientIp(request), 'ingest-rss');
   if (!allowed) {
     return NextResponse.json(
       { error: 'Rate limit exceeded' },
@@ -61,11 +62,38 @@ export async function GET(request: NextRequest) {
         continue;
       }
 
+      // Permanent retirement: a feed that has burned through MAX_RESET_CYCLES
+      // full reset cycles without a single successful fetch is dead, not
+      // flaky — deactivate it instead of retrying forever.
+      const cycleCount = (feed.reset_cycle_count ?? 0) + 1;
+      const lastSuccessMs = feed.last_fetched_at ? new Date(feed.last_fetched_at).getTime() : 0;
+      const retryWindowMs = MAX_RESET_CYCLES * CIRCUIT_BREAKER_RESET_HOURS * 60 * 60 * 1000;
+      const noSuccessInWindow = lastSuccessMs === 0 || Date.now() - lastSuccessMs > retryWindowMs;
+
+      if (cycleCount >= MAX_RESET_CYCLES && noSuccessInWindow) {
+        console.log(`[rss] Auto-retiring ${feed.name}: ${cycleCount} circuit-breaker cycles with zero successful fetches`);
+        await supabase
+          .from('rss_feeds')
+          .update({
+            active: false,
+            reset_cycle_count: cycleCount,
+            last_error: `Auto-retired after ${cycleCount} failed circuit-breaker cycles`,
+          })
+          .eq('id', feed.id);
+
+        results.push({
+          feed: feed.name,
+          status: 'skipped',
+          reason: `Auto-retired after ${cycleCount} failed circuit-breaker cycles`,
+        });
+        continue;
+      }
+
       // Auto-reset: clear error state and retry
-      console.log(`[rss] Auto-resetting circuit breaker for ${feed.name} (tripped ${Math.round(hoursSinceTrip)}h ago)`);
+      console.log(`[rss] Auto-resetting circuit breaker for ${feed.name} (tripped ${Math.round(hoursSinceTrip)}h ago, cycle ${cycleCount})`);
       await supabase
         .from('rss_feeds')
-        .update({ error_count: 0, last_error: null, circuit_breaker_tripped_at: null })
+        .update({ error_count: 0, last_error: null, circuit_breaker_tripped_at: null, reset_cycle_count: cycleCount })
         .eq('id', feed.id);
       feed.error_count = 0;
     }
@@ -104,6 +132,14 @@ export async function GET(request: NextRequest) {
       console.log(`[rss] Feed complete: fetched=${items.length} saved=${saved} discarded=${discarded}`);
 
       await updateFeedStatus(feed.id, true, supabase);
+
+      // A successful fetch proves the feed is alive — clear its cycle count
+      if ((feed.reset_cycle_count ?? 0) > 0) {
+        await supabase
+          .from('rss_feeds')
+          .update({ reset_cycle_count: 0 })
+          .eq('id', feed.id);
+      }
 
       results.push({
         feed: feed.name,
