@@ -8,6 +8,7 @@
     { "path": "/api/narrative/detect", "schedule": "0 11 * * *" },
     { "path": "/api/alerts/evaluate", "schedule": "0 12 * * *" },
     { "path": "/api/ingest/youtube", "schedule": "0 13 * * *" },
+    { "path": "/api/ingest/pmg", "schedule": "0 14 * * *" },
     { "path": "/api/briefs/generate-all", "schedule": "0 21 * * 0" },
     { "path": "/api/cron/daily-snapshots", "schedule": "55 21 * * *" }
   ],
