@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { embedText } from './embed';
 import { extractKeywords } from './extract-keywords';
+import { PMG_ATTRIBUTION } from '@/lib/ingestion/pmg';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -336,7 +337,7 @@ export function normalizeKnowledgeSourceTitle(source: string): string {
   }
 
   return trimmed
-    .replace(/\s*\([^)]*\)\s*$/g, '')
+    .replace(/(?<![\s(])\s*\([^)]*\)\s*$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -592,6 +593,25 @@ function toRankedResult(
   };
 }
 
+// Strips the internal ranking fields (keywordScore/sourceScore/vectorRank)
+// so callers only see the public SearchResult shape.
+function toSearchResult(ranked: RankedResult): SearchResult {
+  const result: SearchResult = {
+    id: ranked.id,
+    content: ranked.content,
+    source: ranked.source,
+    source_type: ranked.source_type,
+    section: ranked.section,
+    chunk_index: ranked.chunk_index,
+    similarity: ranked.similarity,
+    retrieval_method: ranked.retrieval_method,
+    matched_terms: ranked.matched_terms,
+  };
+  if (ranked.rrf_score !== undefined) result.rrf_score = ranked.rrf_score;
+  if (ranked.matched_by !== undefined) result.matched_by = ranked.matched_by;
+  return result;
+}
+
 function mergeRankedResults(results: RankedResult[]): RankedResult[] {
   const byKey = new Map<string, RankedResult>();
 
@@ -836,12 +856,14 @@ type MatchRow = KnowledgeRow & {
   matched_by?: string | null;
 };
 
-async function searchByVector(query: string, limit: number, terms: string[]): Promise<RankedResult[]> {
+async function searchByVector(query: string, limit: number, terms: string[], preExtractedKeywords?: string): Promise<RankedResult[]> {
   // match_knowledge_chunks runs a vector leg and an FTS leg fused with RRF.
   // The FTS leg needs pre-extracted keywords — raw questions return no FTS hits.
+  // Callers that already extracted keywords pass them in to avoid a duplicate
+  // Groq call; extraction runs here only when none were supplied.
   const [queryEmbedding, queryKeywords] = await Promise.all([
     embedText(query),
-    extractKeywords(query),
+    preExtractedKeywords !== undefined ? Promise.resolve(preExtractedKeywords) : extractKeywords(query),
   ]);
 
   const { data, error } = await supabase.rpc('match_knowledge_chunks', {
@@ -868,7 +890,8 @@ async function searchByVector(query: string, limit: number, terms: string[]): Pr
 
 export async function searchKnowledgeBaseHybrid(
   query: string,
-  limit = DEFAULT_KNOWLEDGE_LIMIT
+  limit = DEFAULT_KNOWLEDGE_LIMIT,
+  preExtractedKeywords?: string
 ): Promise<KnowledgeSearchResponse> {
   const trimmedQuery = query.trim();
   const effectiveLimit = Math.max(1, limit);
@@ -895,7 +918,7 @@ export async function searchKnowledgeBaseHybrid(
 
   try {
     vectorAttempted = true;
-    rankedResults.push(...await searchByVector(trimmedQuery, effectiveLimit, terms));
+    rankedResults.push(...await searchByVector(trimmedQuery, effectiveLimit, terms, preExtractedKeywords));
   } catch (err) {
     console.error('[knowledge/search] vector search error:', err instanceof Error ? err.message : String(err));
   }
@@ -957,7 +980,7 @@ export async function searchKnowledgeBaseHybrid(
 
   const results = finalRankedResults
     .slice(0, effectiveLimit)
-    .map(({ keywordScore: _keywordScore, sourceScore: _sourceScore, vectorRank: _vectorRank, ...result }) => result);
+    .map(toSearchResult);
 
   return {
     results,
@@ -974,4 +997,80 @@ export async function searchKnowledgeBase(
 ): Promise<SearchResult[]> {
   const response = await searchKnowledgeBaseHybrid(query, limit);
   return response.results;
+}
+
+// ============================================================
+// PMG parliamentary record search (pmg_content)
+// ============================================================
+
+const DEFAULT_PMG_LIMIT = 6;
+
+export interface PmgSearchResult {
+  id?: string;
+  title: string;
+  body: string;
+  content_type: string;
+  committee_name: string | null;
+  published_at: string | null;
+  source_url: string | null;
+  // CC BY 3.0 ZA licensing requirement — must be surfaced wherever this
+  // content appears; never null.
+  source_attribution: string;
+  fts_rank: number;
+}
+
+type PmgMatchRow = {
+  id?: string | null;
+  pmg_id?: string | null;
+  content_type?: string | null;
+  title?: string | null;
+  body?: string | null;
+  committee_name?: string | null;
+  is_premium_committee?: boolean | null;
+  published_at?: string | null;
+  source_url?: string | null;
+  source_attribution?: string | null;
+  fts_rank?: number | null;
+};
+
+export async function searchPmgContent(
+  query: string,
+  limit = DEFAULT_PMG_LIMIT,
+  preExtractedKeywords?: string
+): Promise<PmgSearchResult[]> {
+  const trimmedQuery = query.trim();
+  if (!trimmedQuery) return [];
+
+  // Same keyword-extraction path as the knowledge_chunks FTS leg — the fts
+  // column matches pre-extracted keywords, not raw natural-language questions.
+  // Callers that already extracted keywords pass them in to avoid a duplicate
+  // Groq call; extraction runs here only when none were supplied.
+  const queryKeywords = preExtractedKeywords !== undefined
+    ? preExtractedKeywords
+    : await extractKeywords(trimmedQuery);
+  if (!queryKeywords) return [];
+
+  const { data, error } = await supabase.rpc('match_pmg_content', {
+    query_keywords: queryKeywords,
+    match_count: Math.max(1, limit),
+  });
+
+  if (error) {
+    console.error('[knowledge/search] PMG RPC error:', error.message);
+    return [];
+  }
+
+  return ((data ?? []) as PmgMatchRow[])
+    .filter((row) => `${row.title ?? ''}${row.body ?? ''}`.trim().length > 0)
+    .map((row) => ({
+      id: row.id ?? undefined,
+      title: row.title ?? '',
+      body: row.body ?? '',
+      content_type: row.content_type ?? 'unknown',
+      committee_name: row.committee_name ?? null,
+      published_at: row.published_at ?? null,
+      source_url: row.source_url ?? null,
+      source_attribution: row.source_attribution ?? PMG_ATTRIBUTION,
+      fts_rank: Number(row.fts_rank ?? 0),
+    }));
 }

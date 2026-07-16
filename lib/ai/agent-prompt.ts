@@ -128,12 +128,16 @@ export function buildSystemPrompt(
     return buildDocumentGroundedPrompt(context, mergedChunks, maxWords);
   }
 
+  const pmgRecords = context.pmg_records ?? [];
   const entityRegistryMatches = context.entity_registry_matches ?? [];
   const entityConfidenceSignals = context.entity_confidence_signals ?? [];
   const historicalArticles = context.relevant_historical_articles ?? [];
   const proxyRiskCandidates = context.proxy_risk_candidates ?? [];
   const olderContext = context.older_context ?? [];
   const pinnedArticle = context.pinned_article ?? null;
+  const pinnedTranscriptNoteLine = pinnedArticle?.transcript_note
+    ? `- transcript note: ${pinnedArticle.transcript_note}`
+    : '';
   const queryTimeWindow = context.query_time_window ?? '48h';
   const queryWindowLabel = queryTimeWindow === '24h'
     ? 'last 24 hours'
@@ -172,6 +176,8 @@ Rules:
 - Every factual political claim must be grounded in provided OpenPulse context
 - For document, legal, governance, manifesto, report, or policy questions, check KNOWLEDGE BASE first
 - If KNOWLEDGE BASE contains relevant evidence, answer from the document evidence and cite/name the source
+- PARLIAMENTARY RECORD (PMG) items are official parliamentary monitoring records (committee meetings, hansard, bills, questions to ministers), distinct from news articles; use them for parliament, committee, legislation, and oversight questions
+- Whenever your answer uses PARLIAMENTARY RECORD (PMG) content, credit it to Parliamentary Monitoring Group (pmg.org.za) in the visible answer — this attribution is a licensing requirement and is never optional
 - Do not say "coverage is thin" because CURRENT ARTICLES are empty when KNOWLEDGE BASE contains evidence for a static document question
 - The 24-hour and 48-hour live-data windows apply to live news/current-events questions only, not static document questions
 - For every major claim, include evidence from available fields: article title, source_name, published_at or created_at, narrative timestamp, or alert timestamp
@@ -258,7 +264,7 @@ ${pinnedArticle.url ? `- url: ${pinnedArticle.url}` : '- url: none'}
 - entity_mentions: ${pinnedArticle.entity_mentions?.join(', ') || 'none'}
 ${pinnedArticle.safe_metadata && pinnedArticle.safe_metadata.length > 0 ? `- metadata: ${pinnedArticle.safe_metadata.join('; ')}` : '- metadata: none'}
 ${pinnedArticle.content_snippet ? `- stored content/summary: ${pinnedArticle.content_snippet}` : '- stored content/summary: none'}
-${pinnedArticle.transcript_note ? `- transcript note: ${pinnedArticle.transcript_note}` : ''}`
+${pinnedTranscriptNoteLine}`
       : `${pinnedArticle.label}
 - id: ${pinnedArticle.id}
 - ${pinnedArticle.transcript_note ?? 'Pinned article/video context unavailable.'}`
@@ -266,9 +272,10 @@ ${pinnedArticle.transcript_note ? `- transcript note: ${pinnedArticle.transcript
 
 ENTITY REGISTRY MATCHES:
 ${entityRegistryMatches.length > 0
-    ? entityRegistryMatches.map((entity) =>
-      `- name: ${entity.name}; type: ${entity.type}; slug: ${entity.slug}; aliases: ${entity.aliases.join(', ') || 'none'}${entity.description ? `; description: ${entity.description}` : ''}`
-    ).join('\n')
+    ? entityRegistryMatches.map((entity) => {
+      const descriptionSuffix = entity.description ? `; description: ${entity.description}` : '';
+      return `- name: ${entity.name}; type: ${entity.type}; slug: ${entity.slug}; aliases: ${entity.aliases.join(', ') || 'none'}${descriptionSuffix}`;
+    }).join('\n')
     : 'No entity registry matches found.'}
 
 ENTITY CONFIDENCE SIGNALS:
@@ -280,16 +287,18 @@ ${entityConfidenceSignals.length > 0
 
 CURRENT ARTICLES (${articleContextLabel}; selected query window=${queryWindowLabel}; prefer selected-window evidence for the main answer):
 ${articlesList.length > 0
-    ? articlesList.map((a) =>
-      `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; entity_mentions: ${a.entity_mentions.join(', ') || 'none'}${a.url ? `; url: ${a.url}` : ''}`
-    ).join('\n')
+    ? articlesList.map((a) => {
+      const urlSuffix = a.url ? `; url: ${a.url}` : '';
+      return `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; entity_mentions: ${a.entity_mentions.join(', ') || 'none'}${urlSuffix}`;
+    }).join('\n')
     : `No articles found for ${articleContextLabel}.`}
 
 RELEVANT HISTORICAL ARTICLES (last 180-day fallback; older context):
 ${historicalArticles.length > 0
-    ? historicalArticles.map((a) =>
-      `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; entity_mentions: ${a.entity_mentions.join(', ') || 'none'}; match_reason: ${a.match_reason}${a.url ? `; url: ${a.url}` : ''}`
-    ).join('\n')
+    ? historicalArticles.map((a) => {
+      const urlSuffix = a.url ? `; url: ${a.url}` : '';
+      return `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; entity_mentions: ${a.entity_mentions.join(', ') || 'none'}; match_reason: ${a.match_reason}${urlSuffix}`;
+    }).join('\n')
     : 'No relevant historical articles found.'}
 
 WATCHLIST (${context.watchlist.length} entities):
@@ -297,9 +306,10 @@ ${watchlistSection}
 
 RECENT ALERTS (${context.recent_alerts.length}; last 24 hours):
 ${context.recent_alerts.length > 0
-    ? context.recent_alerts.map((a) =>
-      `- ${a.entity_name}: ${a.alert_name ? `${a.alert_name}; ` : ''}${a.condition_type} (actual: ${a.actual_value}, threshold: ${a.threshold_value}) at ${a.triggered_at}`
-    ).join('\n')
+    ? context.recent_alerts.map((a) => {
+      const alertNamePrefix = a.alert_name ? `${a.alert_name}; ` : '';
+      return `- ${a.entity_name}: ${alertNamePrefix}${a.condition_type} (actual: ${a.actual_value}, threshold: ${a.threshold_value}) at ${a.triggered_at}`;
+    }).join('\n')
     : 'No alert events in the last 24 hours.'}
 
 RECENT NARRATIVES (${context.recent_narratives?.length ?? 0}; selected query window=${queryWindowLabel}):
@@ -324,11 +334,21 @@ ${mergedChunks.length > 0
     }).join('\n\n')
     : 'No relevant knowledge base context found.'}
 
+PARLIAMENTARY RECORD (PMG):
+${pmgRecords.length > 0
+    ? pmgRecords.map((r) => {
+      const meta = [r.content_type, r.committee_name, r.published_at ? r.published_at.split('T')[0] : null].filter(Boolean).join(' / ');
+      const urlSuffix = r.source_url ? `; url: ${r.source_url}` : '';
+      return `[${r.document_name} / ${meta}]: ${truncateKnowledgeChunk(r.chunk_text, 1000)}\nAttribution: ${r.source_attribution}${urlSuffix}`;
+    }).join('\n\n')
+    : 'No parliamentary records retrieved.'}
+
 DATA LIMITATIONS:
-now=${nowIso}; query_time_window=${queryTimeWindow}; query_time_window_start=${context.query_time_window_start ?? 'none'}; latest_timestamp_used=${context.latest_timestamp_used ?? 'none'}; last_24h_start=${last24HoursStartIso}; last_7d_start=${last7DaysStartIso}; article_window_used=${articleContextLabel}; article_count=${context.top_articles.length}; alert_window=last_24_hours; alert_count=${context.recent_alerts.length}; narrative_window=${queryWindowLabel}; narrative_count=${context.recent_narratives?.length ?? 0}; proxy_risk_candidate_count=${proxyRiskCandidates.length}; historical_article_window=last_180_days; entity_registry_match_count=${entityRegistryMatches.length}; entity_confidence_signal_count=${entityConfidenceSignals.length}; historical_article_count=${historicalArticles.length}; knowledge_chunk_count=${mergedChunks.length}; risk_score_available=false; explicit_risk_metric_available=false`;
+now=${nowIso}; query_time_window=${queryTimeWindow}; query_time_window_start=${context.query_time_window_start ?? 'none'}; latest_timestamp_used=${context.latest_timestamp_used ?? 'none'}; last_24h_start=${last24HoursStartIso}; last_7d_start=${last7DaysStartIso}; article_window_used=${articleContextLabel}; article_count=${context.top_articles.length}; alert_window=last_24_hours; alert_count=${context.recent_alerts.length}; narrative_window=${queryWindowLabel}; narrative_count=${context.recent_narratives?.length ?? 0}; proxy_risk_candidate_count=${proxyRiskCandidates.length}; historical_article_window=last_180_days; entity_registry_match_count=${entityRegistryMatches.length}; entity_confidence_signal_count=${entityConfidenceSignals.length}; historical_article_count=${historicalArticles.length}; knowledge_chunk_count=${mergedChunks.length}; pmg_record_count=${pmgRecords.length}; risk_score_available=false; explicit_risk_metric_available=false`;
 
   if (olderContext.length > 0) {
-    prompt += `\n\nOLDER CONTEXT:\n${olderContext.map((item) => `- ${item}`).join('\n')}`;
+    const olderContextLines = olderContext.map((item) => `- ${item}`).join('\n');
+    prompt += `\n\nOLDER CONTEXT:\n${olderContextLines}`;
   }
 
   // Low-coverage directive — keep technical signals out of the user-facing reply
@@ -338,8 +358,9 @@ now=${nowIso}; query_time_window=${queryTimeWindow}; query_time_window_start=${c
 
   // Inject client memory
   if (context.client_memory.length > 0) {
+    const clientMemoryLines = context.client_memory.map((m) => `- ${m.memory_key}: ${m.memory_value}`).join('\n');
     prompt += `\n\nCLIENT MEMORY (facts the client has shared):
-${context.client_memory.map((m) => `- ${m.memory_key}: ${m.memory_value}`).join('\n')}`;
+${clientMemoryLines}`;
   }
 
   // Request-type-specific instructions
@@ -389,9 +410,10 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
     // First trim: reduce articles to top 3
     articlesList = articlesList.slice(0, 3);
     const articlesReplacement = articlesList.length > 0
-      ? articlesList.map((a) =>
-        `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; entity_mentions: ${a.entity_mentions.join(', ') || 'none'}${a.url ? `; url: ${a.url}` : ''}`
-      ).join('\n')
+      ? articlesList.map((a) => {
+        const urlSuffix = a.url ? `; url: ${a.url}` : '';
+        return `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; entity_mentions: ${a.entity_mentions.join(', ') || 'none'}${urlSuffix}`;
+      }).join('\n')
       : `No articles found for ${articleContextLabel}.`;
 
     prompt = prompt.replace(

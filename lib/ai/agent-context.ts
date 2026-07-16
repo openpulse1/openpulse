@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
-import { getManifestoSourceTitlesForQuery, isDocumentKnowledgeQuery, normalizeKnowledgeSourceTitle, searchKnowledgeBaseHybrid } from '@/lib/knowledge/search';
+import { getManifestoSourceTitlesForQuery, isDocumentKnowledgeQuery, normalizeKnowledgeSourceTitle, searchKnowledgeBaseHybrid, searchPmgContent } from '@/lib/knowledge/search';
+import { extractKeywords } from '@/lib/knowledge/extract-keywords';
 import { tagProvinces } from '@/lib/geo/tagger';
 import type { AgentContext, AgentWatchlistEntity } from '@/types';
 
@@ -206,7 +207,7 @@ function stripEntityLookupPrefix(query: string): string {
     .replace(/^compare\s+/i, '')
     .replace(/^relationship between\s+/i, '')
     .replace(/^how is\s+/i, '')
-    .replace(/\s+connected to\s+/i, ' ')
+    .replace(/(?<!\s)\s+connected to\s+/i, ' ')
     .trim();
 }
 
@@ -962,6 +963,7 @@ export async function buildAgentContext(
     manifesto_source_titles: manifestoSourceTitles,
     has_knowledge_base_evidence: false,
     knowledge_chunks: [],
+    pmg_records: [],
   };
 
   try {
@@ -1295,6 +1297,12 @@ export async function buildAgentContext(
       older_context.push('Current article retrieval fell back to latest available articles because fewer than 10 articles were found in the default 48-hour window.');
     }
 
+    // Extract FTS keywords once per agent query — both the knowledge_chunks
+    // and PMG searches consume the same extraction (one Groq call total).
+    // extractKeywords degrades to a simplified question internally, never throws.
+    const retrievalQuery = userQuery ?? 'South Africa politics';
+    const retrievalKeywords = await extractKeywords(retrievalQuery);
+
     let knowledge_chunks: Array<{
       document_name: string;
       chunk_text: string;
@@ -1312,7 +1320,7 @@ export async function buildAgentContext(
           ? 850
           : 1000
         : 1200;
-      const kbResponse = await searchKnowledgeBaseHybrid(userQuery ?? 'South Africa politics', kbLimit);
+      const kbResponse = await searchKnowledgeBaseHybrid(retrievalQuery, kbLimit, retrievalKeywords);
       knowledge_chunks = kbResponse.results.map((r) => ({
         document_name: r.source ? normalizeKnowledgeSourceTitle(r.source) : 'Knowledge base',
         source_type: r.source_type,
@@ -1335,6 +1343,27 @@ export async function buildAgentContext(
       knowledge_chunks = [];
     }
     console.log('[agent/context] knowledge chunk count', { count: knowledge_chunks.length });
+
+    // PMG parliamentary records: additional context source alongside
+    // knowledge_chunks and articles. source_attribution is CC BY 3.0 ZA
+    // licensing metadata and must reach the model context.
+    let pmg_records: NonNullable<AgentContext['pmg_records']> = [];
+    try {
+      const pmgResults = await searchPmgContent(retrievalQuery, 6, retrievalKeywords);
+      pmg_records = pmgResults.map((r) => ({
+        document_name: (r.title || 'Untitled parliamentary record').slice(0, 200),
+        chunk_text: r.body.slice(0, 1200),
+        content_type: r.content_type,
+        committee_name: r.committee_name,
+        published_at: r.published_at,
+        source_url: r.source_url,
+        source_attribution: r.source_attribution,
+      }));
+    } catch (err) {
+      console.error('[agent/context] pmg retrieval failed', err instanceof Error ? err.message : String(err));
+      pmg_records = [];
+    }
+    console.log('[agent/context] pmg record count', { count: pmg_records.length });
 
     const articlesLast24h = articles.filter((a) => {
       const time = getArticleTime(a);
@@ -1371,6 +1400,7 @@ export async function buildAgentContext(
       manifesto_source_titles: manifestoSourceTitles,
       has_knowledge_base_evidence: knowledge_chunks.length > 0,
       knowledge_chunks,
+      pmg_records,
     };
   } catch (err) {
     console.error('[agent-context] buildAgentContext failed completely, using fallback:', err);

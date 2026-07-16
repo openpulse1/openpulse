@@ -632,4 +632,13 @@ export interface AgentContext {
     source_type?: string;
     section?: string;
   }>;
+  pmg_records?: Array<{
+    document_name: string;
+    chunk_text: string;
+    content_type: string;
+    committee_name: string | null;
+    published_at: string | null;
+    source_url: string | null;
+    source_attribution: string;
+  }>;
 }
