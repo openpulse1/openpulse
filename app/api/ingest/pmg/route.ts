@@ -46,7 +46,11 @@ export async function GET(request: NextRequest) {
     errors,
   };
 
-  return NextResponse.json(summary);
+  // Total failure (every content type errored) must surface as a failed cron
+  // run; partial success still returns 200.
+  const status = results.length === 0 && errors.length > 0 ? 500 : 200;
+
+  return NextResponse.json(summary, { status });
 }
 
 export const POST = GET;
