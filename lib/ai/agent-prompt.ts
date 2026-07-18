@@ -53,17 +53,20 @@ function buildDocumentGroundedPrompt(
 ): string {
   const sources = [...new Set(chunks.map((chunk) => chunk.document_name).filter(Boolean))].join(', ') || 'Knowledge base';
   const evidenceDetailRequested = wantsDetailedEvidence(context.user_query);
+  const pmgRecords = context.pmg_records ?? [];
   const prompt = `You are PULSE, OpenPulse's document-grounded intelligence analyst.
 
 User query:
 ${context.user_query ?? 'No query supplied.'}
 
 Rules:
-- Answer only from KNOWLEDGE BASE EVIDENCE below.
+- Answer only from KNOWLEDGE BASE EVIDENCE and PARLIAMENTARY RECORD (PMG) evidence below.
 - If the evidence answers the question, give a direct answer and name/cite the source.
 - Do not use live-news coverage language, 24-hour/48-hour limitations, or "coverage is thin" for this static document question.
 - Do not use general political knowledge outside the retrieved document evidence.
 - Preserve source attribution using the document/source names.
+- PARLIAMENTARY RECORD (PMG) items are official parliamentary monitoring records (committee meetings, hansard, bills, questions to ministers), distinct from news articles; use them for parliament, committee, legislation, and oversight questions
+- Whenever your answer uses PARLIAMENTARY RECORD (PMG) content, credit it to Parliamentary Monitoring Group (pmg.org.za) in the visible answer — this attribution is a licensing requirement and is never optional
 - Use clean plain-text formatting: no markdown ### headings, no **bold**, and no asterisk bullets.
 - Use simple section labels and hyphen bullets only when a list helps.
 - Do not output confidence labels, percentages, similarity scores, retrieval methods, or internal scoring unless the user explicitly asks for them.
@@ -78,7 +81,16 @@ Sources retrieved:
 ${sources}
 
 KNOWLEDGE BASE EVIDENCE:
-${formatKnowledgeBaseChunks(chunks, 1000)}`;
+${formatKnowledgeBaseChunks(chunks, 1000)}
+
+PARLIAMENTARY RECORD (PMG):
+${pmgRecords.length > 0
+    ? pmgRecords.map((r) => {
+      const meta = [r.content_type, r.committee_name, r.published_at ? r.published_at.split('T')[0] : null].filter(Boolean).join(' / ');
+      const urlSuffix = r.source_url ? `; url: ${r.source_url}` : '';
+      return `[${r.document_name} / ${meta}]: ${truncateKnowledgeChunk(r.chunk_text, 1000)}\nAttribution: ${r.source_attribution}${urlSuffix}`;
+    }).join('\n\n')
+    : 'No parliamentary records retrieved.'}`;
 
   console.log('[agent-prompt] prompt budget', {
     isDocumentGroundedQuery: true,
