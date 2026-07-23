@@ -52,8 +52,44 @@ create table if not exists public.knowledge_chunks (
   embedding_model_version   text,
   content_hash              text,
   source_document_version   text,
+  constraint knowledge_chunks_classification_status_check
+    check (classification_status in ('accepted', 'rejected', 'review')),
+  constraint knowledge_chunks_document_type_check
+    check (document_type in (
+      'article',
+      'white_paper',
+      'report',
+      'speech',
+      'press_release',
+      'manifesto',
+      'ruling',
+      'parliamentary_record',
+      'budget',
+      'policy_document',
+      'research_document',
+      'legislation',
+      'municipal_notice'
+    )),
+  constraint knowledge_chunks_ingestion_method_check
+    check (ingestion_method in (
+      'rss',
+      'firecrawl',
+      'manual',
+      'youtube',
+      'bluesky'
+    )),
   constraint knowledge_chunks_pkey primary key (id)
 );
+
+alter table public.knowledge_chunks enable row level security;
+
+-- Live RLS policy snapshot: no policies.
+-- Live table grant snapshot (documented only; intentionally not recreated):
+--   anon, authenticated, postgres, service_role: DELETE, INSERT, MAINTAIN,
+--   REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE.
+-- Live function grant snapshot for `knowledge_chunks_fts_update()`:
+--   PUBLIC, anon, authenticated, postgres, service_role: EXECUTE.
+-- Phase C owns the intended least-privilege grant model.
 
 -- Indexes (11 total, including the primary key):
 --   HNSW vector cosine, GIN (fts + tag arrays), GiST geom, BTree lookups.
