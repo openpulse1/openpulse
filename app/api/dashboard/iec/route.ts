@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getCurrentClientOrThrow, handleAuthError } from '@/lib/auth/get-client';
 import { createServiceClient } from '@/lib/supabase/server';
 
 const PARTY_CONFIG = [
@@ -34,6 +35,19 @@ const PROVINCES = [
 ];
 
 export async function GET() {
+  // Approved-client guard. Authorization runs before the route's service-role
+  // data client and before any route data query: Clerk middleware only proves a
+  // session exists, and signup is public, so a pending or unapproved user reaches
+  // this handler. getCurrentClientOrThrow creates its own service-role client for
+  // the clients lookup; that is the authorization path, not route data access.
+  // This route reads entity_daily_snapshots, which is service-role-only at the
+  // database layer.
+  try {
+    await getCurrentClientOrThrow();
+  } catch (err) {
+    return handleAuthError(err);
+  }
+
   const db = createServiceClient();
 
   const { data: allEntities } = await db
