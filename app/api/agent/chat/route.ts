@@ -6,6 +6,8 @@ import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
 import { callGroq, GROQ_MODEL, isRetryableGroqError } from '@/lib/ai/groq';
 import { callGemini, GEMINI_MODEL, isRetryableGeminiError } from '@/lib/ai/gemini';
 import { CANONICAL_KNOWLEDGE_SOURCE_TITLES } from '@/lib/knowledge/search';
+import { agentErrorResponse, parseChatRequest, readLimitedJsonBody } from '@/lib/ai/agent-request';
+import { acquirePaidUsage, releasePaidUsage } from '@/lib/redis/paid-usage-guard';
 export const maxDuration = 300;
 
 type ProviderErrorShape = {
@@ -261,48 +263,64 @@ export async function POST(request: NextRequest) {
     return handleAuthError(err);
   }
 
+  // Size and schema validation run before the usage guard. A malformed or
+  // oversized request costs nothing to reject and must not consume paid
+  // allowance, so it is never counted against the caller's limits.
+  const bodyRead = await readLimitedJsonBody(request);
+  if (!bodyRead.ok) {
+    return agentErrorResponse(bodyRead.status, bodyRead.error);
+  }
+
+  const validated = parseChatRequest(bodyRead.value);
+  if (!validated.ok) {
+    return agentErrorResponse(validated.status, validated.error, { details: validated.details });
+  }
+
+  const {
+    message,
+    session_id,
+    request_type,
+    conversation_history,
+    articleId,
+  } = validated.value;
+
+  const clientId = client.id;
+  const messageText = message.trim();
+  const pinnedArticleId = articleId;
+  const intent = classifyQueryIntent(messageText);
+  const deterministicResponse = responseForIntent(intent);
+
+  // Deterministic replies are produced locally and never reach a paid provider,
+  // so they must not consume daily or concurrency allowance.
+  if (deterministicResponse) {
+    return streamBufferedResponse(
+      deterministicResponse,
+      deterministicResponse,
+      clientId,
+      messageText || '(empty)',
+      'deterministic-intent',
+      session_id
+    );
+  }
+
+  // Fail-closed: acquired before any context building or provider call, so a
+  // Redis outage or an exhausted limit cannot result in spend.
+  const lease = await acquirePaidUsage({
+    userId: client.userId,
+    clientId,
+    plan: client.plan,
+  });
+
+  if (!lease.ok) {
+    if (lease.status === 429) {
+      return agentErrorResponse(429, lease.error, undefined, {
+        'Retry-After': String(lease.retryAfterSeconds),
+      });
+    }
+    return agentErrorResponse(503, lease.error);
+  }
+
   try {
-    let body: Record<string, unknown>;
-    try {
-      body = await request.json();
-    } catch (err) {
-      console.error('[agent/chat] request.json() parse failed:', err);
-      body = {};
-    }
-
-    const {
-      message,
-      session_id,
-      request_type = 'query',
-      conversation_history = [],
-      articleId,
-    } = body as {
-      message: string;
-      session_id?: string;
-      request_type: 'query' | 'morning_brief' | 'weekly_summary';
-      conversation_history: Array<{ role: 'user' | 'assistant'; content: string }>;
-      articleId?: string;
-    };
-
-    const clientId = client.id;
-    const messageText = typeof message === 'string' ? message.trim() : '';
-    const pinnedArticleId = typeof articleId === 'string' && /^[a-zA-Z0-9-]{8,80}$/.test(articleId.trim())
-      ? articleId.trim()
-      : undefined;
-    const intent = classifyQueryIntent(messageText);
-    const deterministicResponse = responseForIntent(intent);
-
-    if (deterministicResponse) {
-      return streamBufferedResponse(
-        deterministicResponse,
-        deterministicResponse,
-        clientId,
-        messageText || '(empty)',
-        'deterministic-intent',
-        session_id
-      );
-    }
-
     const effectiveRequestType = intent === 'morning_brief_request' ? 'morning_brief' : request_type;
 
     let context: Awaited<ReturnType<typeof buildAgentContext>>;
@@ -436,6 +454,11 @@ HARD RULES — NEVER say these things to a user:
     return new Response(fallbackStream, {
       headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' },
     });
+  } finally {
+    // Released on success, context failure, provider failure and response
+    // construction failure alike. The SSE body is fully buffered before the
+    // Response is built, so the lease is not needed for delivery.
+    await releasePaidUsage({ userId: client.userId, clientId, token: lease.token });
   }
 }
 
