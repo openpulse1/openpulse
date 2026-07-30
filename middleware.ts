@@ -1,28 +1,16 @@
-import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
+import { clerkMiddleware } from '@clerk/nextjs/server';
+import { requiresClerkProtection } from '@/lib/auth/route-access';
 
-const isPublicRoute = createRouteMatcher([
-  '/',
-  '/privacy(.*)',
-  '/terms(.*)',
-  '/sign-in(.*)',
-  '/sign-up(.*)',
-  '/api/status(.*)',
-  '/api/access-requests(.*)',
-  '/api/ingest(.*)',
-  '/api/classify(.*)',
-  '/api/sentiment(.*)',
-  '/api/narrative(.*)',
-  '/api/alerts/evaluate(.*)',
-  '/api/backfill(.*)',
-  '/api/briefs(.*)',
-  '/api/admin(.*)',
-  '/api/agent(.*)',
-  '/api/knowledge(.*)',
-  '/api/dashboard/status(.*)',
-]);
-
+/**
+ * Authentication is decided by an explicit, fail-closed route classifier
+ * (lib/auth/route-access.ts) rather than by broad namespace exemptions.
+ * Only the `clerk` class is protected here; `self-guarded` routes
+ * authenticate themselves with the cron secret, and unknown paths default to
+ * `clerk`, so a newly added route is protected before anyone remembers to
+ * classify it.
+ */
 export default clerkMiddleware(async (auth, request) => {
-  if (!isPublicRoute(request)) {
+  if (requiresClerkProtection(request.nextUrl.pathname)) {
     await auth.protect();
   }
 });
