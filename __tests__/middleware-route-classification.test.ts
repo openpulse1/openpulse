@@ -16,11 +16,16 @@ import {
  */
 const clerk = vi.hoisted(() => ({
   handler: null as null | ((auth: unknown, request: unknown) => Promise<void>),
+  options: null as null | Record<string, unknown>,
 }));
 
 vi.mock('@clerk/nextjs/server', () => ({
-  clerkMiddleware: (handler: (auth: unknown, request: unknown) => Promise<void>) => {
+  clerkMiddleware: (
+    handler: (auth: unknown, request: unknown) => Promise<void>,
+    options?: Record<string, unknown>
+  ) => {
     clerk.handler = handler;
+    clerk.options = options ?? null;
     return handler;
   },
 }));
@@ -96,6 +101,7 @@ const EXPECTED: Record<string, RouteClass> = {
   '/api/status': 'self-guarded',
 
   '/api/agent/chat': 'clerk',
+  '/api/agent/data': 'clerk',
   '/api/agent/morning-brief': 'clerk',
   '/api/agent/suggestions': 'clerk',
   '/api/dashboard/alerts': 'clerk',
@@ -125,8 +131,8 @@ const SOURCES: Record<string, string> = Object.fromEntries(
 );
 
 describe('API route enumeration', () => {
-  it('finds all 52 current route files', () => {
-    expect(ROUTES).toHaveLength(52);
+  it('finds all 53 current route files', () => {
+    expect(ROUTES).toHaveLength(53);
   });
 
   it('has an expected classification for every route file, and no stale entries', () => {
@@ -179,7 +185,7 @@ describe('tenant-scoped namespaces stay behind Clerk', () => {
 
   it('protects every /api/agent route', () => {
     const agent = ROUTES.filter((t) => t.startsWith('/api/agent/'));
-    expect(agent).toHaveLength(3);
+    expect(agent).toHaveLength(4);
     for (const template of agent) {
       expect(classifyRoute(template)).toBe('clerk');
     }
@@ -449,6 +455,19 @@ describe('real middleware callback and auth.protect() behaviour', () => {
       '/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
       '/(api|trpc)(.*)',
     ]);
+  });
+
+  it('enables Clerk-compatible strict CSP with the critical restrictive directives', () => {
+    const csp = clerk.options?.contentSecurityPolicy as {
+      strict?: boolean;
+      directives?: Record<string, string[]>;
+    };
+    expect(csp.strict).toBe(true);
+    expect(csp.directives?.['object-src']).toEqual(['none']);
+    expect(csp.directives?.['frame-ancestors']).toEqual(['none']);
+    expect(csp.directives?.['connect-src']).toContain('https://*.protect.clerk.com');
+    expect(csp.directives?.['connect-src']).toContain('wss://*.supabase.co');
+    expect(csp.directives?.['frame-src']).toContain('https://challenges.cloudflare.com');
   });
 });
 

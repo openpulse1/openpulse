@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { tagProvinces } from '@/lib/geo/tagger';
+import { publicErrorResponse } from '@/lib/http/public-error';
 
 export const maxDuration = 300;
 
@@ -29,7 +30,11 @@ export async function POST(request: NextRequest) {
     .limit(BATCH_SIZE);
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return publicErrorResponse({
+      scope: 'admin/backfill-geo-tags',
+      code: 'ARTICLE_LOOKUP_FAILED',
+      cause: error,
+    });
   }
 
   const rows = (articles ?? []) as ArticleTextRow[];

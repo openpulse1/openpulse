@@ -82,6 +82,18 @@ function withNarrativeLabel(narrative: NarrativeShift): NarrativeDisplay {
   };
 }
 
+function filterNarratives(items: NarrativeShift[], filter: FilterValue): NarrativeDisplay[] {
+  return items
+    .filter((narrative) => {
+      if (filter === 'all') return true;
+      if (filter === 'negative') return isNegative(narrative.shift_type);
+      if (filter === 'positive') return isPositive(narrative.shift_type);
+      if (filter === 'high') return Math.abs(narrative.magnitude || 0) >= 1.5;
+      return true;
+    })
+    .map(withNarrativeLabel);
+}
+
 function pulseHref(narrative: NarrativeDisplay): string {
   const prompt = `Explain this narrative shift around ${narrative.entity_name} using OpenPulse evidence.`;
   return `/dashboard/agent?prompt=${encodeURIComponent(prompt)}`;
@@ -470,12 +482,12 @@ export default function NarrativesPage() {
   };
 
   useEffect(() => {
-    loadData();
+    const timer = window.setTimeout(loadData, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const narrativeData = useMemo(() => {
     const negative = narratives.filter((n) => isNegative(n.shift_type)).length;
-    const positive = narratives.filter((n) => isPositive(n.shift_type)).length;
     const highMagnitude = narratives.filter((n) => Math.abs(n.magnitude || 0) >= 1.5).length;
     return {
       active_shifts: narratives.length,
@@ -485,20 +497,14 @@ export default function NarrativesPage() {
     };
   }, [narratives, watchlistNarratives]);
 
-  const filterItems = (items: NarrativeShift[]) => {
-    return items
-      .filter((n) => {
-        if (filter === 'all') return true;
-        if (filter === 'negative') return isNegative(n.shift_type);
-        if (filter === 'positive') return isPositive(n.shift_type);
-        if (filter === 'high') return Math.abs(n.magnitude || 0) >= 1.5;
-        return true;
-      })
-      .map(withNarrativeLabel);
-  };
-
-  const filteredWatchlist = useMemo(() => filterItems(watchlistNarratives), [watchlistNarratives, filter]);
-  const filteredWider = useMemo(() => filterItems(widerEnvironment), [widerEnvironment, filter]);
+  const filteredWatchlist = useMemo(
+    () => filterNarratives(watchlistNarratives, filter),
+    [watchlistNarratives, filter]
+  );
+  const filteredWider = useMemo(
+    () => filterNarratives(widerEnvironment, filter),
+    [widerEnvironment, filter]
+  );
 
   return (
     <div

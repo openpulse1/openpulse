@@ -1,5 +1,10 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
+import { readLimitedJsonBody } from '@/lib/ai/agent-request';
+import {
+  checkAccessRequestAbuse,
+  getTrustedClientIp,
+} from '@/lib/redis/public-abuse-guard';
 import { createServiceClient } from '@/lib/supabase/server';
 
 type AccessRequestInput = {
@@ -19,7 +24,23 @@ type EmailNotificationResult =
   | { sent: true }
   | { sent: false; reason: string };
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_ACCESS_REQUEST_BODY_BYTES = 16 * 1024;
+
+function isValidEmail(value: string): boolean {
+  if (/\s/u.test(value)) return false;
+  const at = value.indexOf('@');
+  if (at < 1 || at !== value.lastIndexOf('@')) return false;
+  const domain = value.slice(at + 1);
+  const dot = domain.lastIndexOf('.');
+  return dot > 0 && dot < domain.length - 1;
+}
+
+function acceptedResponse() {
+  return NextResponse.json(
+    { success: true },
+    { status: 202, headers: { 'Cache-Control': 'no-store' } }
+  );
+}
 
 function readStringField(
   body: Record<string, unknown>,
@@ -61,7 +82,7 @@ function validateAccessRequest(body: unknown): ValidationResult {
 
   const email = readStringField(record, 'email', 180, true);
   if (email.error) return { ok: false, error: email.error };
-  if (!email.value || !EMAIL_RE.test(email.value)) {
+  if (!email.value || !isValidEmail(email.value)) {
     return { ok: false, error: 'EMAIL_INVALID' };
   }
 
@@ -150,22 +171,36 @@ async function sendAdminNotification(params: {
 }
 
 export async function POST(request: NextRequest) {
-  let payload: unknown;
-
-  try {
-    payload = await request.json();
-  } catch {
+  const body = await readLimitedJsonBody(request, MAX_ACCESS_REQUEST_BODY_BYTES);
+  if (!body.ok) {
     return NextResponse.json(
-      { success: false, error: 'INVALID_JSON' },
-      { status: 400 }
+      { success: false, error: body.error },
+      { status: body.status, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 
-  const validation = validateAccessRequest(payload);
+  const validation = validateAccessRequest(body.value);
   if (!validation.ok) {
     return NextResponse.json(
       { success: false, error: validation.error },
       { status: 400 }
+    );
+  }
+
+  validation.value.email = validation.value.email.toLowerCase();
+
+  const abuse = await checkAccessRequestAbuse({
+    ip: getTrustedClientIp(request.headers),
+    normalizedEmail: validation.value.email,
+  });
+  if (!abuse.ok) {
+    const headers: Record<string, string> = { 'Cache-Control': 'no-store' };
+    if (abuse.status === 429) {
+      headers['Retry-After'] = String(abuse.retryAfterSeconds);
+    }
+    return NextResponse.json(
+      { success: false, error: abuse.error },
+      { status: abuse.status, headers }
     );
   }
 
@@ -205,6 +240,9 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (error || !data) {
+    if (error?.code === '23505') {
+      return acceptedResponse();
+    }
     console.error('[access-requests] Insert failed:', error);
     return NextResponse.json(
       { success: false, error: 'REQUEST_NOT_STORED' },
@@ -212,22 +250,15 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let emailSent = false;
   try {
-    const email = await sendAdminNotification({
+    await sendAdminNotification({
       accessRequest: validation.value,
       clerkUserId,
       createdAt: data.created_at,
     });
-    emailSent = email.sent;
   } catch (err) {
     console.error('[access-requests] Resend notification failed:', err);
   }
 
-  return NextResponse.json({
-    success: true,
-    request_id: data.id,
-    signed_in_user: Boolean(clerkUserId),
-    email_notification_sent: emailSent,
-  });
+  return acceptedResponse();
 }

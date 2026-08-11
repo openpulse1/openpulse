@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedClient } from '@/lib/auth/clerk';
 import { createServiceClient } from '@/lib/supabase/server';
+import { publicErrorResponse } from '@/lib/http/public-error';
 
 export async function GET() {
   const authed = await getAuthenticatedClient();
@@ -18,7 +19,11 @@ export async function GET() {
     .order('created_at', { ascending: false });
 
   if (rulesError) {
-    return NextResponse.json({ error: rulesError.message }, { status: 500 });
+    return publicErrorResponse({
+      scope: 'dashboard/alerts',
+      code: 'ALERT_LOOKUP_FAILED',
+      cause: rulesError,
+    });
   }
 
   // Enrich with entity names

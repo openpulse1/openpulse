@@ -2,6 +2,7 @@ import Parser from 'rss-parser';
 import { createHash } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { RssFeed, RssItem, ArticleInsert } from '@/types';
+import { safeRemoteFetch } from '@/lib/http/safe-remote-fetch';
 
 const parser = new Parser({
   timeout: 10000,
@@ -39,17 +40,11 @@ export function shouldDiscardArticle(title: string, content?: string | null): bo
 }
 
 export async function fetchFeed(feed: RssFeed): Promise<RssItem[]> {
-  // SSRF guard: only allow http(s) schemes, block internal/cloud metadata IPs
-  const feedUrl = new URL(feed.url);
-  if (!['http:', 'https:'].includes(feedUrl.protocol)) {
-    throw new Error(`Blocked non-HTTP feed URL scheme: ${feedUrl.protocol}`);
+  const response = await safeRemoteFetch(feed.url, { maxBytes: 5 * 1024 * 1024 });
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error('RSS_FETCH_FAILED');
   }
-  const blocked = ['169.254.169.254', '127.0.0.1', '0.0.0.0', 'localhost', '[::1]'];
-  if (blocked.includes(feedUrl.hostname)) {
-    throw new Error(`Blocked internal feed URL hostname: ${feedUrl.hostname}`);
-  }
-
-  const parsed = await parser.parseURL(feed.url);
+  const parsed = await parser.parseString(response.body.toString('utf8'));
 
   return (parsed.items ?? []).map((item) => ({
     title: item.title ?? 'Untitled',
@@ -64,7 +59,7 @@ export async function fetchFeed(feed: RssFeed): Promise<RssItem[]> {
 }
 
 export function generateUrlHash(url: string): string {
-  return createHash('md5').update(url).digest('hex');
+  return createHash('sha256').update(url).digest('hex');
 }
 
 export async function isArticleDuplicate(

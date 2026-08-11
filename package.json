@@ -7,6 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "prepare": "husky"
   },
   "lint-staged": {

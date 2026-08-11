@@ -5,9 +5,28 @@ import { chunkText } from '@/lib/knowledge/chunk';
 import { embedBatch } from '@/lib/knowledge/embed';
 import { storeChunks } from '@/lib/knowledge/store';
 import { verifyCronSecret } from '@/lib/auth/cron';
+import { publicErrorResponse } from '@/lib/http/public-error';
+import {
+  MAX_DOCUMENT_CHARACTERS,
+  MAX_DOCUMENT_CHUNKS,
+  MAX_DOCUMENT_PAGES,
+  MAX_REMOTE_DOCUMENT_BYTES,
+  MAX_UPLOAD_REQUEST_BYTES,
+} from '@/lib/knowledge/limits';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
+
+function uploadError(error: string, status: number) {
+  return NextResponse.json(
+    { success: false, error },
+    { status, headers: { 'Cache-Control': 'no-store' } }
+  );
+}
+
+function hasPdfSignature(buffer: Buffer): boolean {
+  return buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+}
 
 function isAuthorized(req: NextRequest): boolean {
   return verifyCronSecret(
@@ -22,18 +41,42 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const declaredLength = Number(req.headers.get('content-length'));
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_UPLOAD_REQUEST_BYTES) {
+      return uploadError('DOCUMENT_TOO_LARGE', 413);
+    }
+
     const formData = await req.formData();
     const fileField = formData.get('file');
     if (!(fileField instanceof File)) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 });
     }
     const file = fileField;
-    const source = (formData.get('source') as string | null) || 'Unknown Document';
-    const sourceType = (formData.get('source_type') as string | null) || 'document';
+    if (file.size > MAX_REMOTE_DOCUMENT_BYTES) {
+      return uploadError('DOCUMENT_TOO_LARGE', 413);
+    }
+    if (file.type && !['application/pdf', 'application/octet-stream'].includes(file.type)) {
+      return uploadError('DOCUMENT_TYPE_UNSUPPORTED', 415);
+    }
+
+    const sourceField = formData.get('source');
+    const sourceTypeField = formData.get('source_type');
+    const source = typeof sourceField === 'string' && sourceField.trim()
+      ? sourceField.trim()
+      : 'Unknown Document';
+    const sourceType = typeof sourceTypeField === 'string' && sourceTypeField.trim()
+      ? sourceTypeField.trim()
+      : 'document';
+    if (source.length > 180 || sourceType.length > 80) {
+      return uploadError('DOCUMENT_METADATA_INVALID', 400);
+    }
 
     console.log(`[knowledge/upload] Processing: ${source} (${file.name}, ${file.size} bytes)`);
 
     const buffer = Buffer.from(await file.arrayBuffer());
+    if (!hasPdfSignature(buffer)) {
+      return uploadError('PDF_SIGNATURE_INVALID', 422);
+    }
     let parsed;
     try {
       parsed = await parsePDF(buffer);
@@ -47,9 +90,18 @@ export async function POST(req: NextRequest) {
       });
       return NextResponse.json({ error: 'PDF_TEXT_EXTRACTION_FAILED' }, { status: 500 });
     }
+    if (parsed.pageCount > MAX_DOCUMENT_PAGES) {
+      return uploadError('DOCUMENT_PAGE_LIMIT_EXCEEDED', 413);
+    }
+    if (parsed.text.length > MAX_DOCUMENT_CHARACTERS) {
+      return uploadError('DOCUMENT_TEXT_LIMIT_EXCEEDED', 413);
+    }
     console.log(`[knowledge/upload] Parsed: ${parsed.pageCount} pages, ${parsed.text.split(/\s+/).length} words`);
 
     const chunks = chunkText(parsed.text, 400, 50);
+    if (chunks.length > MAX_DOCUMENT_CHUNKS) {
+      return uploadError('DOCUMENT_CHUNK_LIMIT_EXCEEDED', 413);
+    }
     console.log(`[knowledge/upload] Chunked: ${chunks.length} chunks`);
 
     console.log(`[knowledge/upload] Embedding ${chunks.length} chunks...`);
@@ -80,9 +132,11 @@ export async function POST(req: NextRequest) {
       stored,
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error('[knowledge/upload] Error:', msg);
-    return NextResponse.json({ error: msg }, { status: 500 });
+    return publicErrorResponse({
+      scope: 'knowledge/upload',
+      code: 'KNOWLEDGE_UPLOAD_FAILED',
+      cause: err,
+    });
   }
 }
 

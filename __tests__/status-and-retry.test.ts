@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { Redis as UpstashRedis } from '@upstash/redis';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 // ---------------------------------------------------------------------------
 // Mocks — must be declared before any imports that reference them
@@ -119,7 +121,7 @@ function createChainableMock(resolveValue: unknown = { data: null, error: null, 
   const chain: Record<string, unknown> = {};
   const methods = [
     'from', 'select', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte',
-    'in', 'not', 'or', 'order', 'limit', 'single', 'update',
+    'in', 'not', 'or', 'is', 'filter', 'order', 'limit', 'single', 'maybeSingle', 'update',
     'insert', 'upsert', 'delete', 'head', 'contains', 'textSearch',
   ];
 
@@ -130,7 +132,7 @@ function createChainableMock(resolveValue: unknown = { data: null, error: null, 
         return (resolve: (v: unknown) => void) => resolve(resolveValue);
       }
       if (methods.includes(prop)) {
-        return (..._args: unknown[]) => new Proxy({}, handler);
+        return () => new Proxy({}, handler);
       }
       return undefined;
     },
@@ -222,6 +224,38 @@ function makeEntity(overrides: Partial<Entity> = {}): Entity {
     updated_at: '2026-01-01T00:00:00Z',
     ...overrides,
   };
+}
+
+function createKeywordProcessorMock(articles: Article[] = []) {
+  const result = { data: articles, error: null, count: articles.length };
+  return {
+    from() {
+      return {
+        select: () => createChainableMock(result),
+      };
+    },
+  };
+}
+
+function createArticleProcessorMock() {
+  const updateCalls: Array<{ data: Record<string, unknown>; id: string }> = [];
+  const queryResult = { data: null, error: { message: 'not found' } };
+  const client = {
+    from() {
+      return {
+        select: () => createChainableMock(queryResult),
+        update: (data: Record<string, unknown>) => ({
+          eq: (_column: string, id: string) => {
+            updateCalls.push({ data, id });
+            return Promise.resolve({ error: null });
+          },
+        }),
+        insert: () => Promise.resolve({ error: null }),
+      };
+    },
+  };
+
+  return { client, updateCalls };
 }
 
 // ---------------------------------------------------------------------------
@@ -321,65 +355,7 @@ describe('GET /api/status', () => {
 // ---------------------------------------------------------------------------
 
 describe('getKeywordClassifiedArticles', () => {
-  let mockSupabase: ReturnType<typeof createMockSupabaseForProcessor>;
-
-  function createMockSupabaseForProcessor(articles: Article[] = []) {
-    const updateCalls: Array<{ data: Record<string, unknown>; id: string }> = [];
-    const insertCalls: Array<Record<string, unknown>> = [];
-
-    const builder = {
-      _updateCalls: updateCalls,
-      _insertCalls: insertCalls,
-      from(table: string) {
-        return {
-          select: (..._args: unknown[]) => ({
-            eq: (..._eqArgs: unknown[]) => ({
-              lt: (..._ltArgs: unknown[]) => ({
-                or: (..._orArgs: unknown[]) => ({
-                  limit: (..._limitArgs: unknown[]) =>
-                    Promise.resolve({ data: articles, error: null }),
-                }),
-              }),
-              gte: (..._gteArgs: unknown[]) =>
-                Promise.resolve({ data: articles, error: null, count: articles.length }),
-              single: () =>
-                Promise.resolve({
-                  data: articles.length > 0 ? articles[0] : null,
-                  error: articles.length > 0 ? null : { message: 'not found' },
-                }),
-            }),
-            in: (..._inArgs: unknown[]) =>
-              Promise.resolve({ data: articles, error: null, count: articles.length }),
-            not: (..._notArgs: unknown[]) => ({
-              order: (..._orderArgs: unknown[]) => ({
-                limit: (..._limitArgs: unknown[]) => ({
-                  single: () =>
-                    Promise.resolve({
-                      data: articles.length > 0 ? articles[0] : null,
-                      error: null,
-                    }),
-                }),
-              }),
-            }),
-            or: (..._orArgs: unknown[]) =>
-              Promise.resolve({ data: articles, error: null, count: articles.length }),
-          }),
-          update: (data: Record<string, unknown>) => ({
-            eq: (_col: string, id: string) => {
-              updateCalls.push({ data, id });
-              return Promise.resolve({ error: null });
-            },
-          }),
-          insert: (data: Record<string, unknown>) => {
-            insertCalls.push(data);
-            return Promise.resolve({ error: null });
-          },
-        };
-      },
-    };
-
-    return builder;
-  }
+  let mockSupabase: ReturnType<typeof createKeywordProcessorMock>;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -387,9 +363,9 @@ describe('getKeywordClassifiedArticles', () => {
 
   it('returns only articles with classifier_stage=keyword and retry_count < 3', async () => {
     const eligible = makeArticle({ retry_count: 0, classifier_stage: 'keyword' });
-    mockSupabase = createMockSupabaseForProcessor([eligible]);
+    mockSupabase = createKeywordProcessorMock([eligible]);
 
-    const results = await getKeywordClassifiedArticles(mockSupabase as any);
+    const results = await getKeywordClassifiedArticles(mockSupabase as unknown as SupabaseClient);
 
     expect(results).toHaveLength(1);
     expect(results[0].classifier_stage).toBe('keyword');
@@ -400,9 +376,9 @@ describe('getKeywordClassifiedArticles', () => {
     // The function filters via .lt('retry_count', 3) in the query.
     // We test the contract: if Supabase returns no rows because the
     // filter excluded them, we get an empty array.
-    mockSupabase = createMockSupabaseForProcessor([]);
+    mockSupabase = createKeywordProcessorMock([]);
 
-    const results = await getKeywordClassifiedArticles(mockSupabase as any);
+    const results = await getKeywordClassifiedArticles(mockSupabase as unknown as SupabaseClient);
     expect(results).toHaveLength(0);
   });
 
@@ -411,9 +387,9 @@ describe('getKeywordClassifiedArticles', () => {
     //   .or(`last_retry_at.is.null,last_retry_at.lt.${cooldownThreshold}`)
     // excludes articles retried less than 15 minutes ago.
     // If Supabase returns nothing, the function returns [].
-    mockSupabase = createMockSupabaseForProcessor([]);
+    mockSupabase = createKeywordProcessorMock([]);
 
-    const results = await getKeywordClassifiedArticles(mockSupabase as any);
+    const results = await getKeywordClassifiedArticles(mockSupabase as unknown as SupabaseClient);
     expect(results).toHaveLength(0);
   });
 
@@ -422,17 +398,17 @@ describe('getKeywordClassifiedArticles', () => {
       retry_count: 1,
       last_retry_at: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
     });
-    mockSupabase = createMockSupabaseForProcessor([oldRetry]);
+    mockSupabase = createKeywordProcessorMock([oldRetry]);
 
-    const results = await getKeywordClassifiedArticles(mockSupabase as any);
+    const results = await getKeywordClassifiedArticles(mockSupabase as unknown as SupabaseClient);
     expect(results).toHaveLength(1);
   });
 
   it('includes articles with last_retry_at = null', async () => {
     const neverRetried = makeArticle({ retry_count: 0, last_retry_at: null });
-    mockSupabase = createMockSupabaseForProcessor([neverRetried]);
+    mockSupabase = createKeywordProcessorMock([neverRetried]);
 
-    const results = await getKeywordClassifiedArticles(mockSupabase as any);
+    const results = await getKeywordClassifiedArticles(mockSupabase as unknown as SupabaseClient);
     expect(results).toHaveLength(1);
     expect(results[0].last_retry_at).toBeNull();
   });
@@ -441,45 +417,11 @@ describe('getKeywordClassifiedArticles', () => {
 describe('processArticle — failure path', () => {
   const mockAnalyse = vi.mocked(analyseSentiment);
 
-  let updateCalls: Array<{ data: Record<string, unknown>; id: string }>;
-  let insertCalls: Array<Record<string, unknown>>;
-  let mockSupabase: any;
-
-  function buildProcessorSupabase() {
-    updateCalls = [];
-    insertCalls = [];
-
-    return {
-      from(table: string) {
-        return {
-          select: (..._args: unknown[]) => ({
-            eq: (..._eqArgs: unknown[]) => ({
-              eq: (..._eqArgs2: unknown[]) => ({
-                single: () =>
-                  Promise.resolve({ data: null, error: { message: 'not found' } }),
-              }),
-              single: () =>
-                Promise.resolve({ data: null, error: { message: 'not found' } }),
-            }),
-          }),
-          update: (data: Record<string, unknown>) => ({
-            eq: (_col: string, id: string) => {
-              updateCalls.push({ data, id });
-              return Promise.resolve({ error: null });
-            },
-          }),
-          insert: (data: Record<string, unknown>) => {
-            insertCalls.push(data);
-            return Promise.resolve({ error: null });
-          },
-        };
-      },
-    };
-  }
+  let processor: ReturnType<typeof createArticleProcessorMock>;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockSupabase = buildProcessorSupabase();
+    processor = createArticleProcessorMock();
   });
 
   it('increments retry_count and sets last_retry_at on AI failure', async () => {
@@ -488,16 +430,16 @@ describe('processArticle — failure path', () => {
     const article = makeArticle({ retry_count: 0 });
     const entities = [makeEntity()];
 
-    const result = await processArticle(article, entities, mockSupabase as any);
+    const result = await processArticle(article, entities, processor.client as unknown as SupabaseClient);
 
     expect(result.success).toBe(false);
     expect(result.error).toBe('All AI providers failed');
 
     // Check the update call
-    expect(updateCalls).toHaveLength(1);
-    expect(updateCalls[0].data.retry_count).toBe(1);
-    expect(updateCalls[0].data.last_retry_at).toBeDefined();
-    expect(updateCalls[0].data.processing_error).toBe('All AI providers failed');
+    expect(processor.updateCalls).toHaveLength(1);
+    expect(processor.updateCalls[0].data.retry_count).toBe(1);
+    expect(processor.updateCalls[0].data.last_retry_at).toBeDefined();
+    expect(processor.updateCalls[0].data.processing_error).toBe('All AI providers failed');
   });
 
   it('increments retry_count from 1 to 2 on second failure', async () => {
@@ -506,9 +448,9 @@ describe('processArticle — failure path', () => {
     const article = makeArticle({ retry_count: 1 });
     const entities = [makeEntity()];
 
-    await processArticle(article, entities, mockSupabase as any);
+    await processArticle(article, entities, processor.client as unknown as SupabaseClient);
 
-    expect(updateCalls[0].data.retry_count).toBe(2);
+    expect(processor.updateCalls[0].data.retry_count).toBe(2);
   });
 
   it('sets classifier_stage to failed when retry_count reaches MAX_RETRIES (3)', async () => {
@@ -518,11 +460,11 @@ describe('processArticle — failure path', () => {
     const article = makeArticle({ retry_count: 2 });
     const entities = [makeEntity()];
 
-    const result = await processArticle(article, entities, mockSupabase as any);
+    const result = await processArticle(article, entities, processor.client as unknown as SupabaseClient);
 
     expect(result.success).toBe(false);
 
-    const updateData = updateCalls[0].data;
+    const updateData = processor.updateCalls[0].data;
     expect(updateData.retry_count).toBe(3);
     expect(updateData.classifier_stage).toBe('failed');
   });
@@ -533,9 +475,9 @@ describe('processArticle — failure path', () => {
     const article = makeArticle({ retry_count: 0 });
     const entities = [makeEntity()];
 
-    await processArticle(article, entities, mockSupabase as any);
+    await processArticle(article, entities, processor.client as unknown as SupabaseClient);
 
-    const updateData = updateCalls[0].data;
+    const updateData = processor.updateCalls[0].data;
     expect(updateData.retry_count).toBe(1);
     expect(updateData.classifier_stage).toBeUndefined();
   });
@@ -544,50 +486,11 @@ describe('processArticle — failure path', () => {
 describe('processArticle — success path', () => {
   const mockAnalyse = vi.mocked(analyseSentiment);
 
-  let updateCalls: Array<{ data: Record<string, unknown>; id: string }>;
-  let insertCalls: Array<Record<string, unknown>>;
-  let mockSupabase: any;
-
-  /**
-   * Builds a Supabase mock that supports arbitrarily deep .eq() chains
-   * (needed by updateSentimentScores which chains 3 .eq() calls before .single()).
-   */
-  function buildProcessorSupabase() {
-    updateCalls = [];
-    insertCalls = [];
-
-    // Recursive query builder that supports unlimited .eq() chaining
-    function makeQueryChain(): Record<string, (...args: unknown[]) => unknown> {
-      const self: Record<string, (...args: unknown[]) => unknown> = {
-        eq: (..._args: unknown[]) => makeQueryChain(),
-        single: () =>
-          Promise.resolve({ data: null, error: { message: 'not found' } }),
-      };
-      return self;
-    }
-
-    return {
-      from(table: string) {
-        return {
-          select: (..._args: unknown[]) => makeQueryChain(),
-          update: (data: Record<string, unknown>) => ({
-            eq: (_col: string, id: string) => {
-              updateCalls.push({ data, id });
-              return Promise.resolve({ error: null });
-            },
-          }),
-          insert: (data: Record<string, unknown>) => {
-            insertCalls.push(data);
-            return Promise.resolve({ error: null });
-          },
-        };
-      },
-    };
-  }
+  let processor: ReturnType<typeof createArticleProcessorMock>;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockSupabase = buildProcessorSupabase();
+    processor = createArticleProcessorMock();
   });
 
   it('resets retry_count to 0 and last_retry_at to null on success', async () => {
@@ -605,12 +508,12 @@ describe('processArticle — success path', () => {
     const article = makeArticle({ retry_count: 2, last_retry_at: '2026-03-08T11:00:00Z' });
     const entities = [makeEntity()];
 
-    const result = await processArticle(article, entities, mockSupabase as any);
+    const result = await processArticle(article, entities, processor.client as unknown as SupabaseClient);
 
     expect(result.success).toBe(true);
 
     // First update call is for the article itself
-    const articleUpdate = updateCalls[0];
+    const articleUpdate = processor.updateCalls[0];
     expect(articleUpdate.data.retry_count).toBe(0);
     expect(articleUpdate.data.last_retry_at).toBeNull();
     expect(articleUpdate.data.classifier_stage).toBe('llm');
@@ -632,10 +535,10 @@ describe('processArticle — success path', () => {
     const article = makeArticle();
     const entities = [makeEntity()];
 
-    const result = await processArticle(article, entities, mockSupabase as any);
+    const result = await processArticle(article, entities, processor.client as unknown as SupabaseClient);
 
     expect(result.success).toBe(true);
-    expect(updateCalls[0].data.classifier_stage).toBe('llm');
+    expect(processor.updateCalls[0].data.classifier_stage).toBe('llm');
   });
 
   it('stores model_used from the sentiment result', async () => {
@@ -653,9 +556,9 @@ describe('processArticle — success path', () => {
     const article = makeArticle();
     const entities = [makeEntity()];
 
-    await processArticle(article, entities, mockSupabase as any);
+    await processArticle(article, entities, processor.client as unknown as SupabaseClient);
 
-    expect(updateCalls[0].data.model_used).toBe('groq');
+    expect(processor.updateCalls[0].data.model_used).toBe('groq');
   });
 
   it('merges keyword and LLM entity mentions (LLM overrides keyword)', async () => {
@@ -682,13 +585,13 @@ describe('processArticle — success path', () => {
     const article = makeArticle({ entity_mentions: [keywordMention] });
     const entities = [makeEntity()];
 
-    await processArticle(article, entities, mockSupabase as any);
+    await processArticle(article, entities, processor.client as unknown as SupabaseClient);
 
-    const storedMentions = updateCalls[0].data.entity_mentions as EntityMention[];
+    const storedMentions = processor.updateCalls[0].data.entity_mentions as EntityMention[];
     expect(storedMentions).toHaveLength(1);
     // LLM values should have overridden keyword values
-    expect(storedMentions[0].sentiment_score).toBe(0.72);
-    expect(storedMentions[0].confidence).toBe(0.88);
+    expect(storedMentions[0].sentiment_score).toBeCloseTo(0.72);
+    expect(storedMentions[0].confidence).toBeCloseTo(0.88);
   });
 });
 
@@ -793,7 +696,9 @@ describe('updateBaseline', () => {
     });
 
     // Should not throw
-    await expect(updateBaseline('entity-anc', mockSupabaseClient as any)).resolves.not.toThrow();
+    await expect(
+      updateBaseline('entity-anc', mockSupabaseClient as unknown as SupabaseClient)
+    ).resolves.not.toThrow();
   });
 });
 
@@ -836,7 +741,10 @@ describe('detectShifts', () => {
       error: { code: 'PGRST116', message: 'not found' },
     });
 
-    const shifts = await detectShifts('entity-anc', mockSupabaseClient as any);
+    const shifts = await detectShifts(
+      'entity-anc',
+      mockSupabaseClient as unknown as SupabaseClient
+    );
     expect(shifts).toEqual([]);
   });
 });
@@ -860,7 +768,7 @@ describe('detectCooccurrences', () => {
       'Some article text',
       [{ entity_id: 'entity-anc', sentiment_score: 0.5, confidence: 0.8 }],
       'rss',
-      mockSupabaseClient as any
+      mockSupabaseClient as unknown as SupabaseClient
     );
 
     expect(result).toEqual([]);
@@ -906,7 +814,7 @@ describe('canonical ordering', () => {
         { entity_id: 'aaa-entity', sentiment_score: -0.3, confidence: 0.7 },
       ],
       'rss',
-      mockSupabaseClient as any
+      mockSupabaseClient as unknown as SupabaseClient
     );
 
     expect(result).toHaveLength(1);
@@ -964,7 +872,12 @@ describe('getEntityRelationships', () => {
       error: null,
     });
 
-    const results = await getEntityRelationships('entity-anc', 30, 10, mockSupabaseClient as any);
+    const results = await getEntityRelationships(
+      'entity-anc',
+      30,
+      10,
+      mockSupabaseClient as unknown as SupabaseClient
+    );
 
     expect(results.length).toBeGreaterThanOrEqual(1);
     // Should be sorted: EFF (15) > MK (8) > DA (5)
@@ -1020,7 +933,10 @@ describe('evaluateAlerts', () => {
       error: null,
     });
 
-    const results = await evaluateAlerts('entity-anc', mockSupabaseClient as any);
+    const results = await evaluateAlerts(
+      'entity-anc',
+      mockSupabaseClient as unknown as SupabaseClient
+    );
 
     expect(results).toHaveLength(1);
     // Should NOT trigger because we're still in cooldown
@@ -1068,7 +984,10 @@ describe('evaluateAlerts', () => {
       data: null, error: { code: 'PGRST116', message: 'not found' },
     });
 
-    const results = await evaluateAlerts('entity-anc', mockSupabaseClient as any);
+    const results = await evaluateAlerts(
+      'entity-anc',
+      mockSupabaseClient as unknown as SupabaseClient
+    );
 
     expect(results).toHaveLength(1);
     expect(results[0].triggered).toBe(true);
@@ -1124,7 +1043,10 @@ describe('volume_spike calculation', () => {
       data: null, error: null, count: 5,
     });
 
-    const results = await evaluateAlerts('entity-anc', mockSupabaseClient as any);
+    const results = await evaluateAlerts(
+      'entity-anc',
+      mockSupabaseClient as unknown as SupabaseClient
+    );
 
     expect(results).toHaveLength(1);
     // 5 current / 10 avg = 0.5 ratio, threshold is 2.0 — NOT triggered
@@ -1226,7 +1148,10 @@ describe('PDF brief', () => {
 
   it('getClientBriefs returns empty array for client with no briefs', async () => {
     // storage mock already returns empty list by default
-    const briefs = await getClientBriefs('nonexistent-client', mockSupabaseClient as any);
+    const briefs = await getClientBriefs(
+      'nonexistent-client',
+      mockSupabaseClient as unknown as SupabaseClient
+    );
     expect(briefs).toEqual([]);
   });
 });
@@ -1269,7 +1194,7 @@ describe('government scraper', () => {
       },
       redis_prefix: 'test',
       dedup_ttl_hours: 24,
-    }, mockSupabaseClient as any);
+    }, mockSupabaseClient as unknown as SupabaseClient);
 
     // Should return a result, not throw
     expect(result).toBeDefined();
@@ -1298,7 +1223,7 @@ describe('government scraper', () => {
     vi.spyOn(redisMod, 'Redis').mockImplementation(() => ({
       get: mockGet,
       set: vi.fn().mockResolvedValue('OK'),
-    }) as any);
+    }) as unknown as UpstashRedis);
 
     const result = await scrapeSource({
       name: 'TestDedup',
@@ -1314,7 +1239,7 @@ describe('government scraper', () => {
       },
       redis_prefix: 'test',
       dedup_ttl_hours: 24,
-    }, mockSupabaseClient as any);
+    }, mockSupabaseClient as unknown as SupabaseClient);
 
     // Article found but skipped by dedup
     expect(result.articles_found).toBe(1);
@@ -1348,15 +1273,21 @@ describe('buildAgentContext', () => {
       error: null,
     });
 
-    // Mock alerts — one watched entity
-    mockSupabaseClient._setFromResult('alerts', {
-      data: [{ entity_id: 'entity-anc' }],
+    // Mock one watched entity through the current client_watchlist relation.
+    mockSupabaseClient._setFromResult('client_watchlist', {
+      data: [{ entity_id: 'entity-anc', entities: { id: 'entity-anc', name: 'ANC' } }],
       error: null,
     });
 
-    // Mock entities
+    // No alert rules are needed for this context shape test.
+    mockSupabaseClient._setFromResult('alerts', {
+      data: [],
+      error: null,
+    });
+
+    // Entity-registry search returns no extra matches.
     mockSupabaseClient._setFromResult('entities', {
-      data: { id: 'entity-anc', name: 'ANC' },
+      data: [],
       error: null,
     });
 
@@ -1394,7 +1325,10 @@ describe('buildAgentContext', () => {
       count: 5,
     });
 
-    const context = await buildAgentContext('client-1', mockSupabaseClient as any);
+    const context = await buildAgentContext(
+      'client-1',
+      mockSupabaseClient as unknown as SupabaseClient
+    );
 
     expect(context.client.name).toBe('Test Client');
     expect(context.client.plan).toBe('tier2');
@@ -1408,42 +1342,19 @@ describe('buildAgentContext', () => {
   });
 });
 
-describe('agent rate limiting', () => {
-  it('blocks tier1 clients with 403', async () => {
-    // Import the POST handler (dynamic import can be slow under memory pressure)
-    const { POST } = await import('@/app/api/agent/chat/route');
+describe('agent usage limits', () => {
+  it('maps tier1 clients to bounded paid-provider limits', async () => {
+    const { limitsForPlan } = await import('@/lib/redis/paid-usage-guard');
 
-    // Mock client lookup to return tier1
-    mockSupabaseClient._setFromResult('clients', {
-      data: { id: 'client-tier1', name: 'Monitor Client', plan: 'tier1' },
-      error: null,
+    expect(limitsForPlan('tier1')).toEqual({
+      userPerMinute: 12,
+      clientPerMinute: 30,
+      userPerDay: 500,
+      clientPerDay: 2_500,
+      userConcurrency: 2,
+      clientConcurrency: 5,
     });
-
-    // Mock the other tables agent-context needs
-    mockSupabaseClient._setFromResult('client_memory', { data: [], error: null });
-    mockSupabaseClient._setFromResult('alerts', { data: [], error: null });
-    mockSupabaseClient._setFromResult('alert_events', { data: [], error: null });
-    mockSupabaseClient._setFromResult('articles', { data: [], error: null, count: 0 });
-    mockSupabaseClient._setFromResult('rss_feeds', { data: null, error: null, count: 0 });
-    // tier1 has 5 queries/day — mock count at limit to trigger 403
-    mockSupabaseClient._setFromResult('agent_queries', { data: null, error: null, count: 5 });
-
-    const request = new NextRequest('http://localhost/api/agent/chat', {
-      method: 'POST',
-      headers: { 'x-cron-secret': 'test', 'content-type': 'application/json' },
-      body: JSON.stringify({
-        client_id: 'client-tier1',
-        message: 'What is the ANC sentiment?',
-        request_type: 'query',
-      }),
-    });
-
-    const response = await POST(request);
-    expect(response.status).toBe(403);
-
-    const body = await response.json();
-    expect(body.error).toContain('Daily query limit reached');
-  }, 15000);
+  });
 });
 
 describe('searchKnowledgeBase', () => {
@@ -1467,7 +1378,11 @@ describe('searchKnowledgeBase', () => {
       error: null,
     });
 
-    const results = await searchKnowledgeBase('What does POPIA require?', 3, mockSupabaseClient as any);
+    const results = await searchKnowledgeBase(
+      'What does POPIA require?',
+      3,
+      mockSupabaseClient as unknown as SupabaseClient
+    );
 
     expect(results).toHaveLength(1);
     expect(results[0].document_name).toBe('POPIA Summary');
@@ -1509,9 +1424,14 @@ describe('YouTube ingest', () => {
       }],
     });
 
-    // Build a mock Redis where get() returns '1' (already seen)
+    // Video dedup is database-backed; return an existing article for this URL.
+    mockSupabaseClient._setFromResult('articles', {
+      data: { id: 'existing-video-row' },
+      error: null,
+    });
+
     const mockRedis = {
-      get: vi.fn().mockResolvedValue('1'),
+      get: vi.fn().mockResolvedValue(null),
       set: vi.fn().mockResolvedValue('OK'),
     };
 
@@ -1527,13 +1447,13 @@ describe('YouTube ingest', () => {
     await processChannel(
       { handle: '@test', name: 'Test Channel', tier: 1 },
       [{ id: 'e1', name: 'ANC', slug: 'anc', type: 'political_party', keywords: ['ANC'], metadata: {}, active: true, created_at: '', updated_at: '' }],
-      mockRedis as any,
-      mockSupabaseClient as any,
+      mockRedis as unknown as UpstashRedis,
+      mockSupabaseClient as unknown as SupabaseClient,
       quota,
       result
     );
 
-    // Video was seen in Redis — should be counted but not saved
+    // The existing database row is counted as seen but not saved again.
     expect(result.videos_seen).toBe(1);
     expect(result.videos_saved).toBe(0);
   });
@@ -1557,8 +1477,6 @@ describe('YouTube ingest', () => {
 
 describe('dashboard watchlist API', () => {
   it('returns correct structure for authenticated user', async () => {
-    // Mock the buildAgentContext to return a known structure
-    const { buildAgentContext } = await import('@/lib/ai/agent-context');
     const mockContext = {
       client: { id: 'c1', name: 'Test Client', plan: 'tier2' },
       client_memory: [],

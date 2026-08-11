@@ -1,12 +1,20 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { embedText } from './embed';
 import { extractKeywords } from './extract-keywords';
 import { PMG_ATTRIBUTION } from '@/lib/ingestion/pmg';
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+let supabase: SupabaseClient | null = null;
+
+function getSupabaseClient(): SupabaseClient {
+  if (!supabase) {
+    supabase = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!
+    );
+  }
+
+  return supabase;
+}
 
 const DEFAULT_KNOWLEDGE_LIMIT = 10;
 const CANDIDATE_LIMIT = 1200;
@@ -673,7 +681,7 @@ function sortResults(results: RankedResult[], documentQuery: boolean): RankedRes
 }
 
 async function fetchKnowledgeCandidates(): Promise<KnowledgeRow[]> {
-  const { data, error } = await supabase
+  const { data, error } = await getSupabaseClient()
     .from('knowledge_chunks')
     .select(KNOWLEDGE_SELECT)
     .order('created_at', { ascending: false })
@@ -691,7 +699,7 @@ async function fetchConstitutionChapter9Candidates(): Promise<KnowledgeRow[]> {
   const byKey = new Map<string, KnowledgeRow>();
 
   for (const term of CONSTITUTION_CHAPTER_9_LOOKUP_TERMS) {
-    const { data, error } = await supabase
+    const { data, error } = await getSupabaseClient()
       .from('knowledge_chunks')
       .select(KNOWLEDGE_SELECT)
       .ilike('source_title', '%Constitution%')
@@ -716,13 +724,14 @@ async function fetchConstitutionChapter9Candidates(): Promise<KnowledgeRow[]> {
 }
 
 async function fetchManifestoSourceCandidates(sourceTitle: string): Promise<KnowledgeRow[]> {
+  const db = getSupabaseClient();
   const [sourceRes, documentRes] = await Promise.all([
-    supabase
+    db
       .from('knowledge_chunks')
       .select(KNOWLEDGE_SELECT)
       .ilike('source_title', `%${sourceTitle}%`)
       .limit(CANDIDATE_LIMIT),
-    supabase
+    db
       .from('knowledge_chunks')
       .select(KNOWLEDGE_SELECT)
       .ilike('title', `%${sourceTitle}%`)
@@ -866,7 +875,7 @@ async function searchByVector(query: string, limit: number, terms: string[], pre
     preExtractedKeywords !== undefined ? Promise.resolve(preExtractedKeywords) : extractKeywords(query),
   ]);
 
-  const { data, error } = await supabase.rpc('match_knowledge_chunks', {
+  const { data, error } = await getSupabaseClient().rpc('match_knowledge_chunks', {
     query_embedding: queryEmbedding,
     query_keywords: queryKeywords,
     match_count: limit,
@@ -1050,7 +1059,7 @@ export async function searchPmgContent(
     : await extractKeywords(trimmedQuery);
   if (!queryKeywords) return [];
 
-  const { data, error } = await supabase.rpc('match_pmg_content', {
+  const { data, error } = await getSupabaseClient().rpc('match_pmg_content', {
     query_keywords: queryKeywords,
     match_count: Math.max(1, limit),
   });

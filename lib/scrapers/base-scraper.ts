@@ -19,7 +19,10 @@ function resolveUrl(href: string, prefix: string): string {
   if (href.startsWith('http://') || href.startsWith('https://')) {
     return href;
   }
-  const base = prefix.replace(/\/+$/, '');
+  let base = prefix;
+  while (base.endsWith('/')) {
+    base = base.slice(0, -1);
+  }
   const path = href.startsWith('/') ? href : `/${href}`;
   return `${base}${path}`;
 }

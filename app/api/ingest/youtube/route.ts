@@ -108,7 +108,7 @@ export async function GET(request: NextRequest) {
             videos_saved: 0,
             duplicates_skipped: 0,
             insert_failed: 0,
-            failed_reason: err instanceof Error ? err.message : 'Unknown channel failure',
+            failed_reason: 'CHANNEL_PROCESSING_FAILED',
             quota_exceeded: false,
             insert_errors: [],
           } satisfies ChannelIngestResult;

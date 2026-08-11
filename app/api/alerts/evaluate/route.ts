@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { evaluateAlerts } from '@/lib/ai/alerts';
 import { verifyCronSecret } from '@/lib/auth/cron';
+import { publicErrorResponse } from '@/lib/http/public-error';
 
 export const maxDuration = 300;
 
@@ -18,7 +19,11 @@ export async function GET(request: NextRequest) {
     .eq('active', true);
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return publicErrorResponse({
+      scope: 'alerts/evaluate',
+      code: 'ENTITY_LOOKUP_FAILED',
+      cause: error,
+    });
   }
 
   let entitiesChecked = 0;

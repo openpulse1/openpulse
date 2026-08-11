@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAlertHistory } from '@/lib/ai/alerts';
 import { createServiceClient } from '@/lib/supabase/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
+import { publicErrorResponse } from '@/lib/http/public-error';
 
 export async function GET(request: NextRequest) {
   if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
@@ -22,9 +23,10 @@ export async function GET(request: NextRequest) {
     const events = await getAlertHistory(clientId, days, supabase);
     return NextResponse.json({ client_id: clientId, days, events });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Unknown error' },
-      { status: 500 }
-    );
+    return publicErrorResponse({
+      scope: 'alerts/history',
+      code: 'ALERT_HISTORY_FAILED',
+      cause: err,
+    });
   }
 }

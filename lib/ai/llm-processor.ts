@@ -1,6 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { analyseSentiment } from '@/lib/ai/sentiment';
-import { loadEntities } from '@/lib/ai/keyword-classifier';
 import type { Article, Entity, EntityMention, EntityContext } from '@/types';
 
 const BATCH_SIZE = 100;

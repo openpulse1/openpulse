@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
+import { publicErrorResponse } from '@/lib/http/public-error';
 
 export async function GET(request: NextRequest) {
   if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
@@ -29,7 +30,11 @@ export async function GET(request: NextRequest) {
   const { data, error } = await query;
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return publicErrorResponse({
+      scope: 'narrative/shifts',
+      code: 'NARRATIVE_LOOKUP_FAILED',
+      cause: error,
+    });
   }
 
   return NextResponse.json({

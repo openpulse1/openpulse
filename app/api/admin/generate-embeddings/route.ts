@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { generateEmbeddingsForAllChunks } from '@/lib/ai/embeddings';
+import { publicErrorResponse } from '@/lib/http/public-error';
 
 export const maxDuration = 300;
 
@@ -13,9 +14,10 @@ export async function GET(request: NextRequest) {
     const result = await generateEmbeddingsForAllChunks();
     return NextResponse.json({ success: true, ...result });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Unknown error' },
-      { status: 500 }
-    );
+    return publicErrorResponse({
+      scope: 'admin/generate-embeddings',
+      code: 'EMBEDDING_GENERATION_FAILED',
+      cause: err,
+    });
   }
 }

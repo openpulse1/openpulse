@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getClientBriefs } from '@/lib/ai/pdf-brief';
 import { createServiceClient } from '@/lib/supabase/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
+import { publicErrorResponse } from '@/lib/http/public-error';
 
 export async function GET(
   request: NextRequest,
@@ -18,9 +19,10 @@ export async function GET(
     const briefs = await getClientBriefs(clientId, supabase);
     return NextResponse.json({ client_id: clientId, briefs });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Unknown error' },
-      { status: 500 }
-    );
+    return publicErrorResponse({
+      scope: 'briefs/list',
+      code: 'BRIEF_LOOKUP_FAILED',
+      cause: err,
+    });
   }
 }

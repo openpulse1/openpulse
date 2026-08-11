@@ -1,9 +1,18 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { MAX_DOCUMENT_CHUNKS } from '@/lib/knowledge/limits';
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+let supabase: SupabaseClient | null = null;
+
+function getSupabaseClient(): SupabaseClient {
+  if (!supabase) {
+    supabase = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!
+    );
+  }
+
+  return supabase;
+}
 
 export interface KnowledgeChunk {
   content: string;
@@ -17,6 +26,9 @@ export interface KnowledgeChunk {
 }
 
 export async function storeChunks(chunks: KnowledgeChunk[]): Promise<number> {
+  if (chunks.length > MAX_DOCUMENT_CHUNKS) {
+    throw new Error('DOCUMENT_CHUNK_LIMIT_EXCEEDED');
+  }
   let stored = 0;
   for (let i = 0; i < chunks.length; i += 50) {
     const batch = chunks.slice(i, i + 50);
@@ -41,7 +53,7 @@ export async function storeChunks(chunks: KnowledgeChunk[]): Promise<number> {
       },
     }));
 
-    const { error } = await supabase.from('knowledge_base').insert(rows);
+    const { error } = await getSupabaseClient().from('knowledge_base').insert(rows);
 
     if (error) {
       console.error('[knowledge/store] Insert error:', error.message);

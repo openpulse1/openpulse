@@ -973,7 +973,12 @@ export async function buildAgentContext(
     const [clientRes, watchlistRes, memoryRes, statsRes, alertRulesRes] = await Promise.allSettled([
       supabase.from('clients').select('id, name, plan').eq('id', clientId).single(),
       supabase.from('client_watchlist').select('entity_id, entities(id, name)').eq('client_id', clientId).limit(20),
-      supabase.from('client_memory').select('memory_key, memory_value').eq('client_id', clientId),
+      supabase
+        .from('client_memory')
+        .select('memory_key, memory_value')
+        .eq('client_id', clientId)
+        .order('updated_at', { ascending: false })
+        .limit(50),
       supabase.from('articles').select('id', { count: 'exact', head: true }),
       supabase.from('alerts').select('id, entity_id, alert_name').eq('client_id', clientId),
     ]);

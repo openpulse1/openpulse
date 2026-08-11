@@ -1,5 +1,6 @@
 import { Redis } from '@upstash/redis';
 import { NextRequest } from 'next/server';
+import { getTrustedClientIp } from '@/lib/redis/public-abuse-guard';
 
 const redis = new Redis({
   url: process.env.UPSTASH_REDIS_REST_URL!,
@@ -10,18 +11,13 @@ const WINDOW_SECONDS = 60;
 const MAX_REQUESTS = 10;
 
 export function getClientIp(request: NextRequest): string {
-  const forwarded = request.headers.get('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0].trim();
-
-  const realIp = request.headers.get('x-real-ip');
-  if (realIp) return realIp;
-
-  return 'unknown';
+  return getTrustedClientIp(request.headers);
 }
 
 export async function checkRateLimit(
   identifier: string,
-  endpoint: string = 'default'
+  endpoint: string,
+  options: { failureMode: 'open' | 'closed' }
 ): Promise<{ allowed: boolean; remaining: number; resetAt: number }> {
   const windowKey = Math.floor(Date.now() / 1000 / WINDOW_SECONDS);
   const key = `ratelimit:${endpoint}:${identifier}:${windowKey}`;
@@ -43,17 +39,14 @@ export async function checkRateLimit(
       resetAt,
     };
   } catch (err) {
-    // Fail open: rate limiting is a protection mechanism, not a correctness
-    // requirement. A Redis outage must not take down every route that calls
-    // this (see 2026-07-02 pipeline outage: WRONGPASS after token rotation
-    // 500'd rss/classify/sentiment/bluesky for 9 days).
+    const allowed = options.failureMode === 'open';
     console.warn(
-      `[rate-limit] Redis unavailable for ${endpoint}:${identifier} — failing open:`,
+      `[rate-limit] Redis unavailable for ${endpoint}:${identifier}; failure mode=${options.failureMode}:`,
       err instanceof Error ? err.message : err
     );
     return {
-      allowed: true,
-      remaining: MAX_REQUESTS,
+      allowed,
+      remaining: allowed ? MAX_REQUESTS : 0,
       resetAt,
     };
   }

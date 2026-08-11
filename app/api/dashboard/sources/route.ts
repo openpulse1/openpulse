@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAuthenticatedClient } from '@/lib/auth/clerk';
 import { createServiceClient } from '@/lib/supabase/server';
 import { YOUTUBE_CHANNELS } from '@/lib/youtube/channels';
+import { publicErrorResponse } from '@/lib/http/public-error';
 
 export async function GET() {
   const authed = await getAuthenticatedClient();
@@ -18,7 +19,11 @@ export async function GET() {
     .order('name', { ascending: true });
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return publicErrorResponse({
+      scope: 'dashboard/sources',
+      code: 'SOURCE_LOOKUP_FAILED',
+      cause: error,
+    });
   }
 
   const sources = (feeds ?? []).map((f) => ({

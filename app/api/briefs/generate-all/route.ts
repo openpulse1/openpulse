@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { generateClientBrief } from '@/lib/ai/pdf-brief';
 import { createServiceClient } from '@/lib/supabase/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
+import { publicErrorResponse } from '@/lib/http/public-error';
 
 // Cron schedule: 0 23 * * 0 (Sunday at 23:00 SAST)
 // Add to vercel.json when Vercel Pro is active:
@@ -25,7 +26,11 @@ export async function GET(request: NextRequest) {
     .eq('is_active', true);
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return publicErrorResponse({
+      scope: 'briefs/generate-all',
+      code: 'CLIENT_LOOKUP_FAILED',
+      cause: error,
+    });
   }
 
   let generated = 0;
@@ -37,13 +42,13 @@ export async function GET(request: NextRequest) {
       await generateClientBrief(client.id, weekEnding, supabase);
       generated++;
       results.push({ client_id: client.id, client_name: client.name, success: true });
-    } catch (err) {
+    } catch {
       failed++;
       results.push({
         client_id: client.id,
         client_name: client.name,
         success: false,
-        error: err instanceof Error ? err.message : 'Unknown error',
+        error: 'BRIEF_GENERATION_FAILED',
       });
     }
   }

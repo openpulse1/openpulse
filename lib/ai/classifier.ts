@@ -1,9 +1,17 @@
 import OpenAI from 'openai';
 
-const openrouter = new OpenAI({
-  apiKey: process.env.OPENROUTER_API_KEY,
-  baseURL: 'https://openrouter.ai/api/v1/',
-});
+let openrouter: OpenAI | null = null;
+
+function getOpenRouterClient(): OpenAI {
+  if (!openrouter) {
+    openrouter = new OpenAI({
+      apiKey: process.env.OPENROUTER_API_KEY,
+      baseURL: 'https://openrouter.ai/api/v1/',
+    });
+  }
+
+  return openrouter;
+}
 
 const SYSTEM_PROMPT = `You are a South African political intelligence classifier.
 Analyse text and return ONLY valid JSON with these fields:
@@ -53,7 +61,7 @@ export async function classifyWithLLM(
   const text = `Title: ${title}\n\n${content?.slice(0, 1500) || ''}`;
 
   try {
-    const response = await openrouter.chat.completions.create({
+    const response = await getOpenRouterClient().chat.completions.create({
       model: 'google/gemma-4-31b-it:free',
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },

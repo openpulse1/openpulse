@@ -1,5 +1,20 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { load as loadHtml } from 'cheerio';
 import { createServiceClient } from '@/lib/supabase/server';
+import { safeRemoteFetch } from '@/lib/http/safe-remote-fetch';
+import {
+  MAX_DOCUMENT_CHARACTERS,
+  MAX_DOCUMENT_CHUNKS,
+  MAX_DOCUMENT_PAGES,
+  MAX_REMOTE_DOCUMENT_BYTES,
+} from '@/lib/knowledge/limits';
+
+export {
+  MAX_DOCUMENT_CHARACTERS,
+  MAX_DOCUMENT_CHUNKS,
+  MAX_DOCUMENT_PAGES,
+  MAX_REMOTE_DOCUMENT_BYTES,
+} from '@/lib/knowledge/limits';
 
 const extractPDFText = async (buffer: Buffer): Promise<string> => {
   const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs');
@@ -13,14 +28,33 @@ const extractPDFText = async (buffer: Buffer): Promise<string> => {
     useSystemFonts: true,
   }).promise;
 
-  const pages = await Promise.all(
-    Array.from({ length: pdf.numPages }, async (_, i) => {
-      const page = await pdf.getPage(i + 1);
+  if (pdf.numPages > MAX_DOCUMENT_PAGES) {
+    await pdf.destroy();
+    throw new Error('DOCUMENT_PAGE_LIMIT_EXCEEDED');
+  }
+
+  const pages: string[] = [];
+  let characters = 0;
+  try {
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+      const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
-      return content.items.map((item: any) => item.str).join(' ');
-    })
-  );
-  return pages.join('\n');
+      const text = content.items
+        .map((item) => {
+          const value = item as { str?: unknown };
+          return typeof value.str === 'string' ? value.str : '';
+        })
+        .join(' ');
+      characters += text.length + 1;
+      if (characters > MAX_DOCUMENT_CHARACTERS) {
+        throw new Error('DOCUMENT_TEXT_LIMIT_EXCEEDED');
+      }
+      pages.push(text);
+    }
+    return pages.join('\n');
+  } finally {
+    await pdf.destroy();
+  }
 };
 
 const TRIGGER_KEYWORDS = [
@@ -32,32 +66,34 @@ const TRIGGER_KEYWORDS = [
 ];
 
 export function chunkText(text: string, chunkSize: number = 500): string[] {
-  const paragraphs = text.split(/\n\s*\n/);
+  if (!Number.isInteger(chunkSize) || chunkSize < 1) return [];
+  const words = text.trim().split(/\s+/u).filter(Boolean);
   const chunks: string[] = [];
-  let current = '';
-  let currentWordCount = 0;
-
-  for (const paragraph of paragraphs) {
-    const trimmed = paragraph.trim();
-    if (!trimmed) continue;
-
-    const words = trimmed.split(/\s+/).length;
-
-    if (currentWordCount + words > chunkSize && current.length > 0) {
-      chunks.push(current.trim());
-      current = '';
-      currentWordCount = 0;
-    }
-
-    current += (current ? '\n\n' : '') + trimmed;
-    currentWordCount += words;
+  for (let index = 0; index < words.length; index += chunkSize) {
+    chunks.push(words.slice(index, index + chunkSize).join(' '));
   }
-
-  if (current.trim()) {
-    chunks.push(current.trim());
-  }
-
   return chunks;
+}
+
+function documentFailureCode(error: unknown): string {
+  const code = error instanceof Error ? error.message : '';
+  const allowed = new Set([
+    'DOCUMENT_PAGE_LIMIT_EXCEEDED',
+    'DOCUMENT_TEXT_LIMIT_EXCEEDED',
+    'REMOTE_ADDRESS_BLOCKED',
+    'REMOTE_DNS_FAILED',
+    'REMOTE_ENCODING_BLOCKED',
+    'REMOTE_HOST_BLOCKED',
+    'REMOTE_REDIRECT_INVALID',
+    'REMOTE_REDIRECT_LIMIT',
+    'REMOTE_RESPONSE_TOO_LARGE',
+    'REMOTE_TIMEOUT',
+    'REMOTE_URL_CREDENTIALS_BLOCKED',
+    'REMOTE_URL_INVALID',
+    'REMOTE_URL_PORT_BLOCKED',
+    'REMOTE_URL_SCHEME_BLOCKED',
+  ]);
+  return allowed.has(code) ? code : 'REMOTE_DOCUMENT_FAILED';
 }
 
 export async function loadDocumentFromUrl(
@@ -71,45 +107,46 @@ export async function loadDocumentFromUrl(
   let text: string;
 
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
-    if (!response.ok) {
-      return { chunks_loaded: 0, error: `HTTP ${response.status} fetching ${url}` };
+    const response = await safeRemoteFetch(url, { maxBytes: MAX_REMOTE_DOCUMENT_BYTES });
+    if (response.status < 200 || response.status >= 300) {
+      return { chunks_loaded: 0, error: 'REMOTE_HTTP_FAILED' };
     }
 
-    const contentType = response.headers.get('content-type') ?? '';
-
-    if (contentType.includes('application/pdf') || url.endsWith('.pdf')) {
-      const arrayBuffer = await response.arrayBuffer();
-      text = await extractPDFText(Buffer.from(arrayBuffer));
+    const isPdf = response.body.subarray(0, 5).toString('ascii') === '%PDF-';
+    if (isPdf) {
+      text = await extractPDFText(response.body);
     } else {
-      const html = await response.text();
-      // Strip HTML tags to extract readable text
-      text = html
-        .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-        .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/&nbsp;/g, ' ')
-        .replace(/&amp;/g, '&')
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/\s+/g, ' ')
-        .trim();
+      if (response.contentType.includes('application/pdf')) {
+        return { chunks_loaded: 0, error: 'PDF_SIGNATURE_INVALID' };
+      }
+      const html = loadHtml(response.body.toString('utf8'));
+      html('script, style, noscript, template, svg').remove();
+      text = html('body').text().replace(/\s+/gu, ' ').trim();
     }
   } catch (err) {
-    return { chunks_loaded: 0, error: `Failed to fetch/parse ${url}: ${err instanceof Error ? err.message : String(err)}` };
+    return { chunks_loaded: 0, error: documentFailureCode(err) };
   }
 
+  if (text.length > MAX_DOCUMENT_CHARACTERS) {
+    return { chunks_loaded: 0, error: 'DOCUMENT_TEXT_LIMIT_EXCEEDED' };
+  }
   if (!text || text.length < 50) {
-    return { chunks_loaded: 0, error: `No meaningful text extracted from ${url}` };
+    return { chunks_loaded: 0, error: 'DOCUMENT_TEXT_EMPTY' };
   }
 
   const chunks = chunkText(text);
+  if (chunks.length > MAX_DOCUMENT_CHUNKS) {
+    return { chunks_loaded: 0, error: 'DOCUMENT_CHUNK_LIMIT_EXCEEDED' };
+  }
 
   // Delete existing chunks for this document
-  await db
+  const { error: deleteError } = await db
     .from('knowledge_base')
     .delete()
     .eq('document_name', documentName);
+  if (deleteError) {
+    return { chunks_loaded: 0, error: 'KNOWLEDGE_DELETE_FAILED' };
+  }
 
   // Insert all chunks
   const rows = chunks.map((chunk, index) => ({
@@ -123,7 +160,7 @@ export async function loadDocumentFromUrl(
 
   const { error } = await db.from('knowledge_base').insert(rows);
   if (error) {
-    return { chunks_loaded: 0, error: `DB insert failed: ${error.message}` };
+    return { chunks_loaded: 0, error: 'KNOWLEDGE_INSERT_FAILED' };
   }
 
   return { chunks_loaded: chunks.length };

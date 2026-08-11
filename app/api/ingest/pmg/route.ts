@@ -12,7 +12,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const { allowed, resetAt } = await checkRateLimit(getClientIp(request), 'ingest-pmg');
+  const { allowed, resetAt } = await checkRateLimit(
+    getClientIp(request),
+    'ingest-pmg',
+    { failureMode: 'open' }
+  );
   if (!allowed) {
     return NextResponse.json(
       { error: 'Rate limit exceeded' },
@@ -32,7 +36,7 @@ export async function GET(request: NextRequest) {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       console.error(`[pmg] Ingestion failed for ${contentType}:`, message);
-      errors.push({ content_type: contentType, error: message });
+      errors.push({ content_type: contentType, error: 'INGEST_FAILED' });
     }
   }
 

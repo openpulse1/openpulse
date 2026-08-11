@@ -17,7 +17,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const { allowed, remaining, resetAt } = await checkRateLimit(getClientIp(request), 'classify-keyword');
+  const { allowed, resetAt } = await checkRateLimit(
+    getClientIp(request),
+    'classify-keyword',
+    { failureMode: 'open' }
+  );
   if (!allowed) {
     return NextResponse.json(
       { error: 'Rate limit exceeded' },
@@ -38,11 +42,9 @@ export async function GET(request: NextRequest) {
   let totalErrors = 0;
 
   // Process in batches until no unprocessed articles remain
-  let hasMore = true;
-  while (hasMore) {
+  while (true) {
     const articles = await getUnprocessedArticles(supabase);
     if (articles.length === 0) {
-      hasMore = false;
       break;
     }
 
@@ -74,7 +76,7 @@ export async function GET(request: NextRequest) {
 
     // If we got fewer than 50, there are no more
     if (articles.length < 50) {
-      hasMore = false;
+      break;
     }
   }
 

@@ -6,6 +6,7 @@ import { callOpenRouterFallback, OPENROUTER_MODEL } from '@/lib/ai/openrouter';
 import { createServiceClient } from '@/lib/supabase/server';
 import { agentErrorResponse } from '@/lib/ai/agent-request';
 import { acquirePaidUsage, releasePaidUsage } from '@/lib/redis/paid-usage-guard';
+import { publicErrorResponse } from '@/lib/http/public-error';
 
 export const maxDuration = 300;
 
@@ -43,9 +44,11 @@ export async function POST() {
     try {
       context = await buildAgentContext(clientId, message);
     } catch (err) {
-      return new Response(JSON.stringify({ error: err instanceof Error ? err.message : 'Failed to build context' }), {
+      return publicErrorResponse({
+        scope: 'agent/morning-brief',
+        code: 'CONTEXT_UNAVAILABLE',
         status: 404,
-        headers: { 'Content-Type': 'application/json' },
+        cause: err,
       });
     }
 

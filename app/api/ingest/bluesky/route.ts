@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createHash } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { createServiceClient } from '@/lib/supabase/server';
 import { loadEntities, classifyArticle } from '@/lib/ai/keyword-classifier';
 import { checkRateLimit, getClientIp } from '@/lib/redis/rate-limit';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import type { SocialPostInsert } from '@/types';
+import { publicErrorResponse } from '@/lib/http/public-error';
 
 export const maxDuration = 300;
 
@@ -45,7 +47,8 @@ export async function GET(request: NextRequest) {
 
   const { allowed } = await checkRateLimit(
     getClientIp(request),
-    'ingest-bluesky'
+    'ingest-bluesky',
+    { failureMode: 'open' }
   );
   if (!allowed) {
     return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
@@ -85,7 +88,7 @@ export async function GET(request: NextRequest) {
           .select('id');
         if (error) {
           console.error('[bluesky] Upsert error:', error.message);
-          errors.push(error.message);
+          errors.push('POST_UPSERT_FAILED');
         } else {
           saved += data?.length ?? 0;
           console.log(`[bluesky] Batch saved: ${data?.length ?? 0} posts`);
@@ -97,7 +100,7 @@ export async function GET(request: NextRequest) {
     let articlesSaved = 0;
     for (const post of gatedPosts.slice(0, 50)) {
       try {
-        const urlHash = Buffer.from(post.url ?? '').toString('base64').slice(0, 64);
+        const urlHash = createHash('sha256').update(post.url ?? '').digest('hex');
         const { error: articleErr } = await supabase
           .from('articles')
           .upsert({
@@ -137,7 +140,11 @@ export async function GET(request: NextRequest) {
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[bluesky] Route error:', message);
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    return publicErrorResponse({
+      scope: 'ingest/bluesky',
+      code: 'BLUESKY_INGEST_FAILED',
+      cause: err,
+    });
   }
 }
 

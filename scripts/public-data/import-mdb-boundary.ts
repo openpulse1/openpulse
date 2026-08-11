@@ -84,7 +84,8 @@ function parseOptions(): MdbBoundaryImportOptions {
   ].filter(([, value]) => value === undefined || value === '');
 
   if (missing.length > 0) {
-    throw new Error(`Missing required arguments: ${missing.map(([name]) => `--${name}`).join(', ')}`);
+    const missingArguments = missing.map(([name]) => `--${name}`).join(', ');
+    throw new Error(`Missing required arguments: ${missingArguments}`);
   }
 
   if (geoType !== 'ward' && geoType !== 'municipality') {
@@ -192,11 +193,14 @@ function parseInteger(value: string | undefined): number | null {
 }
 
 function slugify(value: string): string {
-  return value
+  const normalized = value
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 120);
+    .replace(/[^a-z0-9]+/g, '-');
+  let start = 0;
+  let end = normalized.length;
+  while (normalized[start] === '-') start += 1;
+  while (normalized[end - 1] === '-') end -= 1;
+  return normalized.slice(start, end).slice(0, 120);
 }
 
 function supportedGeometry(geometry: unknown): SupportedBoundaryGeometry | null {

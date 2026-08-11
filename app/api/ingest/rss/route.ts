@@ -5,6 +5,7 @@ import { checkRateLimit, getClientIp } from '@/lib/redis/rate-limit';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { classifyWithLLM } from '@/lib/ai/classifier';
 import type { RssFeed } from '@/types';
+import { publicErrorResponse } from '@/lib/http/public-error';
 
 const CIRCUIT_BREAKER_THRESHOLD = 10;
 const CIRCUIT_BREAKER_RESET_HOURS = 6;
@@ -17,7 +18,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const { allowed, resetAt } = await checkRateLimit(getClientIp(request), 'ingest-rss');
+  const { allowed, resetAt } = await checkRateLimit(
+    getClientIp(request),
+    'ingest-rss',
+    { failureMode: 'open' }
+  );
   if (!allowed) {
     return NextResponse.json(
       { error: 'Rate limit exceeded' },
@@ -33,7 +38,11 @@ export async function GET(request: NextRequest) {
     .eq('active', true);
 
   if (feedsError) {
-    return NextResponse.json({ error: 'Failed to fetch feeds', detail: feedsError.message }, { status: 500 });
+    return publicErrorResponse({
+      scope: 'ingest/rss',
+      code: 'FEED_LOOKUP_FAILED',
+      cause: feedsError,
+    });
   }
 
   const results: Array<{
@@ -154,7 +163,7 @@ export async function GET(request: NextRequest) {
       results.push({
         feed: feed.name,
         status: 'error',
-        reason: message,
+        reason: 'FEED_FETCH_FAILED',
       });
     }
   }

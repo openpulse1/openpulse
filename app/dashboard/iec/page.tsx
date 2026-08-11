@@ -101,7 +101,10 @@ export default function IECPage() {
       });
   };
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(loadData, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const maxCount = parties.reduce((m, p) => Math.max(m, p.article_count_7d), 1);
 

@@ -3,6 +3,7 @@ import { generateClientBrief } from '@/lib/ai/pdf-brief';
 import { createServiceClient } from '@/lib/supabase/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { getISOWeek } from 'date-fns';
+import { publicErrorResponse } from '@/lib/http/public-error';
 
 export async function POST(request: NextRequest) {
   if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
@@ -44,9 +45,10 @@ export async function POST(request: NextRequest) {
       size_bytes: buffer.length,
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Unknown error' },
-      { status: 500 }
-    );
+    return publicErrorResponse({
+      scope: 'briefs/generate',
+      code: 'BRIEF_GENERATION_FAILED',
+      cause: err,
+    });
   }
 }

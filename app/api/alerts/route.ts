@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAlert, getClientAlerts } from '@/lib/ai/alerts';
 import { createServiceClient } from '@/lib/supabase/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
+import { publicErrorResponse } from '@/lib/http/public-error';
 
 export async function GET(request: NextRequest) {
   if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
@@ -21,10 +22,11 @@ export async function GET(request: NextRequest) {
     const alerts = await getClientAlerts(clientId, supabase);
     return NextResponse.json({ client_id: clientId, alerts });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Unknown error' },
-      { status: 500 }
-    );
+    return publicErrorResponse({
+      scope: 'alerts/list',
+      code: 'ALERT_LIST_FAILED',
+      cause: err,
+    });
   }
 }
 
@@ -67,6 +69,11 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     const status = message.includes('not found') || message.includes('inactive') ? 400 : 500;
-    return NextResponse.json({ error: message }, { status });
+    return publicErrorResponse({
+      scope: 'alerts/create',
+      code: status === 400 ? 'INVALID_ALERT_REQUEST' : 'ALERT_CREATE_FAILED',
+      status,
+      cause: err,
+    });
   }
 }

@@ -50,8 +50,10 @@ Rules:
 
 function buildUserPrompt(): string {
   const entities = ENTITY_CONTEXT.map(
-    (e) =>
-      `{ id: "${e.entity_id}", name: "${e.name}", keywords: [${e.keywords.map((k) => `"${k}"`).join(', ')}] }`
+    (e) => {
+      const keywords = e.keywords.map((keyword) => `"${keyword}"`).join(', ');
+      return `{ id: "${e.entity_id}", name: "${e.name}", keywords: [${keywords}] }`;
+    }
   ).join('\n');
 
   return `Analyse sentiment toward each mentioned entity in this content.

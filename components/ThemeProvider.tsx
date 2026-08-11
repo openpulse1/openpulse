@@ -23,10 +23,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const stored = localStorage.getItem('op-theme') as Theme | null;
+    let frame: number | undefined;
+
     if (stored === 'dark') {
-      setTheme('dark');
       document.documentElement.classList.add('dark');
+      frame = requestAnimationFrame(() => setTheme('dark'));
     }
+
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
   }, []);
 
   const toggleTheme = () => {

@@ -2,11 +2,12 @@ import { NextRequest } from 'next/server';
 import { getCurrentClientOrThrow, handleAuthError, type CurrentClient } from '@/lib/auth/get-client';
 import { createServiceClient } from '@/lib/supabase/server';
 import { buildAgentContext, loadClientMemory, loadSessionHistory, saveAgentSession, updateClientPreferences } from '@/lib/ai/agent-context';
-import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
+import { buildSystemPrompt, wrapUntrustedContext } from '@/lib/ai/agent-prompt';
 import { callGroq, GROQ_MODEL, isRetryableGroqError } from '@/lib/ai/groq';
 import { callGemini, GEMINI_MODEL, isRetryableGeminiError } from '@/lib/ai/gemini';
 import { CANONICAL_KNOWLEDGE_SOURCE_TITLES } from '@/lib/knowledge/search';
 import { agentErrorResponse, parseChatRequest, readLimitedJsonBody } from '@/lib/ai/agent-request';
+import { persistGroundedMemories } from '@/lib/ai/agent-data-lifecycle';
 import { acquirePaidUsage, releasePaidUsage } from '@/lib/redis/paid-usage-guard';
 export const maxDuration = 300;
 
@@ -21,16 +22,6 @@ type ProviderErrorShape = {
     message?: unknown;
   };
 };
-
-function extractMemories(text: string): Array<{ key: string; value: string }> {
-  const pattern = /\[REMEMBER:([^=]+)=([^\]]+)\]/g;
-  const memories: Array<{ key: string; value: string }> = [];
-  let match;
-  while ((match = pattern.exec(text)) !== null) {
-    memories.push({ key: match[1].trim(), value: match[2].trim() });
-  }
-  return memories;
-}
 
 function stripMemoryNotation(text: string): string {
   return text
@@ -82,15 +73,6 @@ function formatAgentResponseForDisplay(text: string, queryText: string): string 
   }
 
   return output.replace(/\n{3,}/g, '\n\n').trim();
-}
-
-function detectQueryType(query: string): string {
-  const q = query.toLowerCase();
-  if (q.includes('sentiment') || q.includes('score')) return 'sentiment';
-  if (q.includes('narrative') || q.includes('story')) return 'narrative';
-  if (q.includes('compar') || q.includes('vs') || q.includes('versus')) return 'comparison';
-  if (q.includes('brief') || q.includes('summary') || q.includes('overview')) return 'brief';
-  return 'retrieval';
 }
 
 function estimateTokens(text: string): number {
@@ -360,7 +342,7 @@ export async function POST(request: NextRequest) {
     let systemPrompt: string;
     try {
       const baseSystemPrompt = buildSystemPrompt(context, [], effectiveRequestType);
-      systemPrompt = baseSystemPrompt + memoryContext;
+      systemPrompt = baseSystemPrompt + wrapUntrustedContext('CLIENT_INTELLIGENCE_PROFILE', memoryContext);
     } catch (err) {
       logAgentFailure('prompt', err);
       systemPrompt = `You are OpenPulse, a South African public sentiment intelligence agent. Today is ${new Date().toISOString().split('T')[0]}. Answer the user's question about South African politics to the best of your ability. If you lack data, say so.`;
@@ -548,16 +530,6 @@ function logQuery(
       } catch { /* non-fatal */ }
 
       try {
-        const detectedEntities = extractEntityNames(queryText);
-        await db.from('agent_query_log').insert({
-          client_id: clientId,
-          query: queryText,
-          query_type: detectQueryType(queryText),
-          entities_referenced: detectedEntities,
-        });
-      } catch { /* non-fatal */ }
-
-      try {
         if (sessionId) {
           await saveAgentSession(clientId, sessionId, [
             { role: 'user', content: queryText },
@@ -571,15 +543,7 @@ function logQuery(
       } catch { /* non-fatal */ }
 
       try {
-        const memories = extractMemories(rawText);
-        for (const mem of memories) {
-          await db.from('client_memory').upsert({
-            client_id: clientId,
-            memory_key: mem.key,
-            memory_value: mem.value,
-            updated_at: new Date().toISOString(),
-          }, { onConflict: 'client_id,memory_key' });
-        }
+        await persistGroundedMemories(db, clientId, rawText, queryText);
       } catch { /* non-fatal */ }
     } catch (err) {
       console.error('[agent/chat] Post-response memory save failed:', err);

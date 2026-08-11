@@ -73,7 +73,10 @@ export default function SourcesPage() {
       });
   };
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(loadData, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const activeCount = sources.filter((s) => s.status === 'active').length;
   const circuitBreakerCount = sources.filter((s) => s.status === 'circuit_breaker').length;

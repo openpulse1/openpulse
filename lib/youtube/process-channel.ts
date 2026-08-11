@@ -302,8 +302,8 @@ export async function processChannel(
 
     // Step 2: Best-effort classification — failure does NOT remove the saved row
     const text = `${cleanTitle} ${description.slice(0, 500)}`;
-    let entityMentions = classifyArticle(cleanTitle, null, text, entities);
-    let classified = entityMentions.length > 0;
+    const entityMentions = classifyArticle(cleanTitle, null, text, entities);
+    const classified = entityMentions.length > 0;
 
     if (classified) {
       try {
@@ -459,8 +459,6 @@ export async function processChannel(
       }
       console.error(`[youtube] Comments failed for ${videoId}:`, err instanceof Error ? err.message : err);
     }
-    // Satisfy linter: `classified` reassignment is intentional
-    void classified;
   }
 
   console.log(

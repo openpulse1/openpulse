@@ -5,6 +5,7 @@ import { verifyCronSecret } from '@/lib/auth/cron';
 import { createServiceClient } from '@/lib/supabase/server';
 import { youtubeGet, resolveHandle } from '@/lib/youtube/client';
 import { classifyArticle, loadEntities } from '@/lib/ai/keyword-classifier';
+import { publicErrorResponse } from '@/lib/http/public-error';
 
 export const maxDuration = 300;
 
@@ -61,10 +62,13 @@ export async function GET(request: NextRequest) {
     searchData = await youtubeGet('search', searchParams) as typeof searchData;
     quotaUsed += 100;
   } catch (err) {
-    return NextResponse.json({
-      error: err instanceof Error ? err.message : 'Search failed',
-      quota_used: quotaUsed,
-    }, { status: 502 });
+    return publicErrorResponse({
+      scope: 'ingest/youtube/backfill',
+      code: 'YOUTUBE_SEARCH_FAILED',
+      status: 502,
+      cause: err,
+      extra: { quota_used: quotaUsed },
+    });
   }
 
   const videos = searchData?.items ?? [];

@@ -13,6 +13,34 @@ export default clerkMiddleware(async (auth, request) => {
   if (requiresClerkProtection(request.nextUrl.pathname)) {
     await auth.protect();
   }
+}, {
+  contentSecurityPolicy: {
+    strict: true,
+    directives: {
+      'base-uri': ['self'],
+      'connect-src': [
+        'https://*.protect.clerk.com',
+        'https://*.supabase.co',
+        'wss://*.supabase.co',
+      ],
+      'font-src': ['self', 'https://fonts.gstatic.com'],
+      'form-action': ['self'],
+      'frame-ancestors': ['none'],
+      'frame-src': [
+        'https://challenges.cloudflare.com',
+        'https://*.protect.clerk.com',
+      ],
+      'img-src': ['self', 'data:', 'blob:', 'https:'],
+      'media-src': ['self', 'blob:'],
+      'object-src': ['none'],
+      'script-src': [
+        'https://challenges.cloudflare.com',
+        'https://*.protect.clerk.com',
+      ],
+      'style-src': ['self', 'unsafe-inline', 'https://fonts.googleapis.com'],
+      'worker-src': ['self', 'blob:'],
+    },
+  },
 });
 
 export const config = {

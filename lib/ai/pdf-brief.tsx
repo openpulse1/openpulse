@@ -21,9 +21,7 @@ import type {
   EntityBriefData,
   BriefContent,
   BriefFile,
-  EntityRelationship,
 } from '@/types';
-import type { WeightedSentimentResult, SentimentTrajectory } from '@/lib/ai/sentiment';
 
 // ============================================================
 // Colors
@@ -790,11 +788,17 @@ async function generateExecutiveSummary(
         narratives: ed.narrativeShifts.map((s) => s.narrative_tag).filter(Boolean),
         alertCount: ed.alertEvents.length,
       }));
+      const formattedEntitySummaries = entitySummaries.map((entity) => {
+        const narratives = entity.narratives.length > 0
+          ? `, narratives: ${entity.narratives.join(', ')}`
+          : '';
+        return `${entity.name} (score: ${entity.score}, ${entity.samples} samples, ${entity.alertCount} alerts${narratives})`;
+      }).join('; ');
 
       const prompt = `You are writing the executive summary for a weekly intelligence brief for a South African political/business client.
 
 Client: ${client.name}
-Entities monitored: ${entitySummaries.map((e) => `${e.name} (score: ${e.score}, ${e.samples} samples, ${e.alertCount} alerts${e.narratives.length > 0 ? `, narratives: ${e.narratives.join(', ')}` : ''})`).join('; ')}
+Entities monitored: ${formattedEntitySummaries}
 
 Write a 3-4 sentence executive summary. Be factual, concise, and suitable for a senior decision-maker. Mention the most notable movements, any active narrative shifts, and the overall alert picture. Do not use bullet points. Do not add greetings or sign-offs.`;
 

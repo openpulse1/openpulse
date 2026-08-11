@@ -44,7 +44,7 @@ function statusColor(trend: string): string {
 export default function AlertsPage() {
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [watchlist, setWatchlist] = useState<WatchlistEntity[]>([]);
-  const [entityLimit, setEntityLimit] = useState(20);
+  const entityLimit = 20;
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchEntity[]>([]);
@@ -68,7 +68,10 @@ export default function AlertsPage() {
     });
   };
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(loadData, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const toggleAlert = async (alertId: string, isActive: boolean) => {
     setRules((prev) =>
@@ -84,8 +87,8 @@ export default function AlertsPage() {
 
   useEffect(() => {
     if (searchQuery.length < 1) {
-      setSearchResults([]);
-      return;
+      const timer = window.setTimeout(() => setSearchResults([]), 0);
+      return () => window.clearTimeout(timer);
     }
     const timer = setTimeout(async () => {
       setSearching(true);

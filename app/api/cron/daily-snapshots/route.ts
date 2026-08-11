@@ -10,6 +10,22 @@ export async function GET(request: NextRequest) {
   }
 
   const db = createServiceClient();
+  let retention: unknown = null;
+
+  // The first production purge is an independently authorized destructive
+  // operation. Scheduling remains inert until that review is complete and the
+  // server-only flag is enabled deliberately.
+  if (process.env.AGENT_RETENTION_PURGE_ENABLED === 'true') {
+    const { data, error } = await db.rpc('purge_expired_agent_data');
+    if (error) {
+      console.error('[SNAPSHOTS] Agent-data retention failed', {
+        code: error.code ?? 'unknown',
+      });
+      return NextResponse.json({ error: 'Retention failed' }, { status: 500 });
+    }
+    retention = data;
+  }
+
   const today = new Date().toISOString().split('T')[0];
   const todayStart = new Date(`${today}T00:00:00Z`).toISOString();
   const todayEnd = new Date(`${today}T23:59:59Z`).toISOString();
@@ -21,7 +37,7 @@ export async function GET(request: NextRequest) {
     .eq('active', true);
 
   if (!entities || entities.length === 0) {
-    return NextResponse.json({ message: 'No active entities', snapshots: 0 });
+    return NextResponse.json({ message: 'No active entities', snapshots: 0, retention });
   }
 
   console.log(`[SNAPSHOTS] Processing ${entities.length} entities for ${today}`);
@@ -112,6 +128,7 @@ export async function GET(request: NextRequest) {
     entities_processed: entities.length,
     snapshots_created: snapshotsCreated,
     narratives_updated: narrativesUpdated,
+    retention,
   });
 }
 

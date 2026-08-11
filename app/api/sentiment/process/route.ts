@@ -15,7 +15,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const { allowed, remaining, resetAt } = await checkRateLimit(getClientIp(request), 'sentiment-process');
+  const { allowed, resetAt } = await checkRateLimit(
+    getClientIp(request),
+    'sentiment-process',
+    { failureMode: 'open' }
+  );
   if (!allowed) {
     return NextResponse.json(
       { error: 'Rate limit exceeded' },
