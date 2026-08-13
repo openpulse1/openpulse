@@ -29,9 +29,6 @@ The audit identified **17 actionable findings**:
 This section supersedes the original severity labels for release decisions. The
 body below remains the evidence captured on 2026-07-07. `Deployed` means the
 change was separately verified in production during its release phase.
-`Prepared` means the current repository implementation and automated checks are
-complete, but the release has not yet been committed, deployed, or applied to
-production. Prepared work is not represented as a live control.
 
 | ID | Current disposition | Evidence |
 | --- | --- | --- |
@@ -41,17 +38,17 @@ production. Prepared work is not represented as a live control.
 | H-02 | Resolved - deployed | `alerts` and `alert_events` are service-role-only; the broad authenticated policy and standing browser-role grants were removed. |
 | H-03 | Resolved - deployed | All proprietary dashboard analytics handlers require an approved client. Route-level negative tests cover missing, unknown, onboarding, pending, inactive, lookup-failure, and approved states. |
 | H-04 | Resolved - deployed | Paid-provider routes enforce a 32 KiB body limit, runtime schemas, per-plan minute/day quotas, user/client concurrency leases, and fail-closed storage behavior using server-derived identities. |
-| H-05 | Reclassified LOW; defence prepared | The provider has no database/tool execution path and retrieval is tenant-scoped, so the original HIGH rating was not supportable. The release candidate additionally separates user text from system instructions and wraps retrieved evidence in nonce-bound untrusted-data sections. |
-| M-01 | Prepared | Anonymous access requests have fail-closed IP/email limits, normalized-email deduplication, a generic response, and a 16 KiB body limit. Public status has a fail-closed IP limit and short edge caching. |
+| H-05 | Resolved - deployed after LOW reclassification | The provider has no database/tool execution path and retrieval is tenant-scoped, so the original HIGH rating was not supportable. User text is now separated from system instructions and retrieved evidence is wrapped in nonce-bound untrusted-data sections. |
+| M-01 | Resolved - deployed | Anonymous access requests have fail-closed IP/email limits, normalized-email deduplication, a generic response, and a 16 KiB body limit. Public status has a fail-closed IP limit and short edge caching. |
 | M-02 | Resolved - deployed | Middleware uses an exact route classifier with a Clerk-protected default. The suite enumerates every route and verifies self-guard invocation. |
-| M-03 | Prepared | Agent data has explicit table-specific retention, bounded grounded memory, tenant-scoped deletion, and an authenticated deletion endpoint. The deprecated duplicate query-log write is removed. |
-| M-04 | Prepared | Knowledge/RSS ingestion enforces MIME, byte, page, character, chunk, embedding-batch, timeout, redirect, and response limits with structured parsing. |
-| M-05 | Prepared | Changed API failure paths return stable public codes and correlation IDs; backend/provider details remain server-side. |
-| M-06 | Prepared | Strict Clerk-compatible CSP, restrictive Permissions Policy, and framework-header suppression are configured and tested. |
-| M-07 | Prepared | `test` and `typecheck` scripts exist; auth, route inventory, paid usage, public abuse, outbound fetch, error envelope, lifecycle, ingestion, browser policy, and instruction-boundary regressions are covered. |
-| L-01 | Prepared | Shared outbound fetch resolves every hop, rejects non-public IPv4/IPv6, pins the validated address, validates redirects, blocks encoded responses, and bounds bytes/time. |
-| L-02 | Prepared | The legacy limiter now requires an explicit endpoint failure policy; paid/public paths fail closed and use platform-trusted or server-derived identifiers. |
-| L-03 | Prepared | The canonical lint command exits successfully with zero errors. Remaining warnings are complexity/style findings, not suppressed security errors. |
+| M-03 | Control deployed; destructive activation withheld | Agent data has explicit table-specific retention, bounded grounded memory, tenant-scoped deletion, and an authenticated deletion endpoint. The deprecated duplicate query-log write is removed. The authenticated daily job runs retention ahead of snapshot work and fails closed, but only when the server-only `AGENT_RETENTION_PURGE_ENABLED=true` flag is set; that flag is unset in production, so no scheduled deletion occurs. The first-purge migration `20260811140507` is committed and deliberately not applied. |
+| M-04 | Resolved - deployed | Knowledge/RSS ingestion enforces MIME, byte, page, character, chunk, embedding-batch, timeout, redirect, and response limits with structured parsing. |
+| M-05 | Resolved - deployed | Changed API failure paths return stable public codes and correlation IDs; backend/provider details remain server-side. |
+| M-06 | Resolved - deployed | Strict Clerk-compatible CSP, restrictive Permissions Policy, and framework-header suppression are configured and tested. |
+| M-07 | Resolved - deployed | `test` and `typecheck` scripts exist; auth, route inventory, paid usage, public abuse, outbound fetch, error envelope, lifecycle, ingestion, browser policy, and instruction-boundary regressions are covered. |
+| L-01 | Resolved - deployed | Shared outbound fetch resolves every hop, rejects non-public IPv4/IPv6, pins the validated address, validates redirects, blocks encoded responses, and bounds bytes/time. |
+| L-02 | Resolved - deployed | The legacy limiter now requires an explicit endpoint failure policy; paid/public paths fail closed and use platform-trusted or server-derived identifiers. |
+| L-03 | Resolved - deployed | The canonical lint command exits successfully with zero errors. Remaining warnings are complexity/style findings, not suppressed security errors. |
 
 ### Deployed database boundary
 
@@ -67,40 +64,99 @@ The database hardening work completed before this release candidate also:
   `postgres` cannot revoke its grant. The Data API guard contains that write
   path, while permanent ACL correction remains a Supabase support action.
 
-### Current release candidate evidence
+### Production closeout evidence
 
+- Application commit `b4fa02d2a97c4c9077b7b18e1fafe877e91db837` is
+  deployed as production deployment `dpl_3EYi2NZHkoBNP8Qfq7GdV3gMK3yn`.
+- The remote commit and the hook-clean tested release commit contain the same 75
+  changed paths. Seventy-three GitHub patch bodies match exactly; the two files
+  whose hunk grouping differed were fetched at the remote SHA and compared
+  byte-for-byte successfully. The tested and deployed artifacts are identical.
 - `npm test`: 16 files, 569 tests passed.
 - `npm run lint`: exit 0, zero errors and 75 non-blocking warnings.
 - `npm run typecheck`: exit 0.
 - `npm run build`: exit 0; all application routes compiled.
 - `npm audit --offline --audit-level=moderate`: zero cached vulnerabilities.
-- Four additive migrations are pending: agent-data lifecycle, access-request
-  deduplication, URL-hash normalization, and duplicate-policy cleanup.
+- Production has 48 migrations. The final four versions match the repository
+  exactly: `20260730205910`, `20260810214255`, `20260810220000`, and
+  `20260810223000`.
+- The agent lifecycle constraints, eight indexes, three SECURITY INVOKER
+  functions, service-role-only ACLs, access-request uniqueness constraint,
+  validated URL-hash constraint, and duplicate-policy cleanup were verified
+  from the live catalog.
+- The seven intentional public-read tables retain SELECT-only browser access;
+  private application tables have zero anon/authenticated ACL entries.
+- Production runtime logs on the matching deployment show successful ingestion,
+  narrative, sentiment, and classification handler responses.
+- Live custom-domain checks returned 200 for the public site, `robots.txt`, and
+  `sitemap.xml`; 404 for unauthenticated `/api/agent/data`; and 401 for the
+  cron-protected `/api/status`. The homepage carries the enforced CSP,
+  Permissions Policy, HSTS, and frame denial, with no framework identification
+  header.
 - No retention purge is executed by a migration. The first destructive purge
-  remains a separate, explicit production operation after non-destructive
-  deployment verification. Scheduled purging defaults off and requires the
-  server-only `AGENT_RETENTION_PURGE_ENABLED=true` flag after that approval.
-
-The sandbox could not resolve `api.supabase.com` or `registry.npmjs.org`, so the
-remote migration dry-run and current online dependency advisory check remain
-release-time verification requirements. The failures occurred before either
-service processed a request and are not reported as passing checks.
+  remains a separate, explicit production operation. At closeout, 151
+  `agent_query_log` rows and 110 `agent_queries` rows were eligible; all other
+  lifecycle tables had zero eligible rows. Scheduled purging defaults off and
+  requires the server-only `AGENT_RETENTION_PURGE_ENABLED=true` flag after that
+  approval.
+- `20260811140507_run_initial_agent_retention_purge.sql` is committed in
+  `c37fda1` and deliberately not applied. It captures eligible counts at one
+  cutoff, locks all six lifecycle tables, executes the reviewed purge function,
+  reconciles its per-table result, and aborts unless zero eligible rows remain.
+  Every count is computed inside the transaction rather than fixed at authoring
+  time, so the migration stays correct as further rows age past the windows.
+- `c37fda1` also removed the runtime retention flag, which would have made the
+  nightly job delete expired rows on its next run without a separate
+  authorization. `f0961e8` restores the flag gate while keeping that commit's
+  improvements: retention still runs ahead of any snapshot work and still fails
+  closed. Eight added tests cover the disabled branch, including flag values
+  other than exactly `true`, and removing the guard fails eight of them.
+- Eligible row counts grow as data ages past the retention windows. The closeout
+  figures above are a point-in-time reading, not a fixed quantity, and the
+  migration derives its own counts at execution.
+- The current online dependency advisory check remains unverified because npm
+  registry DNS failed before the service received a request.
 
 ### Production closure criteria
 
-1. Run the remote migration dry-run and confirm exactly the four named pending
-   migrations in timestamp order.
-2. Apply the migrations without invoking `purge_expired_agent_data` and verify
-   constraints, function ACLs, indexes, policies, and migration parity.
-3. Deploy the matching application commit and verify authentication denial,
-   public endpoint limits, paid-provider limits, CSP/Permissions Policy, RSS
-   private-address denial, bounded uploads, tenant deletion, and unchanged
-   approved-client retrieval/ingestion paths.
-4. Capture counts of rows eligible for retention deletion, authorize that
-   destructive operation separately, execute it once, and verify the returned
-   per-table counts against before/after totals.
+1. Completed: applied exactly the four named migrations in timestamp order.
+2. Completed: verified constraints, function ACLs, indexes, policies, migration
+   parity, unchanged lifecycle row counts, and absence of migration helpers.
+3. Completed: deployed the matching application commit, proved artifact parity,
+   and verified the READY deployment, live public/security headers,
+   unauthenticated route denial, and successful production handler execution.
+   Authenticated deletion, abuse-control, outbound-fetch, upload, and
+   instruction-boundary behavior is covered by the 569-test release suite.
+4. Prepared in the repository: transactionally execute the first retention
+   purge and verify returned per-table counts against captured and post-delete
+   totals. Production execution remains explicitly excluded until the pending
+   migration is committed and separately authorized for apply.
 5. Run a current online dependency advisory check from a network-enabled release
    environment.
+
+### Accepted platform constraints
+
+- `public.spatial_ref_sys` remains owned by `supabase_admin`, with RLS disabled
+  and extension-managed ACLs that `postgres` cannot revoke. The deployed
+  PostgREST pre-request guard remains SECURITY INVOKER with an empty search path
+  and blocks browser-role mutation methods. Permanent ACL correction requires
+  Supabase support.
+- PostGIS and vector remain installed in `public`, matching the managed project
+  layout. Moving either extension is a platform migration with a much larger
+  compatibility surface and was not justified by an exploitable application
+  path.
+- Supabase reports three PostGIS-owned `st_estimatedextent` overloads as
+  browser-executable SECURITY DEFINER functions. They are stable, read-only
+  extension functions and are not used by the application. Their grants were
+  issued by `supabase_admin`, so permanent revocation also requires Supabase
+  support. This is an accepted low-risk metadata-exposure constraint, not an
+  application data-access path.
+- Five application SECURITY INVOKER functions have no fixed search path. Their
+  ACLs allow only `postgres` and `service_role`; browser roles cannot execute
+  them. With no lower-privilege caller able to select a hostile search path,
+  the advisor warning is not an exploitable privilege-escalation path.
+- RLS-with-no-policy notices on private tables reflect the intentional
+  service-role-only design after direct browser ACLs were removed.
 
 The strongest existing controls are the shared fail-closed cron-secret verifier,
 timing-safe secret comparison, server-derived Clerk tenant identity on most
@@ -113,11 +169,13 @@ Supabase service-role key.
   request/prompt construction, Supabase clients, all 35 tables represented in
   migrations, RLS policies, SQL functions, security headers, cron configuration,
   input paths, error responses, rate limiting, and dependency manifests.
-- The requested live Supabase SQL queries could not be completed. No Supabase
-  MCP was installed, and the linked CLI/`psql` attempt failed because outbound
-  DNS to `aws-1-eu-west-1.pooler.supabase.com` was unavailable. Database findings
-  therefore describe repository migrations and must be verified against
-  production immediately.
+- Live production catalog queries verified migration history, RLS/policies,
+  grants, function definitions and ACLs, constraints, indexes, and retention
+  eligibility. Public HTTP and security-header checks were completed through
+  the deployment control plane. The authenticated deletion success path still
+  requires a real approved Clerk session; unauthenticated middleware denial and
+  the complete handler contract are verified live and by focused tests,
+  respectively.
 - Online `npm audit` and `npm outdated` calls timed out against the npm registry.
   `npm audit --offline --audit-level=moderate` reported zero vulnerabilities from
   the local cache; that is not a substitute for a current online advisory check.
