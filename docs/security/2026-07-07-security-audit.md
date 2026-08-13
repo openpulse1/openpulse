@@ -2,6 +2,7 @@
 **Date:** 2026-07-07
 **Auditor:** Internal
 **Scope:** Full codebase, database, dependencies
+**Status:** ✅ Closed 2026-08-13 — see [Closeout](#closeout---2026-08-13)
 
 ## Executive Summary
 
@@ -157,6 +158,70 @@ The database hardening work completed before this release candidate also:
   the advisor warning is not an exploitable privilege-escalation path.
 - RLS-with-no-policy notices on private tables reflect the intentional
   service-role-only design after direct browser ACLs were removed.
+
+## Closeout - 2026-08-13
+
+**This security engagement is closed.** All 17 findings are resolved and
+deployed, or reclassified with the reasoning recorded above. The residuals below
+are accepted deliberately; none is an open vulnerability.
+
+### Final production state at closure
+
+- Production commit `4a3c5e1`, deployed and verified.
+- 48 migrations applied; latest `20260810223000`.
+- 579 tests passing, lint exit 0, type-check exit 0.
+- Live verification: public surface and `robots.txt`/`sitemap.xml` serving 200,
+  Clerk-protected routes denying unauthenticated callers, self-guarded routes
+  reaching their own secret check, and CSP, HSTS, frame denial and
+  content-type-options all enforced.
+- No agent-data rows were deleted at any point during this engagement.
+
+### Accepted residuals
+
+1. **Retention purge prepared but dormant.** Migration
+   `20260811140507_run_initial_agent_retention_purge.sql` is committed and
+   deliberately not applied, and scheduled retention is gated behind
+   `AGENT_RETENTION_PURGE_ENABLED`, which is unset in production. Activating
+   either is a data-governance decision to be taken after the final retention
+   policy is defined in legal terms, not a security remediation. It does not
+   block other work. Before any future activation, the migration should be
+   rehearsed against an isolated database branch with synthetic expired rows;
+   its apply path has never been exercised.
+2. **Managed platform ownership constraints.** The `spatial_ref_sys`,
+   PostGIS/vector placement, and `st_estimatedextent` items above are owned by
+   the managed platform and cannot be corrected by this project. Permanent
+   correction requires provider support.
+3. **Online dependency advisory checks.** These belong in normal maintenance
+   and continuous integration rather than in this engagement. Offline checks run
+   against a possibly stale local cache and are not a substitute.
+
+### Credential exposure and remediation
+
+During final verification a classic GitHub personal access token was found
+stored in plaintext as the username component of the `origin` remote URL in
+`.git/config`, and separately in `~/.git-credentials`. It was transmitted on
+every fetch and push and was printed to a session transcript, so it was treated
+as compromised rather than merely misconfigured.
+
+Remediation completed on 2026-08-13: the token was revoked at the provider; the
+remote was replaced with a credential-free SSH URL; the stored credential file
+was removed and the credential cache daemon cleared; and a dedicated ed25519 key
+was configured for this host. A non-printing scan across all Git config scopes,
+the working tree, all 207 commits and their blobs across every ref, commit
+messages, `.git/` internals, `.env` files, package-manager logs and shell
+history returned no remaining occurrences.
+
+No evidence of misuse was found, but the token was valid while exposed and its
+blast radius was repository write access. Provider-side audit-log review is the
+only way to rule out use, and that review is outside this repository.
+
+### Verification provenance
+
+Production findings were verified against live systems, but the final release
+was not independently re-run by a second reviewer after production write
+permissions converged. Readers should weigh the findings accordingly: they rest
+on direct observation of production state rather than on separation of duties
+between reviewers.
 
 The strongest existing controls are the shared fail-closed cron-secret verifier,
 timing-safe secret comparison, server-derived Clerk tenant identity on most
