@@ -18,6 +18,14 @@ const MIGRATION = readFileSync(
   'utf8'
 );
 
+const RETENTION_ACTIVATION_MIGRATION = readFileSync(
+  join(
+    process.cwd(),
+    'supabase/migrations/20260811140507_run_initial_agent_retention_purge.sql'
+  ),
+  'utf8'
+);
+
 const CHAT_ROUTE = readFileSync(
   join(process.cwd(), 'app/api/agent/chat/route.ts'),
   'utf8'
@@ -209,6 +217,53 @@ describe('lifecycle migration contract', () => {
     expect(MIGRATION).toContain('pg_advisory_xact_lock');
     expect(MIGRATION).toContain('offset 50');
     expect(MIGRATION).toContain('p_memories may contain at most 3 entries');
+  });
+});
+
+describe('retention activation migration contract', () => {
+  it('uses one stable cutoff and locks every lifecycle table before counting', () => {
+    expect(RETENTION_ACTIVATION_MIGRATION).toContain(
+      'cutoff_time timestamptz := statement_timestamp()'
+    );
+    expect(RETENTION_ACTIVATION_MIGRATION).toContain(
+      'in share row exclusive mode'
+    );
+    for (const table of [
+      'agent_query_log',
+      'agent_queries',
+      'agent_sessions',
+      'client_memory',
+      'client_preferences',
+      'agent_feedback',
+    ]) {
+      expect(RETENTION_ACTIVATION_MIGRATION).toContain(`public.${table}`);
+    }
+  });
+
+  it('calls the reviewed purge function exactly once', () => {
+    expect(
+      RETENTION_ACTIVATION_MIGRATION.match(
+        /select public\.purge_expired_agent_data\(cutoff_time\)/g
+      )
+    ).toHaveLength(1);
+  });
+
+  it('compares every returned count and verifies no eligible row remains', () => {
+    for (const key of [
+      'agent_query_log',
+      'agent_queries',
+      'agent_sessions',
+      'client_memory',
+      'client_preferences',
+      'agent_feedback',
+    ]) {
+      expect(RETENTION_ACTIVATION_MIGRATION).toContain(
+        `purge_result ->> '${key}'`
+      );
+    }
+    expect(RETENTION_ACTIVATION_MIGRATION).toContain(
+      "raise exception 'Retention verification failed: % eligible rows remain'"
+    );
   });
 });
 

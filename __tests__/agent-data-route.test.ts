@@ -95,8 +95,6 @@ import {
   POST as postDailySnapshots,
 } from '@/app/api/cron/daily-snapshots/route';
 
-const originalRetentionFlag = process.env.AGENT_RETENTION_PURGE_ENABLED;
-
 function deleteRequest(body: unknown, headers: Record<string, string> = {}): NextRequest {
   return new Request('http://localhost/api/agent/data', {
     method: 'DELETE',
@@ -136,17 +134,11 @@ beforeEach(() => {
   h.cronAuthorized = true;
   h.activeEntities = [];
   h.events = [];
-  delete process.env.AGENT_RETENTION_PURGE_ENABLED;
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
 
 afterEach(() => {
-  if (originalRetentionFlag === undefined) {
-    delete process.env.AGENT_RETENTION_PURGE_ENABLED;
-  } else {
-    process.env.AGENT_RETENTION_PURGE_ENABLED = originalRetentionFlag;
-  }
   vi.restoreAllMocks();
 });
 
@@ -299,20 +291,7 @@ describe('daily agent-data retention ordering', () => {
     expect(h.serviceCreations).toBe(0);
   });
 
-  it('does not execute a destructive purge while the server flag is absent', async () => {
-    const response = await runDailySnapshots(cronRequest());
-
-    expect(response.status).toBe(200);
-    expect(h.rpcCalls).toEqual([]);
-    await expect(response.json()).resolves.toEqual({
-      message: 'No active entities',
-      snapshots: 0,
-      retention: null,
-    });
-  });
-
-  it('runs explicitly enabled retention before loading entities', async () => {
-    process.env.AGENT_RETENTION_PURGE_ENABLED = 'true';
+  it('runs retention before loading entities', async () => {
     h.activeEntities = [{ id: 'entity-1', name: 'Entity One' }];
 
     const response = await runDailySnapshots(cronRequest());
@@ -323,9 +302,7 @@ describe('daily agent-data retention ordering', () => {
     );
   });
 
-  it('runs explicitly enabled retention even when there are no active entities', async () => {
-    process.env.AGENT_RETENTION_PURGE_ENABLED = 'true';
-
+  it('runs retention even when there are no active entities', async () => {
     const response = await runDailySnapshots(cronRequest());
 
     await expect(response.json()).resolves.toEqual({
@@ -336,8 +313,7 @@ describe('daily agent-data retention ordering', () => {
     expect(h.rpcCalls.filter((call) => call.name === 'purge_expired_agent_data')).toHaveLength(1);
   });
 
-  it('fails visibly and performs no snapshot query when enabled retention fails', async () => {
-    process.env.AGENT_RETENTION_PURGE_ENABLED = 'true';
+  it('fails visibly and performs no snapshot query when retention fails', async () => {
     h.retentionRpcError = { code: '42501', message: 'private function detail' };
 
     const response = await runDailySnapshots(cronRequest());

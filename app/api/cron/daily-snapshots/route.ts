@@ -10,20 +10,14 @@ export async function GET(request: NextRequest) {
   }
 
   const db = createServiceClient();
-  let retention: unknown = null;
-
-  // The first production purge is an independently authorized destructive
-  // operation. Scheduling remains inert until that review is complete and the
-  // server-only flag is enabled deliberately.
-  if (process.env.AGENT_RETENTION_PURGE_ENABLED === 'true') {
-    const { data, error } = await db.rpc('purge_expired_agent_data');
-    if (error) {
-      console.error('[SNAPSHOTS] Agent-data retention failed', {
-        code: error.code ?? 'unknown',
-      });
-      return NextResponse.json({ error: 'Retention failed' }, { status: 500 });
-    }
-    retention = data;
+  const { data: retention, error: retentionError } = await db.rpc(
+    'purge_expired_agent_data'
+  );
+  if (retentionError) {
+    console.error('[SNAPSHOTS] Agent-data retention failed', {
+      code: retentionError.code ?? 'unknown',
+    });
+    return NextResponse.json({ error: 'Retention failed' }, { status: 500 });
   }
 
   const today = new Date().toISOString().split('T')[0];
