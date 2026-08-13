@@ -134,11 +134,15 @@ beforeEach(() => {
   h.cronAuthorized = true;
   h.activeEntities = [];
   h.events = [];
+  // Retention is opt-in. Every test starts with the flag absent so the
+  // deployed-but-disabled state is the default the suite measures against.
+  delete process.env.AGENT_RETENTION_PURGE_ENABLED;
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
 
 afterEach(() => {
+  delete process.env.AGENT_RETENTION_PURGE_ENABLED;
   vi.restoreAllMocks();
 });
 
@@ -291,7 +295,40 @@ describe('daily agent-data retention ordering', () => {
     expect(h.serviceCreations).toBe(0);
   });
 
-  it('runs retention before loading entities', async () => {
+  it('deletes nothing when the retention flag is unset', async () => {
+    h.activeEntities = [{ id: 'entity-1', name: 'Entity One' }];
+
+    const response = await runDailySnapshots(cronRequest());
+
+    expect(response.status).toBe(200);
+    expect(h.rpcCalls.filter((call) => call.name === 'purge_expired_agent_data')).toEqual([]);
+    expect(h.events).toContain('from:entities');
+  });
+
+  it('reports a null retention result when the flag is unset', async () => {
+    const response = await runDailySnapshots(cronRequest());
+
+    await expect(response.json()).resolves.toEqual({
+      message: 'No active entities',
+      snapshots: 0,
+      retention: null,
+    });
+  });
+
+  it.each(['false', 'TRUE', 'True', '1', 'yes', ''])(
+    'deletes nothing when the retention flag is %o rather than exactly "true"',
+    async (value) => {
+      process.env.AGENT_RETENTION_PURGE_ENABLED = value;
+
+      const response = await runDailySnapshots(cronRequest());
+
+      expect(response.status).toBe(200);
+      expect(h.rpcCalls.filter((call) => call.name === 'purge_expired_agent_data')).toEqual([]);
+    }
+  );
+
+  it('runs retention before loading entities once the flag is enabled', async () => {
+    process.env.AGENT_RETENTION_PURGE_ENABLED = 'true';
     h.activeEntities = [{ id: 'entity-1', name: 'Entity One' }];
 
     const response = await runDailySnapshots(cronRequest());
@@ -303,6 +340,8 @@ describe('daily agent-data retention ordering', () => {
   });
 
   it('runs retention even when there are no active entities', async () => {
+    process.env.AGENT_RETENTION_PURGE_ENABLED = 'true';
+
     const response = await runDailySnapshots(cronRequest());
 
     await expect(response.json()).resolves.toEqual({
@@ -314,6 +353,7 @@ describe('daily agent-data retention ordering', () => {
   });
 
   it('fails visibly and performs no snapshot query when retention fails', async () => {
+    process.env.AGENT_RETENTION_PURGE_ENABLED = 'true';
     h.retentionRpcError = { code: '42501', message: 'private function detail' };
 
     const response = await runDailySnapshots(cronRequest());

@@ -10,14 +10,23 @@ export async function GET(request: NextRequest) {
   }
 
   const db = createServiceClient();
-  const { data: retention, error: retentionError } = await db.rpc(
-    'purge_expired_agent_data'
-  );
-  if (retentionError) {
-    console.error('[SNAPSHOTS] Agent-data retention failed', {
-      code: retentionError.code ?? 'unknown',
-    });
-    return NextResponse.json({ error: 'Retention failed' }, { status: 500 });
+
+  // Scheduled retention deletes expired client data irreversibly, so it stays
+  // inert until the server-only flag is set deliberately. Deploying this route
+  // therefore cannot begin deleting on its own. Once enabled it runs ahead of
+  // any snapshot work and fails closed, so a retention error stops the job
+  // rather than letting it continue against unpurged data.
+  let retention: unknown = null;
+
+  if (process.env.AGENT_RETENTION_PURGE_ENABLED === 'true') {
+    const { data, error } = await db.rpc('purge_expired_agent_data');
+    if (error) {
+      console.error('[SNAPSHOTS] Agent-data retention failed', {
+        code: error.code ?? 'unknown',
+      });
+      return NextResponse.json({ error: 'Retention failed' }, { status: 500 });
+    }
+    retention = data;
   }
 
   const today = new Date().toISOString().split('T')[0];
