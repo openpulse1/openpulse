@@ -94,3 +94,34 @@ describe('agent instruction boundary', () => {
     expectNonceBoundBlock(wrapped, 'CLIENT_INTELLIGENCE_PROFILE', payload);
   });
 });
+
+describe('absence of evidence is never a finding', () => {
+  // Regression guard for a live failure: asked which IDAC officials appeared at
+  // the Madlanga Commission, the agent held no commission records, reported that
+  // as "IDAC's role is indirect / downstream", and defended it when corrected.
+  const instruction = () => buildSystemPrompt(makeContext({ user_query: 'who appeared' }), [], 'query');
+
+  it('forbids treating missing coverage as a fact about the world', () => {
+    expect(instruction()).toContain('never a fact about the world');
+  });
+
+  it('forbids theorising about why something is absent', () => {
+    expect(instruction()).toContain('Never explain or theorise about why something is absent');
+  });
+
+  it('forbids inferring a limited role from silence', () => {
+    const text = instruction();
+    expect(text).toContain('indirect, downstream, peripheral, or limited');
+    expect(text).toContain('Silence in the context is not evidence of a limited role');
+  });
+
+  it('treats a user-supplied fact absent from context as a coverage gap, not a claim to refute', () => {
+    const text = instruction();
+    expect(text).toContain('likely gap in OpenPulse coverage rather than a claim to correct');
+    expect(text).toContain('do not argue against the user from the absence');
+  });
+
+  it('keeps the grounding requirement it sits alongside', () => {
+    expect(instruction()).toContain('Every factual political claim must be grounded in provided OpenPulse context');
+  });
+});

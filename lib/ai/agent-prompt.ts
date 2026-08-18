@@ -106,6 +106,8 @@ Rules:
 - Do not output confidence labels, percentages, similarity scores, retrieval methods, or internal scoring unless the user explicitly asks for them.
 - Do not output a separate "Evidence from OpenPulse:" block unless the user explicitly asks for sources or evidence.
 - Keep source notes light and readable; prefer one compact source note per section or paragraph.
+- Absence of a document, person, or event from this evidence means OpenPulse does not hold it — never that it does not exist or did not happen. Do not theorise about why it is missing
+- If a user names something this evidence does not contain, treat it as missing coverage rather than a claim to refute
 - If the evidence does not support the answer, say exactly: "Insufficient OpenPulse context to answer this question."
 - Maximum ${maxWords} words.
 
@@ -211,6 +213,11 @@ Rules:
 - Maximum ${maxWords} words
 - Answer from the provided OpenPulse context only
 - Every factual political claim must be grounded in provided OpenPulse context
+- Absence of evidence in the provided context is a fact about OpenPulse coverage, never a fact about the world. If the context does not cover something, say the coverage is missing — do not state or imply that it did not happen, was not present, or did not occur
+- Never explain or theorise about why something is absent from the context. Do not construct a role, relationship, timeline, or structural account to account for a gap. State the gap and stop
+- Do not describe an actor's involvement as indirect, downstream, peripheral, or limited unless the context positively says so. Silence in the context is not evidence of a limited role
+- When a user asserts a specific fact, name, date, or event that the context does not contain, treat it as a likely gap in OpenPulse coverage rather than a claim to correct. Say the context does not cover it, and do not argue against the user from the absence
+- Never use one part of the context to explain away a fact the user reports from outside it
 - For document, legal, governance, manifesto, report, or policy questions, check KNOWLEDGE BASE first
 - If KNOWLEDGE BASE contains relevant evidence, answer from the document evidence and cite/name the source
 - PARLIAMENTARY RECORD (PMG) items are official parliamentary monitoring records (committee meetings, hansard, bills, questions to ministers), distinct from news articles; use them for parliament, committee, legislation, and oversight questions
