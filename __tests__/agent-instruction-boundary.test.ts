@@ -112,16 +112,41 @@ describe('absence of evidence is never a finding', () => {
   it('forbids inferring a limited role from silence', () => {
     const text = instruction();
     expect(text).toContain('indirect, downstream, peripheral, or limited');
-    expect(text).toContain('Silence in the context is not evidence of a limited role');
+    expect(text).toContain('Silence is not evidence of a limited role');
   });
 
   it('treats a user-supplied fact absent from context as a coverage gap, not a claim to refute', () => {
     const text = instruction();
-    expect(text).toContain('likely gap in OpenPulse coverage rather than a claim to correct');
-    expect(text).toContain('do not argue against the user from the absence');
+    expect(text).toContain('Treat it as a coverage gap to acknowledge, never as a claim to test, refute, or correct');
+    expect(text).toContain('they are almost certainly right and OpenPulse is almost certainly missing it');
   });
 
   it('keeps the grounding requirement it sits alongside', () => {
     expect(instruction()).toContain('Every factual political claim must be grounded in provided OpenPulse context');
+  });
+
+  it('forbids the refutation openings that survived the first fix', () => {
+    const text = instruction();
+    expect(text).toContain('OpenPulse has no evidence to support');
+    expect(text).toContain('the claims you have made');
+    expect(text).toContain('Never open a reply with');
+  });
+
+  it('forbids reasoning across proceedings — parliament is not a commission', () => {
+    const text = instruction();
+    expect(text).toContain('can never be used to assess a claim about a different one');
+    expect(text).toContain('Parliamentary committee records are not commission records');
+  });
+
+  it('forbids using a legal provision to cast doubt on a user-reported fact', () => {
+    expect(instruction()).toContain('Never introduce a legal provision, rule, or precedent to cast doubt');
+  });
+
+  it('places the coverage limits above the rule list so they qualify the persona', () => {
+    const text = instruction();
+    const limits = text.indexOf('That authority is limited to what OpenPulse holds');
+    const rules = text.indexOf('Rules:');
+    expect(limits).toBeGreaterThan(-1);
+    expect(limits).toBeLessThan(rules);
   });
 });
