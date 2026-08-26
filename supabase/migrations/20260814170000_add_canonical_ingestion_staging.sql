@@ -371,14 +371,27 @@ grant execute on function public.abandon_stale_ingestion_runs(interval) to servi
 -- ---------------------------------------------------------------------------
 -- Rollback
 --
---   drop function if exists public.abandon_stale_ingestion_runs(interval);
---   drop function if exists public.promote_staged_document(uuid);
---   drop table if exists public.knowledge_chunk_staging;   -- cascades from runs
---   drop table if exists public.knowledge_ingestion_runs;
+-- Drop order matters. knowledge_chunk_staging holds the foreign key to
+-- knowledge_ingestion_runs, so staging is dropped FIRST. The ON DELETE CASCADE
+-- on that key cascades row deletion only — it does not drop the dependent
+-- table — so dropping runs first fails on the still-existing constraint.
 --
--- Rolling back is safe at any point: these objects are additive and nothing in
--- knowledge_chunks depends on them. Chunks already promoted stay promoted —
--- they are ordinary rows once written, carrying the run id in
--- ingestion_batch_id for traceability. Dropping mid-run discards only staged
--- rows that were never published.
+--   drop function public.abandon_stale_ingestion_runs(interval);
+--   drop function public.promote_staged_document(uuid);
+--   drop table    public.knowledge_chunk_staging;   -- references runs, goes first
+--   drop table    public.knowledge_ingestion_runs;
+--
+-- Rollback is NOT safe at any point. It is permitted only while all three of
+-- the following hold:
+--
+--   * no row exists in knowledge_ingestion_runs;
+--   * no row exists in knowledge_chunk_staging;
+--   * no promoted chunk references an ingestion run — that is, no row in
+--     knowledge_chunks carries an ingestion_batch_id matching a run, or
+--     ingestion_version = 'pdf_parse_v1+chunk_text_v1'.
+--
+-- Once a promotion has run, dropping these objects orphans the audit trail:
+-- promoted rows are ordinary knowledge_chunks and survive the drop, but the run
+-- they point to via ingestion_batch_id no longer exists, so their provenance
+-- becomes unresolvable. Verify the three conditions and abort if any fails.
 -- ---------------------------------------------------------------------------

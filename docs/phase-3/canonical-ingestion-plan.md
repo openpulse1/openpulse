@@ -1,10 +1,22 @@
 # Phase 3 — Canonical Ingestion Plan
 
-**Status:** Committed and pushed as `1946879`, and automatically deployed by the
-frontend build on push. **Both pending migrations remain unapplied**, no document
-has been embedded or ingested, and no production data has changed. The completion
-devlog is deliberately not written yet — it is written only after live migration
-and repair verification.
+**Status:** Phase 3A implementation is committed and pushed, and the rollback
+documentation has been corrected.
+
+The staging migration remains **unapplied**. No document has been ingested or
+embedded, and no production data has changed.
+
+The rollback-documentation correction changes documentation and SQL comments
+only, so that follow-up has no runtime effect. This says nothing about Phase 3A
+as a whole, which does ship runtime code — `lib/knowledge/embed.ts` is a live
+production dependency of `/api/knowledge/upload`.
+
+Pushing `main` triggers Vercel's automatic build, but the **exact deployed
+revision remains unconfirmed**: the Vercel CLI token is expired and no
+deployments API is reachable from this environment.
+
+The completion devlog is deliberately not written yet — it is written only after
+live migration and repair verification.
 
 > ## ⚠ Release hazard — do not run `supabase db push`
 >
@@ -13,7 +25,7 @@ and repair verification.
 >
 > | Version | What it does | Applied |
 > | --- | --- | --- |
-> | `20260811140507` | **Destructive.** Deletes expired agent data — 162 query-log rows and 111 agent-query rows at last count | No |
+> | `20260811140507` | **Destructive.** Calls `purge_expired_agent_data()` against live `agent_query_log` and `agent_queries` rows. Both tables are live and grow with traffic, so no row count is quoted here — read the current counts immediately before any decision | No |
 > | `20260814170000` | Adds canonical ingestion staging. Creates structures only; moves no data | No |
 >
 > `supabase db push` applies pending migrations in timestamp order, so it would
@@ -197,8 +209,19 @@ container:
   `fts`, leaving rows searchable;
 - a failed promotion leaves the previous document byte-identical.
 
-Rollback is four `drop` statements, listed at the foot of the migration. The
-objects are additive and nothing in `knowledge_chunks` depends on them.
+Rollback is four `drop` statements, listed at the foot of the migration, and the
+order is load-bearing: `knowledge_chunk_staging` holds the foreign key to
+`knowledge_ingestion_runs`, so staging is dropped first. The `ON DELETE CASCADE`
+on that key cascades row deletion, not table deletion, so dropping runs first
+fails on the still-existing constraint.
+
+**Rollback is not safe at any point.** It is permitted only while no ingestion
+run exists, no staged row exists, and no promoted chunk references a run — no
+`knowledge_chunks` row carrying a matching `ingestion_batch_id`, and none with
+`ingestion_version = 'pdf_parse_v1+chunk_text_v1'`. After a promotion, the
+promoted rows are ordinary chunks and survive the drop, but the run they point
+to does not, so their provenance becomes unresolvable. The rollback script
+asserts all three conditions and aborts the transaction if any fails.
 
 ### Approved-source hash invariant
 
