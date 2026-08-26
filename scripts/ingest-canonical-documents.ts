@@ -16,7 +16,7 @@
  * --dry-run performs no embedding calls and no database writes of any kind.
  */
 
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -29,6 +29,14 @@ import { MAX_DOCUMENT_CHUNKS, MAX_DOCUMENT_PAGES } from '../lib/knowledge/limits
 const KB_ROOT = process.env.KB_ROOT ?? path.join(homedir(), 'openpulse-kb');
 const KB_REPAIRED = process.env.KB_REPAIRED ?? path.join(homedir(), 'openpulse-kb-repaired');
 const REGISTER_PATH = path.join(process.cwd(), 'docs/phase-3/canonical-source-register.csv');
+
+/** The only roots an approved source may live under. A register row naming
+ *  anything else is refused; there is no default. */
+export const SOURCE_ROOTS: Record<string, string> = {
+  library: KB_ROOT,
+  repaired: KB_REPAIRED,
+};
+export const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
 export const PARSER_VERSION = 'pdf_parse_v1';
 export const CHUNKER_VERSION = 'chunk_text_v1';
@@ -86,13 +94,18 @@ export function resolveDocumentType(documentClass: string): string {
 
 export const EXPECTED_HEADER = [
   'source_id', 'source_title', 'domain', 'publisher', 'official_index_url', 'source_url',
-  'local_path', 'document_class', 'evidence_state', 'source_authority', 'factual_reliability',
+  'local_path', 'ingestion_source_root', 'ingestion_source_path', 'ingestion_source_sha256', 'document_class', 'evidence_state', 'source_authority', 'factual_reliability',
   'leading_indicator_value', 'election_scope', 'publication_date', 'version', 'supersedes',
   'cadence', 'acquisition_method', 'storage_mode', 'priority', 'current_production_state',
   'ingestion_disposition', 'extraction_status', 'review_approval', 'ocr_status',
   'retrieval_eligibility', 'chars_per_page', 'pages', 'extracted_chars', 'observed_chunks_pmg',
   'chunking_version_current', 'chunking_version_proposed', 'last_checked', 'notes',
 ];
+/** The register's own verdict on whether a document may be retrieved. Only
+ *  'eligible' rows may be ingested: a document the register has not cleared for
+ *  retrieval must never reach production, whatever its disposition claims. */
+export const RETRIEVAL_ELIGIBLE = 'eligible';
+
 export const KNOWN_DISPOSITIONS = new Set([
   'leave_unchanged', 'repair_replace', 'new_ingest', 'retype_only', 'retain_until_migration',
   'structured_defer', 'split_required', 'quarantine_ocr', 'discovery_only', 'exclude',
@@ -245,12 +258,78 @@ export function isSafeRelativePath(candidate: string): boolean {
   return !normalised.startsWith('..') && !normalised.split(path.sep).includes('..');
 }
 
+/** Structural checks that apply to every row regardless of disposition. */
+function validateRowShape(row: RegisterRow, id: string): string[] {
+  const errors: string[] = [];
+  if (!row.source_title) errors.push(`${id}: empty source_title`);
+  if (!KNOWN_DISPOSITIONS.has(row.ingestion_disposition)) {
+    errors.push(`${id}: unknown ingestion_disposition "${row.ingestion_disposition}"`);
+  }
+  if (!row.document_class) errors.push(`${id}: empty document_class`);
+  if (!row.storage_mode) errors.push(`${id}: empty storage_mode`);
+  else if (!KNOWN_STORAGE_MODES.has(row.storage_mode)) {
+    errors.push(`${id}: unknown storage_mode "${row.storage_mode}"`);
+  }
+  if (row.local_path && !isSafeRelativePath(row.local_path)) {
+    errors.push(`${id}: local_path "${row.local_path}" is absolute or escapes the library root`);
+  }
+  return errors;
+}
+
+/** The approved-source binding. Without all three fields the executable path
+ *  would be guessing which file to read, which is exactly what this replaces. */
+function validateSourceBinding(row: RegisterRow, id: string): string[] {
+  const errors: string[] = [];
+  if (!row.ingestion_source_root) {
+    errors.push(`${id}: canonical row has no ingestion_source_root`);
+  } else if (!(row.ingestion_source_root in SOURCE_ROOTS)) {
+    errors.push(`${id}: unknown ingestion_source_root "${row.ingestion_source_root}"`);
+  }
+  if (!row.ingestion_source_path) {
+    errors.push(`${id}: canonical row has no ingestion_source_path`);
+  } else if (!isSafeRelativePath(row.ingestion_source_path)) {
+    errors.push(`${id}: ingestion_source_path "${row.ingestion_source_path}" is absolute or escapes its root`);
+  }
+  if (!row.ingestion_source_sha256) {
+    errors.push(`${id}: canonical row has no ingestion_source_sha256`);
+  } else if (!SHA256_PATTERN.test(row.ingestion_source_sha256)) {
+    errors.push(
+      `${id}: ingestion_source_sha256 "${row.ingestion_source_sha256}" is not a lowercase 64-character SHA-256`
+    );
+  }
+  return errors;
+}
+
+/** Extra requirements that apply only to rows permitted to publish chunks. */
+function validateCanonicalRow(row: RegisterRow, id: string, claimedTitles: Map<string, string>): string[] {
+  const errors: string[] = [];
+
+  // Two rows publishing to the same production title would race each other.
+  const prior = claimedTitles.get(row.source_title);
+  if (prior) errors.push(`${id}: source_title "${row.source_title}" already claimed by ${prior}`);
+  claimedTitles.set(row.source_title, id);
+
+  if (!CANONICAL_STORAGE_MODES.has(row.storage_mode)) {
+    errors.push(`${id}: disposition ${row.ingestion_disposition} contradicts storage_mode ${row.storage_mode}`);
+  }
+  if (!row.local_path) errors.push(`${id}: canonical row has no local_path`);
+
+  try {
+    resolveDocumentType(row.document_class);
+  } catch (err) {
+    errors.push(`${id}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  errors.push(...validateSourceBinding(row, id));
+  return errors;
+}
+
 /** Anything ambiguous is an error, not a warning. A register that cannot be
  *  trusted must stop the run rather than silently ingest a subset. */
 export function validateRegister(rows: RegisterRow[]): string[] {
   const errors: string[] = [];
   const seenIds = new Set<string>();
-  const seenTitles = new Map<string, string>();
+  const claimedTitles = new Map<string, string>();
 
   if (rows.length === 0) errors.push('register contains no rows');
 
@@ -260,37 +339,9 @@ export function validateRegister(rows: RegisterRow[]): string[] {
     if (seenIds.has(id)) errors.push(`duplicate source_id ${id}`);
     seenIds.add(id);
 
-    if (!row.source_title) errors.push(`${id}: empty source_title`);
-    if (!KNOWN_DISPOSITIONS.has(row.ingestion_disposition)) {
-      errors.push(`${id}: unknown ingestion_disposition "${row.ingestion_disposition}"`);
-    }
-    if (!row.document_class) errors.push(`${id}: empty document_class`);
-    if (!row.storage_mode) errors.push(`${id}: empty storage_mode`);
-    else if (!KNOWN_STORAGE_MODES.has(row.storage_mode)) {
-      errors.push(`${id}: unknown storage_mode "${row.storage_mode}"`);
-    }
-    if (row.local_path && !isSafeRelativePath(row.local_path)) {
-      errors.push(`${id}: local_path "${row.local_path}" is absolute or escapes the library root`);
-    }
-
-    // Two rows publishing to the same production title would race each other.
+    errors.push(...validateRowShape(row, id));
     if (CANONICAL_DISPOSITIONS.has(row.ingestion_disposition)) {
-      const prior = seenTitles.get(row.source_title);
-      if (prior) errors.push(`${id}: source_title "${row.source_title}" already claimed by ${prior}`);
-      seenTitles.set(row.source_title, id);
-
-      if (!CANONICAL_STORAGE_MODES.has(row.storage_mode)) {
-        errors.push(
-          `${id}: disposition ${row.ingestion_disposition} contradicts storage_mode ${row.storage_mode}`
-        );
-      }
-      if (!row.local_path) errors.push(`${id}: canonical row has no local_path`);
-      try {
-        resolveDocumentType(row.document_class);
-      } catch (err) {
-        errors.push(`${id}: ${err instanceof Error ? err.message : String(err)}`);
-      }
-
+      errors.push(...validateCanonicalRow(row, id, claimedTitles));
     }
   }
   return errors;
@@ -314,24 +365,65 @@ export function selectCanonicalWork(rows: RegisterRow[], phase: 'repair' | 'new'
     (r) =>
       r.ingestion_disposition === wanted &&
       CANONICAL_STORAGE_MODES.has(r.storage_mode) &&
+      // The register's retrieval verdict is the executable gate. A disposition
+      // records intent; retrieval_eligibility records whether the document has
+      // actually been cleared to be served. Intent alone must never ingest.
+      r.retrieval_eligibility === RETRIEVAL_ELIGIBLE &&
       // Review-band documents are never automatically selectable.
       (r.extraction_status !== 'low_density_review' || r.review_approval === 'approved')
   );
 }
 
-/** Repaired/OCR variants are alternative sources for the same document, tried
- *  in order. They are never separate canonical documents. */
-export function resolveSourceCandidates(row: RegisterRow): string[] {
-  const primary = path.join(KB_ROOT, row.local_path);
-  if (row.ingestion_disposition !== 'repair_replace') return [primary];
+/** Resolves the single approved artifact for a row and proves it is byte-identical
+ *  to what was reviewed. There is no candidate list and no filename convention:
+ *  guessing between OCR, REPAIRED and primary variants is how an unreviewed file
+ *  gets ingested. Every failure raises before the file is parsed. */
+export function resolveApprovedSourcePath(row: RegisterRow): string {
+  const rootKey = row.ingestion_source_root;
+  const root = SOURCE_ROOTS[rootKey];
+  if (!root) throw new Error(`UNKNOWN_SOURCE_ROOT: ${rootKey || '(unset)'}`);
 
-  const base = path.basename(row.local_path).replace(/\.pdf$/i, '');
-  return [
-    path.join(KB_REPAIRED, `${base}_OCR.pdf`),
-    path.join(KB_REPAIRED, `${base}_REPAIRED.pdf`),
-    path.join(KB_REPAIRED, `${base}_GS_REPAIRED.pdf`),
-    primary,
-  ].filter((p, i, all) => all.indexOf(p) === i);
+  const rel = row.ingestion_source_path;
+  if (!isSafeRelativePath(rel)) throw new Error(`UNSAFE_SOURCE_PATH: ${rel || '(unset)'}`);
+
+  const candidate = path.join(root, rel);
+  // realpath defeats symlink escape, which a lexical check cannot see.
+  const realRoot = realpathSync(root);
+  let realCandidate: string;
+  try {
+    realCandidate = realpathSync(candidate);
+  } catch {
+    throw new Error(`SOURCE_FILE_MISSING: ${rootKey}/${rel}`);
+  }
+  if (realCandidate !== realRoot && !realCandidate.startsWith(realRoot + path.sep)) {
+    throw new Error(`SOURCE_PATH_ESCAPES_ROOT: ${rootKey}/${rel}`);
+  }
+  return realCandidate;
+}
+
+export interface ApprovedSource { buffer: Buffer; resolvedPath: string; sha256: string; }
+
+/** Reads the approved artifact once and verifies its hash against the register
+ *  before anything else touches it. */
+export function readApprovedSource(row: RegisterRow): ApprovedSource {
+  const expected = row.ingestion_source_sha256;
+  if (!SHA256_PATTERN.test(expected)) {
+    throw new Error(`INVALID_SOURCE_SHA256: ${expected || '(unset)'}`);
+  }
+
+  const resolvedPath = resolveApprovedSourcePath(row);
+  // One read; the hash is computed from the same bytes that will be parsed, so
+  // nothing can change between verification and use.
+  const buffer = readFileSync(resolvedPath);
+  const actual = createHash('sha256').update(buffer).digest('hex');
+
+  if (actual !== expected) {
+    throw new Error(
+      `SOURCE_FILE_HASH_MISMATCH: ${row.ingestion_source_root}/${row.ingestion_source_path} ` +
+      `expected ${expected}, found ${actual}`
+    );
+  }
+  return { buffer, resolvedPath, sha256: actual };
 }
 
 // ---------------------------------------------------------------------------
@@ -351,35 +443,28 @@ export function contentHash(content: string): string {
   return createHash('sha256').update(content).digest('hex');
 }
 
-interface Extraction { text: string; pageCount: number; usedPath: string; }
+interface Extraction { text: string; pageCount: number; usedPath: string; sourceSha256: string; }
 
-async function extractWithFallbacks(
-  candidates: string[],
-  documentClass: string,
+/** Extracts the one approved artifact. The hash is verified before parsing, so a
+ *  failure here is a quality decision, never a source-selection one. */
+async function extractApprovedSource(
+  row: RegisterRow,
   reviewApproved: boolean
 ): Promise<Extraction | null> {
-  for (const candidate of candidates) {
-    if (!existsSync(candidate)) continue;
-    try {
-      const parsed = await parsePDF(readFileSync(candidate));
-      const text = normalizeExtractedText(parsed.text);
-      const quality = assessExtractionQuality(text, parsed.pageCount, documentClass);
-      if (quality.status === 'quarantined') {
-        console.warn(`[ingest]   quarantined ${path.basename(candidate)}: ${quality.reason}`);
-        continue;
-      }
-      // Only a clean pass proceeds automatically. A review-band extraction stops
-      // here — before any embedding or write — unless a reviewer approved it.
-      if (quality.status === 'low_density_review' && !reviewApproved) {
-        console.warn(`[ingest]   held for review ${path.basename(candidate)}: ${quality.reason}`);
-        continue;
-      }
-      return { text, pageCount: parsed.pageCount, usedPath: candidate };
-    } catch (err) {
-      console.warn(`[ingest]   extraction error on ${path.basename(candidate)}: ${err instanceof Error ? err.message : String(err)}`);
-    }
+  const approved = readApprovedSource(row);
+  const parsed = await parsePDF(approved.buffer);
+  const text = normalizeExtractedText(parsed.text);
+  const quality = assessExtractionQuality(text, parsed.pageCount, row.document_class);
+
+  if (quality.status === 'quarantined') {
+    console.warn(`[ingest]   quarantined ${path.basename(approved.resolvedPath)}: ${quality.reason}`);
+    return null;
   }
-  return null;
+  if (quality.status === 'low_density_review' && !reviewApproved) {
+    console.warn(`[ingest]   held for review ${path.basename(approved.resolvedPath)}: ${quality.reason}`);
+    return null;
+  }
+  return { text, pageCount: parsed.pageCount, usedPath: approved.resolvedPath, sourceSha256: approved.sha256 };
 }
 
 // ---------------------------------------------------------------------------
@@ -406,6 +491,9 @@ async function stageAndPromote(
       source_title: row.source_title,
       source_path: row.local_path,
       source_content_hash: sourceHash,
+      source_root: row.ingestion_source_root,
+      source_file_path: row.ingestion_source_path,
+      source_file_hash: extraction.sourceSha256,
       expected_chunk_count: chunks.length,
       parser_version: PARSER_VERSION,
       chunker_version: CHUNKER_VERSION,
@@ -447,10 +535,30 @@ async function stageAndPromote(
 
     console.log(`[ingest]   promoted "${row.source_title}": ${JSON.stringify(result)}`);
   } catch (err) {
-    await deps.supabase
+    // Clear the partial staging set but keep the run header for audit. Cleanup
+    // problems are reported separately so they can never mask the real cause.
+    const original = err instanceof Error ? err.message : String(err);
+
+    const { error: cleanupError } = await deps.supabase
+      .from('knowledge_chunk_staging')
+      .delete()
+      .eq('ingestion_run_id', run.id);
+    if (cleanupError) {
+      console.error(
+        `[ingest]   SECONDARY FAILURE: could not clear staging for run ${run.id}: ${cleanupError.message}`
+      );
+    }
+
+    const { error: stateError } = await deps.supabase
       .from('knowledge_ingestion_runs')
-      .update({ state: 'failed', failure_reason: err instanceof Error ? err.message : String(err) })
+      .update({ state: 'failed', failure_reason: original })
       .eq('id', run.id);
+    if (stateError) {
+      console.error(
+        `[ingest]   SECONDARY FAILURE: could not mark run ${run.id} failed: ${stateError.message}`
+      );
+    }
+
     throw err;
   }
 }
@@ -464,12 +572,7 @@ interface RunStats { processed: number; quarantined: number; skipped: number; er
 async function processRow(row: RegisterRow, deps: Deps, stats: RunStats): Promise<void> {
   console.log(`[ingest] ${row.source_id} "${row.source_title}" (${row.document_class}, ${row.ingestion_disposition})`);
 
-  const candidates = resolveSourceCandidates(row);
-  const extraction = await extractWithFallbacks(
-    candidates,
-    row.document_class,
-    row.review_approval === 'approved'
-  );
+  const extraction = await extractApprovedSource(row, row.review_approval === 'approved');
   if (!extraction) {
     const reason = `QUARANTINE ${row.source_id}: no candidate produced acceptable text`;
     console.error(`[ingest] ${reason}`);

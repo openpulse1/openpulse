@@ -1,6 +1,10 @@
 # Phase 3 — Canonical Ingestion Plan
 
-**Status:** 3A preparation. Nothing committed, applied, embedded or ingested.
+**Status:** Committed and pushed as `1946879`, and automatically deployed by the
+frontend build on push. **Both pending migrations remain unapplied**, no document
+has been embedded or ingested, and no production data has changed. The completion
+devlog is deliberately not written yet — it is written only after live migration
+and repair verification.
 
 > ## ⚠ Release hazard — do not run `supabase db push`
 >
@@ -105,7 +109,7 @@ limits and are not to be raised; those documents are split by volume instead.
 | retain_until_migration | 2 | | | |
 | discovery_only | 2 | | | |
 
-81 rows, 34 columns. Extraction status: 68 passed, 8 quarantined on low density,
+81 rows, 37 columns. Extraction status: 68 passed, 8 quarantined on low density,
 3 failed outright, 1 in the manual-review band, 1 not yet attempted.
 
 Eleven documents carry `quarantine_ocr` and need OCR before they can be
@@ -133,6 +137,14 @@ omitted.
 
 Broad ingestion stays blocked until step 3. Embedding roughly 10,000 chunks costs
 about five cents, so cost is not the gate — evidence quality and retrieval precision are.
+
+That block is enforced in code, not only in this document. `selectCanonicalWork()`
+requires `retrieval_eligibility = eligible` on every row it returns, in addition to
+the disposition, storage-mode and review gates. Every `new_ingest` row in the shipped
+register is currently `blocked`, so `--phase=new` selects nothing at all; without
+that gate the disposition alone would select 26 rows the register has not cleared
+for retrieval. Marking rows eligible is the deliberate act that opens step 4, and it
+cannot happen until the retrieval filters and regression harness of step 3 exist.
 
 ## Safety implementation (Phase 3A)
 
@@ -188,16 +200,67 @@ container:
 Rollback is four `drop` statements, listed at the foot of the migration. The
 objects are additive and nothing in `knowledge_chunks` depends on them.
 
+### Approved-source hash invariant
+
+Every row eligible for canonical ingestion carries three binding fields:
+`ingestion_source_root` (`library` or `repaired`), `ingestion_source_path`
+(relative to that root) and `ingestion_source_sha256`.
+
+The executable path resolves **exactly one** approved artifact. There is no
+candidate list and no filename convention — previously it guessed between `_OCR`,
+`_REPAIRED`, `_GS_REPAIRED` and primary files and took the first that extracted,
+which meant an unreviewed file could be ingested. The eight repairs now name their
+artifacts explicitly, and those are the same eight that produced the accepted
+302-chunk dry run.
+
+Resolution is fail-closed and ordered so nothing acts on unverified bytes:
+
+1. reject an unknown root; only the two configured roots exist;
+2. reject absolute paths and traversal;
+3. resolve the real path and prove it is still inside the root — this defeats a
+   symlink escape that a lexical check cannot see;
+4. read the file once into a buffer;
+5. hash that same buffer and compare for exact equality with the register;
+6. raise `SOURCE_FILE_HASH_MISMATCH` **before** parsing, embedding or any database
+   access.
+
+A single changed byte therefore stops the document, and the run header records
+`source_root`, `source_file_path` and `source_file_hash` alongside the existing
+`source_content_hash`, which remains the hash of the *normalised extracted text*
+rather than the file. The migration constrains the root vocabulary and requires a
+lowercase 64-character SHA-256.
+
+### Failed staging cleanup
+
+A failed run previously left its partially inserted staging rows behind
+indefinitely. Both layers now clean up:
+
+- on script failure, staged rows for that run are deleted while the run header is
+  kept as the audit record. Cleanup or status-recording problems are reported
+  separately and never mask the original error;
+- `abandon_stale_ingestion_runs` clears staging rows for old **failed** runs as
+  well as abandoned ones, and preserves the failed headers.
+
+`knowledge_chunks` is never touched during failure cleanup.
+
+### Production surface of the embedding change
+
+`lib/knowledge/embed.ts` is **not** ingestion-only. `embedBatch` is a live
+dependency of `/api/knowledge/upload`, so the batching, retry and ordering changes
+affect that production route as well as this pipeline. Its existing route tests are
+part of the required regression set for that reason.
+
 ### Register-driven ingestion
 
 `scripts/ingest-canonical-documents.ts` no longer walks folders. It loads the
 register, validates it, and refuses to run if any row is missing, duplicated,
 malformed or self-contradictory. Parsing is structurally strict and covered by
-tests: the header must match the expected 34 columns exactly with no duplicates,
+tests: the header must match the expected 37 columns exactly with no duplicates,
 every row must have exact arity, an unterminated quote raises rather than being
 guessed at, storage modes must be known, and `local_path` must be library-relative
 — absolute paths and traversal are rejected. Only `repair_replace` and `new_ingest` rows
-whose storage mode permits canonical publication are selectable; every other
+whose storage mode permits canonical publication **and whose `retrieval_eligibility`
+reads `eligible`** are selectable; every other
 disposition is a boundary the script will not cross. Extraction quality is
 assessed per document class on density, alphabetic ratio and repetition, and a
 poor extraction is quarantined rather than published. Writes go exclusively

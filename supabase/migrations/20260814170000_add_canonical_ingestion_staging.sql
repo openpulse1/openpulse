@@ -62,6 +62,20 @@ begin
     raise exception 'Precondition failed: staging structures already exist'
       using errcode = '55000';
   end if;
+
+  -- Both functions below are created, not replaced. If a function of either
+  -- signature already exists it belongs to something this migration does not
+  -- know about, and silently overwriting it would destroy that definition with
+  -- no record of what was lost.
+  if to_regprocedure('public.promote_staged_document(uuid)') is not null then
+    raise exception 'Precondition failed: public.promote_staged_document(uuid) already exists'
+      using errcode = '55000';
+  end if;
+
+  if to_regprocedure('public.abandon_stale_ingestion_runs(interval)') is not null then
+    raise exception 'Precondition failed: public.abandon_stale_ingestion_runs(interval) already exists'
+      using errcode = '55000';
+  end if;
 end;
 $$;
 
@@ -72,6 +86,11 @@ create table public.knowledge_ingestion_runs (
   id uuid primary key default gen_random_uuid(),
   source_title text not null,
   source_path text,
+  -- Identity of the approved binary artifact, verified before parsing.
+  source_root text not null,
+  source_file_path text not null,
+  source_file_hash text not null,
+  -- Hash of the normalised extracted text, not the file.
   source_content_hash text not null,
   expected_chunk_count integer not null,
   parser_version text not null,
@@ -90,7 +109,14 @@ create table public.knowledge_ingestion_runs (
   constraint knowledge_ingestion_runs_expected_bounded
     check (expected_chunk_count <= 500),
   constraint knowledge_ingestion_runs_promoted_at_consistent
-    check ((state = 'promoted') = (promoted_at is not null))
+    check ((state = 'promoted') = (promoted_at is not null)),
+  -- Only the two approved library roots may ever be recorded.
+  constraint knowledge_ingestion_runs_source_root_check
+    check (source_root in ('library', 'repaired')),
+  constraint knowledge_ingestion_runs_source_file_hash_format
+    check (source_file_hash ~ '^[0-9a-f]{64}$'),
+  constraint knowledge_ingestion_runs_source_file_path_present
+    check (length(btrim(source_file_path)) > 0)
 );
 
 -- At most one live run per document. Two concurrent stagings of the same title
@@ -155,7 +181,7 @@ grant select, insert, update, delete on public.knowledge_chunk_staging to servic
 -- before the delete, so a raise anywhere unwinds the whole swap and leaves the
 -- previous document intact.
 -- ---------------------------------------------------------------------------
-create or replace function public.promote_staged_document(p_run_id uuid)
+create function public.promote_staged_document(p_run_id uuid)
 returns jsonb
 language plpgsql
 security invoker
@@ -279,17 +305,35 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- Stale run cleanup. Never touches promoted runs or knowledge_chunks.
+-- Stale run cleanup.
+--
+-- Abandons live runs that never completed, and clears staged rows left behind
+-- by runs that failed. Failed run headers are deliberately preserved: they are
+-- the audit record of what went wrong. knowledge_chunks is never touched.
 -- ---------------------------------------------------------------------------
-create or replace function public.abandon_stale_ingestion_runs(p_older_than interval default interval '24 hours')
-returns integer
+create function public.abandon_stale_ingestion_runs(p_older_than interval default interval '24 hours')
+returns jsonb
 language plpgsql
 security invoker
 set search_path = ''
 as $$
 declare
   v_abandoned integer;
+  v_staging_cleared integer;
 begin
+  -- A null, zero or negative age would make now() - p_older_than land at or
+  -- after now(), so every live run would match and be abandoned along with its
+  -- staged rows. Reject the argument before a single row is examined.
+  if p_older_than is null then
+    raise exception 'abandon_stale_ingestion_runs: p_older_than must not be null'
+      using errcode = '22023';
+  end if;
+
+  if p_older_than <= interval '0' then
+    raise exception 'abandon_stale_ingestion_runs: p_older_than must be positive, got %', p_older_than
+      using errcode = '22023';
+  end if;
+
   update public.knowledge_ingestion_runs
   set state = 'abandoned',
       failure_reason = coalesce(failure_reason, 'abandoned as stale')
@@ -297,12 +341,21 @@ begin
     and created_at < now() - p_older_than;
   get diagnostics v_abandoned = row_count;
 
+  -- Abandoned runs and old failed runs both leave staging rows behind. The
+  -- failed header survives; only its staged chunks are removed.
   delete from public.knowledge_chunk_staging s
   using public.knowledge_ingestion_runs r
   where s.ingestion_run_id = r.id
-    and r.state = 'abandoned';
+    and (
+      r.state = 'abandoned'
+      or (r.state = 'failed' and r.created_at < now() - p_older_than)
+    );
+  get diagnostics v_staging_cleared = row_count;
 
-  return v_abandoned;
+  return jsonb_build_object(
+    'abandoned_runs', v_abandoned,
+    'staging_rows_cleared', v_staging_cleared
+  );
 end;
 $$;
 

@@ -30,6 +30,9 @@ vi.mock('openai', () => ({
 }));
 
 import { chunkText } from '@/lib/knowledge/chunk';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import {
   CANONICAL_DISPOSITIONS,
   DOCUMENT_TYPE_MAP,
@@ -41,6 +44,10 @@ import {
   heldForReview,
   isSafeRelativePath,
   parseRegisterCsv,
+  SHA256_PATTERN,
+  SOURCE_ROOTS,
+  readApprovedSource,
+  resolveApprovedSourcePath,
   resolveDocumentType,
   selectCanonicalWork,
   splitCsvLine,
@@ -327,8 +334,14 @@ function row(overrides: Record<string, string>): string {
   const base: Record<string, string> = Object.fromEntries(EXPECTED_HEADER.map((h) => [h, '']));
   base.source_id = 'R1'; base.source_title = 'A'; base.local_path = '03_Party_Manifestos/x.pdf';
   base.document_class = 'manifesto'; base.storage_mode = 'canonical_chunks';
+  base.ingestion_source_root = 'library'; base.ingestion_source_path = '03_Party_Manifestos/x.pdf';
+  base.ingestion_source_sha256 = 'a'.repeat(64);
   base.ingestion_disposition = 'new_ingest'; base.publisher = 'political_party';
   base.extraction_status = 'passed'; base.review_approval = 'not_required';
+  // Set explicitly rather than inherited from the empty-string default: the
+  // selection gate turns on this value, so a fixture that left it blank would
+  // pass for the wrong reason.
+  base.retrieval_eligibility = 'eligible';
   base.pages = '10'; base.observed_chunks_pmg = '10';
   return EXPECTED_HEADER.map((h) => (overrides[h] ?? base[h])).join(',');
 }
@@ -422,6 +435,65 @@ describe('only canonical dispositions are selectable', () => {
   });
 });
 
+describe('retrieval eligibility gates executable selection', () => {
+  const shipped = () =>
+    parseRegisterCsv(readFileSync(path.join(process.cwd(), 'docs/phase-3/canonical-source-register.csv'), 'utf8'));
+
+  it('selects exactly the eight repairs from the shipped register', () => {
+    const repairs = selectCanonicalWork(shipped(), 'repair');
+    expect(repairs).toHaveLength(8);
+    for (const r of repairs) expect(r.retrieval_eligibility).toBe('eligible');
+  });
+
+  it('selects zero new-ingest rows from the shipped register', () => {
+    // Every new_ingest row is blocked for retrieval today. Without the
+    // eligibility gate the disposition alone would select 26 of them.
+    expect(selectCanonicalWork(shipped(), 'new')).toEqual([]);
+  });
+
+  it('confirms the shipped register still blocks every new_ingest row', () => {
+    const newIngest = shipped().filter((r) => r.ingestion_disposition === 'new_ingest');
+    expect(newIngest.length).toBeGreaterThan(0);
+    for (const r of newIngest) expect(r.retrieval_eligibility).toBe('blocked');
+  });
+
+  it('never selects a new_ingest row marked blocked', () => {
+    const rows = reg([row({ source_id: 'R1', ingestion_disposition: 'new_ingest', retrieval_eligibility: 'blocked' })]);
+    expect(selectCanonicalWork(rows, 'new')).toEqual([]);
+  });
+
+  it('never selects a repair row marked blocked', () => {
+    const rows = reg([row({ source_id: 'R1', ingestion_disposition: 'repair_replace', retrieval_eligibility: 'blocked' })]);
+    expect(selectCanonicalWork(rows, 'repair')).toEqual([]);
+  });
+
+  it('makes the same controlled row selectable once it is marked eligible', () => {
+    const blockedRow = row({ source_id: 'R1', ingestion_disposition: 'new_ingest', retrieval_eligibility: 'blocked' });
+    const eligibleRow = row({ source_id: 'R1', ingestion_disposition: 'new_ingest', retrieval_eligibility: 'eligible' });
+    expect(selectCanonicalWork(reg([blockedRow]), 'new')).toEqual([]);
+    expect(selectCanonicalWork(reg([eligibleRow]), 'new').map((r) => r.source_id)).toEqual(['R1']);
+  });
+
+  it.each(['', 'unknown', 'not_required', 'pending', 'ELIGIBLE'])(
+    'refuses retrieval_eligibility %s — only an exact eligible passes',
+    (value) => {
+      const rows = reg([row({ source_id: 'R1', ingestion_disposition: 'new_ingest', retrieval_eligibility: value })]);
+      expect(selectCanonicalWork(rows, 'new')).toEqual([]);
+    }
+  );
+
+  it('applies the gate independently of the review gate', () => {
+    // Review-approved but retrieval-blocked must still be refused: the two gates
+    // answer different questions and neither substitutes for the other.
+    const rows = reg([row({
+      source_id: 'R1', ingestion_disposition: 'new_ingest',
+      extraction_status: 'low_density_review', review_approval: 'approved',
+      retrieval_eligibility: 'blocked',
+    })]);
+    expect(selectCanonicalWork(rows, 'new')).toEqual([]);
+  });
+});
+
 describe('extraction quality gates', () => {
   const prose = (charsPerPage: number, pages = 10) => 'word text here. '.repeat(Math.ceil((charsPerPage * pages) / 16));
 
@@ -469,8 +541,24 @@ describe('extraction quality gates', () => {
     expect(a.charsPerPage).toBeLessThan(150);
   });
 
-  it('accepts the observed healthy Zondo volume', () => {
-    expect(assessExtractionQuality(prose(1704, 874), 874, 'commission_report').status).toBe('passed');
+  it('accepts the observed healthy Zondo density', () => {
+    // The real document is 874 pages at ~1,704 chars/page. Quality is judged on
+    // the ratio, never the absolute volume, so the identical density is
+    // reproduced over 12 pages — ~20KB instead of ~1.49MB. Building the full
+    // volume made this test's runtime, not its logic, decide whether it passed.
+    const a = assessExtractionQuality(prose(1704, 12), 12, 'commission_report');
+    expect(a.status).toBe('passed');
+    expect(a.charsPerPage).toBe(1704);
+  });
+
+  it('judges density by ratio, so page count alone never changes the verdict', () => {
+    // Guards the substitution above: if density ever stopped being scale-free,
+    // the small fixture would silently stop standing in for the real document.
+    for (const pages of [12, 60, 300]) {
+      const a = assessExtractionQuality(prose(1704, pages), pages, 'commission_report');
+      expect(a.status).toBe('passed');
+      expect(a.charsPerPage).toBe(1704);
+    }
   });
 });
 
@@ -614,5 +702,137 @@ describe('library path safety', () => {
     for (const r of shipped) {
       if (r.local_path) expect(isSafeRelativePath(r.local_path)).toBe(true);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Approved-source binding (integrity pinning)
+// ---------------------------------------------------------------------------
+
+describe('register requires an approved-source binding', () => {
+  it.each([
+    ['ingestion_source_root', 'no ingestion_source_root'],
+    ['ingestion_source_path', 'no ingestion_source_path'],
+    ['ingestion_source_sha256', 'no ingestion_source_sha256'],
+  ])('rejects a canonical row missing %s', (field, message) => {
+    const errors = validateRegister(reg([row({ [field]: '' })]));
+    expect(errors.some((e) => e.includes(message))).toBe(true);
+  });
+
+  it.each(['elsewhere', 'LIBRARY', '/etc', ''])('rejects source root %o', (rootValue) => {
+    const errors = validateRegister(reg([row({ ingestion_source_root: rootValue })]));
+    expect(errors.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    'A'.repeat(64),            // uppercase
+    'a'.repeat(63),            // too short
+    'a'.repeat(65),            // too long
+    `${'a'.repeat(63)}z`,      // non-hex
+    'not-a-hash',
+  ])('rejects malformed sha256 %o', (bad) => {
+    const errors = validateRegister(reg([row({ ingestion_source_sha256: bad })]));
+    expect(errors.some((e) => e.includes('not a lowercase 64-character SHA-256'))).toBe(true);
+  });
+
+  it.each(['/etc/passwd', '../outside.pdf', 'a/../../escape.pdf'])('rejects unsafe source path %o', (bad) => {
+    const errors = validateRegister(reg([row({ ingestion_source_path: bad })]));
+    expect(errors.some((e) => e.includes('escapes its root'))).toBe(true);
+  });
+
+  it('accepts a fully bound canonical row', () => {
+    expect(validateRegister(reg([row({})]))).toEqual([]);
+  });
+
+  it('every canonical row in the shipped register is fully bound', () => {
+    const shipped = parseRegisterCsv(readFileSync(path.join(process.cwd(), 'docs/phase-3/canonical-source-register.csv'), 'utf8'));
+    const canonical = shipped.filter((r) => CANONICAL_DISPOSITIONS.has(r.ingestion_disposition));
+    expect(canonical.length).toBeGreaterThan(0);
+    for (const r of canonical) {
+      expect(Object.keys(SOURCE_ROOTS)).toContain(r.ingestion_source_root);
+      expect(isSafeRelativePath(r.ingestion_source_path)).toBe(true);
+      expect(SHA256_PATTERN.test(r.ingestion_source_sha256)).toBe(true);
+    }
+  });
+
+  it('the eight repairs resolve to eight explicit, distinct artifacts', () => {
+    const shipped = parseRegisterCsv(readFileSync(path.join(process.cwd(), 'docs/phase-3/canonical-source-register.csv'), 'utf8'));
+    const repairs = selectCanonicalWork(shipped, 'repair');
+    expect(repairs).toHaveLength(8);
+    for (const r of repairs) expect(r.ingestion_source_root).toBe('repaired');
+    // No convention-guessing: each names one file, and no two share it.
+    const artifacts = repairs.map((r) => r.ingestion_source_path);
+    expect(new Set(artifacts).size).toBe(8);
+    expect(new Set(repairs.map((r) => r.ingestion_source_sha256)).size).toBe(8);
+  });
+});
+
+describe('source hash verification', () => {
+  let dir: string;
+  let originalLibrary: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'op-src-'));
+    mkdirSync(path.join(dir, 'sub'), { recursive: true });
+    writeFileSync(path.join(dir, 'sub', 'doc.pdf'), 'PDF-BYTES');
+    originalLibrary = SOURCE_ROOTS.library;
+    SOURCE_ROOTS.library = dir;
+  });
+  afterEach(() => {
+    SOURCE_ROOTS.library = originalLibrary;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+  const bound = (over: Record<string, string> = {}) => ({
+    ingestion_source_root: 'library',
+    ingestion_source_path: 'sub/doc.pdf',
+    ingestion_source_sha256: sha('PDF-BYTES'),
+    ...over,
+  }) as unknown as RegisterRow;
+
+  it('reads and verifies a matching file', () => {
+    const result = readApprovedSource(bound());
+    expect(result.buffer.toString()).toBe('PDF-BYTES');
+    expect(result.sha256).toBe(sha('PDF-BYTES'));
+  });
+
+  it('a single changed byte produces SOURCE_FILE_HASH_MISMATCH', () => {
+    writeFileSync(path.join(dir, 'sub', 'doc.pdf'), 'PDF-BYTES!');
+    expect(() => readApprovedSource(bound())).toThrow(/SOURCE_FILE_HASH_MISMATCH/);
+  });
+
+  it('a mismatch reaches neither the parser, the provider, nor the database', () => {
+    writeFileSync(path.join(dir, 'sub', 'doc.pdf'), 'TAMPERED');
+    expect(() => readApprovedSource(bound())).toThrow(/SOURCE_FILE_HASH_MISMATCH/);
+    // Verification precedes parsing, so nothing downstream can have run.
+    expect(provider.calls).toHaveLength(0);
+  });
+
+  it('rejects an unknown root before touching the filesystem', () => {
+    expect(() => readApprovedSource(bound({ ingestion_source_root: 'nowhere' }))).toThrow(/UNKNOWN_SOURCE_ROOT/);
+  });
+
+  it('rejects a malformed hash before touching the filesystem', () => {
+    expect(() => readApprovedSource(bound({ ingestion_source_sha256: 'short' }))).toThrow(/INVALID_SOURCE_SHA256/);
+  });
+
+  it.each(['../escape.pdf', '/etc/passwd'])('rejects unsafe path %o', (bad) => {
+    expect(() => readApprovedSource(bound({ ingestion_source_path: bad }))).toThrow(/UNSAFE_SOURCE_PATH/);
+  });
+
+  it('reports a missing file distinctly', () => {
+    expect(() => readApprovedSource(bound({ ingestion_source_path: 'sub/absent.pdf' }))).toThrow(/SOURCE_FILE_MISSING/);
+  });
+
+  it('rejects a symlink escaping the root, which a lexical check would miss', () => {
+    const outside = mkdtempSync(path.join(tmpdir(), 'op-out-'));
+    writeFileSync(path.join(outside, 'secret.pdf'), 'SECRET');
+    symlinkSync(path.join(outside, 'secret.pdf'), path.join(dir, 'sub', 'link.pdf'));
+    // Lexically inside the root; realpath proves otherwise.
+    expect(isSafeRelativePath('sub/link.pdf')).toBe(true);
+    expect(() => resolveApprovedSourcePath(bound({ ingestion_source_path: 'sub/link.pdf' })))
+      .toThrow(/SOURCE_PATH_ESCAPES_ROOT/);
+    rmSync(outside, { recursive: true, force: true });
   });
 });
