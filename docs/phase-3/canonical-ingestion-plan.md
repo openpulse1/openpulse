@@ -205,6 +205,14 @@ container:
   production;
 - both functions are SECURITY INVOKER with an empty `search_path`, executable by
   `service_role` only; browser roles hold no grant on either table;
+- the staging tables share `knowledge_chunks`' browser isolation — RLS on, zero
+  policies, nothing granted to `anon` or `authenticated` — but `service_role`
+  access is deliberately **narrower**, not identical. Production's default ACL
+  grants `service_role=arwdDxtm` on every new table in `public`, so the migration
+  revokes that inherited grant in full and re-grants exactly SELECT, INSERT,
+  UPDATE and DELETE. TRUNCATE, REFERENCES, TRIGGER and MAINTAIN are withheld:
+  staging holds unpublished text in flight and needs row access only. The
+  existing `knowledge_chunks` ACL is left untouched;
 - promoted rows satisfy every production CHECK and the FTS trigger populates
   `fts`, leaving rows searchable;
 - a failed promotion leaves the previous document byte-identical.

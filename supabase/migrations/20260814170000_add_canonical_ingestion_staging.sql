@@ -162,14 +162,35 @@ create index knowledge_chunk_staging_run_idx
   on public.knowledge_chunk_staging (ingestion_run_id, chunk_index);
 
 -- ---------------------------------------------------------------------------
--- Security boundary: match knowledge_chunks exactly — RLS on, no policies,
--- service-role-only writes. Browser roles get nothing.
+-- Security boundary.
+--
+-- Browser isolation matches knowledge_chunks: RLS on, zero policies, and no
+-- grant of any kind to anon or authenticated.
+--
+-- service_role access is deliberately NARROWER than on knowledge_chunks. This
+-- is not an oversight and the two are not meant to be identical.
+--
+-- Production carries a default ACL — `alter default privileges for role postgres
+-- in schema public grant all on tables to service_role` — so every newly created
+-- table in this schema arrives with service_role=arwdDxtm already granted: the
+-- four CRUD privileges plus TRUNCATE, REFERENCES, TRIGGER and (PostgreSQL 17)
+-- MAINTAIN. A bare `grant select, insert, update, delete` is additive and would
+-- leave all four extras in place.
+--
+-- Staging holds unpublished document text on its way into production. It needs
+-- ordinary row access and nothing else: no ability to TRUNCATE a run mid-flight,
+-- to attach foreign keys or triggers, or to run maintenance commands. So the
+-- inherited grant is revoked in full first, then exactly CRUD is granted back.
 -- ---------------------------------------------------------------------------
 alter table public.knowledge_ingestion_runs enable row level security;
 alter table public.knowledge_chunk_staging enable row level security;
 
 revoke all on public.knowledge_ingestion_runs from public, anon, authenticated;
 revoke all on public.knowledge_chunk_staging from public, anon, authenticated;
+
+-- Strip the inherited default-ACL grant before re-granting least privilege.
+revoke all on public.knowledge_ingestion_runs from service_role;
+revoke all on public.knowledge_chunk_staging from service_role;
 
 grant select, insert, update, delete on public.knowledge_ingestion_runs to service_role;
 grant select, insert, update, delete on public.knowledge_chunk_staging to service_role;

@@ -566,6 +566,71 @@ describe('extraction quality gates', () => {
 // Correction pass: schema reconciliation, review gate, strict parsing
 // ---------------------------------------------------------------------------
 
+describe('staging migration privilege boundary', () => {
+  const migration = readFileSync(
+    path.join(process.cwd(), 'supabase/migrations/20260814170000_add_canonical_ingestion_staging.sql'),
+    'utf8'
+  );
+  const STAGING_TABLES = ['public.knowledge_ingestion_runs', 'public.knowledge_chunk_staging'];
+  // Prose in the comment blocks legitimately contains words like "grant ... to
+  // anon"; only executable statements may be pattern-matched.
+  const statements = migration
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('--'))
+    .join('\n');
+
+  it('revokes the inherited default-ACL grant from service_role on both tables', () => {
+    // Production runs `alter default privileges ... grant all on tables to
+    // service_role`, so a new table arrives as service_role=arwdDxtm. A bare
+    // grant is additive; without this revoke the extras survive.
+    for (const t of STAGING_TABLES) {
+      expect(statements).toContain(`revoke all on ${t} from service_role;`);
+    }
+  });
+
+  it('revokes from service_role before granting CRUD back', () => {
+    for (const t of STAGING_TABLES) {
+      const revoke = statements.indexOf(`revoke all on ${t} from service_role;`);
+      const grant = statements.indexOf(`grant select, insert, update, delete on ${t} to service_role;`);
+      expect(revoke).toBeGreaterThan(-1);
+      expect(grant).toBeGreaterThan(-1);
+      expect(revoke).toBeLessThan(grant);
+    }
+  });
+
+  it('grants service_role exactly CRUD and never the four extras', () => {
+    for (const t of STAGING_TABLES) {
+      expect(statements).toContain(`grant select, insert, update, delete on ${t} to service_role;`);
+    }
+    for (const priv of ['truncate', 'references', 'trigger', 'maintain']) {
+      expect(statements).not.toMatch(new RegExp(`grant[^;]*\\b${priv}\\b[^;]*to service_role`, 'i'));
+    }
+  });
+
+  it('keeps browser roles at zero privileges on both tables', () => {
+    for (const t of STAGING_TABLES) {
+      expect(statements).toContain(`revoke all on ${t} from public, anon, authenticated;`);
+    }
+    expect(statements).not.toMatch(/grant[^;]*to\s+(anon|authenticated)/i);
+  });
+
+  it('enables RLS on both tables and creates no policy', () => {
+    for (const t of STAGING_TABLES) {
+      expect(statements).toContain(`alter table ${t} enable row level security;`);
+    }
+    expect(statements).not.toMatch(/create\s+policy/i);
+  });
+
+  it('leaves the existing knowledge_chunks ACL untouched', () => {
+    expect(statements).not.toMatch(/(grant|revoke)[^;]*\bon\s+public\.knowledge_chunks\b/i);
+  });
+
+  it('documents the boundary as narrower than knowledge_chunks, not identical', () => {
+    expect(migration).toContain('deliberately NARROWER than on knowledge_chunks');
+    expect(migration).not.toContain('match knowledge_chunks exactly');
+  });
+});
+
 describe('production document_type reconciliation', () => {
   it('maps every register document_class to a production-legal type', () => {
     const shipped = parseRegisterCsv(readFileSync(path.join(process.cwd(), 'docs/phase-3/canonical-source-register.csv'), 'utf8'));
