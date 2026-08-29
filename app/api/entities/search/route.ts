@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@clerk/nextjs/server';
 import { createServiceClient } from '@/lib/supabase/server';
+import { getCurrentClientOrThrow, handleAuthError } from '@/lib/auth/get-client';
 
 type EntitySearchRow = {
   id: string;
@@ -51,9 +51,10 @@ function entityDescription(entity: EntitySearchRow): string | null {
 }
 
 export async function GET(request: NextRequest) {
-  const { userId } = await auth();
-  if (!userId) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  try {
+    await getCurrentClientOrThrow();
+  } catch (err) {
+    return handleAuthError(err);
   }
 
   const q = (request.nextUrl.searchParams.get('q') || '').trim().slice(0, 80);
@@ -94,7 +95,14 @@ export async function GET(request: NextRequest) {
     })
     .filter((entity) => entity.searchText.includes(normalizedQuery))
     .slice(0, 10)
-    .map(({ searchText: _searchText, ...entity }) => entity);
+    .map((entity) => ({
+      id: entity.id,
+      name: entity.name,
+      type: entity.type,
+      slug: entity.slug,
+      aliases: entity.aliases,
+      description: entity.description,
+    }));
 
   return NextResponse.json(results);
 }

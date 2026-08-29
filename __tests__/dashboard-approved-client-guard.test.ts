@@ -85,6 +85,8 @@ import { GET as getArticles } from '@/app/api/dashboard/articles/route';
 import { GET as getIec } from '@/app/api/dashboard/iec/route';
 import { GET as getIecArticles } from '@/app/api/dashboard/iec-articles/route';
 import { GET as getBluesky } from '@/app/api/dashboard/social/bluesky/route';
+import { GET as getMe } from '@/app/api/dashboard/me/route';
+import { GET as searchEntities } from '@/app/api/entities/search/route';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -232,6 +234,16 @@ const ROUTES: RouteCase[] = [
     dataTable: 'articles',
     assertApprovedBody: (body) => {
       expect(body).toEqual({ posts: [] });
+    },
+  },
+  {
+    name: 'entities/search',
+    call: () => searchEntities({
+      nextUrl: new URL('http://localhost/api/entities/search?q=test'),
+    } as never),
+    dataTable: 'entities',
+    assertApprovedBody: (body) => {
+      expect(body).toEqual([]);
     },
   },
 ];
@@ -385,5 +397,49 @@ describe('request parsing is not reachable before authorization', () => {
 
     expect(res.status).toBe(403);
     await expect(res.json()).resolves.toEqual({ error: 'PENDING_APPROVAL' });
+  });
+});
+
+describe('dashboard/me — approval boundary', () => {
+  it('does not create a client for an unknown Clerk user', async () => {
+    setSignedInWithClient(null);
+
+    const res = await getMe();
+
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toEqual({ error: 'ONBOARDING_REQUIRED' });
+    expect(h.state.fromCalls).toEqual(['clients']);
+    expect(h.state.createServiceClientCalls).toBe(AUTH);
+  });
+
+  it('denies an inactive client on the production legacy schema', async () => {
+    setSignedInLegacySchema({
+      id: 'client-1',
+      name: 'Pending',
+      email: null,
+      plan: 'monitor',
+      entity_limit: 30,
+      is_active: false,
+    });
+
+    const res = await getMe();
+
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toEqual({ error: 'PENDING_APPROVAL' });
+  });
+
+  it('returns the existing response contract for an approved client', async () => {
+    setSignedInWithClient(APPROVED_CLIENT);
+
+    const res = await getMe();
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({
+      client_id: APPROVED_CLIENT.id,
+      name: APPROVED_CLIENT.name,
+      plan: APPROVED_CLIENT.plan,
+      entity_limit: APPROVED_CLIENT.entity_limit,
+    });
+    expect(h.state.createServiceClientCalls).toBe(AUTH);
   });
 });

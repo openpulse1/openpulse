@@ -1,17 +1,21 @@
-import { auth } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
 import { ThemeProvider } from '@/components/ThemeProvider';
 import { DashboardShell } from '@/components/dashboard/DashboardShell';
+import { AuthError, getCurrentClientOrThrow } from '@/lib/auth/get-client';
 
 export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const { userId } = await auth();
-
-  if (!userId) {
-    redirect('/sign-in');
+  try {
+    await getCurrentClientOrThrow();
+  } catch (err) {
+    if (err instanceof AuthError) {
+      if (err.status === 401) redirect('/sign-in');
+      redirect('/#request');
+    }
+    throw err;
   }
 
   return (
