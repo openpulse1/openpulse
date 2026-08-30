@@ -365,7 +365,8 @@ grant execute on function public.complete_cron_execution(uuid,text,boolean,text)
 --   drop function public.acquire_cron_execution(text,text,integer,interval,integer);
 --   drop table    public.cron_job_executions;
 --
--- Safe while no scheduler depends on the guard. Once a route calls it, rolling
--- back returns that route to unguarded duplicate execution — deploy the route
--- change first, roll the route back before this table.
+-- Safe while no deployed scheduler route depends on the guard. Apply the
+-- database migration before deploying route integration. Once a route calls
+-- these functions, dropping them makes that route fail closed; roll the route
+-- integration back first, then drop the functions and table.
 -- ---------------------------------------------------------------------------
