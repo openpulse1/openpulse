@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "prepare": "husky"
+    "prepare": "husky",
+    "ingest:canonical": "tsx scripts/ingest-canonical-documents.ts"
   },
   "lint-staged": {
     "*.{ts,tsx}": [
@@ -61,6 +62,7 @@
     "lint-staged": "^16.4.0",
     "supabase": "^2.76.17",
     "tailwindcss": "^4",
+    "tsx": "4.23.13",
     "typescript": "^5",
     "vitest": "^4.0.18"
   }

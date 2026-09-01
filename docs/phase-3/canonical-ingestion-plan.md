@@ -1,40 +1,50 @@
 # Phase 3 — Canonical Ingestion Plan
 
-**Status:** Phase 3A implementation is committed and pushed, and the rollback
-documentation has been corrected.
+**Status: Phase 3A is ACTIVE.** Verified live on 2026-09-01.
 
-The staging migration remains **unapplied**. No document has been ingested or
-embedded, and no production data has changed.
+The staging migration `20260814170000` **is applied** — recorded exactly once in
+`supabase_migrations.schema_migrations`. An earlier revision of this document
+said it was unapplied; that was stale and is corrected here.
 
-The rollback-documentation correction changes documentation and SQL comments
-only, so that follow-up has no runtime effect. This says nothing about Phase 3A
-as a whole, which does ship runtime code — `lib/knowledge/embed.ts` is a live
-production dependency of `/api/knowledge/upload`.
+What is done:
 
-Pushing `main` triggers Vercel's automatic build, but the **exact deployed
-revision remains unconfirmed**: the Vercel CLI token is expired and no
-deployments API is reachable from this environment.
+- staging migration `20260814170000` applied and verified
+- the eight-manifesto repair dry run executed twice with identical results:
+  8 documents, 302 replacement chunks, 0 quarantined, 0 skipped, 0 errors
 
-The completion devlog is deliberately not written yet — it is written only after
-live migration and repair verification.
+What is NOT done, and keeps Phase 3A open:
+
+- **no manifesto repair has been promoted** — `knowledge_ingestion_runs` and
+  `knowledge_chunk_staging` both hold 0 rows, and `knowledge_chunks` is
+  unchanged at its 609-row baseline with the newest row still dated 2026-05-25
+- **no embedding has been generated** by this work
+- retrieval verification is outstanding
+- approved new-document ingestion (`new_ingest`, 27 rows) is outstanding
+
+`lib/knowledge/embed.ts` remains a live production dependency of
+`/api/knowledge/upload`, so changes under this phase are not documentation-only.
 
 > ## ⚠ Release hazard — do not run `supabase db push`
 >
-> Production's latest applied migration is `20260810223000`. Two repository
-> migrations sit above it, in this order:
+> Production's latest applied migration is `20260829011657`. Migration state
+> verified live on 2026-09-01:
 >
 > | Version | What it does | Applied |
 > | --- | --- | --- |
-> | `20260811140507` | **Destructive.** Calls `purge_expired_agent_data()` against live `agent_query_log` and `agent_queries` rows. Both tables are live and grow with traffic, so no row count is quoted here — read the current counts immediately before any decision | No |
-> | `20260814170000` | Adds canonical ingestion staging. Creates structures only; moves no data | No |
+> | `20260811140507` | **Destructive.** Calls `purge_expired_agent_data()` against live `agent_query_log` and `agent_queries` rows. Both tables are live and grow with traffic, so no row count is quoted here — read the current counts immediately before any decision | **No** |
+> | `20260814170000` | Adds canonical ingestion staging. Creates structures only; moves no data | **Yes** |
+> | `20260829011657` | Adds the durable cron execution ledger | **Yes** |
 >
-> `supabase db push` applies pending migrations in timestamp order, so it would
-> run the **destructive retention purge first**. That purge is a separate founder
-> decision that has not been taken and is gated on a legal retention policy.
+> The hazard is unchanged and still live. `20260811140507` sits BELOW two applied
+> migrations by timestamp but is itself still unapplied, so `supabase db push`
+> would still run the **destructive retention purge**. That purge is a separate
+> founder decision that has not been taken and is gated on a legal retention
+> policy.
 >
-> The staging migration must therefore be applied **explicitly by name**, and only
-> after separate founder authorisation. Retention is neither modified nor executed
-> by this work.
+> Every migration must therefore be applied **explicitly by name**, and only
+> after separate founder authorisation — which is how `20260814170000` and
+> `20260829011657` were applied. Retention is neither modified nor executed by
+> this work.
 
 ## Why this exists
 
