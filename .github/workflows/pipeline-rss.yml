@@ -16,9 +16,43 @@ jobs:
       - name: Trigger RSS ingest
         run: |
           echo "POST /api/ingest/rss"
-          curl -fsS --max-time 310 -X POST \
+          # No -f. -f collapses every HTTP error into exit 22 and discards the
+          # body, so a spent-attempt-budget window and a crashed route would look
+          # identical in the log. Capture the status and the body instead.
+          # The body is the route's public error shape
+          # ({success,error,request_id}) and carries no secret.
+          http_status=$(curl -sS --max-time 310 -X POST \
+            -o response.json -w '%{http_code}' \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.APP_BASE_URL }}/api/ingest/rss"
+            "${{ secrets.APP_BASE_URL }}/api/ingest/rss") || {
+              echo "::error::RSS ingest transport failure"; exit 1; }
+
+          echo "status=$http_status"
+          cat response.json || true
+
+          # 200 covers a real run AND a duplicate (lease_held / already_succeeded).
+          # A duplicate is normal once several schedulers point at this route.
+          if [ "$http_status" = "200" ]; then
+            exit 0
+          fi
+
+          # 503 EXECUTION_RETRY_EXHAUSTED is NOT a duplicate: the window used its
+          # whole attempt budget and the ingest did not run. Silent here would be
+          # a permanent, invisible ingestion gap.
+          if grep -q 'EXECUTION_RETRY_EXHAUSTED' response.json 2>/dev/null; then
+            echo "::error::RSS window exhausted its attempt budget — ingest did NOT run"
+            exit 1
+          fi
+
+          # The pass ran but its completion could not be recorded, so the window
+          # may be re-run and these articles ingested twice.
+          if grep -q 'EXECUTION_COMPLETION_UNCERTAIN' response.json 2>/dev/null; then
+            echo "::error::RSS ingest ran but completion was not recorded — duplicate run possible"
+            exit 1
+          fi
+
+          echo "::error::RSS ingest failed with HTTP $http_status"
+          exit 1
       - name: Trigger keyword classify
         run: |
           echo "POST /api/classify/keyword"

@@ -6,6 +6,13 @@ import { verifyCronSecret } from '@/lib/auth/cron';
 import { classifyWithLLM } from '@/lib/ai/classifier';
 import type { RssFeed } from '@/types';
 import { publicErrorResponse } from '@/lib/http/public-error';
+import {
+  acquireCronExecution,
+  completeCronExecution,
+  CRON_JOB_KEYS,
+  RSS_WINDOW_SECONDS,
+  RSS_LEASE_TTL,
+} from '@/lib/cron/execution';
 
 const CIRCUIT_BREAKER_THRESHOLD = 10;
 const CIRCUIT_BREAKER_RESET_HOURS = 6;
@@ -18,19 +25,67 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
+  // Durable once-per-window guard. Sits after authentication and BEFORE rate
+  // limiting, feed loading and ingestion: a duplicate call in an already-served
+  // window must cost nothing, not a Redis round trip and a feed query.
+  //
+  // The per-IP rate limit below cannot do this job — it is failureMode 'open'
+  // and sees Vercel, GitHub and Azure as three unrelated callers.
+  const supabase = createServiceClient();
+
+  let execution;
+  try {
+    const acquired = await acquireCronExecution(supabase, CRON_JOB_KEYS.ingestRss, {
+      windowSeconds: RSS_WINDOW_SECONDS,
+      leaseTtl: RSS_LEASE_TTL,
+      callerTag: 'http',
+    });
+    if (!acquired.proceed) {
+      // retry_exhausted is NOT a duplicate. lease_held and already_succeeded
+      // both mean "someone else has this window covered" — nothing is wrong and
+      // nobody needs to act. retry_exhausted means the window consumed its
+      // whole attempt budget and this job did NOT run. Returning 200 for that
+      // would report a silent, permanent ingestion gap as normal operation,
+      // which is precisely the alert this route owes its operator.
+      if (acquired.skip.reason === 'retry_exhausted') {
+        return publicErrorResponse({
+          scope: 'ingest/rss',
+          code: 'EXECUTION_RETRY_EXHAUSTED',
+          status: 503,
+          extra: { job: acquired.skip.job, scheduled_window: acquired.skip.scheduledWindow },
+        });
+      }
+      // A duplicate IS the expected steady state once several schedulers point
+      // here, so it is a 200 with a stable machine-readable reason. A 4xx/5xx
+      // would make GitHub Actions and the Azure timer report failures during
+      // entirely normal operation and drown real alerts.
+      return NextResponse.json(acquired.skip, { status: 200 });
+    }
+    execution = acquired.handle;
+  } catch (err) {
+    return publicErrorResponse({
+      scope: 'ingest/rss',
+      code: 'EXECUTION_GUARD_UNAVAILABLE',
+      cause: err,
+    });
+  }
+
   const { allowed, resetAt } = await checkRateLimit(
     getClientIp(request),
     'ingest-rss',
     { failureMode: 'open' }
   );
   if (!allowed) {
+    // Hand the window back rather than parking it for the lease duration.
+    // Completion uncertainty is not escalated on an already-failing path: the
+    // caller needs the rate limit as the reason, and burying it under a
+    // different code would hide why the run did not happen.
+    await completeCronExecution(supabase, execution, false, 'RATE_LIMITED');
     return NextResponse.json(
       { error: 'Rate limit exceeded' },
       { status: 429, headers: { 'Retry-After': String(resetAt - Math.floor(Date.now() / 1000)) } }
     );
   }
-
-  const supabase = createServiceClient();
 
   const { data: feeds, error: feedsError } = await supabase
     .from('rss_feeds')
@@ -38,6 +93,7 @@ export async function GET(request: NextRequest) {
     .eq('active', true);
 
   if (feedsError) {
+    await completeCronExecution(supabase, execution, false, 'FEED_LOOKUP_FAILED');
     return publicErrorResponse({
       scope: 'ingest/rss',
       code: 'FEED_LOOKUP_FAILED',
@@ -176,6 +232,32 @@ export async function GET(request: NextRequest) {
     total_articles_saved: results.reduce((sum, r) => sum + (r.articles_saved ?? 0), 0),
     details: results,
   };
+
+  // Close the window. Per-feed failures are recorded in `details` and do not
+  // make the pass a failure: the run did its job, and marking it failed would
+  // invite a retry that re-fetches every healthy feed.
+  const completion = await completeCronExecution(supabase, execution, true);
+
+  if (!completion.confirmed) {
+    // The work was done, but the ledger does not know it. Either this worker's
+    // lease expired and another took the window over (reason 'not_owner'), or
+    // the ledger is unreachable (reason 'rpc_error'). Both mean the window will
+    // be re-run by someone, so the articles just ingested may be ingested
+    // again. Reporting 200 here would assert a clean once-per-window run that
+    // did not happen.
+    return publicErrorResponse({
+      scope: 'ingest/rss',
+      code: 'EXECUTION_COMPLETION_UNCERTAIN',
+      status: 500,
+      extra: {
+        completion_reason: completion.reason,
+        completion_attempts: completion.attempts,
+        // The pass itself succeeded; say so, so an operator can tell an
+        // ingestion failure from a bookkeeping failure at a glance.
+        ingestion: summary,
+      },
+    });
+  }
 
   return NextResponse.json(summary);
 }

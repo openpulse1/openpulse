@@ -1,0 +1,23 @@
+{
+  "name": "openpulse-scheduler",
+  "version": "1.0.0",
+  "private": true,
+  "description": "OpenPulse Azure scheduler plane. Orchestration only: it calls existing OpenPulse HTTP routes and performs no ingestion itself.",
+  "main": "dist/src/functions/*.js",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/*.test.js",
+    "clean": "rm -rf dist dist-test"
+  },
+  "dependencies": {
+    "@azure/functions": "^4.7.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

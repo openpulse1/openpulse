@@ -1,0 +1,11 @@
+# Never ship local settings, secrets, tests or sources to Azure.
+local.settings.json
+*.env
+.env
+.env.*
+test/
+src/
+tsconfig.json
+.git*
+node_modules/.cache
+*.md

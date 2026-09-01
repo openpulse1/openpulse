@@ -20,6 +20,11 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Compiled output of the azure/scheduler package. It is gitignored, but
+    // ESLint does not read .gitignore, so without this it lints generated
+    // CommonJS and reports errors that exist in no source file.
+    "azure/**/dist/**",
+    "azure/**/dist-test/**",
   ]),
 ]);
 
