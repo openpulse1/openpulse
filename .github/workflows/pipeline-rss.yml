@@ -1,9 +1,12 @@
 ---
 name: RSS Ingest
 on:
+  # Scheduling moved to the Azure timer (func-openpulse-scheduler-prod, rssCanary)
+  # on 2026-09-01. Manual dispatch is retained for operator-initiated runs and as
+  # the immediate fallback if the Azure timer is disabled. Vercel's daily cron
+  # remains a second fallback; the execution ledger keeps all three idempotent
+  # per window, so re-adding a schedule here is safe at any time.
   workflow_dispatch:
-  schedule:
-    - cron: '*/30 * * * *'
 
 concurrency:
   group: openpulse-pipeline-rss
