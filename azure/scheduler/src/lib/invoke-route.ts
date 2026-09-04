@@ -14,12 +14,24 @@ export type InvokeOutcome =
   | 'skipped_lease'
   | 'skipped_completed'
   | 'retry_exhausted'
+  | 'config_error'
+  | 'fleet_unavailable'
+  | 'systemic_failure'
+  | 'fleet_failed'
+  | 'degraded'
   | 'throttled'
   | 'auth_failed'
   | 'transport_failed'
   | 'upstream_failed';
 
-/** Outcomes the caller may treat as a normal, no-action-needed run. */
+/** Outcomes the caller may treat as a normal, no-action-needed run.
+ *
+ *  `degraded` is deliberately ABSENT. The route reports degraded when it ran
+ *  out of capacity (feeds unattempted, items left unprocessed, items dropped by
+ *  the run ceiling), when a feed failed, or when it could not record what it
+ *  did. All of those mean real articles were missed, so the invocation must
+ *  mark Failed and surface in Application Insights rather than be absorbed as
+ *  a healthy run — which is precisely how a dead fleet stayed invisible. */
 export const BENIGN_OUTCOMES: readonly InvokeOutcome[] = [
   'success',
   'skipped_lease',
@@ -45,6 +57,10 @@ export interface InvokeTelemetry {
   httpStatus: number | null;
   /** Present only when the route reported a duplicate. */
   skipReason?: string;
+  /** Fleet health reported by the route inside a 200. Aggregate word only. */
+  fleetHealth?: string;
+  /** Allowlisted numeric aggregates. Never free text. */
+  aggregates?: Record<string, number>;
   /** Present only when the overall deadline, not the ceiling, stopped retries. */
   deadlineExceeded?: true;
 }
@@ -70,6 +86,9 @@ export interface InvokeOptions {
   now?: () => number;
   /** Injected for tests so deadline behaviour is reachable in real time. */
   backoffMs?: readonly number[];
+  /** When true, a 200 without a recognised `health` is a failure, not success.
+   *  Set for the ingest route, whose 200 means "window serviced", not "healthy". */
+  requireHealth?: boolean;
   /** Injected for tests; defaults to global fetch. */
   fetchImpl?: typeof fetch;
   /** Injected for tests so retry backoff does not really sleep. */
@@ -130,6 +149,53 @@ interface SkipBody {
   reason?: string;
 }
 
+/** Fleet-health values the ingest route reports inside a 200 response.
+ *  A 200 means "the window was serviced", NOT "the fleet is healthy" — the
+ *  RSS fleet was dead for 21 days behind an unbroken run of 200s. */
+/** Numeric aggregate fields retained from the route body. Strictly numeric and
+ *  strictly allowlisted: anything else — a URL, a feed name, an article title,
+ *  a nested object, a response body — must never reach telemetry. */
+export const TELEMETRY_AGGREGATE_FIELDS = [
+  'feeds_configured', 'feeds_eligible', 'feeds_attempted', 'feeds_succeeded',
+  'feeds_errored', 'feeds_blocked', 'feeds_unattempted', 'feeds_cooldown_started',
+  'fetched', 'excluded_by_age', 'excluded_by_feed_cap', 'excluded_by_run_cap',
+  'left_unprocessed', 'processed', 'articles_saved', 'duplicates', 'discarded',
+  'classify_launches', 'duration_ms',
+  // Bookkeeping. A run whose lifecycle writes failed leaves the NEXT run
+  // reading stale feed health, so the count has to reach the operator.
+  'health_write_failures', 'health_writes_applied',
+  // Classification. An article stored without entity_mentions is invisible on
+  // the dashboard until the sweep repairs it, which is indistinguishable from
+  // never having ingested it — so the shortfall is a first-class metric.
+  'entities_loaded', 'classified', 'classification_pending', 'classification_errors',
+  // A run that could not resolve which articles it already had spent its
+  // ceiling on duplicates. Numeric so it can be summed and alerted on.
+  'dedupe_lookup_failures',
+] as const;
+
+export function extractAggregates(body: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (typeof body !== 'object' || body === null) return out;
+  const rec = body as Record<string, unknown>;
+  for (const key of TELEMETRY_AGGREGATE_FIELDS) {
+    const v = rec[key];
+    // Finite numbers only. A numeric-looking string is rejected rather than
+    // coerced: coercion is how free text reaches a metrics pipeline.
+    if (typeof v === 'number' && Number.isFinite(v)) out[key] = v;
+  }
+  return out;
+}
+
+const HEALTH_OUTCOME: Record<string, InvokeOutcome> = {
+  healthy: 'success',
+  healthy_no_items: 'success',
+  degraded: 'degraded',
+  fleet_failed: 'fleet_failed',
+  systemic_failure: 'systemic_failure',
+  fleet_unavailable: 'fleet_unavailable',
+  config_error: 'config_error',
+};
+
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
@@ -166,10 +232,10 @@ export function parseRetryAfter(header: string | null, nowMs: number): number | 
  * retry loop below stays a loop and this stays a decision table.
  */
 type Decision =
-  | { retry: false; outcome: InvokeOutcome; skipReason?: string }
+  | { retry: false; outcome: InvokeOutcome; skipReason?: string; health?: string; aggregates?: Record<string, number> }
   | { retry: true; onGiveUp: InvokeOutcome; waitMs: number | null };
 
-async function classifyResponse(res: Response, nowMs: number): Promise<Decision> {
+async function classifyResponse(res: Response, nowMs: number, requireHealth: boolean): Promise<Decision> {
   // --- duplicate: the route's execution ledger already served this window
   if (res.status === 200) {
     const body = await readJson(res);
@@ -181,7 +247,28 @@ async function classifyResponse(res: Response, nowMs: number): Promise<Decision>
         skipReason: body.reason,
       };
     }
-    return { retry: false, outcome: 'success' };
+    // A 200 means "the window was serviced", NOT "the fleet is healthy". The
+    // RSS fleet was dead for 21 days behind an unbroken run of 200s, because
+    // every 200 was classified as success. Parse the health the route reports.
+    const rawHealth = (body as { health?: unknown } | null)?.health;
+    const health = typeof rawHealth === 'string' ? rawHealth : undefined;
+    const mapped = health ? HEALTH_OUTCOME[health] : undefined;
+    const aggregates = extractAggregates(body);
+
+    if (requireHealth) {
+      // Fail closed. A 200 from the ingest route without a recognised health
+      // value is exactly the shape that hid a dead fleet for 21 days: it is
+      // NOT success, and it must not be reported as one.
+      if (!health || !mapped) {
+        return {
+          retry: false, outcome: 'upstream_failed',
+          health: health ?? 'missing', aggregates,
+        };
+      }
+      return { retry: false, outcome: mapped, health, aggregates };
+    }
+    if (health && mapped) return { retry: false, outcome: mapped, health, aggregates };
+    return { retry: false, outcome: 'success', ...(health ? { health } : {}), aggregates };
   }
 
   // --- auth: never retried. A rejected secret does not become accepted.
@@ -231,6 +318,7 @@ export async function invokeRoute(options: InvokeOptions): Promise<InvokeTelemet
     sleep = defaultSleep,
     now = Date.now,
     backoffMs = BACKOFF_MS,
+    requireHealth = false,
   } = options;
 
   if (!baseUrl) throw new Error('CONFIG_MISSING_BASE_URL');
@@ -291,8 +379,8 @@ export async function invokeRoute(options: InvokeOptions): Promise<InvokeTelemet
       });
       lastStatus = res.status;
 
-      const decision = await classifyResponse(res, now());
-      if (!decision.retry) return telem(decision.outcome, decision.skipReason);
+      const decision = await classifyResponse(res, now(), requireHealth);
+      if (!decision.retry) return telem(decision.outcome, decision.skipReason, decision.health, decision.aggregates);
       if (attempt >= maxAttempts) return telem(decision.onGiveUp);
       if (!(await backoffWithin(decision.waitMs ?? backoffFor(attempt, backoffMs)))) {
         return telem(decision.onGiveUp);
@@ -310,7 +398,7 @@ export async function invokeRoute(options: InvokeOptions): Promise<InvokeTelemet
 
   return telem('transport_failed');
 
-  function telem(outcome: InvokeOutcome, skipReason?: string): InvokeTelemetry {
+  function telem(outcome: InvokeOutcome, skipReason?: string, health?: string, aggregates?: Record<string, number>): InvokeTelemetry {
     return {
       invocationId,
       callerTag: 'azure',
@@ -321,13 +409,15 @@ export async function invokeRoute(options: InvokeOptions): Promise<InvokeTelemet
       durationMs: now() - started,
       httpStatus: lastStatus,
       ...(skipReason ? { skipReason } : {}),
+      ...(health ? { fleetHealth: health } : {}),
+      ...(aggregates && Object.keys(aggregates).length > 0 ? { aggregates } : {}),
       ...(hitDeadline ? { deadlineExceeded: true as const } : {}),
     };
   }
 }
 
 /** Reads a JSON body, tolerating a non-JSON or empty one. */
-async function readJson(res: Response): Promise<(SkipBody & { error?: string }) | null> {
+async function readJson(res: Response): Promise<(SkipBody & { error?: string; health?: string }) | null> {
   try {
     return (await res.json()) as SkipBody & { error?: string };
   } catch {

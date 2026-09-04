@@ -2,7 +2,11 @@ import Parser from 'rss-parser';
 import { createHash } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { RssFeed, RssItem, ArticleInsert } from '@/types';
+import type { KeywordClassification } from '@/lib/ai/keyword-classifier';
 import { safeRemoteFetch } from '@/lib/http/safe-remote-fetch';
+import {
+  FEED_TOTAL_TIMEOUT_MS, FEED_MAX_REDIRECTS, RSS_MAX_BYTES, withAbortSignal,
+} from '@/lib/ingestion/rss-run';
 
 const parser = new Parser({
   timeout: 10000,
@@ -40,9 +44,19 @@ export function shouldDiscardArticle(title: string, content?: string | null): bo
 }
 
 export async function fetchFeed(feed: RssFeed): Promise<RssItem[]> {
-  const response = await safeRemoteFetch(feed.url, { maxBytes: 5 * 1024 * 1024 });
+  // RSS runs on a request budget the document callers do not have: the route
+  // must finish a whole fleet inside its deadline. Without these the fetch
+  // inherits a 30s-per-hop, 5-redirect default — 180s worst case for ONE feed.
+  const response = await safeRemoteFetch(feed.url, {
+    maxBytes: RSS_MAX_BYTES,
+    totalTimeoutMs: FEED_TOTAL_TIMEOUT_MS,
+    maxRedirects: FEED_MAX_REDIRECTS,
+  });
   if (response.status < 200 || response.status >= 300) {
-    throw new Error('RSS_FETCH_FAILED');
+    // Status-bearing code so the health taxonomy can distinguish a blocked
+    // feed (403) from a dead one (404) from a throttled one (429). The old
+    // generic RSS_FETCH_FAILED made every HTTP class unreachable.
+    throw new Error(`RSS_HTTP_${response.status}`);
   }
   const parsed = await parser.parseString(response.body.toString('utf8'));
 
@@ -62,36 +76,51 @@ export function generateUrlHash(url: string): string {
   return createHash('sha256').update(url).digest('hex');
 }
 
-export async function isArticleDuplicate(
-  urlHash: string,
-  supabase: SupabaseClient
-): Promise<boolean> {
-  const { count } = await supabase
-    .from('articles')
-    .select('id', { count: 'exact', head: true })
-    .eq('url_hash', urlHash);
+// The read-then-write feed-status path, the per-item duplicate SELECT and the
+// per-item insert were deleted here, not deprecated. updateFeedStatus read
+// error_count and wrote it back, so concurrent runners lost increments AND
+// several could each believe they crossed the breaker threshold; the atomic
+// RPCs below replace it. Leaving the old helpers exported would let the unsafe
+// path be picked up again by the next caller who found it first.
 
-  return (count ?? 0) > 0;
+// ---------------------------------------------------------------------------
+// Bulk persistence.
+//
+// The per-item path issued one duplicate SELECT and one INSERT per article: a
+// 50-item feed cost 100 round trips, and a full fleet could not finish inside
+// the route deadline. This does one existence query and one insert per feed.
+//
+// Ordering matters and is deliberate:
+//   1. deterministic discards are removed FIRST, so junk never consumes the
+//      global run cap that real articles need;
+//   2. hashes are computed once and reused for lookup and insert;
+//   3. one bulk existence query;
+//   4. one bulk insert that ignores conflicts, so a concurrent writer racing
+//      the same URL loses the insert rather than the run.
+// ---------------------------------------------------------------------------
+
+export interface BulkPersistResult {
+  saved: number;
+  duplicates: number;
+  discarded: number;
+  savedItems: Array<{ item: RssItem; urlHash: string }>;
+  /** Stored WITH entity_mentions and a keyword/no_match stage. */
+  classified: number;
+  /** Stored as 'unprocessed' because no classifier was available. The
+   *  scheduled keyword sweep repairs these; the count exists so a run that
+   *  stored nothing usable cannot report itself as clean. */
+  classificationPending: number;
+  /** Classifier threw on this article specifically. */
+  classificationErrors: number;
 }
 
-export async function saveArticle(
+export function buildArticleRow(
   item: RssItem,
   feedId: string,
-  supabase: SupabaseClient
-): Promise<{ saved: boolean; urlHash: string; reason?: 'duplicate' | 'discarded' }> {
-  const urlHash = generateUrlHash(item.url);
-
-  const isDuplicate = await isArticleDuplicate(urlHash, supabase);
-  if (isDuplicate) {
-    return { saved: false, urlHash, reason: 'duplicate' };
-  }
-
-  if (shouldDiscardArticle(item.title, item.content)) {
-    console.log('[rss] Discarded non-political:', item.title);
-    return { saved: false, urlHash, reason: 'discarded' };
-  }
-
-  const article: ArticleInsert = {
+  urlHash: string,
+  classification?: KeywordClassification | null
+): ArticleInsert {
+  return {
     url: item.url,
     url_hash: urlHash,
     title: item.title,
@@ -103,68 +132,184 @@ export async function saveArticle(
     source_name: item.source_name,
     source_tier: item.source_tier,
     platform: 'rss',
-    entity_mentions: [],
     dominant_themes: [],
     issue_categories: [],
-    classifier_stage: 'unprocessed',
-    classifier_confidence: null,
-    model_used: null,
+    // Classified in the SAME write that stores the article. An article stored
+    // with empty entity_mentions is invisible to the dashboard until some
+    // later pass repairs it; without a classification the row stays
+    // 'unprocessed' so the scheduled keyword sweep still picks it up.
+    entity_mentions: classification?.entity_mentions ?? [],
+    classifier_stage: classification?.classifier_stage ?? 'unprocessed',
+    classifier_confidence: classification?.classifier_confidence ?? null,
+    model_used: classification?.model_used ?? null,
+    province_tags: classification?.province_tags ?? [],
     processing_error: null,
     retry_count: 0,
     last_retry_at: null,
     metadata: {},
   };
+}
 
-  const { error } = await supabase.from('articles').insert(article);
+/** Splits deterministic discards out before any cap or query is applied. */
+export function partitionDiscards(items: RssItem[]): { keep: RssItem[]; discarded: number } {
+  const keep: RssItem[] = [];
+  let discarded = 0;
+  for (const item of items) {
+    if (shouldDiscardArticle(item.title, item.content)) discarded += 1;
+    else keep.push(item);
+  }
+  return { keep, discarded };
+}
+
+export async function persistArticlesBulk(
+  items: RssItem[],
+  feedId: string,
+  supabase: SupabaseClient,
+  deps: {
+    /** Optional: the run already resolves existence once for the whole fleet,
+     *  before the capacity ceiling, so a per-feed query would be redundant. */
+    findExisting?: (hashes: string[]) => Promise<Set<string>>;
+    alreadyDiscarded?: number;
+    /** Deterministic keyword classification, applied before the insert.
+     *  Omitted when entities could not be loaded; may throw per article. */
+    classify?: (item: RssItem) => KeywordClassification;
+    /** Remaining request budget. Handed to the client so an insert that
+     *  outlives the run is cancelled rather than merely stopped waiting on. */
+    signal?: AbortSignal;
+  }
+): Promise<BulkPersistResult> {
+  const discarded = deps.alreadyDiscarded ?? 0;
+  const empty: BulkPersistResult = {
+    saved: 0, duplicates: 0, discarded, savedItems: [],
+    classified: 0, classificationPending: 0, classificationErrors: 0,
+  };
+  if (items.length === 0) return empty;
+
+  // Hashes computed once, reused for lookup, insert and classification.
+  const hashed = items.map((item) => ({ item, urlHash: generateUrlHash(item.url) }));
+
+  // Collapse duplicates WITHIN the batch: a feed can legitimately repeat a URL,
+  // and an insert containing the same url_hash twice fails the whole batch.
+  const seen = new Set<string>();
+  const unique: typeof hashed = [];
+  let intraBatchDupes = 0;
+  for (const h of hashed) {
+    if (seen.has(h.urlHash)) { intraBatchDupes += 1; continue; }
+    seen.add(h.urlHash);
+    unique.push(h);
+  }
+
+  const existing = deps.findExisting
+    ? await deps.findExisting(unique.map((h) => h.urlHash))
+    : new Set<string>();
+  const fresh = unique.filter((h) => !existing.has(h.urlHash));
+  const duplicates = intraBatchDupes + (unique.length - fresh.length);
+  if (fresh.length === 0) return { ...empty, duplicates };
+
+  // Classification is per article and never fatal: one unclassifiable article
+  // must not stop the other forty-nine from being stored.
+  const classifiedHashes = new Set<string>();
+  let classificationErrors = 0;
+  const rows = fresh.map((h) => {
+    let classification: KeywordClassification | null = null;
+    if (deps.classify) {
+      try {
+        classification = deps.classify(h.item);
+        classifiedHashes.add(h.urlHash);
+      } catch {
+        // Never the raw error: it can carry article text.
+        classificationErrors += 1;
+      }
+    }
+    return buildArticleRow(h.item, feedId, h.urlHash, classification);
+  });
+
+  // ignoreDuplicates keeps the unique constraint as the final arbiter without
+  // overwriting an existing row: a racing writer's article is preserved.
+  const { data, error } = await withAbortSignal(
+    supabase
+      .from('articles')
+      .upsert(rows, { onConflict: 'url_hash', ignoreDuplicates: true })
+      .select('url_hash'),
+    deps.signal
+  );
 
   if (error) {
-    // Unique constraint violation = duplicate, not a real error
-    if (error.code === '23505') {
-      return { saved: false, urlHash, reason: 'duplicate' };
+    if ((error as { code?: string }).code === '23505') {
+      return { ...empty, duplicates: duplicates + fresh.length };
     }
     throw error;
   }
 
-  return { saved: true, urlHash };
+  const insertedHashes = new Set((data ?? []).map((r: { url_hash: string }) => r.url_hash));
+  const savedItems = fresh.filter((h) => insertedHashes.has(h.urlHash));
+  const classified = savedItems.filter((h) => classifiedHashes.has(h.urlHash)).length;
+  return {
+    saved: savedItems.length,
+    duplicates: duplicates + (fresh.length - savedItems.length),
+    discarded,
+    savedItems,
+    classified,
+    classificationPending: savedItems.length - classified,
+    classificationErrors,
+  };
 }
 
-export async function updateFeedStatus(
-  feedId: string,
-  success: boolean,
-  supabase: SupabaseClient,
-  errorMessage?: string
+// ---------------------------------------------------------------------------
+// Lifecycle-aware health transitions.
+//
+// These call the atomic database functions rather than reading and writing
+// error_count in application code. Every timestamp is database now(), and
+// `active` and `lifecycle_state` are always written together by the same
+// statement so the two can never disagree.
+// ---------------------------------------------------------------------------
+
+/** Records a successful scheduled fetch. `required` is the number of
+ *  CONSECUTIVE probation successes needed before the database promotes the
+ *  feed back to active; a source-local failure resets the streak. */
+export async function applyFeedSuccess(
+  feedId: string, supabase: SupabaseClient, required = 2, signal?: AbortSignal
 ): Promise<void> {
-  if (success) {
-    await supabase
-      .from('rss_feeds')
-      .update({
-        last_fetched_at: new Date().toISOString(),
-        error_count: 0,
-        last_error: null,
-      })
-      .eq('id', feedId);
-  } else {
-    // Increment error_count using current value
-    const { data } = await supabase
-      .from('rss_feeds')
-      .select('error_count')
-      .eq('id', feedId)
-      .single();
+  const { error } = await withAbortSignal(supabase.rpc('record_feed_fetch_success', {
+    p_feed_id: feedId, p_required: required,
+  }), signal);
+  if (error) throw error;
+}
 
-    const newCount = (data?.error_count ?? 0) + 1;
-    const update: Record<string, unknown> = {
-      error_count: newCount,
-      last_error: errorMessage ?? 'Unknown error',
-    };
+export async function applyFeedFailure(
+  feedId: string, errorCode: string, supabase: SupabaseClient,
+  threshold = 10, maxCycles = 3, signal?: AbortSignal
+): Promise<void> {
+  const { error } = await withAbortSignal(supabase.rpc('record_feed_fetch_failure', {
+    p_feed_id: feedId, p_error_code: errorCode.slice(0, 64),
+    p_threshold: threshold, p_max_cycles: maxCycles,
+  }), signal);
+  if (error) throw error;
+}
 
-    // Record when circuit breaker first trips
-    if (newCount >= 10 && (data?.error_count ?? 0) < 10) {
-      update.circuit_breaker_tripped_at = new Date().toISOString();
-    }
+/** Atomically starts a new breaker cycle for a feed whose cooldown has passed.
+ *  Returns whether this caller performed the transition — concurrent runners
+ *  serialise on the row, so exactly one does. */
+export async function beginFeedBreakerCycle(
+  feedId: string, supabase: SupabaseClient,
+  threshold = 10, cooldownHours = 6, signal?: AbortSignal
+): Promise<{ transitioned: boolean; lifecycleState: string }> {
+  const { data, error } = await withAbortSignal(supabase.rpc('begin_feed_breaker_cycle', {
+    p_feed_id: feedId, p_threshold: threshold, p_cooldown_hours: cooldownHours,
+  }), signal);
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  return {
+    transitioned: row?.out_transitioned === true,
+    lifecycleState: String(row?.out_lifecycle_state ?? ''),
+  };
+}
 
-    await supabase
-      .from('rss_feeds')
-      .update(update)
-      .eq('id', feedId);
-  }
+export async function applyFeedQuarantine(
+  feedId: string, reason: string, supabase: SupabaseClient, signal?: AbortSignal
+): Promise<void> {
+  const { error } = await withAbortSignal(supabase.rpc('quarantine_feed', {
+    p_feed_id: feedId, p_reason: reason.slice(0, 200),
+  }), signal);
+  if (error) throw error;
 }

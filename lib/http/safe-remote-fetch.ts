@@ -7,7 +7,7 @@ import type { IncomingHttpHeaders } from 'node:http';
 export const DEFAULT_REMOTE_TIMEOUT_MS = 30_000;
 export const DEFAULT_MAX_REDIRECTS = 5;
 
-type ResolvedAddress = { address: string; family: number };
+export type ResolvedAddress = { address: string; family: number };
 type Resolver = (
   hostname: string,
   options: { all: true; verbatim: true }
@@ -138,9 +138,29 @@ export function validateRemoteUrl(value: string): URL {
   return url;
 }
 
+/** Races a promise against a wall clock. The loser's later settlement is
+ *  absorbed, so a slow resolver cannot surface as an unhandled rejection. */
+function withTimeout<T>(pending: Promise<T>, ms: number, code: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(code)), ms);
+    pending.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (err: unknown) => { clearTimeout(timer); reject(err as Error); }
+    );
+  });
+}
+
+/**
+ * Resolves and validates every address for a hostname.
+ *
+ * `timeoutMs` is a REAL wall-clock bound. node:dns has no deadline of its own,
+ * so a nameserver that accepts the query and never answers used to hang the
+ * whole ingestion run behind one feed — no socket, no timer, nothing to fire.
+ */
 export async function resolvePublicAddresses(
   hostname: string,
-  resolver: Resolver = dnsLookup
+  resolver: Resolver = dnsLookup,
+  timeoutMs?: number
 ): Promise<ResolvedAddress[]> {
   const normalized = hostname.replace(/^\[|\]$/g, '');
   if (isIP(normalized)) {
@@ -150,8 +170,14 @@ export async function resolvePublicAddresses(
 
   let addresses: ResolvedAddress[];
   try {
-    addresses = await resolver(normalized, { all: true, verbatim: true });
-  } catch {
+    const pending = resolver(normalized, { all: true, verbatim: true });
+    addresses = timeoutMs === undefined
+      ? await pending
+      : await withTimeout(pending, Math.max(0, timeoutMs), 'REMOTE_DNS_TIMEOUT');
+  } catch (err) {
+    // A timeout is reported as itself: "the nameserver never answered" and
+    // "the nameserver said no" are different operational facts.
+    if (err instanceof Error && err.message === 'REMOTE_DNS_TIMEOUT') throw err;
     throw new Error('REMOTE_DNS_FAILED');
   }
   if (addresses.length === 0) throw new Error('REMOTE_DNS_FAILED');
@@ -170,16 +196,75 @@ type RequestResult =
   | { kind: 'redirect'; location: string; status: number }
   | { kind: 'response'; body: Buffer; contentType: string; status: number };
 
+/** Builds the DNS-pinning lookup passed to Node's http/https agent.
+ *
+ *  Node calls a custom lookup in TWO shapes and both must be honoured.
+ *
+ *  With autoSelectFamily enabled — the DEFAULT since Node v20.0.0 / v18.18.0 —
+ *  net sets options.all = true and requires an ARRAY of {address, family}. The
+ *  scalar-only form yields "Invalid IP address: undefined" before any request is
+ *  sent, which is what silently killed the whole RSS fleet.
+ *
+ *  The fix must NOT be to disable autoSelectFamily: that would discard Happy
+ *  Eyeballs dual-stack fallback to hide a callback bug.
+ */
+export function createPinnedLookup(resolved: ResolvedAddress[]): LookupFunction {
+  if (resolved.length === 0) throw new Error('REMOTE_DNS_FAILED');
+  // Copied so a caller cannot mutate the pinned set after validation.
+  const pinned = resolved.map((entry) => ({ address: entry.address, family: entry.family }));
+  return ((_hostname: string, options: unknown, callback: unknown) => {
+    const wantsAll =
+      typeof options === 'object' && options !== null && (options as { all?: boolean }).all === true;
+    if (wantsAll) {
+      // The COMPLETE validated set. Handing back only the first address
+      // discards Happy Eyeballs fallback: a host whose AAAA is unreachable
+      // then fails outright instead of retrying its A record. Every entry
+      // here already passed the public-address gate.
+      (callback as (e: null, a: ResolvedAddress[]) => void)(null, pinned.map((e) => ({ ...e })));
+      return;
+    }
+    const first = pinned[0]!;
+    (callback as (e: null, a: string, f: number) => void)(null, first.address, first.family);
+  }) as unknown as LookupFunction;
+}
+
 function requestPinned(
   url: URL,
-  resolved: ResolvedAddress,
+  resolved: ResolvedAddress[],
   maxBytes: number,
-  timeoutMs: number
+  timeoutMs: number,
+  deadlineAt?: number,
+  now: () => number = Date.now
 ): Promise<RequestResult> {
   return new Promise((resolve, reject) => {
-    const lookup: LookupFunction = (_hostname, _options, callback) => {
-      callback(null, resolved.address, resolved.family);
+    const lookup = createPinnedLookup(resolved);
+    // Absolute destruction timer. request.setTimeout is an IDLE timeout: a
+    // server dribbling one byte at a time resets it forever and the hop never
+    // ends. The wall-clock budget has to be enforced independently, and it
+    // covers header wait, redirect handling and body reading alike.
+    const hopBudget = deadlineAt === undefined
+      ? timeoutMs
+      : Math.max(0, Math.min(timeoutMs, deadlineAt - now()));
+    let settled = false;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const clearAll = () => {
+      for (const t of timers) { clearTimeout(t); }
+      timers.length = 0;
     };
+    const failOnce = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      clearAll();
+      try { request.destroy(); } catch { /* already destroyed */ }
+      reject(err);
+    };
+    const settle = (value: RequestResult) => {
+      if (settled) return;
+      settled = true;
+      clearAll();
+      resolve(value);
+    };
+    timers.push(setTimeout(() => failOnce(new Error('REMOTE_TIMEOUT')), hopBudget));
     const transport = url.protocol === 'https:' ? httpsRequest : httpRequest;
     const request = transport(
       url,
@@ -198,24 +283,24 @@ function requestPinned(
         if ([301, 302, 303, 307, 308].includes(status)) {
           response.resume();
           if (!location) {
-            reject(new Error('REMOTE_REDIRECT_INVALID'));
+            failOnce(new Error('REMOTE_REDIRECT_INVALID'));
             return;
           }
-          resolve({ kind: 'redirect', location, status });
+          settle({ kind: 'redirect', location, status });
           return;
         }
 
         const encoding = headerValue(response.headers, 'content-encoding').toLowerCase();
         if (encoding && encoding !== 'identity') {
           response.destroy();
-          reject(new Error('REMOTE_ENCODING_BLOCKED'));
+          failOnce(new Error('REMOTE_ENCODING_BLOCKED'));
           return;
         }
 
         const declared = Number(headerValue(response.headers, 'content-length'));
         if (Number.isFinite(declared) && declared > maxBytes) {
           response.destroy();
-          reject(new Error('REMOTE_RESPONSE_TOO_LARGE'));
+          failOnce(new Error('REMOTE_RESPONSE_TOO_LARGE'));
           return;
         }
 
@@ -230,18 +315,19 @@ function requestPinned(
           }
           chunks.push(bytes);
         });
-        response.on('end', () => resolve({
+        response.on('end', () => settle({
           kind: 'response',
           body: Buffer.concat(chunks, total),
           contentType: headerValue(response.headers, 'content-type').toLowerCase(),
           status,
         }));
-        response.on('error', reject);
+        response.on('error', (e: Error) => failOnce(e));
       }
     );
 
-    request.setTimeout(timeoutMs, () => request.destroy(new Error('REMOTE_TIMEOUT')));
-    request.on('error', reject);
+    // Secondary idle timeout; the absolute timer above is the real bound.
+    request.setTimeout(timeoutMs, () => failOnce(new Error('REMOTE_TIMEOUT')));
+    request.on('error', (e: Error) => failOnce(e));
     request.end();
   });
 }
@@ -250,17 +336,52 @@ export async function safeRemoteFetch(
   value: string,
   options: {
     maxBytes: number;
+    /** Per-hop socket timeout. */
     timeoutMs?: number;
     maxRedirects?: number;
+    /** Ceiling across ALL redirect hops. Without it, timeoutMs is per hop, so a
+     *  redirect chain costs (maxRedirects + 1) x timeoutMs — 180s at the
+     *  defaults. Callers on a request budget must set this. Omitting it keeps
+     *  the historical per-hop-only behaviour for existing document callers. */
+    totalTimeoutMs?: number;
+    now?: () => number;
+    /** Test seams. Neither can bypass SSRF: validateRemoteUrl and the
+     *  public-address gate run before and around them on every hop. */
+    resolver?: Resolver;
+    requester?: typeof requestPinned;
   }
 ): Promise<SafeRemoteResponse> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_REMOTE_TIMEOUT_MS;
   const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
+  const now = options.now ?? Date.now;
+  const resolver = options.resolver;
+  const request = options.requester ?? requestPinned;
+  const deadline = options.totalTimeoutMs === undefined ? null : now() + options.totalTimeoutMs;
   let url = validateRemoteUrl(value);
 
   for (let redirectCount = 0; redirectCount <= maxRedirects; redirectCount++) {
-    const addresses = await resolvePublicAddresses(url.hostname);
-    const result = await requestPinned(url, addresses[0], options.maxBytes, timeoutMs);
+    if (deadline !== null && deadline - now() <= 0) throw new Error('REMOTE_TIMEOUT');
+
+    // DNS is part of the wall clock. Resolving a slow or hostile nameserver
+    // used to be free against the budget, so a "10 second" fetch could spend
+    // far longer before a single byte moved.
+    //
+    // Without a total deadline the bound is the PER-HOP timeout, which leaves
+    // the historical document-fetch model intact (each hop gets its own
+    // budget, no ceiling across hops) while still refusing to hang forever.
+    const dnsBudget = deadline === null
+      ? timeoutMs
+      : Math.max(0, Math.min(timeoutMs, deadline - now()));
+    const addresses = await resolvePublicAddresses(url.hostname, resolver, dnsBudget);
+
+    let hopTimeout = timeoutMs;
+    if (deadline !== null) {
+      // Recomputed AFTER DNS so resolution time is charged to the budget.
+      const remaining = deadline - now();
+      if (remaining <= 0) throw new Error('REMOTE_TIMEOUT');
+      hopTimeout = Math.min(timeoutMs, remaining);
+    }
+    const result = await request(url, addresses, options.maxBytes, hopTimeout, deadline ?? undefined, now);
 
     if (result.kind === 'response') {
       return { ...result, finalUrl: url.toString() };

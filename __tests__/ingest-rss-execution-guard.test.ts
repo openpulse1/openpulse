@@ -54,11 +54,13 @@ vi.mock('@/lib/redis/rate-limit', () => ({
     resetAt: h.state.rateLimitResetAt,
   }),
 }));
-vi.mock('@/lib/ingestion/rss', () => ({
-  fetchFeed: async () => [],
-  saveArticle: async () => ({ saved: false }),
-  updateFeedStatus: async () => undefined,
-}));
+// Only what the route imports. The read-then-write helpers this file used to
+// stub no longer exist: mocking a deleted export would let the unsafe legacy
+// path look supported.
+vi.mock('@/lib/ingestion/rss', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/ingestion/rss')>();
+  return { ...actual, fetchFeed: async () => [] };
+});
 vi.mock('@/lib/ai/classifier', () => ({ classifyWithLLM: async () => ({ entities: [], sentiment: 0, topics: [], isRelevant: false }) }));
 
 import { GET } from '@/app/api/ingest/rss/route';
@@ -208,7 +210,11 @@ describe('ingest/rss — successful completion', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.skipped).toBeUndefined();
-    expect(body).toHaveProperty('details');
+    // Aggregate-only contract: health plus counts, never per-feed detail.
+    expect(body).toHaveProperty('health');
+    expect(body).toHaveProperty('feeds_configured');
+    expect(body).toHaveProperty('articles_saved');
+    expect(body).not.toHaveProperty('details');
     const complete = h.state.rpcCalls.find((c) => c.fn === 'complete_cron_execution');
     expect(complete?.args.p_succeeded).toBe(true);
     expect(complete?.args.p_error_code).toBeNull();
@@ -245,7 +251,8 @@ describe('ingest/rss — completion uncertainty is reported, not hidden', () => 
     // ingestion failure at a glance.
     h.state.rpcResults = [acquireRow('acquired'), { data: false }];
     const body = await (await GET(req())).json();
-    expect(body.ingestion).toHaveProperty('details');
+    expect(body.ingestion).toHaveProperty('health');
+    expect(body.ingestion).toHaveProperty('feeds_configured');
   });
 
   it('bounds the completion retries', async () => {

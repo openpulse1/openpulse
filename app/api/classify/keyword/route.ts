@@ -12,6 +12,20 @@ import { verifyCronSecret } from '@/lib/auth/cron';
 
 export const maxDuration = 300;
 
+/**
+ * Scheduled keyword classification — now a REPAIR AND SWEEP path.
+ *
+ * RSS ingestion classifies inline, in the same write that stores the article,
+ * so a healthy run leaves nothing here to do. This still matters for:
+ *   - articles stored while entities could not be loaded, or whose
+ *     classification threw, which land as 'unprocessed' on purpose;
+ *   - every other ingestion path that has not adopted inline classification;
+ *   - a keyword expansion, where previously-seen articles need re-checking.
+ *
+ * It is deliberately unchanged: it reads only 'unprocessed' articles, so it
+ * cannot overwrite a classification an ingestion run already made.
+ */
+
 export async function GET(request: NextRequest) {
   if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

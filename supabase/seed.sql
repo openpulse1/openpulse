@@ -99,7 +99,12 @@ INSERT INTO entities (name, slug, type, keywords) VALUES
 -- ============================================================
 -- RSS FEEDS: South African News Sources
 -- ============================================================
-INSERT INTO rss_feeds (name, url, source_tier) VALUES
+-- lifecycle_state is declared explicitly. The column defaults to a
+-- NON-SERVING 'candidate' so that any inserter which forgets it produces a
+-- safe row rather than an unproven active one; a seeded development fleet is
+-- meant to serve, so it says so, and `active` must agree with it.
+INSERT INTO rss_feeds (name, url, source_tier, active, lifecycle_state, lifecycle_reason)
+SELECT name, url, source_tier, true, 'active', NULL FROM (VALUES
 -- Tier 1: Major national publications
 ('News24', 'https://news.google.com/rss/search?q=site:news24.com&hl=en-ZA&gl=ZA&ceid=ZA:en', 1),
 ('Daily Maverick', 'https://www.dailymaverick.co.za/dmrss/', 1),
@@ -115,4 +120,5 @@ INSERT INTO rss_feeds (name, url, source_tier) VALUES
 ('The Citizen', 'https://www.citizen.co.za/feed/', 2),
 ('Sowetan', 'https://www.sowetan.co.za/arc/outboundfeeds/rss/', 2),
 ('Politicsweb', 'https://news.google.com/rss/search?q=site:politicsweb.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en', 2),
-('Daily Sun', 'https://news.google.com/rss/search?q=site:dailysun.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en', 2);
+('Daily Sun', 'https://news.google.com/rss/search?q=site:dailysun.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en', 2)
+) AS seed(name, url, source_tier);

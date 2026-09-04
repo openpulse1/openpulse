@@ -198,6 +198,7 @@ function makeArticle(overrides: Partial<Article> = {}): Article {
     ],
     dominant_themes: [],
     issue_categories: [],
+    province_tags: [],
     classifier_stage: 'keyword',
     classifier_confidence: 0.3,
     model_used: 'keyword-v1',

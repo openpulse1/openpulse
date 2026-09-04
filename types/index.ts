@@ -66,6 +66,18 @@ export interface Entity {
   updated_at: string;
 }
 
+/** Mirrors the rss_feeds_lifecycle_state_valid check constraint. */
+export type FeedLifecycleState =
+  | 'candidate'
+  | 'probation'
+  | 'active'
+  | 'manual_disabled'
+  | 'auto_retired'
+  | 'quarantined';
+
+/** States in which a feed is fetched by the scheduled run. */
+export const SERVING_LIFECYCLE_STATES: readonly FeedLifecycleState[] = ['active', 'probation'];
+
 export interface RssFeed {
   id: string;
   name: string;
@@ -78,6 +90,15 @@ export interface RssFeed {
   last_error: string | null;
   circuit_breaker_tripped_at: string | null;
   reset_cycle_count: number | null;
+  /** Source of truth for whether a feed serves. `active` is the compatibility
+   *  column and the database constrains the two to agree. */
+  lifecycle_state: FeedLifecycleState;
+  lifecycle_reason: string | null;
+  lifecycle_changed_at: string;
+  lifecycle_actor: string;
+  /** Consecutive successful scheduled fetches while on probation. Reset by any
+   *  source-local failure and by the start of a new breaker cycle. */
+  probation_success_count: number;
   metadata: Record<string, unknown>;
   credibility_tier: number;
   political_lean: number;
@@ -105,6 +126,8 @@ export interface Article {
   classifier_stage: ClassifierStage;
   classifier_confidence: number | null;
   model_used: string | null;
+  /** Phase A geographic tagging. Column added by 20260705004827. */
+  province_tags: string[];
   processing_error: string | null;
   retry_count: number;
   last_retry_at: string | null;

@@ -46,6 +46,9 @@ export async function rssCanary(_timer: Timer, context: InvocationContext): Prom
     cronSecret,
     route: ROUTE,
     invocationId: context.invocationId,
+    // The ingest route's 200 means "the window was serviced", not "the fleet
+    // is healthy". Missing or unrecognised health is a failure here.
+    requireHealth: true,
   });
 
   // Structured only. Carries no article content, no headers, no secret, no

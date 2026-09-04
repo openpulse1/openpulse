@@ -7,6 +7,8 @@ import {
   parseRetryAfter,
   BENIGN_OUTCOMES,
   DEFAULT_DEADLINE_MS,
+  extractAggregates,
+  TELEMETRY_AGGREGATE_FIELDS,
 } from '../src/lib/invoke-route.js';
 
 const BASE = {
@@ -365,4 +367,301 @@ test('the deployed host timeout is reconciled with the enforced deadline', () =>
     functionTimeoutMs < PLATFORM_GRACE_MS,
     'the whole run must fit inside the Azure platform-update grace period'
   );
+});
+
+// ---------------------------------------------------------------------------
+// Fleet health inside a 200 — the failure that hid for 21 days
+// ---------------------------------------------------------------------------
+
+test('a 200 carrying config_error is NOT treated as success', async () => {
+  // Zero active feeds returns HTTP 200. Treating that as success is exactly
+  // what let the RSS fleet stay dead behind a green scheduler.
+  const f = stubFetch([json({ health: 'config_error', code: 'NO_ACTIVE_FEEDS' })]);
+  const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep });
+  assert.equal(t.outcome, 'config_error');
+  assert.equal(t.fleetHealth, 'config_error');
+  assert.ok(!BENIGN_OUTCOMES.includes(t.outcome));
+  assert.equal(f.count(), 1, 'terminal — the window was already serviced');
+});
+
+for (const [health, expected] of [
+  ['fleet_unavailable', 'fleet_unavailable'],
+  ['systemic_failure', 'systemic_failure'],
+  ['fleet_failed', 'fleet_failed'],
+  ['degraded', 'degraded'],
+] as const) {
+  test(`a 200 carrying ${health} maps to ${expected} and is never retried`, async () => {
+    const f = stubFetch([json({ health })]);
+    const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep });
+    assert.equal(t.outcome, expected);
+    assert.ok(!BENIGN_OUTCOMES.includes(t.outcome), `${expected} must be non-benign`);
+    assert.equal(f.count(), 1, 'no second HTTP attempt');
+  });
+}
+
+test('healthy and healthy_no_items remain benign successes', async () => {
+  for (const health of ['healthy', 'healthy_no_items']) {
+    const f = stubFetch([json({ health, feeds_configured: 3 })]);
+    const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep });
+    assert.equal(t.outcome, 'success', `${health} should be success`);
+    assert.ok(BENIGN_OUTCOMES.includes(t.outcome));
+  }
+});
+
+test('a 200 with no health field still reports success', async () => {
+  // Backwards compatible with any caller that has not adopted the contract.
+  const f = stubFetch([json({ feeds_processed: 2 })]);
+  const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep });
+  assert.equal(t.outcome, 'success');
+  assert.equal(t.fleetHealth, undefined);
+});
+
+test('a duplicate skip still wins over health parsing', async () => {
+  const f = stubFetch([json({ skipped: true, reason: 'already_succeeded' })]);
+  const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep });
+  assert.equal(t.outcome, 'skipped_completed');
+});
+
+test('telemetry carries only aggregate health, never feed or article detail', async () => {
+  const f = stubFetch([json({
+    health: 'degraded', feeds_configured: 9, articles_saved: 4,
+    // Fields the route must never emit — asserted absent from telemetry.
+    feed_name: 'Some Publisher', article_title: 'A headline',
+  })]);
+  const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep });
+  const s = JSON.stringify(t);
+  assert.ok(!s.includes('Some Publisher'));
+  assert.ok(!s.includes('A headline'));
+  assert.ok(!s.includes('test-secret-value'));
+  assert.equal(t.fleetHealth, 'degraded');
+});
+
+
+// ---------------------------------------------------------------------------
+// §10 Allowlisted aggregates and fail-closed health
+// ---------------------------------------------------------------------------
+
+test('requireHealth: a 200 with NO health fails closed as upstream_failed', async () => {
+  // This exact shape — HTTP 200, no health — is what hid a dead fleet.
+  const f = stubFetch([json({ feeds_configured: 0, articles_saved: 0 })]);
+  const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep, requireHealth: true });
+  assert.equal(t.outcome, 'upstream_failed');
+  assert.equal(t.fleetHealth, 'missing');
+  assert.ok(!BENIGN_OUTCOMES.includes(t.outcome));
+});
+
+test('requireHealth: an UNKNOWN health value fails closed', async () => {
+  const f = stubFetch([json({ health: 'probably_fine' })]);
+  const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep, requireHealth: true });
+  assert.equal(t.outcome, 'upstream_failed');
+});
+
+test('requireHealth: a MALFORMED health type fails closed', async () => {
+  for (const bad of [42, null, true, { health: 'healthy' }, ['healthy']]) {
+    const f = stubFetch([json({ health: bad })]);
+    const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep, requireHealth: true });
+    assert.equal(t.outcome, 'upstream_failed', `health=${JSON.stringify(bad)} must fail closed`);
+  }
+});
+
+test('requireHealth: recognised health values still map correctly', async () => {
+  for (const [health, expected] of [
+    ['healthy', 'success'], ['healthy_no_items', 'success'],
+    ['degraded', 'degraded'], ['fleet_failed', 'fleet_failed'],
+    ['systemic_failure', 'systemic_failure'], ['fleet_unavailable', 'fleet_unavailable'],
+    ['config_error', 'config_error'],
+  ] as const) {
+    const f = stubFetch([json({ health })]);
+    const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep, requireHealth: true });
+    assert.equal(t.outcome, expected, `${health} -> ${expected}`);
+  }
+});
+
+test('aggregates keep every allowlisted numeric field', () => {
+  const body: Record<string, unknown> = { health: 'degraded' };
+  for (const k of TELEMETRY_AGGREGATE_FIELDS) body[k] = 7;
+  const agg = extractAggregates(body);
+  for (const k of TELEMETRY_AGGREGATE_FIELDS) {
+    assert.equal(agg[k], 7, `${k} must be retained`);
+  }
+  assert.equal(Object.keys(agg).length, TELEMETRY_AGGREGATE_FIELDS.length);
+});
+
+test('aggregates reject strings, URLs, titles, bodies and unknown objects', () => {
+  const agg = extractAggregates({
+    health: 'healthy',
+    feeds_configured: '12',                       // numeric-looking STRING
+    articles_saved: Number.NaN,                   // not finite
+    duplicates: Infinity,                         // not finite
+    processed: null,
+    feed_url: 'https://publisher.example/rss',    // not allowlisted
+    feed_name: 'Some Publisher',
+    article_title: 'A headline',
+    details: [{ feed: 'x', status: 'ok' }],
+    response_body: '<rss>…</rss>',
+    authorization: 'Bearer secret',
+    nested: { feeds_configured: 5 },
+  });
+  assert.deepEqual(agg, {}, 'nothing non-numeric or non-allowlisted may pass');
+});
+
+test('telemetry from a real degraded response contains only numbers and codes', async () => {
+  const f = stubFetch([json({
+    health: 'degraded', feeds_configured: 9, feeds_succeeded: 6, articles_saved: 4,
+    feed_url: 'https://publisher.example/rss', article_title: 'A headline',
+    details: [{ feed: 'Some Publisher' }],
+  })]);
+  const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep, requireHealth: true });
+  const s = JSON.stringify(t);
+  assert.ok(!s.includes('publisher.example'));
+  assert.ok(!s.includes('A headline'));
+  assert.ok(!s.includes('Some Publisher'));
+  assert.ok(!s.includes('test-secret-value'));
+  assert.equal(t.aggregates?.feeds_configured, 9);
+  assert.equal(t.aggregates?.articles_saved, 4);
+  for (const v of Object.values(t.aggregates ?? {})) assert.equal(typeof v, 'number');
+});
+
+test('without requireHealth a plain 200 is still success (other routes)', async () => {
+  const f = stubFetch([json({ ok: true })]);
+  const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep });
+  assert.equal(t.outcome, 'success');
+});
+
+// ---------------------------------------------------------------------------
+// Capacity and bookkeeping are non-benign, and reach telemetry as numbers only.
+// ---------------------------------------------------------------------------
+
+for (const code of ['CAPACITY_EXHAUSTED', 'HEALTH_WRITE_FAILED', 'PARTIAL_SUCCESS']) {
+  test(`a degraded run coded ${code} is non-benign and is never retried`, async () => {
+    const f = stubFetch([json({
+      health: 'degraded', code,
+      feeds_configured: 25, feeds_attempted: 18, feeds_unattempted: 7,
+      left_unprocessed: 40, excluded_by_run_cap: 12,
+      health_write_failures: 3, health_writes_applied: 15,
+    })]);
+    const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep, requireHealth: true });
+    assert.equal(t.outcome, 'degraded');
+    // A run that left seven feeds unfetched must NOT mark the invocation
+    // Succeeded: that is the exact shape that hid a dead fleet for 21 days.
+    assert.ok(!BENIGN_OUTCOMES.includes(t.outcome), `${code} must be non-benign`);
+    assert.equal(f.count(), 1, 'no fleet retry');
+  });
+}
+
+test('capacity and health-write aggregates survive into telemetry', () => {
+  const got = extractAggregates({
+    feeds_unattempted: 7,
+    feeds_cooldown_started: 2,
+    left_unprocessed: 40,
+    excluded_by_run_cap: 12,
+    health_write_failures: 3,
+    health_writes_applied: 15,
+  });
+  assert.deepEqual(got, {
+    feeds_unattempted: 7,
+    feeds_cooldown_started: 2,
+    left_unprocessed: 40,
+    excluded_by_run_cap: 12,
+    health_write_failures: 3,
+    health_writes_applied: 15,
+  });
+});
+
+test('the new aggregate fields are all declared on the allowlist', () => {
+  for (const field of [
+    'feeds_cooldown_started', 'health_write_failures', 'health_writes_applied',
+    'feeds_unattempted', 'left_unprocessed', 'excluded_by_run_cap',
+  ]) {
+    assert.ok(
+      (TELEMETRY_AGGREGATE_FIELDS as readonly string[]).includes(field),
+      `${field} must be allow-listed or it never reaches an operator`
+    );
+  }
+});
+
+test('the allowlist still refuses anything that could carry text', () => {
+  const got = extractAggregates({
+    health_write_failures: 2,
+    // Every one of these is rejected: an operator dashboard is not a place for
+    // publisher names, URLs, driver messages or article content.
+    last_error: 'connect ECONNREFUSED 10.0.0.5:5432',
+    dominant_error_code: 'DNS_FAILURE',
+    feed_name: 'Daily Maverick',
+    feed_url: 'https://www.dailymaverick.co.za/dmrss/',
+    articles: [{ title: 'Parliament debate' }],
+    nested: { health_write_failures: 9 },
+    health_writes_applied: '15',
+    duration_ms: Number.NaN,
+  });
+  assert.deepEqual(got, { health_write_failures: 2 });
+});
+
+// ---------------------------------------------------------------------------
+// Classification shortfalls are non-benign and reach telemetry as numbers.
+// ---------------------------------------------------------------------------
+
+test('a run coded CLASSIFICATION_INCOMPLETE is degraded and non-benign', async () => {
+  const f = stubFetch([json({
+    health: 'degraded', code: 'CLASSIFICATION_INCOMPLETE',
+    articles_saved: 40, classified: 12,
+    classification_pending: 28, classification_errors: 2, entities_loaded: 0,
+  })]);
+  const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep, requireHealth: true });
+  assert.equal(t.outcome, 'degraded');
+  // Forty articles stored, twelve visible. That is not a successful run.
+  assert.ok(!BENIGN_OUTCOMES.includes(t.outcome));
+  assert.equal(t.aggregates?.classification_pending, 28);
+  assert.equal(t.aggregates?.classified, 12);
+  assert.equal(f.count(), 1, 'no fleet retry');
+});
+
+test('classification aggregates are all allow-listed', () => {
+  for (const field of [
+    'entities_loaded', 'classified', 'classification_pending', 'classification_errors',
+  ]) {
+    assert.ok(
+      (TELEMETRY_AGGREGATE_FIELDS as readonly string[]).includes(field),
+      `${field} must be allow-listed or it never reaches an operator`
+    );
+  }
+});
+
+test('classification telemetry carries no prompt, article text or entity name', () => {
+  const got = extractAggregates({
+    classified: 12,
+    classification_pending: 28,
+    // None of these may survive: a metrics pipeline is not a place for article
+    // bodies, model prompts, entity names or driver messages.
+    prompt: 'You are a South African political analyst. Classify: ...',
+    article_title: 'ANC announces coalition talks',
+    article_body: 'The ANC said talks would continue in parliament.',
+    entity_names: ['ANC', 'DA'],
+    last_error: 'connect ECONNREFUSED 10.0.0.5:5432',
+    model_used: 'keyword-v1',
+    entity_load_failed: true,
+    dedupe_lookup_failed: false,
+  });
+  assert.deepEqual(got, { classified: 12, classification_pending: 28 });
+});
+
+test('a dedupe-lookup failure is degraded, non-benign and never retried', async () => {
+  const f = stubFetch([json({
+    health: 'degraded', code: 'DEDUPE_LOOKUP_FAILED',
+    feeds_attempted: 5, articles_saved: 40, duplicates: 0,
+    dedupe_lookup_failures: 1,
+  })]);
+  const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep, requireHealth: true });
+  assert.equal(t.outcome, 'degraded');
+  assert.ok(!BENIGN_OUTCOMES.includes(t.outcome), 'DEDUPE_LOOKUP_FAILED must be non-benign');
+  assert.equal(t.aggregates?.dedupe_lookup_failures, 1);
+  assert.equal(f.count(), 1, 'no fleet retry');
+});
+
+test('dedupe_lookup_failures is allow-listed as a NUMBER, and the boolean is not', () => {
+  assert.ok((TELEMETRY_AGGREGATE_FIELDS as readonly string[]).includes('dedupe_lookup_failures'));
+  // The boolean form carries no magnitude and is deliberately not a metric.
+  assert.ok(!(TELEMETRY_AGGREGATE_FIELDS as readonly string[]).includes('dedupe_lookup_failed'));
+  const got = extractAggregates({ dedupe_lookup_failures: 1, dedupe_lookup_failed: true });
+  assert.deepEqual(got, { dedupe_lookup_failures: 1 });
 });

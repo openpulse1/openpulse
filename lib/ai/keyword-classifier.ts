@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Entity, EntityMention, Article } from '@/types';
 import { tagProvinces } from '@/lib/geo/tagger';
 
-const KEYWORD_CONFIDENCE = 0.3;
+export const KEYWORD_CONFIDENCE = 0.3;
 const BATCH_SIZE = 50;
 
 // ============================================================
@@ -1166,6 +1166,48 @@ export function classifyArticle(
   return mentions;
 }
 
+export const KEYWORD_MODEL = 'keyword-v1';
+
+/** The classification fields a keyword pass produces. */
+export interface KeywordClassification {
+  entity_mentions: EntityMention[];
+  classifier_stage: 'keyword' | 'no_match';
+  classifier_confidence: number | null;
+  model_used: string | null;
+  province_tags: string[];
+}
+
+/**
+ * Classifies from text already in memory and returns the fields to persist.
+ *
+ * updateArticleClassification below needs a round trip because it is handed
+ * only an article id. An ingestion run already holds the title and body, so it
+ * can classify BEFORE the insert and store the result in the same write —
+ * no second query, no queue, and no window in which a stored article is
+ * invisible to the dashboard because its entity_mentions are still empty.
+ *
+ * Pure and total: tagProvinces never throws, and an entity with no keywords
+ * simply does not match.
+ */
+export function classifyArticleFields(
+  title: string | null,
+  summary: string | null,
+  content: string | null,
+  entities: Entity[]
+): KeywordClassification {
+  const mentions = classifyArticle(title, summary, content, entities);
+  const searchText = [title, summary, content].filter(Boolean).join(' ');
+  const contextMatch = mentions.length === 0 && matchesContextKeywords(searchText);
+  const isRelevant = mentions.length > 0 || contextMatch;
+  return {
+    entity_mentions: mentions,
+    classifier_stage: isRelevant ? 'keyword' : 'no_match',
+    classifier_confidence: isRelevant ? KEYWORD_CONFIDENCE : null,
+    model_used: isRelevant ? KEYWORD_MODEL : null,
+    province_tags: tagProvinces(`${title ?? ''} ${content ?? ''}`),
+  };
+}
+
 export async function getUnprocessedArticles(
   supabase: SupabaseClient
 ): Promise<Article[]> {
@@ -1209,7 +1251,7 @@ export async function updateArticleClassification(
       entity_mentions: entityMentions,
       classifier_stage: isRelevant ? 'keyword' : 'no_match',
       classifier_confidence: isRelevant ? KEYWORD_CONFIDENCE : null,
-      model_used: isRelevant ? 'keyword-v1' : null,
+      model_used: isRelevant ? KEYWORD_MODEL : null,
       province_tags: provinceTags,
     })
     .eq('id', articleId);
