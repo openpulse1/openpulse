@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { RssFeed, RssItem, ArticleInsert } from '@/types';
 import type { KeywordClassification } from '@/lib/ai/keyword-classifier';
 import { safeRemoteFetch } from '@/lib/http/safe-remote-fetch';
+import { selectFeedText } from '@/lib/ingestion/feed-text';
 import {
   FEED_TOTAL_TIMEOUT_MS, FEED_MAX_REDIRECTS, RSS_MAX_BYTES, withAbortSignal,
 } from '@/lib/ingestion/rss-run';
@@ -60,10 +61,15 @@ export async function fetchFeed(feed: RssFeed): Promise<RssItem[]> {
   }
   const parsed = await parser.parseString(response.body.toString('utf8'));
 
+  // Field selection and cleaning live in feed-text.ts. The old expression here
+  // was `item.contentSnippet ?? item.content`, and both of those come from the
+  // same source: for RSS 2.0 that source is <description>, so a full body
+  // published in <content:encoded> was never read. `??` also let an empty
+  // string through, storing '' for an item whose description is markup only.
   return (parsed.items ?? []).map((item) => ({
     title: item.title ?? 'Untitled',
     url: item.link ?? '',
-    content: item.contentSnippet ?? item.content ?? null,
+    content: selectFeedText(item as Record<string, unknown>).text,
     author: item.creator ?? item.author ?? null,
     published_at: item.isoDate ?? item.pubDate ?? null,
     source_feed_id: feed.id,
