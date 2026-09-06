@@ -568,6 +568,9 @@ export interface AgentContext {
     safe_metadata?: string[];
     transcript_note?: string | null;
   } | null;
+  /** Calendar day in Africa/Johannesburg. context_window_date is UTC-derived
+   *  and disagrees with this for the first two hours of every SAST day. */
+  context_window_date_sast?: string;
   query_time_window?: '24h' | '48h' | '7d' | 'latest' | 'historical_fallback';
   query_time_window_start?: string | null;
   latest_timestamp_used?: string | null;
@@ -581,6 +584,8 @@ export interface AgentContext {
     triggered_at: string;
   }>;
   top_articles: Array<{
+    /** Stable identity for cross-section de-duplication. Never rendered. */
+    id?: string | null;
     title: string;
     source: string;
     source_type: string;
@@ -592,6 +597,11 @@ export interface AgentContext {
     sentiment_score: number;
     entity_names: string[];
     entity_mentions: string[];
+    /** Bounded excerpt of ALREADY-STORED text. Feed content is frequently a
+     *  short teaser, so this is never a full article and must not be described
+     *  as one. Null when nothing was stored. */
+    excerpt?: string | null;
+    excerpt_truncated?: boolean;
   }>;
   entity_registry_matches?: Array<{
     id: string;
@@ -609,6 +619,8 @@ export interface AgentContext {
     structured_entity_mentions_match: boolean;
   }>;
   relevant_historical_articles?: Array<{
+    /** Stable identity for cross-section de-duplication. Never rendered. */
+    id?: string | null;
     title: string;
     source: string;
     source_type: string;
@@ -620,6 +632,9 @@ export interface AgentContext {
     entity_names: string[];
     entity_mentions: string[];
     match_reason: string;
+    /** Bounded excerpt of already-stored text; see top_articles.excerpt. */
+    excerpt?: string | null;
+    excerpt_truncated?: boolean;
   }>;
   recent_narratives?: Array<{
     entity_name: string;

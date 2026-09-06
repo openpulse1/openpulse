@@ -142,6 +142,55 @@ function getMentions(value: unknown): EntityMentionRow[] {
   return Array.isArray(value) ? value as EntityMentionRow[] : [];
 }
 
+/** The calendar day the business actually operates in. context_window_date is
+ *  UTC-derived and names the previous day for the first two hours of every
+ *  SAST day, which is exactly when "today" questions are most ambiguous. */
+export function sastCalendarDate(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Johannesburg', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(now);
+}
+
+/** Per-article excerpt ceiling. Stored RSS bodies are usually a short teaser
+ *  (median ~154 characters in production), so this is generous in practice and
+ *  exists to bound the pathological case, not to trim the common one. */
+export const ARTICLE_EXCERPT_MAX_CHARS = 400;
+
+/** Builds a bounded, single-line excerpt from text ALREADY IN THE DATABASE.
+ *  Nothing here fetches a website. Returns null when nothing was stored, so
+ *  the renderer can say so rather than implying empty content is a body. */
+/** Strips stored markup and collapses whitespace. Input is length-bounded
+ *  before any pattern runs, so a pathological body cannot turn cleaning into a
+ *  scan proportional to its whole length. */
+function cleanStoredText(value: unknown, maxChars: number): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .slice(0, maxChars * 8)
+    // Bounded tag body — an unterminated '<' cannot scan to end of input.
+    .replace(/<[^<>]{0,2000}>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/[^\S\n]+|\n+/g, ' ')
+    .trim();
+}
+
+export function buildArticleExcerpt(
+  article: Pick<ArticleRow, 'content' | 'summary'>,
+  maxChars = ARTICLE_EXCERPT_MAX_CHARS
+): { excerpt: string | null; truncated: boolean } {
+  // summary is preferred, but only once it is CLEANED and proven non-empty.
+  // A `??` on the raw value picks an empty string, a whitespace-only string or
+  // a markup-only string over a perfectly good body, because all three are
+  // non-null. Validate first, then fall back.
+  const fromSummary = cleanStoredText(article.summary, maxChars);
+  const cleaned = fromSummary || cleanStoredText(article.content, maxChars);
+
+  if (!cleaned) return { excerpt: null, truncated: false };
+  if (cleaned.length <= maxChars) return { excerpt: cleaned, truncated: false };
+  const cut = cleaned.slice(0, maxChars);
+  const lastSpace = cut.lastIndexOf(' ');
+  return { excerpt: (lastSpace > maxChars * 0.6 ? cut.slice(0, lastSpace) : cut).trim(), truncated: true };
+}
+
 function getCategory(article: ArticleRow): string | null {
   const categories = Array.isArray(article.issue_categories)
     ? article.issue_categories
@@ -643,19 +692,27 @@ async function loadRelevantHistoricalArticles(
     }
   }
 
-  return dedupeHistoricalCandidates(candidates, 10).map(({ article, match_reason }) => ({
-    title: (article.title || '').slice(0, 140),
-    source: (article.source_name || 'Unknown').slice(0, 50),
-    source_type: 'article',
-    platform: article.platform ?? null,
-    published_at: article.published_at || null,
-    created_at: article.created_at || null,
-    category: getCategory(article),
-    url: article.url ?? null,
-    entity_names: getArticleEntityNames(article, entityNameById),
-    entity_mentions: getArticleMentionLabels(article, entityNameById),
-    match_reason,
-  }));
+  return dedupeHistoricalCandidates(candidates, 10).map(({ article, match_reason }) => {
+    // This path already selected content and then discarded it, so the model
+    // saw a headline where a stored excerpt was available.
+    const { excerpt, truncated } = buildArticleExcerpt(article);
+    return {
+      id: article.id ?? null,
+      title: (article.title || '').slice(0, 140),
+      source: (article.source_name || 'Unknown').slice(0, 50),
+      source_type: 'article',
+      platform: article.platform ?? null,
+      published_at: article.published_at || null,
+      created_at: article.created_at || null,
+      category: getCategory(article),
+      url: article.url ?? null,
+      entity_names: getArticleEntityNames(article, entityNameById),
+      entity_mentions: getArticleMentionLabels(article, entityNameById),
+      match_reason,
+      excerpt,
+      excerpt_truncated: truncated,
+    };
+  });
 }
 
 function buildProxyRiskCandidates(
@@ -958,6 +1015,7 @@ export async function buildAgentContext(
     pipeline_stats: { total_articles: 0, articles_last_24h: 0, active_feeds: 0 },
     article_context_label: 'latest available articles',
     context_window_date: new Date().toISOString().split('T')[0],
+    context_window_date_sast: sastCalendarDate(),
     user_query: userQuery ?? null,
     is_document_grounded_query: isDocumentGroundedQuery,
     manifesto_source_titles: manifestoSourceTitles,
@@ -992,7 +1050,10 @@ export async function buildAgentContext(
     const entity_registry_matches = await loadEntityRegistryMatches(supabase, userQuery);
     console.log('[agent/context] entity registry match count', { count: entity_registry_matches.length });
 
-    const articleFields = 'id, title, source_name, platform, published_at, created_at, issue_categories, dominant_themes, entity_mentions, url';
+    // content and summary are selected so the ordinary evidence sections can
+    // carry a bounded excerpt. Feed bodies are often a short teaser, so what
+    // is stored is an excerpt, never a guaranteed full article.
+    const articleFields = 'id, title, content, summary, source_name, platform, published_at, created_at, issue_categories, dominant_themes, entity_mentions, url';
     const articleWindowStartIso = queryTimeWindow.label === 'latest' ? null : queryTimeWindow.startIso;
 
     // Phase A geo retrieval: if the query names a province, boost articles tagged
@@ -1272,11 +1333,17 @@ export async function buildAgentContext(
         ? Math.max(...mentions.map((m) => Math.abs(m.sentiment_score ?? 0)))
         : 0;
 
+      const { excerpt, truncated } = buildArticleExcerpt(a);
+
       return {
+        id: a.id ?? null,
         title: (a.title || '').slice(0, 100),
         source: (a.source_name || 'Unknown').slice(0, 50),
         source_type: 'article' as const,
         platform: a.platform ?? null,
+        // published_at stays exactly as stored. A null here means the source
+        // gave no publication date; created_at is our ingestion time and is
+        // never substituted for it.
         published_at: a.published_at || null,
         created_at: a.created_at || null,
         category: getCategory(a),
@@ -1284,6 +1351,8 @@ export async function buildAgentContext(
         sentiment_score: isNaN(maxScore) ? 0 : maxScore,
         entity_names: entityNames,
         entity_mentions: getArticleMentionLabels(a, entityNameById),
+        excerpt,
+        excerpt_truncated: truncated,
       };
     });
 
@@ -1400,6 +1469,7 @@ export async function buildAgentContext(
       pipeline_stats: { total_articles: total, articles_last_24h: articlesLast24h, active_feeds: 0 },
       article_context_label: articleContextLabel,
       context_window_date: new Date().toISOString().split('T')[0],
+      context_window_date_sast: sastCalendarDate(),
       user_query: userQuery ?? null,
       is_document_grounded_query: isDocumentGroundedQuery,
       manifesto_source_titles: manifestoSourceTitles,

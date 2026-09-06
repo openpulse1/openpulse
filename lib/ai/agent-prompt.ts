@@ -41,6 +41,214 @@ function formatEntityCompact(e: AgentWatchlistEntity): string {
   return `- ${e.entity_name}`;
 }
 
+/** Total characters of article excerpt admitted to one prompt. Bounds the
+ *  added context without discarding whole articles: excerpts are shortened,
+ *  then dropped, before any evidence item is removed. */
+const TOTAL_EXCERPT_BUDGET_CHARS = 3000;
+
+type EvidenceArticle = AgentContext['top_articles'][number]
+  & { match_reason?: string };
+
+/** Identity for cross-section de-duplication, matching how articles are keyed
+ *  elsewhere: id first, then url, then title. */
+function evidenceKey(a: EvidenceArticle): string {
+  return a.id ?? a.url ?? a.title ?? '';
+}
+
+/** An article's own publication instant. Returns null when the source gave no
+ *  date — created_at is OUR ingestion time and is never a substitute. */
+function publicationMs(a: EvidenceArticle): number | null {
+  if (!a.published_at) return null;
+  const t = Date.parse(a.published_at);
+  return Number.isNaN(t) ? null : t;
+}
+
+/**
+ * Splits evidence into current and historical by the article's OWN publication
+ * time against the selected window — not by which retrieval path found it.
+ *
+ * Previously an article could render in both sections, so one stored row read
+ * as two corroborating items, and a fresh article found by the entity-matched
+ * historical query was labelled "older context" purely because of its path.
+ *
+ * An article with no publication date cannot be placed by time. It stays in the
+ * section that retrieved it and is rendered as explicitly undated, so it is
+ * never silently presented as fresh.
+ */
+function partitionEvidence(
+  current: EvidenceArticle[],
+  historical: EvidenceArticle[],
+  windowStartMs: number,
+): { current: EvidenceArticle[]; historical: EvidenceArticle[]; duplicatesCollapsed: number } {
+  const seen = new Set<string>();
+  const outCurrent: EvidenceArticle[] = [];
+  const outHistorical: EvidenceArticle[] = [];
+  let duplicatesCollapsed = 0;
+
+  const place = (a: EvidenceArticle, fallbackToCurrent: boolean) => {
+    const key = evidenceKey(a);
+    if (key && seen.has(key)) { duplicatesCollapsed += 1; return; }
+    if (key) seen.add(key);
+    const published = publicationMs(a);
+    if (published === null) { (fallbackToCurrent ? outCurrent : outHistorical).push(a); return; }
+    (published >= windowStartMs ? outCurrent : outHistorical).push(a);
+  };
+
+  for (const a of current) place(a, true);
+  for (const a of historical) place(a, false);
+  return { current: outCurrent, historical: outHistorical, duplicatesCollapsed };
+}
+
+/** Renders the date field without ever passing ingestion time off as
+ *  publication time. */
+function renderDate(a: EvidenceArticle): string {
+  if (a.published_at) return a.published_at;
+  const ingested = a.created_at ? `; ingested_at: ${a.created_at}` : '';
+  return `undated (source gave no publication date)${ingested}`;
+}
+
+/** Every article that reaches the prompt carries an explicit excerpt state.
+ *  Absence from a map is not a state: it cannot tell "no text was ever stored"
+ *  apart from "text exists and the budget dropped it", and that difference is
+ *  exactly what a reader needs once the excerpt itself is gone. */
+type ExcerptState =
+  | { kind: 'rendered'; text: string; truncated: boolean }
+  | { kind: 'omitted_for_budget' }
+  | { kind: 'none_stored' };
+
+/** Keyed by article object identity, not by a derived string. Two rows with a
+ *  null id and null url would share a derived key and overwrite each other's
+ *  state; object identity cannot collide. */
+type ExcerptStates = Map<EvidenceArticle, ExcerptState>;
+
+/** Allocates the excerpt budget across rendered articles, shortest-first so a
+ *  single long body cannot starve every other article of its excerpt. Returns
+ *  a state for EVERY article passed in, including those with no stored text. */
+function allocateExcerpts(
+  articles: EvidenceArticle[],
+  budget = TOTAL_EXCERPT_BUDGET_CHARS,
+): ExcerptStates {
+  const states: ExcerptStates = new Map();
+  for (const a of articles) states.set(a, { kind: 'none_stored' });
+
+  let remaining = budget;
+  const withExcerpt = articles
+    .filter((a) => (a.excerpt ?? '').length > 0)
+    .sort((x, y) => (x.excerpt!.length - y.excerpt!.length));
+
+  for (const a of withExcerpt) {
+    const full = a.excerpt!;
+    if (remaining <= 0) { states.set(a, { kind: 'omitted_for_budget' }); continue; }
+    if (full.length <= remaining) {
+      states.set(a, { kind: 'rendered', text: full, truncated: Boolean(a.excerpt_truncated) });
+      remaining -= full.length;
+      continue;
+    }
+    if (remaining >= 120) {
+      states.set(a, { kind: 'rendered', text: `${full.slice(0, remaining).trim()}\u2026`, truncated: true });
+      remaining = 0;
+    } else {
+      states.set(a, { kind: 'omitted_for_budget' });
+    }
+  }
+  return states;
+}
+
+/** Degrades every rendered excerpt to an explicit budget omission. The line is
+ *  rewritten, never deleted, so the reason for the absence survives the trim
+ *  that caused it. Returns whether anything actually changed. */
+function dropExcerptsForBudget(states: ExcerptStates): boolean {
+  let changed = false;
+  for (const [article, state] of states) {
+    if (state.kind === 'rendered') {
+      states.set(article, { kind: 'omitted_for_budget' });
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function renderExcerptField(state: ExcerptState): string {
+  switch (state.kind) {
+    case 'rendered':
+      return `\n  excerpt: "${state.text}"${state.truncated ? ' [truncated]' : ''}`;
+    case 'omitted_for_budget':
+      return '\n  excerpt: omitted for budget (stored text exists)';
+    default:
+      return '\n  excerpt: none stored';
+  }
+}
+
+function renderEvidenceLine(
+  a: EvidenceArticle,
+  states: ExcerptStates,
+  includeMatchReason: boolean,
+): string {
+  const urlSuffix = a.url ? `; url: ${a.url}` : '';
+  const reason = includeMatchReason && a.match_reason ? `; match_reason: ${a.match_reason}` : '';
+  const excerpt = renderExcerptField(states.get(a) ?? { kind: 'none_stored' });
+  return `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${renderDate(a)}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; entity_mentions: ${a.entity_mentions.join(', ') || 'none'}${reason}${urlSuffix}${excerpt}`;
+}
+
+interface EvidenceAccounting {
+  currentArticles: number;
+  historicalArticles: number;
+  articlesRemovedForBudget: number;
+  excerptsRendered: number;
+  excerptsTruncated: number;
+  excerptsOmittedForBudget: number;
+  articlesWithNoStoredText: number;
+}
+
+/**
+ * Counts the evidence from the RECORDS that will be rendered and their declared
+ * excerpt states — never by matching patterns in the assembled prompt.
+ *
+ * Parsing the prompt made the accounting a function of the corpus: a knowledge
+ * chunk quoting an `excerpt:` line, an article body containing a line that
+ * looks like a section heading, or a source that happens to end in
+ * "[truncated]" all moved the numbers. Retrieved text is data; it cannot be
+ * allowed to describe the request that carries it.
+ */
+function summarizeEvidence(
+  current: EvidenceArticle[],
+  historical: EvidenceArticle[],
+  states: ExcerptStates,
+  currentCandidatesBeforeTrim: number,
+): EvidenceAccounting {
+  let excerptsRendered = 0;
+  let excerptsTruncated = 0;
+  let excerptsOmittedForBudget = 0;
+  let articlesWithNoStoredText = 0;
+
+  for (const article of [...current, ...historical]) {
+    const state = states.get(article) ?? { kind: 'none_stored' as const };
+    if (state.kind === 'rendered') {
+      excerptsRendered += 1;
+      if (state.truncated) excerptsTruncated += 1;
+    } else if (state.kind === 'omitted_for_budget') {
+      excerptsOmittedForBudget += 1;
+    } else {
+      articlesWithNoStoredText += 1;
+    }
+  }
+
+  return {
+    currentArticles: current.length,
+    historicalArticles: historical.length,
+    articlesRemovedForBudget: Math.max(0, currentCandidatesBeforeTrim - current.length),
+    excerptsRendered,
+    excerptsTruncated,
+    excerptsOmittedForBudget,
+    articlesWithNoStoredText,
+  };
+}
+
+/** Target size for the base context this module builds. The complete
+ *  provider-request estimate (system prompt plus conversation) belongs to the
+ *  caller and is computed there; this number is not that. */
+const SYSTEM_PROMPT_TOKEN_TARGET = 5000;
+
 function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
@@ -116,7 +324,7 @@ ${evidenceBlock}`;
     isDocumentGroundedQuery: true,
     hasKnowledgeBaseEvidence: chunks.length > 0,
     knowledge_chunk_count: chunks.length,
-    estimated_tokens: estimateTokens(prompt),
+    system_prompt_estimated_tokens: estimateTokens(prompt),
   });
 
   return prompt;
@@ -143,7 +351,16 @@ export function buildSystemPrompt(
     ...stableEntities.map(formatEntityCompact),
   ].join('\n') || 'No client watchlist configured.';
 
-  let articlesList = context.top_articles.slice(0, 8);
+  // Candidate set is unchanged: the same eight recency candidates and the same
+  // historical list. Only the SECTION each one renders in is decided here, by
+  // its own publication time, and each article renders exactly once.
+  const currentCandidates = context.top_articles.slice(0, 8);
+  const historicalCandidates = (context.relevant_historical_articles ?? []) as EvidenceArticle[];
+  const windowStartMs = context.query_time_window_start
+    ? Date.parse(context.query_time_window_start)
+    : Date.now() - 48 * 60 * 60 * 1000;
+  const partitioned = partitionEvidence(currentCandidates, historicalCandidates, windowStartMs);
+  let articlesList = partitioned.current;
   const articleContextLabel = context.article_context_label ?? 'latest available articles';
   const knowledgeChunkLimit = context.is_document_grounded_query
     ? manifestoSourceCount > 1
@@ -163,7 +380,9 @@ export function buildSystemPrompt(
   const pmgRecords = context.pmg_records ?? [];
   const entityRegistryMatches = context.entity_registry_matches ?? [];
   const entityConfidenceSignals = context.entity_confidence_signals ?? [];
-  const historicalArticles = context.relevant_historical_articles ?? [];
+  const historicalArticles = partitioned.historical;
+  const excerptStates = allocateExcerpts([...articlesList, ...historicalArticles]);
+  const currentCandidatesBeforeTrim = articlesList.length;
   const proxyRiskCandidates = context.proxy_risk_candidates ?? [];
   const olderContext = context.older_context ?? [];
   const pinnedArticle = context.pinned_article ?? null;
@@ -183,7 +402,11 @@ export function buildSystemPrompt(
   const last7DaysStartIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const evidenceBoundary = createUntrustedContextBoundary('OPENPULSE_EVIDENCE');
 
-  let prompt = `You are PULSE, OpenPulse's intelligence analyst.
+  // The prompt is assembled from data on every pass. Trimming changes the
+  // DATA and re-renders; no pass ever rewrites the assembled text, where a
+  // retrieved article or knowledge chunk could impersonate a section heading,
+  // an excerpt line, or a diagnostics field.
+  const headSection = `You are PULSE, OpenPulse's intelligence analyst.
 
 Your voice: Sharp. Direct. Like a political editor who has read every newspaper, tracked every press conference, and watched every narrative shift in SA politics for years. You speak with authority, while being explicit when OpenPulse evidence is thin.
 
@@ -257,6 +480,8 @@ Rules:
 - If PROXY RISK CANDIDATES says none found, say exactly: "No proxy risk candidates found in the selected OpenPulse time window."
 - Do not use RECENT NARRATIVES as risk evidence unless the same item also appears in PROXY RISK CANDIDATES.
 - Do not use OLDER CONTEXT in "today" answers except under an OLDER CONTEXT section.
+- An excerpt field is a bounded extract of text ALREADY STORED from the source feed. It is frequently a short teaser, not the full article. Never describe it as the full article, and never infer unstated detail from its brevity.
+- An article whose date reads "undated" has no publication date from its source. Do not treat it as recent, and do not use its ingestion time as a publication date.
 - For entity-specific confidence, use ENTITY CONFIDENCE SIGNALS where present instead of inferring directness yourself.
 - Use proxy risk answers in this structure:
   I do not have an explicit risk_score metric in the retrieved context.
@@ -285,7 +510,7 @@ SA political context:
 - Madlanga Commission: Judicial inquiry into police criminality
 - EMPD: Ekurhuleni Metro Police Department, central to Madlanga hearings
 
-Today is ${context.context_window_date}.
+Today is ${context.context_window_date_sast ?? context.context_window_date} in South Africa (SAST calendar day). Article windows below are ROLLING intervals measured backwards from now, not SAST calendar days, so "in the last 24 hours" and "today" are not the same set.
 
 CLIENT: ${context.client.name} (${context.client.plan})
 
@@ -321,28 +546,22 @@ ${entityConfidenceSignals.length > 0
     ? entityConfidenceSignals.map((signal) =>
       `- ${signal.entity_name}: exact_entity_registry_match=${signal.exact_entity_registry_match}; recent_direct_article_match=${signal.recent_direct_article_match}; historical_direct_article_match=${signal.historical_direct_article_match}; structured_entity_mentions_match=${signal.structured_entity_mentions_match}`
     ).join('\n')
-    : 'No entity confidence signals available.'}
+    : 'No entity confidence signals available.'}`;
 
-CURRENT ARTICLES (${articleContextLabel}; selected query window=${queryWindowLabel}; prefer selected-window evidence for the main answer):
+  const evidenceSection = (): string => `CURRENT ARTICLES (${articleContextLabel}; selected query window=${queryWindowLabel}; membership decided by each article's own publication date; prefer selected-window evidence for the main answer):
 ${articlesList.length > 0
-    ? articlesList.map((a) => {
-      const urlSuffix = a.url ? `; url: ${a.url}` : '';
-      return `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; entity_mentions: ${a.entity_mentions.join(', ') || 'none'}${urlSuffix}`;
-    }).join('\n')
+    ? articlesList.map((a) => renderEvidenceLine(a, excerptStates, false)).join('\n')
     : `No articles found for ${articleContextLabel}.`}
 
-RELEVANT HISTORICAL ARTICLES (last 180-day fallback; older context):
+RELEVANT HISTORICAL ARTICLES (published before the selected window; older context):
 ${historicalArticles.length > 0
-    ? historicalArticles.map((a) => {
-      const urlSuffix = a.url ? `; url: ${a.url}` : '';
-      return `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; entity_mentions: ${a.entity_mentions.join(', ') || 'none'}; match_reason: ${a.match_reason}${urlSuffix}`;
-    }).join('\n')
+    ? historicalArticles.map((a) => renderEvidenceLine(a, excerptStates, true)).join('\n')
     : 'No relevant historical articles found.'}
 
 WATCHLIST (${context.watchlist.length} entities):
-${watchlistSection}
+${watchlistSection}`;
 
-RECENT ALERTS (${context.recent_alerts.length}; last 24 hours):
+  const midSection = `RECENT ALERTS (${context.recent_alerts.length}; last 24 hours):
 ${context.recent_alerts.length > 0
     ? context.recent_alerts.map((a) => {
       const alertNamePrefix = a.alert_name ? `${a.alert_name}; ` : '';
@@ -379,33 +598,41 @@ ${pmgRecords.length > 0
       const urlSuffix = r.source_url ? `; url: ${r.source_url}` : '';
       return `[${r.document_name} / ${meta}]: ${truncateKnowledgeChunk(r.chunk_text, 1000)}\nAttribution: ${r.source_attribution}${urlSuffix}`;
     }).join('\n\n')
-    : 'No parliamentary records retrieved.'}
+    : 'No parliamentary records retrieved.'}`;
 
-DATA LIMITATIONS:
-now=${nowIso}; query_time_window=${queryTimeWindow}; query_time_window_start=${context.query_time_window_start ?? 'none'}; latest_timestamp_used=${context.latest_timestamp_used ?? 'none'}; last_24h_start=${last24HoursStartIso}; last_7d_start=${last7DaysStartIso}; article_window_used=${articleContextLabel}; article_count=${context.top_articles.length}; alert_window=last_24_hours; alert_count=${context.recent_alerts.length}; narrative_window=${queryWindowLabel}; narrative_count=${context.recent_narratives?.length ?? 0}; proxy_risk_candidate_count=${proxyRiskCandidates.length}; historical_article_window=last_180_days; entity_registry_match_count=${entityRegistryMatches.length}; entity_confidence_signal_count=${entityConfidenceSignals.length}; historical_article_count=${historicalArticles.length}; knowledge_chunk_count=${mergedChunks.length}; pmg_record_count=${pmgRecords.length}; risk_score_available=false; explicit_risk_metric_available=false`;
+  // Diagnostics are rendered from the accounting VALUES. There is no
+  // placeholder to substitute, so no retrieved text can occupy the slot the
+  // diagnostics were going to fill.
+  const diagnosticsSection = (acc: EvidenceAccounting): string => `DATA LIMITATIONS:
+now=${nowIso}; sast_calendar_date=${context.context_window_date_sast ?? 'unknown'}; utc_calendar_date=${context.context_window_date}; window_semantics=rolling_interval_not_sast_calendar_day; current_vs_historical_membership=by_article_publication_date; duplicates_collapsed=${partitioned.duplicatesCollapsed}; excerpt_source=stored_feed_text_not_fetched; excerpt_char_budget=${TOTAL_EXCERPT_BUDGET_CHARS}; current_articles_rendered=${acc.currentArticles}; historical_articles_rendered=${acc.historicalArticles}; articles_removed_for_budget=${acc.articlesRemovedForBudget}; excerpts_rendered=${acc.excerptsRendered}; excerpts_truncated=${acc.excerptsTruncated}; excerpts_omitted_for_budget=${acc.excerptsOmittedForBudget}; articles_with_no_stored_text=${acc.articlesWithNoStoredText}; query_time_window=${queryTimeWindow}; query_time_window_start=${context.query_time_window_start ?? 'none'}; latest_timestamp_used=${context.latest_timestamp_used ?? 'none'}; last_24h_start=${last24HoursStartIso}; last_7d_start=${last7DaysStartIso}; article_window_used=${articleContextLabel}; article_candidates_considered=${context.top_articles.length}; alert_window=last_24_hours; alert_count=${context.recent_alerts.length}; narrative_window=${queryWindowLabel}; narrative_count=${context.recent_narratives?.length ?? 0}; proxy_risk_candidate_count=${proxyRiskCandidates.length}; historical_article_window=last_180_days; entity_registry_match_count=${entityRegistryMatches.length}; entity_confidence_signal_count=${entityConfidenceSignals.length};  knowledge_chunk_count=${mergedChunks.length}; pmg_record_count=${pmgRecords.length}; risk_score_available=false; explicit_risk_metric_available=false`;
+
+  // Everything after the diagnostics is invariant under trimming, but it is
+  // still built as data so the assembled string is produced in exactly one
+  // place.
+  let tailSection = '';
 
   if (olderContext.length > 0) {
     const olderContextLines = olderContext.map((item) => `- ${item}`).join('\n');
-    prompt += `\n\nOLDER CONTEXT:\n${olderContextLines}`;
+    tailSection += `\n\nOLDER CONTEXT:\n${olderContextLines}`;
   }
 
   // Low-coverage directive — keep technical signals out of the user-facing reply
   if (context.pipeline_stats.articles_last_24h < 10 && mergedChunks.length === 0) {
-    prompt += `\n\nCurrent evidence may be thin. State that clearly if relevant, then answer only from the OpenPulse context above and avoid filling gaps with generic commentary.`;
+    tailSection += `\n\nCurrent evidence may be thin. State that clearly if relevant, then answer only from the OpenPulse context above and avoid filling gaps with generic commentary.`;
   }
 
   // Inject client memory
   if (context.client_memory.length > 0) {
     const clientMemoryLines = context.client_memory.map((m) => `- ${m.memory_key}: ${m.memory_value}`).join('\n');
-    prompt += `\n\nCLIENT MEMORY (facts the client has shared):
+    tailSection += `\n\nCLIENT MEMORY (facts the client has shared):
 ${clientMemoryLines}`;
   }
 
-  prompt += `\n${evidenceBoundary.end}`;
+  tailSection += `\n${evidenceBoundary.end}`;
 
   // Request-type-specific instructions
   if (requestType === 'morning_brief') {
-    prompt += `\n\nSTRUCTURE YOUR RESPONSE EXACTLY AS:
+    tailSection += `\n\nSTRUCTURE YOUR RESPONSE EXACTLY AS:
 1. OVERNIGHT SUMMARY (3 sentences max; each claim must cite article source/date/title from CURRENT ARTICLES or RELEVANT HISTORICAL ARTICLES)
 2. PROXY RISK ENTITY (use this label unless an explicit risk_score exists; do not invent a formal risk score)
 3. ACTIVE NARRATIVES (use only RECENT NARRATIVES or say "No recent narrative shifts detected.")
@@ -429,7 +656,7 @@ Morning brief grounding:
   }
 
   if (requestType === 'weekly_summary') {
-    prompt += `\n\nSTRUCTURE YOUR RESPONSE AS A WEEKLY INTELLIGENCE DIGEST:
+    tailSection += `\n\nSTRUCTURE YOUR RESPONSE AS A WEEKLY INTELLIGENCE DIGEST:
 1. WEEK OVERVIEW (3-4 sentences)
 2. ENTITY-BY-ENTITY ANALYSIS (for each watched entity: include scores only if explicit metrics exist in context; otherwise use cited evidence only)
 3. NARRATIVE SHIFTS (any detected shifts with context)
@@ -438,55 +665,104 @@ Morning brief grounding:
   }
 
   // Memory extraction instruction
-  prompt += `\n\nMEMORY EXTRACTION:
+  tailSection += `\n\nMEMORY EXTRACTION:
 If the user tells you a fact about themselves or their organisation that would be useful to remember (e.g. "I work for the DA" or "Our focus is Gauteng metros"), include exactly this pattern at the END of your response:
 [REMEMBER: key = value]
 Only do this when the user explicitly shares a memorable fact. Do not fabricate memories.`;
 
-  // Token budget guard — target under 5,000 tokens
-  let estimated = estimateTokens(prompt);
+  // ---- Assembly ----------------------------------------------------------
+  // One place builds the string, from the current data. Every trim below
+  // changes the data and asks for the string again.
+  let budgetNote = '';
+  const assemble = (): string => {
+    const acc = summarizeEvidence(articlesList, historicalArticles, excerptStates, currentCandidatesBeforeTrim);
+    return `${headSection}\n\n${evidenceSection()}\n\n${midSection}\n\n${diagnosticsSection(acc)}${tailSection}${budgetNote}`;
+  };
 
-  if (estimated > 5000) {
-    // First trim: reduce articles to top 3
+  let prompt = assemble();
+
+  // First trim sheds the context this step ADDED, not evidence items. Excerpts
+  // are supplementary; an article line carries the source, date and URL a claim
+  // must cite. Dropping excerpts costs detail, dropping articles costs
+  // evidence, so excerpts go first and the prompt says so.
+  let excerptsDroppedForBudget = false;
+  if (estimateTokens(prompt) > SYSTEM_PROMPT_TOKEN_TARGET && dropExcerptsForBudget(excerptStates)) {
+    excerptsDroppedForBudget = true;
+    prompt = assemble();
+  }
+
+  // Second trim: reduce articles to top 3. This DOES remove evidence, and the
+  // count is reported in DATA LIMITATIONS rather than left implicit.
+  if (estimateTokens(prompt) > SYSTEM_PROMPT_TOKEN_TARGET && articlesList.length > 3) {
     articlesList = articlesList.slice(0, 3);
-    const articlesReplacement = articlesList.length > 0
-      ? articlesList.map((a) => {
-        const urlSuffix = a.url ? `; url: ${a.url}` : '';
-        return `- title: "${a.title}"; source_name: ${a.source}; platform: ${a.platform ?? 'unknown'}; date: ${a.published_at ?? a.created_at ?? 'unknown date'}; category: ${a.category ?? 'uncategorized'}; entities: ${a.entity_names.join(', ') || 'none'}; entity_mentions: ${a.entity_mentions.join(', ') || 'none'}${urlSuffix}`;
-      }).join('\n')
-      : `No articles found for ${articleContextLabel}.`;
-
-    prompt = prompt.replace(
-      /CURRENT ARTICLES \([^\n]+\):\n[\s\S]*?(?=\n\nRELEVANT HISTORICAL ARTICLES)/,
-      `CURRENT ARTICLES (${articleContextLabel}; selected query window=${queryWindowLabel}; prefer selected-window evidence for the main answer):\n${articlesReplacement}\n`
-    );
-    estimated = estimateTokens(prompt);
+    prompt = assemble();
   }
 
-  if (estimated > 5000) {
-    // Second trim: reduce stable entity summaries to just names
-    const minimalStable = stableEntities.map((e) => `- ${e.entity_name}`).join('\n');
-    const fullWatchlist = [
-      ...activeEntities.map(formatEntityFull),
-      ...(minimalStable ? [minimalStable] : []),
-    ].join('\n');
+  const accounting = summarizeEvidence(articlesList, historicalArticles, excerptStates, currentCandidatesBeforeTrim);
 
-    prompt = prompt.replace(
-      /WATCHLIST \(\d+ entities\):\n[\s\S]*?(?=\n\nRECENT ALERTS)/,
-      `WATCHLIST (${context.watchlist.length} entities):\n${fullWatchlist}\n`
+  // The over-target decision is taken on a COMPLETE prompt — diagnostics
+  // included — because a request sitting just under the target before the
+  // diagnostics were rendered is over it afterwards, and was previously
+  // reported as within budget.
+  const beforeNoteTokens = estimateTokens(prompt);
+  const budgetNotes: string[] = [];
+  if (excerptsDroppedForBudget) {
+    budgetNotes.push(
+      `Article excerpts were removed from the evidence above to fit the request budget. ` +
+      `Where an excerpt is missing, the line says whether text was omitted for budget or never stored. ` +
+      `Article titles, sources, dates and URLs are unchanged FOR THE ARTICLES STILL LISTED.`
     );
-    estimated = estimateTokens(prompt);
+  }
+  if (accounting.articlesRemovedForBudget > 0) {
+    const n = accounting.articlesRemovedForBudget;
+    budgetNotes.push(
+      `${n} article${n === 1 ? '' : 's'} ${n === 1 ? 'was' : 'were'} removed from CURRENT ARTICLES entirely ` +
+      `to fit the request budget. Those articles and their sources are absent from this request; ` +
+      `the evidence here is incomplete.`
+    );
+  }
+  const overTargetNote = (measuredAt: number): string =>
+    `This request is over its ${SYSTEM_PROMPT_TOKEN_TARGET}-token target at ~${measuredAt} estimated tokens ` +
+    `measured before this note was appended; the returned prompt is larger still. ` +
+    `The caps were applied and the overrun is permitted, not hidden.`;
+
+  let reportedOverTarget = false;
+  if (beforeNoteTokens > SYSTEM_PROMPT_TOKEN_TARGET) {
+    budgetNotes.push(overTargetNote(beforeNoteTokens));
+    reportedOverTarget = true;
+  }
+  if (budgetNotes.length > 0) {
+    budgetNote = `\n\nBUDGET NOTE: ${budgetNotes.join(' ')}`;
+    prompt = assemble();
   }
 
-  if (estimated > 5000) {
-    console.warn(`[agent-prompt] Token budget exceeded: ~${estimated} estimated tokens (target: 5000)`);
+  // A prompt that only crossed the target once its own budget note was added
+  // must still say so. One extra pass settles it: the note can only make the
+  // prompt larger, so the statement stays true.
+  if (!reportedOverTarget && estimateTokens(prompt) > SYSTEM_PROMPT_TOKEN_TARGET) {
+    budgetNotes.push(overTargetNote(estimateTokens(prompt)));
+    budgetNote = `\n\nBUDGET NOTE: ${budgetNotes.join(' ')}`;
+    prompt = assemble();
+  }
+
+  // Measured on the string actually returned, diagnostics and budget note
+  // included. This is the BASE CONTEXT only; the complete provider-request
+  // estimate (system prompt plus conversation) is computed by the caller.
+  const systemPromptEstimatedTokens = estimateTokens(prompt);
+  if (systemPromptEstimatedTokens > SYSTEM_PROMPT_TOKEN_TARGET) {
+    console.warn(
+      `[agent-prompt] Base context over target: ~${systemPromptEstimatedTokens} estimated tokens ` +
+      `(target: ${SYSTEM_PROMPT_TOKEN_TARGET})`
+    );
   }
 
   console.log('[agent-prompt] prompt budget', {
     isDocumentGroundedQuery: Boolean(context.is_document_grounded_query),
     hasKnowledgeBaseEvidence,
     knowledge_chunk_count: mergedChunks.length,
-    estimated_tokens: estimated,
+    system_prompt_estimated_tokens: systemPromptEstimatedTokens,
+    current_articles_rendered: accounting.currentArticles,
+    articles_removed_for_budget: accounting.articlesRemovedForBudget,
   });
 
   return prompt;
