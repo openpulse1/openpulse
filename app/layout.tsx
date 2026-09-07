@@ -45,8 +45,13 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // `dynamic` is required, not cosmetic: clerkMiddleware's strict CSP emits
+  // `script-src 'strict-dynamic' 'nonce-...'`, which makes browsers ignore every
+  // host-source entry. Only this prop mounts DynamicClerkScripts, which reads the
+  // per-request `x-nonce` header and stamps it onto the Clerk script tag. Without
+  // it the tag renders unnonced and clerk.browser.js is blocked outright.
   return (
-    <ClerkProvider>
+    <ClerkProvider dynamic>
       <html lang="en">
         <body
           className={`${playfair.variable} ${ibmPlexSans.variable} ${ibmPlexMono.variable} antialiased`}
