@@ -87,7 +87,7 @@ INSERT INTO entities (name, slug, type, keywords) VALUES
   'GOOD Party',
   'good',
   'political_party',
-  ARRAY['GOOD Party', 'GOOD', 'Patricia de Lille', 'de Lille', 'De Lille']
+  ARRAY['GOOD Party', 'Patricia de Lille', 'de Lille', 'De Lille']
 ),
 (
   'African Christian Democratic Party',
