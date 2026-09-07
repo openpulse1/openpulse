@@ -1,4 +1,4 @@
-import { callGroq } from '@/lib/ai/groq';
+import { callQwen } from '@/lib/ai/qwen';
 
 const KEYWORD_SYSTEM_PROMPT =
   'Extract 3-6 search keywords from this question. Return only the keywords as a space-separated string. Focus on proper nouns, party names, politician names, policy topics. No explanation.';
@@ -28,7 +28,7 @@ export async function extractKeywords(question: string): Promise<string> {
   if (!trimmed) return '';
 
   try {
-    const raw = await callGroq(KEYWORD_SYSTEM_PROMPT, trimmed);
+    const { text: raw } = await callQwen(KEYWORD_SYSTEM_PROMPT, trimmed, 'keywords');
     const keywords = raw
       .replace(/[\r\n]+/g, ' ')
       .replace(/["'`]/g, ' ')

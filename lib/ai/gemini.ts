@@ -63,16 +63,34 @@ export function isRetryableGeminiError(err: unknown): boolean {
 
 export async function callGemini(
   systemPrompt: string,
-  userMessage: string
+  userMessage: string,
+  onUsage?: (tokens: number) => void,
 ): Promise<string> {
+  if (systemPrompt.length + userMessage.length > 100_000) throw new Error('MODEL_INPUT_TOO_LARGE');
+  const started = Date.now();
   try {
     const genAI = new GoogleGenerativeAI(getGeminiApiKey());
     const model = genAI.getGenerativeModel({
       model: GEMINI_MODEL,
       systemInstruction: systemPrompt,
-    });
+      generationConfig: {
+        maxOutputTokens: 2048,
+        ...{ thinkingConfig: { thinkingBudget: 0 } },
+      },
+    }, { timeout: 30_000 });
     const result = await model.generateContent(userMessage);
-    return result.response.text();
+    console.info('[gemini] generation', {
+      model: GEMINI_MODEL, duration_ms: Date.now() - started,
+      input_tokens: result.response.usageMetadata?.promptTokenCount ?? null,
+      output_tokens: result.response.usageMetadata?.candidatesTokenCount ?? null,
+      total_tokens: result.response.usageMetadata?.totalTokenCount ?? null,
+      thinking: false,
+    });
+    onUsage?.(result.response.usageMetadata?.totalTokenCount ?? 0);
+    if (result.response.candidates?.[0]?.finishReason === 'MAX_TOKENS') throw new Error('MODEL_OUTPUT_TRUNCATED');
+    const text = result.response.text().trim();
+    if (!text) throw new Error('MODEL_EMPTY_RESPONSE');
+    return text;
   } catch (err) {
     console.error('[gemini] generation failed', {
       message: err instanceof Error ? err.message : String(err),

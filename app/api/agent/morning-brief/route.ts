@@ -1,8 +1,7 @@
 import { getCurrentClientOrThrow, handleAuthError, type CurrentClient } from '@/lib/auth/get-client';
 import { buildAgentContext } from '@/lib/ai/agent-context';
 import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
-import { callGroq, GROQ_MODEL, isRetryableGroqError } from '@/lib/ai/groq';
-import { callOpenRouterFallback, OPENROUTER_MODEL } from '@/lib/ai/openrouter';
+import { generatePulseAnswer } from '@/lib/ai/pulse-provider';
 import { createServiceClient } from '@/lib/supabase/server';
 import { agentErrorResponse } from '@/lib/ai/agent-request';
 import { acquirePaidUsage, releasePaidUsage } from '@/lib/redis/paid-usage-guard';
@@ -55,28 +54,15 @@ export async function POST() {
     const systemPrompt = buildSystemPrompt(context, [], 'morning_brief');
 
     let text = '';
-    let modelUsed = GROQ_MODEL;
+    let modelUsed = 'unavailable';
+    let tokensUsed = 0;
     try {
-      text = await callGroq(systemPrompt, message);
-    } catch (groqErr) {
-      if (isRetryableGroqError(groqErr)) {
-        console.error('[agent/provider] Groq failed, trying OpenRouter fallback', {
-          message: groqErr instanceof Error ? groqErr.message : String(groqErr),
-        });
-        try {
-          text = await callOpenRouterFallback(systemPrompt, message);
-          modelUsed = OPENROUTER_MODEL;
-        } catch (openRouterErr) {
-          console.error('[agent/provider] OpenRouter fallback failed', {
-            message: openRouterErr instanceof Error ? openRouterErr.message : String(openRouterErr),
-            stack: openRouterErr instanceof Error ? openRouterErr.stack : undefined,
-          });
-          text = "I'm having a brief connection issue. Please try again in a moment.";
-        }
-      } else {
-        console.error('[morning-brief] Groq failed:', groqErr);
-        text = "I'm having a brief connection issue. Please try again in a moment.";
-      }
+      const generation = await generatePulseAnswer(systemPrompt, message);
+      text = generation.text;
+      modelUsed = generation.model;
+      tokensUsed = generation.tokensUsed;
+    } catch {
+      text = "I'm having a brief connection issue. Please try again in a moment.";
     }
 
     const encoder = new TextEncoder();
@@ -95,7 +81,7 @@ export async function POST() {
             }
           }
           controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: 0 })}\n\n`)
+            encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: tokensUsed })}\n\n`)
           );
           controller.close();
         } catch (err) {
@@ -109,7 +95,7 @@ export async function POST() {
             client_id: clientId,
             query_text: message,
             response_preview: fullText.slice(0, 500),
-            tokens_used: 0,
+            tokens_used: tokensUsed,
             model_used: modelUsed,
             web_search_used: false,
           })

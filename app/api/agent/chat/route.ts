@@ -3,25 +3,12 @@ import { getCurrentClientOrThrow, handleAuthError, type CurrentClient } from '@/
 import { createServiceClient } from '@/lib/supabase/server';
 import { buildAgentContext, loadClientMemory, loadSessionHistory, saveAgentSession, updateClientPreferences } from '@/lib/ai/agent-context';
 import { buildSystemPrompt, wrapUntrustedContext } from '@/lib/ai/agent-prompt';
-import { callGroq, GROQ_MODEL, isRetryableGroqError } from '@/lib/ai/groq';
-import { callGemini, GEMINI_MODEL, isRetryableGeminiError } from '@/lib/ai/gemini';
+import { generatePulseAnswer } from '@/lib/ai/pulse-provider';
 import { CANONICAL_KNOWLEDGE_SOURCE_TITLES } from '@/lib/knowledge/search';
 import { agentErrorResponse, parseChatRequest, readLimitedJsonBody } from '@/lib/ai/agent-request';
 import { persistGroundedMemories } from '@/lib/ai/agent-data-lifecycle';
 import { acquirePaidUsage, releasePaidUsage } from '@/lib/redis/paid-usage-guard';
 export const maxDuration = 300;
-
-type ProviderErrorShape = {
-  status?: unknown;
-  statusCode?: unknown;
-  code?: unknown;
-  error?: {
-    status?: unknown;
-    statusCode?: unknown;
-    code?: unknown;
-    message?: unknown;
-  };
-};
 
 function stripMemoryNotation(text: string): string {
   return text
@@ -79,53 +66,11 @@ function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
-type StatusOrCode = string | number | null;
-
-function toStatusOrCode(value: unknown): StatusOrCode {
-  if (typeof value === 'number' || typeof value === 'string') return value;
-  return null;
-}
-
-function providerStatus(err: unknown): string | number | null {
-  if (!err || typeof err !== 'object') return null;
-  const shape = err as ProviderErrorShape;
-  return (
-    toStatusOrCode(shape.status) ??
-    toStatusOrCode(shape.statusCode) ??
-    toStatusOrCode(shape.error?.status) ??
-    toStatusOrCode(shape.error?.statusCode) ??
-    null
-  );
-}
-
-function providerCode(err: unknown): string | number | null {
-  if (!err || typeof err !== 'object') return null;
-  const shape = err as ProviderErrorShape;
-  return toStatusOrCode(shape.code) ?? toStatusOrCode(shape.error?.code) ?? null;
-}
-
-function isRateLimitError(err: unknown): boolean {
-  const status = providerStatus(err);
-  const code = providerCode(err);
-  const message = err instanceof Error ? err.message : String(err);
-  return status === 429 || status === '429' || code === 429 || code === '429' || /rate.?limit|too many requests|quota/i.test(message);
-}
-
 function logAgentFailure(layer: string, err: unknown) {
   console.error('[agent/chat] failed', {
     layer,
     message: err instanceof Error ? err.message : String(err),
     stack: err instanceof Error ? err.stack : undefined,
-  });
-}
-
-function logProviderFailure(provider: string, err: unknown) {
-  console.error('[agent/provider] failure', {
-    provider,
-    error_name: err instanceof Error ? err.name : typeof err,
-    error_message: err instanceof Error ? err.message : String(err),
-    status: providerStatus(err),
-    code: providerCode(err),
   });
 }
 
@@ -304,6 +249,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const effectiveRequestType = intent === 'morning_brief_request' ? 'morning_brief' : request_type;
+    const started = Date.now();
 
     let context: Awaited<ReturnType<typeof buildAgentContext>>;
     try {
@@ -387,40 +333,19 @@ HARD RULES — NEVER say these things to a user:
       final_estimated_tokens: finalEstimatedTokens,
     });
 
-    let responseText: string;
-    let modelUsed = GEMINI_MODEL;
-    try {
-      console.log('[agent/provider] selected', { provider: 'gemini', model: GEMINI_MODEL });
-      responseText = await callGemini(systemPrompt, userMessageText);
-    } catch (geminiError) {
-      logProviderFailure('gemini', geminiError);
-      if (isRetryableGeminiError(geminiError)) {
-        console.error('[agent/provider] Gemini failed, trying Groq fallback', {
-          message: geminiError instanceof Error ? geminiError.message : String(geminiError),
-          status: providerStatus(geminiError),
-          code: providerCode(geminiError),
-        });
-        try {
-          modelUsed = GROQ_MODEL;
-          console.log('[agent/provider] selected', { provider: 'groq', model: GROQ_MODEL, fallback_for: 'gemini' });
-          responseText = await callGroq(systemPrompt, userMessageText);
-        } catch (groqError) {
-          logProviderFailure('groq', groqError);
-          if (isRateLimitError(groqError)) {
-            responseText = 'PULSE is temporarily rate-limited after the primary provider failed. Please try again shortly.';
-          } else if (isRetryableGroqError(groqError)) {
-            responseText = "PULSE is having a temporary provider issue. Please try again in a moment.";
-          } else {
-            responseText = "PULSE could not complete the answer from the available model providers. Please try again in a moment.";
-          }
-        }
-      } else {
-        responseText = "PULSE could not complete the answer from the primary model provider. Please try again in a moment.";
-      }
-    }
+    const contextReady = Date.now();
+    const generation = await generatePulseAnswer(systemPrompt, userMessageText);
+    console.info('[agent/chat] timing', {
+      context_ms: contextReady - started,
+      generation_ms: Date.now() - contextReady,
+      before_delivery_ms: Date.now() - started,
+      model: generation.model,
+    });
+    const responseText = generation.text;
+    const modelUsed = generation.model;
 
     const fullText = formatAgentResponseForDisplay(stripMemoryNotation(responseText), messageText);
-    return streamBufferedResponse(fullText, responseText, clientId, messageText, modelUsed, session_id);
+    return streamBufferedResponse(fullText, responseText, clientId, messageText, modelUsed, session_id, generation.tokensUsed);
 
   } catch (err: unknown) {
     logAgentFailure('top-level', err);
@@ -476,7 +401,8 @@ function streamBufferedResponse(
   clientId: string,
   queryText: string,
   modelUsed: string,
-  sessionId?: string
+  sessionId?: string,
+  tokensUsed = 0,
 ): Response {
   const encoder = new TextEncoder();
   const readable = new ReadableStream({
@@ -489,9 +415,9 @@ function streamBufferedResponse(
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', text: chunk })}\n\n`));
         if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
       }
-      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: 0 })}\n\n`));
+      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: tokensUsed })}\n\n`));
       controller.close();
-      logQuery(clientId, queryText, fullText, rawText, 0, modelUsed, sessionId);
+      logQuery(clientId, queryText, fullText, rawText, tokensUsed, modelUsed, sessionId);
     },
   });
 

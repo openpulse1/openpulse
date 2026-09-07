@@ -49,6 +49,13 @@ vi.mock('@/lib/redis/paid-usage-guard', () => ({
   acquirePaidUsage: async () => ({ ok: true, token: 'lease-token' }),
   releasePaidUsage: async (p: { token: string }) => { h.released.push(p.token); },
 }));
+vi.mock('@/lib/ai/qwen', async (original) => ({
+  ...await original<typeof import('@/lib/ai/qwen')>(),
+  callQwen: async (system: string, user: string) => {
+    h.captured.push({ provider: 'qwen', system, user });
+    return { text: 'Stubbed answer from the evidence.', model: 'qwen-test', tokensUsed: 42 };
+  },
+}));
 vi.mock('@/lib/ai/gemini', () => ({
   GEMINI_MODEL: 'stub-gemini',
   isRetryableGeminiError: () => true,

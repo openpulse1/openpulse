@@ -29,7 +29,7 @@ export async function embedText(text: string): Promise<number[]> {
   const response = await getOpenAIClient().embeddings.create({
     model: EMBEDDING_MODEL,
     input: text.slice(0, EMBED_MAX_INPUT_CHARS),
-  });
+  }, { maxRetries: 0, timeout: 8_000 });
   return response.data[0].embedding;
 }
 

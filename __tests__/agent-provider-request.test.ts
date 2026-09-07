@@ -12,7 +12,7 @@ import { installNetworkTrap, networkAttempts, makeSupabase, type SynthArticle, t
 
 const h = vi.hoisted(() => ({
   captured: [] as Array<{ provider: string; system: string; user: string }>,
-  geminiThrows: null as Error | null,
+  qwenThrows: null as Error | null,
 }));
 
 vi.mock('@/lib/ai/gemini', () => ({
@@ -20,22 +20,21 @@ vi.mock('@/lib/ai/gemini', () => ({
   isRetryableGeminiError: () => true,
   callGemini: async (system: string, user: string) => {
     h.captured.push({ provider: 'gemini', system, user });
-    if (h.geminiThrows) throw h.geminiThrows;
-    return 'Stubbed answer.';
+    return 'Stubbed fallback answer.';
   },
 }));
-vi.mock('@/lib/ai/groq', () => ({
-  GROQ_MODEL: 'stub-groq',
-  isRetryableGroqError: () => true,
-  callGroq: async (system: string, user: string) => {
-    h.captured.push({ provider: 'groq', system, user });
-    return 'Stubbed fallback answer.';
+vi.mock('@/lib/ai/qwen', async (original) => ({
+  ...await original<typeof import('@/lib/ai/qwen')>(),
+  callQwen: async (system: string, user: string) => {
+    h.captured.push({ provider: 'qwen', system, user });
+    if (h.qwenThrows) throw h.qwenThrows;
+    return { text: 'Stubbed answer.', model: 'qwen-test', tokensUsed: 25 };
   },
 }));
 
 import { buildAgentContext } from '@/lib/ai/agent-context';
 import { buildSystemPrompt, wrapUntrustedContext } from '@/lib/ai/agent-prompt';
-import { callGemini } from '@/lib/ai/gemini';
+import { generatePulseAnswer } from '@/lib/ai/pulse-provider';
 
 vi.mock('@/lib/knowledge/search', async (io) => {
   const actual = await io<typeof import('@/lib/knowledge/search')>();
@@ -81,7 +80,7 @@ function assembleUserMessage(
 
 beforeEach(() => {
   installNetworkTrap();
-  h.captured = []; h.geminiThrows = null; seq = 0;
+  h.captured = []; h.qwenThrows = null; seq = 0;
   vi.useFakeTimers(); vi.setSystemTime(NOW);
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -118,11 +117,11 @@ describe('final provider request', () => {
     const conversationHistory = [{ role: 'user', content: 'And the ANC specifically?' }];
     const userMessageText = assembleUserMessage(sessionHistory, conversationHistory, 'What is happening with the ANC?');
 
-    await callGemini(systemPrompt, userMessageText);
+    await generatePulseAnswer(systemPrompt, userMessageText);
 
     expect(h.captured).toHaveLength(1);
     const req = h.captured[0]!;
-    expect(req.provider).toBe('gemini');
+    expect(req.provider).toBe('qwen');
 
     // System side: evidence, policy and the appended memory block.
     expect(req.system).toContain('/a/PR-1');
@@ -150,7 +149,7 @@ describe('final provider request', () => {
     const context = await buildAgentContext('client-1', 'routine question', client as never);
     const system = buildSystemPrompt(context, [], 'query');
     const user = assembleUserMessage([], [], 'routine question');
-    await callGemini(system, user);
+    await generatePulseAnswer(system, user);
 
     const req = h.captured[0]!;
     const est = Math.ceil(req.system.length / 4) + Math.ceil(req.user.length / 4);
@@ -163,19 +162,16 @@ describe('final provider request', () => {
   });
 
   it('falls back to the second provider without any network attempt', async () => {
-    h.geminiThrows = new Error('stubbed gemini outage');
+    h.qwenThrows = new Error('stubbed qwen outage');
     const { client } = makeSupabase({ articles: [art({ ev: 'PR-3' })] });
     const context = await buildAgentContext('client-1', 'routine question', client as never);
     const system = buildSystemPrompt(context, [], 'query');
     const user = assembleUserMessage([], [], 'routine question');
 
-    const { callGroq } = await import('@/lib/ai/groq');
-    let answer = '';
-    try { answer = await callGemini(system, user); }
-    catch { answer = await callGroq(system, user); }
+    const { text: answer } = await generatePulseAnswer(system, user);
 
     expect(answer).toBe('Stubbed fallback answer.');
-    expect(h.captured.map((c) => c.provider)).toEqual(['gemini', 'groq']);
+    expect(h.captured.map((c) => c.provider)).toEqual(['qwen', 'gemini']);
     // Both halves reached the fallback unchanged.
     expect(h.captured[1]!.system).toBe(h.captured[0]!.system);
     expect(h.captured[1]!.user).toBe(h.captured[0]!.user);
