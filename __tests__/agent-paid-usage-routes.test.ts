@@ -94,6 +94,12 @@ vi.mock('@/lib/ai/agent-context', () => ({
 
 vi.mock('@/lib/ai/agent-prompt', () => ({
   buildSystemPrompt: () => 'SYSTEM CONTEXT FIXTURE',
+  // Both were missing. wrapUntrustedContext threw inside the route's prompt
+  // try/catch, so these tests were silently exercising the FALLBACK prompt
+  // rather than the real assembly path; the budget constant then threw outside
+  // it. Mocks must export what the module under test imports.
+  wrapUntrustedContext: (label: string, body: string) => `\n[${label}]\n${body}`,
+  FINAL_INPUT_TOKEN_BUDGET: 14_000,
 }));
 
 vi.mock('@/lib/ai/gemini', () => ({

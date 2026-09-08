@@ -46,8 +46,62 @@ function formatEntityCompact(e: AgentWatchlistEntity): string {
  *  then dropped, before any evidence item is removed. */
 const TOTAL_EXCERPT_BUDGET_CHARS = 3000;
 
+/**
+ * Final assembled-input budget, in ESTIMATED tokens.
+ *
+ * "Estimated" is literal: estimateTokens is characters/4, a heuristic, not a
+ * tokenizer count. A real tokenizer will differ, so this is a guard rail and is
+ * always reported as an estimate, never as a measured token count.
+ *
+ * Unlike SYSTEM_PROMPT_TOKEN_TARGET, which covers the base context alone, this
+ * covers what the provider is actually sent: the system prompt plus memory,
+ * conversation history and the user's question. The caller passes the size of
+ * that remainder so trimming can be decided against the whole request.
+ */
+export const FINAL_INPUT_TOKEN_BUDGET = 14_000;
+
+/** Client memory is non-evidence material that the caller cannot bound: it is
+ *  rendered from stored rows inside this prompt. Left unbounded it can exceed
+ *  the whole request ceiling on its own, so it is capped here and the cut is
+ *  stated in the text rather than hidden. */
+const MAX_CLIENT_MEMORY_CHARS = 4_000;
+
+/** Document titles are stored text and were the one unbounded field left in the
+ *  document-grounded path: chunk bodies and chunk counts are capped, but the
+ *  name was rendered whole, twice — once in the sources line and once per
+ *  chunk. Matches how PMG titles are already bounded. */
+const MAX_DOCUMENT_NAME_CHARS = 200;
+const boundDocumentName = (name: string): string =>
+  name.length > MAX_DOCUMENT_NAME_CHARS ? `${name.slice(0, MAX_DOCUMENT_NAME_CHARS)}…` : name;
+
+/** For a question that is NOT document-grounded, knowledge and parliamentary
+ *  records are background. They are capped before article evidence is touched,
+ *  because retrieval returning them is not evidence that they answer anything. */
+const SUPPORTING_KNOWLEDGE_CAP = 3;
+const SUPPORTING_PMG_CAP = 2;
+/** Question-matched articles protected from the article trim. Bounded, so
+ *  protection cannot itself blow the budget. */
+const MAX_PROTECTED_RELEVANT_ARTICLES = 5;
+
 type EvidenceArticle = AgentContext['top_articles'][number]
   & { match_reason?: string };
+
+/**
+ * Reduces the article list under budget pressure WITHOUT discarding the
+ * articles that match the question.
+ *
+ * Slicing by position alone dropped question-matched evidence purely because
+ * something newer sat above it, which is the same recency bias that caused the
+ * evidence to be missed in retrieval. Protection is bounded so it cannot itself
+ * exhaust the budget, and the floor is still honoured for recency-only items.
+ */
+function reduceArticlesPreservingRelevance(list: EvidenceArticle[], floor: number): EvidenceArticle[] {
+  const relevant = list.filter((a) => a.question_relevant);
+  if (relevant.length === 0) return list.slice(0, floor);
+  const rest = list.filter((a) => !a.question_relevant);
+  const keepRelevant = relevant.slice(0, MAX_PROTECTED_RELEVANT_ARTICLES);
+  return [...keepRelevant, ...rest].slice(0, Math.max(floor, keepRelevant.length));
+}
 
 /** Identity for cross-section de-duplication, matching how articles are keyed
  *  elsewhere: id first, then url, then title. */
@@ -121,9 +175,20 @@ type ExcerptState =
  *  state; object identity cannot collide. */
 type ExcerptStates = Map<EvidenceArticle, ExcerptState>;
 
-/** Allocates the excerpt budget across rendered articles, shortest-first so a
- *  single long body cannot starve every other article of its excerpt. Returns
- *  a state for EVERY article passed in, including those with no stored text. */
+/**
+ * Allocates the excerpt budget across rendered articles.
+ *
+ * Question-matched articles are served FIRST. Shortest-first alone stops one
+ * long body starving the rest, but it also let seven unrelated 450-character
+ * excerpts consume a 3,000-character budget and starve the 574-character
+ * excerpt that actually answered the question — leaving its citation line in
+ * place with the decisive figure gone, which reads as evidence but cannot
+ * support an answer. Within each group the shortest-first rule still applies,
+ * so the anti-starvation property is kept where it belongs.
+ *
+ * Returns a state for EVERY article passed in, including those with no stored
+ * text.
+ */
 function allocateExcerpts(
   articles: EvidenceArticle[],
   budget = TOTAL_EXCERPT_BUDGET_CHARS,
@@ -132,9 +197,12 @@ function allocateExcerpts(
   for (const a of articles) states.set(a, { kind: 'none_stored' });
 
   let remaining = budget;
-  const withExcerpt = articles
-    .filter((a) => (a.excerpt ?? '').length > 0)
-    .sort((x, y) => (x.excerpt!.length - y.excerpt!.length));
+  const byLength = (x: EvidenceArticle, y: EvidenceArticle) => x.excerpt!.length - y.excerpt!.length;
+  const stored = articles.filter((a) => (a.excerpt ?? '').length > 0);
+  const withExcerpt = [
+    ...stored.filter((a) => a.question_relevant).sort(byLength),
+    ...stored.filter((a) => !a.question_relevant).sort(byLength),
+  ];
 
   for (const a of withExcerpt) {
     const full = a.excerpt!;
@@ -157,13 +225,23 @@ function allocateExcerpts(
 /** Degrades every rendered excerpt to an explicit budget omission. The line is
  *  rewritten, never deleted, so the reason for the absence survives the trim
  *  that caused it. Returns whether anything actually changed. */
-function dropExcerptsForBudget(states: ExcerptStates): boolean {
+/**
+ * Sheds excerpts under budget pressure.
+ *
+ * An excerpt is where the answering passage lives — the article line alone
+ * carries only title, source, date and URL. Dropping every excerpt therefore
+ * removes the figures a question turns on while leaving the citation behind,
+ * which reads as evidence but cannot support an answer. Question-matched
+ * articles keep their excerpts until `includeRelevant` is set, which is the
+ * last resort before the budget would otherwise be missed.
+ */
+function dropExcerptsForBudget(states: ExcerptStates, includeRelevant = false): boolean {
   let changed = false;
   for (const [article, state] of states) {
-    if (state.kind === 'rendered') {
-      states.set(article, { kind: 'omitted_for_budget' });
-      changed = true;
-    }
+    if (state.kind !== 'rendered') continue;
+    if (!includeRelevant && article.question_relevant) continue;
+    states.set(article, { kind: 'omitted_for_budget' });
+    changed = true;
   }
   return changed;
 }
@@ -267,7 +345,8 @@ function formatKnowledgeBaseChunks(
   maxLength = 1000
 ): string {
   return chunks.map((chunk, index) => {
-    const meta = [chunk.document_name, chunk.source_type, chunk.section].filter(Boolean).join(' / ');
+    const meta = [boundDocumentName(chunk.document_name ?? ''), chunk.source_type, chunk.section]
+      .filter(Boolean).join(' / ');
     return `${index + 1}. [${meta}]\n${truncateKnowledgeChunk(chunk.chunk_text, maxLength)}`;
   }).join('\n\n');
 }
@@ -277,7 +356,8 @@ function buildDocumentGroundedPrompt(
   chunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string }>,
   maxWords: number
 ): string {
-  const sources = [...new Set(chunks.map((chunk) => chunk.document_name).filter(Boolean))].join(', ') || 'Knowledge base';
+  const sources = [...new Set(chunks.map((chunk) => boundDocumentName(chunk.document_name ?? '')).filter(Boolean))]
+    .join(', ') || 'Knowledge base';
   const evidenceDetailRequested = wantsDetailedEvidence(context.user_query);
   const pmgRecords = context.pmg_records ?? [];
   const evidenceBlock = wrapUntrustedContext('DOCUMENT_EVIDENCE', `Sources retrieved:
@@ -333,7 +413,11 @@ ${evidenceBlock}`;
 export function buildSystemPrompt(
   context: AgentContext,
   knowledgeChunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string }>,
-  requestType: 'query' | 'morning_brief' | 'weekly_summary'
+  requestType: 'query' | 'morning_brief' | 'weekly_summary',
+  /** Characters of memory, conversation history and question the caller will
+   *  send alongside this prompt. Lets the trim ladder target the FINAL
+   *  assembled input rather than the base context alone. */
+  extraInputChars = 0
 ): string {
   const manifestoSourceCount = context.manifesto_source_titles?.length ?? 0;
   const maxWords = requestType === 'query'
@@ -354,7 +438,14 @@ export function buildSystemPrompt(
   // Candidate set is unchanged: the same eight recency candidates and the same
   // historical list. Only the SECTION each one renders in is decided here, by
   // its own publication time, and each article renders exactly once.
-  const currentCandidates = context.top_articles.slice(0, 8);
+  // Relevance-first, then the caller's order. Retrieval already returns
+  // question-matched articles first, but this must not DEPEND on that: a plain
+  // positional slice silently discarded the answering article whenever it sat
+  // below the cap, which is the same recency bias the retrieval fix removed.
+  const currentCandidates = [
+    ...context.top_articles.filter((a) => a.question_relevant),
+    ...context.top_articles.filter((a) => !a.question_relevant),
+  ].slice(0, 8);
   const historicalCandidates = (context.relevant_historical_articles ?? []) as EvidenceArticle[];
   const windowStartMs = context.query_time_window_start
     ? Date.parse(context.query_time_window_start)
@@ -367,7 +458,7 @@ export function buildSystemPrompt(
       ? Math.min(18, Math.max(6, manifestoSourceCount * 3))
       : 6
     : 10;
-  const mergedChunks = [
+  let mergedChunks = [
     ...knowledgeChunks,
     ...(context.knowledge_chunks ?? []),
   ].slice(0, knowledgeChunkLimit);
@@ -377,7 +468,7 @@ export function buildSystemPrompt(
     return buildDocumentGroundedPrompt(context, mergedChunks, maxWords);
   }
 
-  const pmgRecords = context.pmg_records ?? [];
+  let pmgRecords = context.pmg_records ?? [];
   const entityRegistryMatches = context.entity_registry_matches ?? [];
   const entityConfidenceSignals = context.entity_confidence_signals ?? [];
   const historicalArticles = partitioned.historical;
@@ -604,7 +695,7 @@ ${pmgRecords.length > 0
   // placeholder to substitute, so no retrieved text can occupy the slot the
   // diagnostics were going to fill.
   const diagnosticsSection = (acc: EvidenceAccounting): string => `DATA LIMITATIONS:
-now=${nowIso}; sast_calendar_date=${context.context_window_date_sast ?? 'unknown'}; utc_calendar_date=${context.context_window_date}; window_semantics=rolling_interval_not_sast_calendar_day; current_vs_historical_membership=by_article_publication_date; duplicates_collapsed=${partitioned.duplicatesCollapsed}; excerpt_source=stored_feed_text_not_fetched; excerpt_char_budget=${TOTAL_EXCERPT_BUDGET_CHARS}; current_articles_rendered=${acc.currentArticles}; historical_articles_rendered=${acc.historicalArticles}; articles_removed_for_budget=${acc.articlesRemovedForBudget}; excerpts_rendered=${acc.excerptsRendered}; excerpts_truncated=${acc.excerptsTruncated}; excerpts_omitted_for_budget=${acc.excerptsOmittedForBudget}; articles_with_no_stored_text=${acc.articlesWithNoStoredText}; query_time_window=${queryTimeWindow}; query_time_window_start=${context.query_time_window_start ?? 'none'}; latest_timestamp_used=${context.latest_timestamp_used ?? 'none'}; last_24h_start=${last24HoursStartIso}; last_7d_start=${last7DaysStartIso}; article_window_used=${articleContextLabel}; article_candidates_considered=${context.top_articles.length}; alert_window=last_24_hours; alert_count=${context.recent_alerts.length}; narrative_window=${queryWindowLabel}; narrative_count=${context.recent_narratives?.length ?? 0}; proxy_risk_candidate_count=${proxyRiskCandidates.length}; historical_article_window=last_180_days; entity_registry_match_count=${entityRegistryMatches.length}; entity_confidence_signal_count=${entityConfidenceSignals.length};  knowledge_chunk_count=${mergedChunks.length}; pmg_record_count=${pmgRecords.length}; risk_score_available=false; explicit_risk_metric_available=false`;
+now=${nowIso}; sast_calendar_date=${context.context_window_date_sast ?? 'unknown'}; utc_calendar_date=${context.context_window_date}; window_semantics=rolling_interval_not_sast_calendar_day; current_vs_historical_membership=by_article_publication_date; duplicates_collapsed=${partitioned.duplicatesCollapsed}; excerpt_source=stored_feed_text_not_fetched; excerpt_char_budget=${TOTAL_EXCERPT_BUDGET_CHARS}; current_articles_rendered=${acc.currentArticles}; historical_articles_rendered=${acc.historicalArticles}; articles_removed_for_budget=${acc.articlesRemovedForBudget}; excerpts_rendered=${acc.excerptsRendered}; excerpts_truncated=${acc.excerptsTruncated}; excerpts_omitted_for_budget=${acc.excerptsOmittedForBudget}; articles_with_no_stored_text=${acc.articlesWithNoStoredText}; query_time_window=${queryTimeWindow}; query_time_window_start=${context.query_time_window_start ?? 'none'}; latest_timestamp_used=${context.latest_timestamp_used ?? 'none'}; last_24h_start=${last24HoursStartIso}; last_7d_start=${last7DaysStartIso}; article_window_used=${articleContextLabel}; article_candidates_considered=${context.top_articles.length}; alert_window=last_24_hours; alert_count=${context.recent_alerts.length}; narrative_window=${queryWindowLabel}; narrative_count=${context.recent_narratives?.length ?? 0}; proxy_risk_candidate_count=${proxyRiskCandidates.length}; historical_article_window=last_180_days; entity_registry_match_count=${entityRegistryMatches.length}; entity_confidence_signal_count=${entityConfidenceSignals.length};  knowledge_chunk_count=${mergedChunks.length}; pmg_record_count=${pmgRecords.length}; supporting_removed_for_budget=${supportingRemovedForBudget}; question_relevant_articles_rendered=${articlesList.filter((a) => a.question_relevant).length}; risk_score_available=false; explicit_risk_metric_available=false`;
 
   // Everything after the diagnostics is invariant under trimming, but it is
   // still built as data so the assembled string is produced in exactly one
@@ -623,7 +714,10 @@ now=${nowIso}; sast_calendar_date=${context.context_window_date_sast ?? 'unknown
 
   // Inject client memory
   if (context.client_memory.length > 0) {
-    const clientMemoryLines = context.client_memory.map((m) => `- ${m.memory_key}: ${m.memory_value}`).join('\n');
+    const allMemoryLines = context.client_memory.map((m) => `- ${m.memory_key}: ${m.memory_value}`).join('\n');
+    const clientMemoryLines = allMemoryLines.length > MAX_CLIENT_MEMORY_CHARS
+      ? `${allMemoryLines.slice(0, MAX_CLIENT_MEMORY_CHARS)}\n- [client memory truncated to fit the request budget]`
+      : allMemoryLines;
     tailSection += `\n\nCLIENT MEMORY (facts the client has shared):
 ${clientMemoryLines}`;
   }
@@ -674,6 +768,9 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
   // One place builds the string, from the current data. Every trim below
   // changes the data and asks for the string again.
   let budgetNote = '';
+  // Declared before the first assemble() so the diagnostics closure can read it
+  // without a temporal-dead-zone error on the very first render.
+  let supportingRemovedForBudget = 0;
   const assemble = (): string => {
     const acc = summarizeEvidence(articlesList, historicalArticles, excerptStates, currentCandidatesBeforeTrim);
     return `${headSection}\n\n${evidenceSection()}\n\n${midSection}\n\n${diagnosticsSection(acc)}${tailSection}${budgetNote}`;
@@ -681,20 +778,70 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
 
   let prompt = assemble();
 
-  // First trim sheds the context this step ADDED, not evidence items. Excerpts
+  // Budget decisions are taken against the FINAL assembled input — this prompt
+  // plus the memory, conversation history and question the caller sends with
+  // it — not against the base context alone, which is what let a request pass
+  // its base target and still arrive oversized.
+  const extraTokens = Math.ceil(Math.max(0, extraInputChars) / 4);
+  // The base target is a SOFT target: overruns are permitted and reported, and
+  // it drives the ordinary trims. The final budget is the HARD ceiling on what
+  // the provider is sent, and only it may cost the answering passage.
+  const overFinalBudget = (p: string): boolean =>
+    estimateTokens(p) + extraTokens > FINAL_INPUT_TOKEN_BUDGET;
+  const overBudget = (p: string): boolean =>
+    estimateTokens(p) > SYSTEM_PROMPT_TOKEN_TARGET || overFinalBudget(p);
+
+  // FIRST trim: supporting material. For a question that is not
+  // document-grounded, knowledge chunks and parliamentary records are
+  // background. Retrieval returning ten of them is not evidence that any of
+  // them answers the question, and they must not consume the budget that
+  // article evidence needs. Document-grounded questions never reach here —
+  // they returned from buildDocumentGroundedPrompt above.
+  if (overBudget(prompt) && !context.is_document_grounded_query) {
+    const before = mergedChunks.length + pmgRecords.length;
+    if (mergedChunks.length > SUPPORTING_KNOWLEDGE_CAP) {
+      mergedChunks = mergedChunks.slice(0, SUPPORTING_KNOWLEDGE_CAP);
+    }
+    if (pmgRecords.length > SUPPORTING_PMG_CAP) {
+      pmgRecords = pmgRecords.slice(0, SUPPORTING_PMG_CAP);
+    }
+    supportingRemovedForBudget = before - (mergedChunks.length + pmgRecords.length);
+    if (supportingRemovedForBudget > 0) prompt = assemble();
+  }
+
+  // SECOND trim sheds the context this step ADDED, not evidence items. Excerpts
   // are supplementary; an article line carries the source, date and URL a claim
   // must cite. Dropping excerpts costs detail, dropping articles costs
   // evidence, so excerpts go first and the prompt says so.
   let excerptsDroppedForBudget = false;
-  if (estimateTokens(prompt) > SYSTEM_PROMPT_TOKEN_TARGET && dropExcerptsForBudget(excerptStates)) {
+  if (overBudget(prompt) && dropExcerptsForBudget(excerptStates)) {
     excerptsDroppedForBudget = true;
     prompt = assemble();
   }
 
-  // Second trim: reduce articles to top 3. This DOES remove evidence, and the
-  // count is reported in DATA LIMITATIONS rather than left implicit.
-  if (estimateTokens(prompt) > SYSTEM_PROMPT_TOKEN_TARGET && articlesList.length > 3) {
-    articlesList = articlesList.slice(0, 3);
+  // THIRD trim: reduce articles to top 3, keeping question-matched ones. This
+  // DOES remove evidence, and the count is reported in DATA LIMITATIONS rather
+  // than left implicit.
+  if (overBudget(prompt) && articlesList.length > 3) {
+    articlesList = reduceArticlesPreservingRelevance(articlesList, 3);
+    // Reallocate: the removed articles were holding excerpt budget, and leaving
+    // it unclaimed would keep the surviving evidence truncated for the sake of
+    // articles that are no longer in the request at all.
+    const reallocated = allocateExcerpts([...articlesList, ...historicalArticles]);
+    for (const [article, state] of reallocated) {
+      const previous = excerptStates.get(article);
+      // A deliberate budget omission from an earlier trim is not undone here.
+      if (previous?.kind === 'omitted_for_budget' && !article.question_relevant) continue;
+      excerptStates.set(article, state);
+    }
+    prompt = assemble();
+  }
+
+  // LAST RESORT: shed the protected excerpts too. Reached only when the three
+  // trims above still leave the request over budget, so the budget stays
+  // enforceable rather than aspirational. The citation lines remain.
+  if (overFinalBudget(prompt) && dropExcerptsForBudget(excerptStates, true)) {
+    excerptsDroppedForBudget = true;
     prompt = assemble();
   }
 
@@ -711,6 +858,13 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
       `Article excerpts were removed from the evidence above to fit the request budget. ` +
       `Where an excerpt is missing, the line says whether text was omitted for budget or never stored. ` +
       `Article titles, sources, dates and URLs are unchanged FOR THE ARTICLES STILL LISTED.`
+    );
+  }
+  if (supportingRemovedForBudget > 0) {
+    budgetNotes.push(
+      `${supportingRemovedForBudget} supporting knowledge or parliamentary record${supportingRemovedForBudget === 1 ? '' : 's'} ` +
+      `${supportingRemovedForBudget === 1 ? 'was' : 'were'} removed to keep article evidence in this request. ` +
+      `They were background for this question, not the evidence it turns on.`
     );
   }
   if (accounting.articlesRemovedForBudget > 0) {
@@ -763,6 +917,11 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
     system_prompt_estimated_tokens: systemPromptEstimatedTokens,
     current_articles_rendered: accounting.currentArticles,
     articles_removed_for_budget: accounting.articlesRemovedForBudget,
+    question_relevant_articles_rendered: articlesList.filter((a) => a.question_relevant).length,
+    supporting_removed_for_budget: supportingRemovedForBudget,
+    // Character-based estimates (chars/4), not tokenizer counts.
+    final_input_estimated_tokens: systemPromptEstimatedTokens + extraTokens,
+    final_input_token_budget: FINAL_INPUT_TOKEN_BUDGET,
   });
 
   return prompt;

@@ -602,6 +602,10 @@ export interface AgentContext {
      *  as one. Null when nothing was stored. */
     excerpt?: string | null;
     excerpt_truncated?: boolean;
+    /** True when this article was retrieved because it matches the question's
+     *  own terms, rather than only because it is recent. Evidence budgeting
+     *  protects these before it protects recency-only results. */
+    question_relevant?: boolean;
   }>;
   entity_registry_matches?: Array<{
     id: string;

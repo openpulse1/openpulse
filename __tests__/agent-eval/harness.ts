@@ -257,7 +257,39 @@ function makeBuilder(table: string, corpus: Corpus, log: string[]) {
   // Recorded, never applied here: LIMIT is the LAST thing evaluated.
   b.limit = (n: number) => { ops.push(`limit:${n}`); limitN = n; return b; };
 
-  for (const name of ['or', 'contains', 'containedBy', 'overlaps', 'not', 'range', 'match', 'textSearch', 'like', 'ilike', 'lt', 'lte', 'gt']) {
+  // Case-insensitive substring match, the shape PostgREST gives `ilike` with
+  // %term%. Chained calls AND together, as they do server-side.
+  b.ilike = (col: string, pattern: string) => {
+    ops.push(`ilike:${col}`);
+    // Single-character strips: no quantifier, so no backtracking. PostgREST
+    // patterns from production are always of the form %term%.
+    const needle = pattern.replace(/^%/, '').replace(/%$/, '').toLowerCase();
+    predicates.push((r) => String((r as unknown as Record<string, unknown>)[col] ?? '').toLowerCase().includes(needle));
+    return b;
+  };
+
+  // Disjunction across columns, the shape production uses for
+  // `title.ilike.*term*,content.ilike.*term*`. Repeated .or() calls AND with
+  // each other, matching how PostgREST treats repeated top-level or= params.
+  b.or = (expr: string) => {
+    ops.push('or');
+    const preds = expr.split(',').map((clause) => {
+      // Split on a literal marker rather than a pattern: no quantifiers, no
+      // backtracking, and the failure mode is explicit.
+      const marker = '.ilike.';
+      const at = clause.indexOf(marker);
+      if (at <= 0) throw new Error(`MOCK_UNSUPPORTED_OP: or(${clause}) is not modelled`);
+      const col = clause.slice(0, at).trim();
+      const needle = clause.slice(at + marker.length).trim()
+        .replace(/^\*/, '').replace(/\*$/, '').toLowerCase();
+      return (r: SynthArticle) =>
+        String((r as unknown as Record<string, unknown>)[col] ?? '').toLowerCase().includes(needle);
+    });
+    predicates.push((r) => preds.some((fn) => fn(r)));
+    return b;
+  };
+
+  for (const name of ['contains', 'containedBy', 'overlaps', 'not', 'range', 'match', 'textSearch', 'like', 'lt', 'lte', 'gt']) {
     b[name] = unsupported(name);
   }
 

@@ -116,7 +116,7 @@ function art(over: Partial<SynthArticle> & { ev: Ev; host?: string }): SynthArti
     created_at: over.created_at ?? published ?? hoursAgo(2),
     url: `https://${over.host ?? 'pub.example'}/a/${over.ev}`,
     issue_categories: [], dominant_themes: [],
-    entity_mentions: over.entity_mentions ?? [], province_tags: [],
+    entity_mentions: over.entity_mentions ?? [], province_tags: over.province_tags ?? [],
     ev: over.ev,
   } as SynthArticle;
 }
@@ -501,5 +501,196 @@ describe('a fact recovered from content:encoded reaches the provider request', (
     expect(h.captured).toHaveLength(1);
     expect(h.captured[0]!.system).not.toContain(ENCODED_FACT);
     expect(h.captured[0]!.system).toContain(FEED_TEASER);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// FINAL ASSEMBLED-INPUT CEILING, measured on the exact strings the provider is
+// handed. characters/4 is an ESTIMATE — not a tokenizer count and not a
+// currency limit — and is asserted as such.
+// ---------------------------------------------------------------------------
+const FINAL_CEILING = 14_000;
+const estTokens = (t: string) => Math.ceil(t.length / 4);
+
+/** The abstention rule is a security instruction: it must survive every trim. */
+const SECURITY_MARKER = 'Insufficient OpenPulse context to answer this question.';
+
+describe('final assembled-input ceiling', () => {
+  it('keeps the exact provider strings under the ceiling with a full history and big evidence', async () => {
+    declareExpectedEgress(0);
+    const question = 'What is the ANC saying about the water budget right now?';
+    const articles = Array.from({ length: 20 }, (_, i) => art({
+      ev: `EV-BIG-${i}` as Ev,
+      title: `Water budget report ${i}`,
+      content: `Council water budget detail ${i}. ` + 'x'.repeat(3_000),
+      entity_mentions: [{ entity_id: 'ent-anc', entity_name: 'ANC' }],
+    }));
+    const { client } = makeSupabase({
+      clientId: 'client-A',
+      clients: [{ id: 'client-A', name: 'Alpha Consulting', plan: 'tier2' }],
+      articles, entities: [{ id: 'ent-anc', name: 'ANC' }],
+      memory: Array.from({ length: 50 }, (_, i) => ({
+        memory_key: `k${i}`, memory_value: 'profile detail '.repeat(200),
+      })),
+    });
+    h.client = client;
+
+    // The largest history the request schema permits.
+    const history = Array.from({ length: 20 }, (_, i) => ({
+      role: i % 2 === 0 ? 'user' : 'assistant',
+      content: 'earlier conversation turn '.repeat(45),
+    }));
+
+    const res = await POST(post({ message: question, conversation_history: history }));
+    await drain(res);
+
+    expect(h.captured).toHaveLength(1);
+    const { system, user } = h.captured[0]!;
+    // The ceiling holds on what was actually sent.
+    expect(estTokens(system) + estTokens(user)).toBeLessThanOrEqual(FINAL_CEILING);
+    // And nothing that may never be dropped was dropped.
+    expect(user).toContain(question);
+    expect(system).toContain(SECURITY_MARKER);
+    assertEgressAsDeclared();
+  });
+
+  it('bounds a profile large enough to breach the ceiling on its own', async () => {
+    declareExpectedEgress(0);
+    const question = 'What is the ANC saying about the water plan?';
+    const { client } = makeSupabase({
+      clientId: 'client-A',
+      clients: [{ id: 'client-A', name: 'Alpha Consulting', plan: 'tier2' }],
+      articles: [art({ ev: 'EV-SMALL' as Ev, title: 'Water plan', content: 'Short body.' })],
+      entities: [{ id: 'ent-anc', name: 'ANC' }],
+      // Non-evidence material alone: ~150k characters of stored profile.
+      memory: Array.from({ length: 50 }, (_, i) => ({
+        memory_key: `k${i}`, memory_value: 'x'.repeat(3_000),
+      })),
+    });
+    h.client = client;
+
+    const res = await POST(post({ message: question }));
+    await drain(res);
+
+    const { system, user } = h.captured[0]!;
+    expect(estTokens(system) + estTokens(user)).toBeLessThanOrEqual(FINAL_CEILING);
+    // Bounded visibly, not silently. Stored client memory is rendered inside
+    // the system prompt, so it is capped there; the separately loaded profile
+    // block has its own cap in the route. Either bound must announce itself.
+    expect(system).toContain('truncated to fit the request budget');
+    // The question and the security instruction are never the thing sacrificed.
+    expect(user).toContain(question);
+    expect(system).toContain(SECURITY_MARKER);
+    assertEgressAsDeclared();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Retrieval-to-answer through the REAL route: the article is behind more than
+// fifty newer partial matches, its discriminating terms are split across title
+// and body, and the request also carries memory, history and the appended
+// instructions. buildSystemPrompt + generatePulseAnswer on their own do not
+// exercise any of that.
+// ---------------------------------------------------------------------------
+describe('the answering article survives retrieval, budgeting and the route', () => {
+  const DECISIVE = '805 688';
+  const QUESTION_E2E =
+    'How many applications did the Gauteng Education Department receive for 2027 '
+    + 'Grade 1 and Grade 8 places?';
+
+  it('delivers the decisive passage and provenance to the provider', async () => {
+    declareExpectedEgress(0);
+    // Discriminating term "2027" is in the TITLE; the rest are in the body.
+    const target = art({
+      ev: 'EV-E2E' as Ev,
+      id: 'target-e2e',
+      title: 'Gauteng schools face 2027 crunch as demand outstrips capacity',
+      content: `The Gauteng Education Department received ${DECISIVE} applications from `
+        + '357 468 parents for Grade 1 and Grade 8 places before admissions closed.',
+      source_name: 'The Citizen', host: 'citizen.example',
+      published_at: hoursAgo(20),
+      province_tags: ['gauteng'],
+    });
+    // 60 newer partial matches: they carry the loose terms but not the tight ones.
+    const fillers = Array.from({ length: 60 }, (_, i) => art({
+      ev: `EV-E2E-F${i}` as Ev,
+      id: `e2e-f-${i}`,
+      title: `Gauteng education roundup ${i}`,
+      content: 'Gauteng education applications continue across schools this term.',
+      source_name: 'Filler Daily', host: 'filler.example',
+      published_at: hoursAgo(1),
+      province_tags: ['gauteng'],
+    }));
+
+    const { client } = makeSupabase({
+      clientId: 'client-A',
+      clients: [{ id: 'client-A', name: 'Alpha Consulting', plan: 'tier2' }],
+      articles: [target, ...fillers],
+      entities: [{ id: 'ent-anc', name: 'ANC' }],
+      memory: [{ memory_key: 'focus', memory_value: 'Gauteng metros' }],
+    });
+    h.client = client;
+
+    const res = await POST(post({
+      message: QUESTION_E2E,
+      conversation_history: [
+        { role: 'user', content: 'Earlier we discussed provincial schooling.' },
+        { role: 'assistant', content: 'Yes — admissions pressure in Gauteng.' },
+      ],
+    }));
+    await drain(res);
+
+    expect(h.captured).toHaveLength(1);
+    const { system, user } = h.captured[0]!;
+    // The passage, not merely the citation.
+    expect(system).toContain(DECISIVE);
+    expect(system).toContain('The Citizen');
+    expect(system).toContain('/a/EV-E2E');
+    // The rest of the real request survived alongside it.
+    expect(user).toContain(QUESTION_E2E);
+    expect(system).toContain(SECURITY_MARKER);
+    expect(system).toContain('Gauteng metros');
+    expect(estTokens(system) + estTokens(user)).toBeLessThanOrEqual(FINAL_CEILING);
+    assertEgressAsDeclared();
+  });
+
+  it('trims a very large request rather than refusing it', async () => {
+    declareExpectedEgress(0);
+    // The corpus is bounded on every axis this code caps, so the correct
+    // outcome here is a trimmed, answered request. The genuine refusal
+    // backstop is asserted separately in agent-chat-ceiling-refusal.test.ts,
+    // where it cannot be satisfied by a successful response.
+    const { client } = makeSupabase({
+      clientId: 'client-A',
+      clients: [{ id: 'client-A', name: 'Alpha Consulting', plan: 'tier2' }],
+      articles: Array.from({ length: 400 }, (_, i) => art({
+        ev: `EV-BULK-${i}` as Ev,
+        id: `bulk-${i}`,
+        title: `Bulk report ${i} ` + 'y'.repeat(300),
+        content: 'z'.repeat(4_000),
+        published_at: hoursAgo(1),
+      })),
+      entities: [{ id: 'ent-anc', name: 'ANC' }],
+      memory: Array.from({ length: 50 }, (_, i) => ({
+        memory_key: `k${i}`, memory_value: 'x'.repeat(3_000),
+      })),
+    });
+    h.client = client;
+
+    const question = 'What is happening across every province at once?';
+    const res = await POST(post({
+      message: question,
+      conversation_history: Array.from({ length: 20 }, () => ({
+        role: 'user', content: 'context '.repeat(140),
+      })),
+    }));
+    await drain(res);
+
+    expect(res.status).toBe(200);
+    const { system, user } = h.captured[h.captured.length - 1]!;
+    expect(estTokens(system) + estTokens(user)).toBeLessThanOrEqual(FINAL_CEILING);
+    expect(user).toContain(question);
+    expect(system).toContain(SECURITY_MARKER);
+    assertEgressAsDeclared();
   });
 });

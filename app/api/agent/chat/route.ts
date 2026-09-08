@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { getCurrentClientOrThrow, handleAuthError, type CurrentClient } from '@/lib/auth/get-client';
 import { createServiceClient } from '@/lib/supabase/server';
 import { buildAgentContext, loadClientMemory, loadSessionHistory, saveAgentSession, updateClientPreferences } from '@/lib/ai/agent-context';
-import { buildSystemPrompt, wrapUntrustedContext } from '@/lib/ai/agent-prompt';
+import { buildSystemPrompt, wrapUntrustedContext, FINAL_INPUT_TOKEN_BUDGET } from '@/lib/ai/agent-prompt';
 import { generatePulseAnswer } from '@/lib/ai/pulse-provider';
 import { CANONICAL_KNOWLEDGE_SOURCE_TITLES } from '@/lib/knowledge/search';
 import { agentErrorResponse, parseChatRequest, readLimitedJsonBody } from '@/lib/ai/agent-request';
@@ -61,6 +61,39 @@ function formatAgentResponseForDisplay(text: string, queryText: string): string 
 
   return output.replace(/\n{3,}/g, '\n\n').trim();
 }
+
+/** Non-evidence material must be bounded too. Memory reaches the system prompt
+ *  and is therefore beyond the reach of history shedding, so an unbounded
+ *  profile could breach the final ceiling on its own. Truncation is visible in
+ *  the text rather than silent. */
+const MAX_MEMORY_CHARS = 4_000;
+
+function boundMemory(memory: string): string {
+  if (memory.length <= MAX_MEMORY_CHARS) return memory;
+  return `${memory.slice(0, MAX_MEMORY_CHARS)}\n[profile truncated to fit the request budget]`;
+}
+
+/** Appended to every system prompt. Hoisted so its size can be counted
+ *  toward the final assembled-input budget before the prompt is built. */
+const RESPONSE_STYLE_INSTRUCTIONS = `\n\nIMPORTANT: Never include notation tags like [REMEMBER: ...], [MEMORY: ...], [No memorable fact shared], or any bracketed system instructions in your visible response. These are internal only and must never appear in output.
+
+VISIBLE RESPONSE STYLE:
+- Do not use markdown bold with **double stars**.
+- Do not use asterisks for bullets; use hyphen bullets only when a list helps.
+- Do not use ### markdown headings.
+- Do not show confidence labels, percentages, similarity values, retrieval methods, or scoring metadata unless the user explicitly asks for confidence or retrieval detail.
+- Do not output a separate "Evidence from OpenPulse:" section unless the user explicitly asks for sources or evidence.
+- Keep citations light and do not show split file names.
+
+HARD RULES — NEVER say these things to a user:
+- Never mention "data pipeline", "ingestion", "circuit breaker", "active feeds", "feed status"
+- Never say "I cannot determine" or "data is unavailable" or "verify pipeline integrity"
+- Never expose infrastructure state to the user
+- If you have limited but relevant OpenPulse evidence, say: "Coverage on this is thin right now — here's what I have:" then cite the supporting evidence.
+- For document, legal, governance, manifesto, report, or policy questions with KNOWLEDGE BASE evidence, answer from the document and do not use "coverage is thin" language.
+- If there is no supporting OpenPulse evidence, say exactly: "Insufficient OpenPulse context to answer this question."
+- Only give analysis supported by the retrieved OpenPulse context.
+- If context shows 0 current articles, use entity registry, historical articles, alerts, narratives, or knowledge base only if those sections contain relevant evidence.`;
 
 function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
@@ -285,35 +318,6 @@ export async function POST(request: NextRequest) {
       sessionHistory = [];
     }
 
-    let systemPrompt: string;
-    try {
-      const baseSystemPrompt = buildSystemPrompt(context, [], effectiveRequestType);
-      systemPrompt = baseSystemPrompt + wrapUntrustedContext('CLIENT_INTELLIGENCE_PROFILE', memoryContext);
-    } catch (err) {
-      logAgentFailure('prompt', err);
-      systemPrompt = `You are OpenPulse, a South African public sentiment intelligence agent. Today is ${new Date().toISOString().split('T')[0]}. Answer the user's question about South African politics to the best of your ability. If you lack data, say so.`;
-    }
-
-    systemPrompt += `\n\nIMPORTANT: Never include notation tags like [REMEMBER: ...], [MEMORY: ...], [No memorable fact shared], or any bracketed system instructions in your visible response. These are internal only and must never appear in output.
-
-VISIBLE RESPONSE STYLE:
-- Do not use markdown bold with **double stars**.
-- Do not use asterisks for bullets; use hyphen bullets only when a list helps.
-- Do not use ### markdown headings.
-- Do not show confidence labels, percentages, similarity values, retrieval methods, or scoring metadata unless the user explicitly asks for confidence or retrieval detail.
-- Do not output a separate "Evidence from OpenPulse:" section unless the user explicitly asks for sources or evidence.
-- Keep citations light and do not show split file names.
-
-HARD RULES — NEVER say these things to a user:
-- Never mention "data pipeline", "ingestion", "circuit breaker", "active feeds", "feed status"
-- Never say "I cannot determine" or "data is unavailable" or "verify pipeline integrity"
-- Never expose infrastructure state to the user
-- If you have limited but relevant OpenPulse evidence, say: "Coverage on this is thin right now — here's what I have:" then cite the supporting evidence.
-- For document, legal, governance, manifesto, report, or policy questions with KNOWLEDGE BASE evidence, answer from the document and do not use "coverage is thin" language.
-- If there is no supporting OpenPulse evidence, say exactly: "Insufficient OpenPulse context to answer this question."
-- Only give analysis supported by the retrieved OpenPulse context.
-- If context shows 0 current articles, use entity registry, historical articles, alerts, narratives, or knowledge base only if those sections contain relevant evidence.`;
-
     const isDocumentGroundedQuery = Boolean(context.is_document_grounded_query);
     const hasKnowledgeBaseEvidence = Boolean(context.has_knowledge_base_evidence);
     const messages = isDocumentGroundedQuery && hasKnowledgeBaseEvidence
@@ -324,14 +328,79 @@ HARD RULES — NEVER say these things to a user:
         { role: 'user' as const, content: messageText },
       ];
 
-    const userMessageText = messages.map((m) => `${m.role}: ${m.content}`).join('\n');
+    const renderMessages = (list: Array<{ role: string; content: string }>): string =>
+      list.map((m) => `${m.role}: ${m.content}`).join('\n');
+
+    const boundedMemory = boundMemory(memoryContext);
+
+    /** Builds the exact system string for a given conversation size, so the
+     *  evidence allocation is decided against the request that will actually be
+     *  sent rather than against a larger one that was later trimmed away. */
+    const buildPromptFor = (conversationChars: number): string => {
+      const extraInputChars =
+        boundedMemory.length + RESPONSE_STYLE_INSTRUCTIONS.length + conversationChars;
+      let base: string;
+      try {
+        base = buildSystemPrompt(context, [], effectiveRequestType, extraInputChars)
+          + wrapUntrustedContext('CLIENT_INTELLIGENCE_PROFILE', boundedMemory);
+      } catch (err) {
+        logAgentFailure('prompt', err);
+        base = `You are OpenPulse, a South African public sentiment intelligence agent. Today is ${new Date().toISOString().split('T')[0]}. Answer the user's question about South African politics to the best of your ability. If you lack data, say so.`;
+      }
+      return base + RESPONSE_STYLE_INSTRUCTIONS;
+    };
+
+    // Final ceiling, enforced on the EXACT strings handed to the provider.
+    //
+    // History is shed oldest-first and the prompt is REBUILT each time, so
+    // evidence space given up to accommodate history is returned once that
+    // history is gone. Sacrificing the decisive excerpt for a conversation turn
+    // that is then discarded would be the worst of both.
+    //
+    // The current question and the response/security instructions are never
+    // dropped. All figures are characters/4 ESTIMATES — not tokenizer counts,
+    // not a currency limit.
+    let trimmedMessages = messages;
+    let userMessageText = renderMessages(trimmedMessages);
+    let systemPrompt = buildPromptFor(userMessageText.length);
+    let historyDroppedForBudget = 0;
+    const overCeiling = () =>
+      estimateTokens(systemPrompt) + estimateTokens(userMessageText) > FINAL_INPUT_TOKEN_BUDGET;
+
+    while (overCeiling() && trimmedMessages.length > 1) {
+      trimmedMessages = trimmedMessages.slice(1);
+      historyDroppedForBudget += 1;
+      userMessageText = renderMessages(trimmedMessages);
+      systemPrompt = buildPromptFor(userMessageText.length);
+    }
+
     const finalEstimatedTokens = estimateTokens(systemPrompt) + estimateTokens(userMessageText);
     console.log('[agent/chat] prompt diagnostics', {
       isDocumentGroundedQuery,
       hasKnowledgeBaseEvidence,
       knowledge_chunk_count: context.knowledge_chunks?.length ?? 0,
       final_estimated_tokens: finalEstimatedTokens,
+      final_input_token_budget: FINAL_INPUT_TOKEN_BUDGET,
+      history_dropped_for_budget: historyDroppedForBudget,
     });
+
+    // Controlled failure. Everything droppable has been dropped and the request
+    // is still over the ceiling — the remainder is the question, the security
+    // instructions and evidence that trimming could not reduce further. Neither
+    // answer provider is called: an oversized request is refused here rather
+    // than sent and charged for, or silently truncated by a provider.
+    if (finalEstimatedTokens > FINAL_INPUT_TOKEN_BUDGET) {
+      console.error('[agent/chat] refusing oversized request before generation', {
+        final_estimated_tokens: finalEstimatedTokens,
+        final_input_token_budget: FINAL_INPUT_TOKEN_BUDGET,
+        history_dropped_for_budget: historyDroppedForBudget,
+      });
+      return agentErrorResponse(413, 'REQUEST_CONTEXT_TOO_LARGE', {
+        final_estimated_tokens: finalEstimatedTokens,
+        final_input_token_budget: FINAL_INPUT_TOKEN_BUDGET,
+        estimate_basis: 'characters/4, not a tokenizer count',
+      });
+    }
 
     const contextReady = Date.now();
     const generation = await generatePulseAnswer(systemPrompt, userMessageText);

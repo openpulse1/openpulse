@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
 import { getManifestoSourceTitlesForQuery, isDocumentKnowledgeQuery, normalizeKnowledgeSourceTitle, searchKnowledgeBaseHybrid, searchPmgContent } from '@/lib/knowledge/search';
 import { extractKeywords } from '@/lib/knowledge/extract-keywords';
+import { createBudgetSignal, withAbortSignal } from '@/lib/ingestion/rss-run';
 import { tagProvinces } from '@/lib/geo/tagger';
 import type { AgentContext, AgentWatchlistEntity } from '@/types';
 
@@ -306,6 +307,115 @@ function deriveQueryTimeWindow(userQuery?: string, now = Date.now()): DerivedQue
   }
 
   return { label: '48h', startIso: new Date(now - 2 * dayMs).toISOString() };
+}
+
+/**
+ * Question-aware retrieval bounds.
+ *
+ * Recency alone cannot surface the evidence that answers a question: the window
+ * and province legs order by published_at and cut at fifty, so an article
+ * ranked below that by date is unreachable however well it matches. These
+ * bounds keep the extra leg cheap: at most RELEVANCE_MAX_TERMS terms, at most
+ * RELEVANCE_MAX_QUERIES bounded queries, and at most RELEVANCE_CANDIDATE_LIMIT
+ * rows RETURNED per query — inside the same time/province eligibility the
+ * recency leg uses. Rows returned is not rows examined: PostgreSQL still
+ * filters the eligible set to find them, so the deadlines below, not this
+ * limit, are what bound execution.
+ */
+const RELEVANCE_MIN_TERMS = 2;
+const RELEVANCE_MAX_TERMS = 6;
+const RELEVANCE_MIN_TERM_CHARS = 4;
+/** Caps rows RETURNED. It does not cap rows EXAMINED: PostgreSQL still filters
+ *  the eligible set until it has this many matches, or until the set is
+ *  exhausted, so a selective conjunction can scan the whole window to return
+ *  few rows. Execution is bounded by the deadlines below, not by this. */
+const RELEVANCE_CANDIDATE_LIMIT = 40;
+const RELEVANCE_KEEP = 12;
+/** Per-query and whole-leg deadlines. The leg is an optimisation: if it cannot
+ *  finish inside its budget the recency evidence must still be served. */
+const RELEVANCE_QUERY_TIMEOUT_MS = 1_500;
+const RELEVANCE_TOTAL_TIMEOUT_MS = 3_000;
+/** Hard ceiling on queries this leg may issue, whatever the ladder does. */
+const RELEVANCE_MAX_QUERIES = 4;
+
+/** Words that carry no discriminating power in a news corpus. Kept small on
+ *  purpose: over-filtering silently removes real search terms. */
+const RELEVANCE_STOPWORDS = new Set([
+  'about', 'after', 'again', 'been', 'being', 'come', 'could', 'did', 'does',
+  'doing', 'down', 'each', 'from', 'have', 'having', 'here', 'how', 'into',
+  'just', 'like', 'made', 'make', 'many', 'more', 'most', 'much', 'must',
+  'need', 'only', 'other', 'over', 'said', 'same', 'should', 'since', 'some',
+  'such', 'than', 'that', 'their', 'them', 'then', 'there', 'these', 'they',
+  'this', 'those', 'through', 'under', 'very', 'were', 'what', 'when', 'where',
+  'which', 'while', 'will', 'with', 'would', 'your',
+]);
+
+/**
+ * Turns untrusted question text into safe search terms.
+ *
+ * The question is user input and must never reach a filter expression as
+ * syntax. Every character outside [a-z0-9] is a separator, so PostgREST
+ * metacharacters — comma, dot, colon, parentheses, asterisk, percent — cannot
+ * survive into a pattern. Terms are then deduplicated, stopword-filtered and
+ * capped, so the resulting query is bounded regardless of input length.
+ *
+ * Term ORDER is a positional heuristic, not measured selectivity: extracted
+ * keywords lead because the extractor tends to emit proper nouns first, and the
+ * raw question only tops up the list. Nothing here measures how many documents
+ * a term actually matches, so "more selective" below means "assumed more
+ * selective by position", and the ladder is built to survive that assumption
+ * being wrong rather than to rely on it.
+ */
+export function buildRelevanceTerms(keywords: string, question: string): string[] {
+  const terms: string[] = [];
+  const seen = new Set<string>();
+  for (const source of [keywords, question]) {
+    for (const raw of (source || '').toLowerCase().split(/[^a-z0-9]+/)) {
+      if (raw.length < RELEVANCE_MIN_TERM_CHARS) continue;
+      if (RELEVANCE_STOPWORDS.has(raw)) continue;
+      if (seen.has(raw)) continue;
+      seen.add(raw);
+      terms.push(raw);
+      if (terms.length >= RELEVANCE_MAX_TERMS) return terms;
+    }
+  }
+  return terms;
+}
+
+/** Deterministic relevance order: more matched terms first, then newer, then
+ *  by id so equal rows never reorder between runs. Title matches count double
+ *  because a headline term is a stronger signal than one body mention. */
+function rankByTermOverlap(rows: ArticleRow[], terms: string[]): ArticleRow[] {
+  return rows
+    .map((row) => {
+      const title = (row.title ?? '').toLowerCase();
+      const content = `${row.content ?? ''} ${row.summary ?? ''}`.toLowerCase();
+      let score = 0;
+      for (const t of terms) {
+        if (title.includes(t)) score += 2;
+        if (content.includes(t)) score += 1;
+      }
+      return { row, score, at: getArticleTimeMs(row), id: row.id ?? row.url ?? '' };
+    })
+    .sort((a, b) => (b.score - a.score) || (b.at - a.at) || a.id.localeCompare(b.id))
+    .map((x) => x.row);
+}
+
+/** Relevance results first, recency results after, deduplicated on the same
+ *  identity the rest of the pipeline uses. Order is significant: evidence that
+ *  matches the question must survive the downstream budget before evidence
+ *  that is merely recent. */
+function mergeRelevanceFirst(relevant: ArticleRow[], recent: ArticleRow[], cap: number): ArticleRow[] {
+  const out: ArticleRow[] = [];
+  const seen = new Set<string>();
+  for (const a of [...relevant, ...recent]) {
+    const key = a.id ?? a.url ?? a.title ?? '';
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(a);
+    if (out.length >= cap) break;
+  }
+  return out;
 }
 
 function formatQueryWindowLabel(window: QueryTimeWindow): string {
@@ -1050,6 +1160,13 @@ export async function buildAgentContext(
     const entity_registry_matches = await loadEntityRegistryMatches(supabase, userQuery);
     console.log('[agent/context] entity registry match count', { count: entity_registry_matches.length });
 
+    // Extracted ONCE per agent query and consumed by three retrieval legs —
+    // article relevance, knowledge_chunks and PMG. Moved above article
+    // retrieval so the article leg can reuse it; still one provider call.
+    // extractKeywords degrades to a simplified question internally, never throws.
+    const retrievalQuery = userQuery ?? 'South Africa politics';
+    const retrievalKeywords = await extractKeywords(retrievalQuery);
+
     // content and summary are selected so the ordinary evidence sections can
     // carry a bounded excerpt. Feed bodies are often a short teaser, so what
     // is stored is an excerpt, never a guaranteed full article.
@@ -1100,6 +1217,175 @@ export async function buildAgentContext(
       ], 50);
     };
 
+    /**
+     * Question-aware leg. Runs inside the SAME eligibility as the recency leg
+     * — platform, time window and province filter — so it can only surface
+     * articles the recency leg was already allowed to return, never widen the
+     * corpus.
+     *
+     * Terms are ANDed, not ORed. A disjunction over a common term such as a
+     * province name matches hundreds of rows and is then cut by the same
+     * published_at ordering, which reproduces the very failure this fixes. A
+     * conjunction of the terms assumed most selective by position (see
+     * buildRelevanceTerms — this is a heuristic, nothing measures corpus
+     * selectivity) is narrow enough that the
+     * matching article survives its own limit.
+     *
+     * Tiers relax the conjunction only when it returns nothing, so the common
+     * case is one query and the worst case is RELEVANCE_MAX_QUERIES. Every
+     * tier matches each term against the title OR the body, which covers both
+     * teaser-only sources and questions whose discriminating terms are split
+     * across headline and body.
+     */
+    /**
+     * Question-aware leg, bounded in queries and in time.
+     *
+     * Runs inside the SAME eligibility as the recency leg — platform, time
+     * window and province filter — so it can only reorder what the recency leg
+     * was already allowed to return, never widen the corpus.
+     *
+     * Terms are ANDed, not ORed. A disjunction over a common term such as a
+     * province name matches hundreds of rows and is then cut by the same
+     * published_at ordering, which reproduces the very failure this fixes.
+     *
+     * The ladder runs MOST selective first. A tier that returns exactly the row
+     * cap was chosen by the limit rather than by relevance, so a tighter tier
+     * must be tried BEFORE it — which is only possible if tighter tiers run
+     * first. Saturation is reported, not hidden: when the tightest non-empty
+     * tier is still saturated, this leg cannot rank inside the database and
+     * says so.
+     */
+    const fetchRelevantArticles = async (
+      terms: string[]
+    ): Promise<{
+      rows: ArticleRow[];
+      saturated: boolean;
+      queries: number;
+      timedOut: boolean;
+      /** Tiers whose query RETURNED an error. Distinct from a tier that
+       *  succeeded with zero rows: one is a broken retrieval leg, the other is
+       *  an honest "nothing matches", and collapsing them would let a failing
+       *  database look like a corpus with no relevant articles. */
+      errors: number;
+    }> => {
+      // Each term must appear in the title OR the body, and every term must
+      // match: repeated or() clauses are ANDed. A question's discriminating
+      // terms are routinely split across the two — a year in the headline, the
+      // department in the body — and a single-column conjunction misses the
+      // article entirely, then falls back to a looser tier that saturates on
+      // recency. Terms are whitelisted to [a-z0-9] upstream, so building this
+      // expression cannot carry filter syntax out of the question text.
+      const ladder: string[][] = [];
+      if (terms.length > 3) ladder.push(terms.slice(0, RELEVANCE_MAX_TERMS));
+      if (terms.length >= 3) ladder.push(terms.slice(0, 3));
+      ladder.push(terms.slice(0, 2));
+      ladder.push(terms.slice(0, 1));
+
+      const legDeadlineAt = Date.now() + RELEVANCE_TOTAL_TIMEOUT_MS;
+      let queries = 0;
+      let errors = 0;
+
+      for (const tierTerms of ladder) {
+        if (queries >= RELEVANCE_MAX_QUERIES) break;
+        const remainingMs = legDeadlineAt - Date.now();
+        if (remainingMs <= 0) return { rows: [], saturated: false, queries, timedOut: true, errors };
+
+        // Abort, not Promise.race: postgrest-js hands the signal to fetch, so
+        // the HTTP request is torn down rather than merely abandoned. That
+        // stops this process waiting and releases the socket; it does NOT
+        // guarantee PostgreSQL stops executing the statement already in
+        // flight, which is the server's decision once the client disconnects.
+        const budget = createBudgetSignal(Date.now() + Math.min(RELEVANCE_QUERY_TIMEOUT_MS, remainingMs));
+        try {
+          let query = supabase
+            .from('articles')
+            .select(articleFields)
+            .neq('platform', 'bluesky')
+            .order('published_at', { ascending: false, nullsFirst: false })
+            .order('created_at', { ascending: false })
+            .limit(RELEVANCE_CANDIDATE_LIMIT);
+
+          if (articleWindowStartIso) query = query.gte('published_at', articleWindowStartIso);
+          if (hasProvinceFilter) query = query.filter('province_tags', 'ov', provinceOverlapValue);
+          for (const term of tierTerms) {
+            query = query.or(`title.ilike.*${term}*,content.ilike.*${term}*`);
+          }
+
+          const res = await withAbortSignal(query, budget.signal) as {
+            data?: unknown; error?: { code?: unknown; message?: unknown } | null;
+          };
+          queries += 1;
+
+          // PostgREST reports failure in `error` with `data: null`. Reading
+          // `data ?? []` first would turn a broken query into "no matches",
+          // silently degrading retrieval instead of falling back.
+          if (res.error) {
+            errors += 1;
+            // Sanitised on purpose: a driver message can carry SQL text and row
+            // values. Only a short, well-formed code is kept; never the message.
+            const rawCode = res.error.code;
+            const code = typeof rawCode === 'string' && /^\w{1,20}$/.test(rawCode)
+              ? rawCode
+              : 'unspecified';
+            console.error('[agent/context] relevance query returned an error', {
+              terms: tierTerms.length,
+              code,
+              tier_index: queries,
+            });
+            continue;
+          }
+
+          const rows = (res.data ?? []) as ArticleRow[];
+          if (rows.length > 0) {
+            return {
+              rows: rankByTermOverlap(rows, terms).slice(0, RELEVANCE_KEEP),
+              saturated: rows.length >= RELEVANCE_CANDIDATE_LIMIT,
+              queries,
+              timedOut: false,
+              errors,
+            };
+          }
+        } catch (err) {
+          queries += 1;
+          // A failed, aborted or never-settling tier costs this tier only. The
+          // ladder continues while budget remains, and recency evidence is
+          // never put at risk by this optimisation.
+          console.error('[agent/context] relevance tier failed', {
+            terms: tierTerms.length,
+            message: err instanceof Error ? err.message : String(err),
+          });
+        } finally {
+          budget.dispose();
+        }
+      }
+      return { rows: [], saturated: false, queries, timedOut: false, errors };
+    };
+
+    const relevanceTerms = buildRelevanceTerms(retrievalKeywords, userQuery ?? '');
+    let relevantArticles: ArticleRow[] = [];
+    let relevanceSaturated = false;
+    let relevanceQueries = 0;
+    let relevanceTimedOut = false;
+    let relevanceErrors = 0;
+    if (relevanceTerms.length >= RELEVANCE_MIN_TERMS) {
+      try {
+        const outcome = await fetchRelevantArticles(relevanceTerms);
+        relevantArticles = outcome.rows;
+        relevanceSaturated = outcome.saturated;
+        relevanceQueries = outcome.queries;
+        relevanceTimedOut = outcome.timedOut;
+        relevanceErrors = outcome.errors;
+      } catch (err) {
+        // A failed relevance leg must never cost the recency evidence.
+        console.error('[agent/context] relevance article fetch failed',
+          err instanceof Error ? err.message : String(err));
+        relevantArticles = [];
+      }
+    }
+    const relevantKeys = new Set(
+      relevantArticles.map((a) => a.id ?? a.url ?? a.title ?? '').filter(Boolean)
+    );
+
     let articleContextLabel = formatQueryWindowLabel(queryTimeWindow.label);
     let articles: ArticleRow[];
 
@@ -1144,7 +1430,24 @@ export async function buildAgentContext(
         articleContextLabel = 'latest available articles';
       }
     }
-    console.log('[agent/context] recent article count', { count: articles.length, window: articleContextLabel });
+    // Relevance first, recency after. Both legs obey the same eligibility, so
+    // this reorders evidence — it never introduces an article the window and
+    // province rules excluded.
+    if (relevantArticles.length > 0) {
+      articles = mergeRelevanceFirst(relevantArticles, articles, 50);
+    }
+
+    console.log('[agent/context] recent article count', {
+      count: articles.length,
+      window: articleContextLabel,
+      relevance_terms: relevanceTerms.length,
+      relevance_matched: relevantArticles.length,
+      relevance_queries: relevanceQueries,
+      relevance_saturated: relevanceSaturated,
+      relevance_timed_out: relevanceTimedOut,
+      relevance_query_errors: relevanceErrors,
+      relevance_in_context: articles.filter((a) => relevantKeys.has(a.id ?? a.url ?? a.title ?? '')).length,
+    });
 
     let pinnedArticleRow: ArticleRow | null = null;
     let pinnedArticleUnavailable = false;
@@ -1353,6 +1656,7 @@ export async function buildAgentContext(
         entity_mentions: getArticleMentionLabels(a, entityNameById),
         excerpt,
         excerpt_truncated: truncated,
+        question_relevant: relevantKeys.has(a.id ?? a.url ?? a.title ?? ''),
       };
     });
 
@@ -1370,12 +1674,6 @@ export async function buildAgentContext(
     if (queryTimeWindow.label === '48h' && articleContextLabel === 'latest available articles') {
       older_context.push('Current article retrieval fell back to latest available articles because fewer than 10 articles were found in the default 48-hour window.');
     }
-
-    // Extract FTS keywords once per agent query — both the knowledge_chunks
-    // and PMG searches consume the same extraction (one Groq call total).
-    // extractKeywords degrades to a simplified question internally, never throws.
-    const retrievalQuery = userQuery ?? 'South Africa politics';
-    const retrievalKeywords = await extractKeywords(retrievalQuery);
 
     let knowledge_chunks: Array<{
       document_name: string;
