@@ -201,6 +201,32 @@ describe('relevance-leg execution bounds', () => {
     expect(failures).toHaveLength(0);
   });
 
+  it('emits context stage timings that carry durations and nothing else', async () => {
+    const { client: base } = makeSupabase(corpus);
+    const { client } = clientWithRelevanceBehavior(base, 'ok');
+    await buildAgentContext('client-1', QUESTION, client as never);
+
+    const entry = vi.mocked(console.log).mock.calls
+      .find((c) => String(c[0]).includes('context stage timings'));
+    expect(entry, 'stage timings must be emitted').toBeDefined();
+
+    const payload = entry![1] as Record<string, unknown>;
+    // Every stage is present, and every value is a duration.
+    for (const key of [
+      'entity_registry_ms', 'keyword_extraction_ms', 'article_retrieval_ms',
+      'initial_read_batch_ms', 'historical_and_signals_ms', 'knowledge_search_ms',
+      'pmg_search_ms', 'context_elapsed_ms',
+    ]) {
+      expect(typeof payload[key], `${key} should be a number`).toBe('number');
+      expect(payload[key] as number).toBeGreaterThanOrEqual(0);
+    }
+    // Content-free: no question text, no article text, nothing but numbers.
+    for (const value of Object.values(payload)) expect(typeof value).toBe('number');
+    const serialised = JSON.stringify(payload);
+    expect(serialised).not.toContain('Gauteng');
+    expect(serialised).not.toContain('coverage');
+  });
+
   it('never exceeds the documented query ceiling', async () => {
     const { client: base } = makeSupabase(corpus);
     const { client, seen } = clientWithRelevanceBehavior(base, 'empty');

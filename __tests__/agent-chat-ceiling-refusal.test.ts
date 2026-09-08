@@ -40,8 +40,8 @@ vi.mock('@/lib/ai/agent-context', () => ({
     is_document_grounded_query: false, has_knowledge_base_evidence: false, knowledge_chunks: [],
   }),
   loadClientMemory: async () => '',
-  loadSessionHistory: async () => [],
-  saveAgentSession: async () => undefined,
+  loadAgentSession: async () => ({ messages: [], unavailable: false }),
+  appendAgentSession: async () => ({ ok: true, stored: 2, created: true, duplicate: false }),
   updateClientPreferences: async () => undefined,
 }));
 vi.mock('@/lib/ai/agent-prompt', () => ({

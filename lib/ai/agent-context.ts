@@ -1013,44 +1013,336 @@ export async function loadClientMemory(
   }
 }
 
-export async function loadSessionHistory(
-  clientId: string,
-  sessionId: string,
-  supabase: SupabaseClient
-): Promise<Array<{ role: string; content: string }>> {
-  try {
-    const { data } = await supabase
-      .from('agent_sessions')
-      .select('messages')
-      .eq('client_id', clientId)
-      .eq('session_id', sessionId)
-      .single();
+/**
+ * Bounded conversation retention.
+ *
+ * TWENTY MESSAGES — ten user/assistant exchanges. The previous code sliced to
+ * ten but was handed only the newest pair, so the bound never applied and the
+ * stored history was replaced rather than extended. The number is stated here
+ * once and enforced on both the read and the write.
+ */
+export const SESSION_HISTORY_MAX_MESSAGES = 20;
 
-    return data?.messages || [];
-  } catch {
-    return [];
+/** Bounded retries for the compare-and-set write below. */
+const SESSION_WRITE_MAX_ATTEMPTS = 3;
+
+/**
+ * Deadlines for session storage.
+ *
+ * Every database call gets a per-operation deadline and the whole persistence
+ * attempt gets a total. Both are enforced with a race against a timer as well
+ * as an abort signal: the signal asks the client to cancel, the race is what
+ * guarantees this process stops waiting even if the client ignores it.
+ *
+ * Racing does NOT cancel work already running on the server. A write that times
+ * out is therefore INDETERMINATE — it may have committed — and is reported as
+ * such rather than as a failure to save.
+ */
+export const SESSION_OP_TIMEOUT_MS = 1_500;
+export const SESSION_TOTAL_TIMEOUT_MS = 4_000;
+
+type Deadline = { readonly at: number };
+const deadlineIn = (ms: number): Deadline => ({ at: Date.now() + ms });
+const remaining = (d: Deadline): number => d.at - Date.now();
+
+/**
+ * Runs one database call under the smaller of its own deadline and what is left
+ * of the total. Returns `timedOut` rather than throwing, so the caller can
+ * distinguish "did not finish in time" from "failed".
+ */
+async function withSessionDeadline<T>(
+  total: Deadline,
+  run: (signal?: AbortSignal) => PromiseLike<T>,
+): Promise<{ timedOut: false; value: T } | { timedOut: true }> {
+  const ms = Math.min(SESSION_OP_TIMEOUT_MS, Math.max(0, remaining(total)));
+  if (ms <= 0) return { timedOut: true };
+
+  const budget = createBudgetSignal(Date.now() + ms);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<{ timedOut: true }>((resolve) => {
+      timer = setTimeout(() => resolve({ timedOut: true }), ms);
+      (timer as unknown as { unref?: () => void }).unref?.();
+    });
+
+    // Classification must not depend on who wins the race.
+    //
+    // A client can answer our abort three different ways: reject, resolve with
+    // a PostgREST error, or ignore it and keep running. Reading only the race
+    // result made the same deadline look like a write error in the first two
+    // cases and a timeout in the third. What decides is whether OUR deadline
+    // fired — if it did, the outcome is a timeout and the write is
+    // indeterminate, whatever the client returned.
+    const attempt = Promise.resolve(run(budget.signal))
+      .then((value) => ({ timedOut: false as const, value }))
+      .catch((err) => {
+        if (budget.signal.aborted) return { timedOut: true as const };
+        throw err;                       // a real failure, not our deadline
+      });
+    // The losing promise keeps running; swallow its outcome so an abort-deaf
+    // client cannot surface as an unhandled rejection later.
+    attempt.catch(() => undefined);
+
+    const raced = await Promise.race([attempt, timeout]);
+    // Deliberately conservative: if the deadline had already fired by the time
+    // this settled, report a timeout even for a result that looks successful.
+    // Over-reporting "indeterminate" is safe; claiming a definite outcome we
+    // cannot support is not.
+    if (!raced.timedOut && budget.signal.aborted) return { timedOut: true };
+    return raced;
+  } finally {
+    if (timer) clearTimeout(timer);
+    budget.dispose();
   }
 }
 
-export async function saveAgentSession(
+/**
+ * Stable identity for one exchange.
+ *
+ * Text-tail comparison was wrong twice over: it missed a retry that arrived
+ * after another exchange, and it could not tell two genuinely separate but
+ * identically worded exchanges apart. The caller supplies an id per request, so
+ * repeats of the SAME request are idempotent while distinct requests are both
+ * kept even when their text matches. When no id is supplied a deterministic
+ * fingerprint of the content is used, which keeps direct callers idempotent.
+ *
+ * DEDUPLICATION HORIZON: the retained window only — the newest
+ * SESSION_HISTORY_MAX_MESSAGES messages. A retry arriving after the original
+ * has aged out of that window cannot be recognised and will append again.
+ */
+function contentFingerprint(exchange: SessionMessage[]): string {
+  let hash = 0x811c9dc5;
+  const text = exchange.map((m) => `${m.role}\u0000${m.content}`).join('\u0001');
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `fp_${hash.toString(16)}_${text.length}`;
+}
+
+export type SessionMessage = {
+  role: string;
+  content: string;
+  /** Exchange identity, carried in the existing jsonb column so no schema
+   *  change is needed. Absent on rows written before this change. */
+  eid?: string;
+};
+
+export type SessionLoadOutcome = {
+  messages: SessionMessage[];
+  /** True only when the read itself FAILED. An empty session is not a failure,
+   *  and conflating the two is what let a broken read look like a new
+   *  conversation. */
+  unavailable: boolean;
+};
+
+export type SessionSaveOutcome =
+  | { ok: true; stored: number; created: boolean; duplicate: boolean }
+  /** `timeout` is INDETERMINATE: the write may have committed on the server.
+   *  It is deliberately not reported as "not saved". */
+  | { ok: false; code: 'read_error' | 'write_error' | 'conflict_exhausted' | 'timeout' };
+
+function isSessionMessage(value: unknown): value is SessionMessage {
+  if (!value || typeof value !== 'object') return false;
+  const m = value as { role?: unknown; content?: unknown; eid?: unknown };
+  return typeof m.role === 'string' && typeof m.content === 'string'
+    && (m.eid === undefined || typeof m.eid === 'string');
+}
+
+/** Strictly greater than the previous token, so a compare-and-set can never
+ *  match its own write within the same clock tick. */
+function nextUpdatedAt(previous?: string): string {
+  const prev = previous ? Date.parse(previous) : NaN;
+  const now = Date.now();
+  return new Date(Number.isNaN(prev) ? now : Math.max(now, prev + 1)).toISOString();
+}
+
+/** True when this exchange is already in the retained window, by identity.
+ *  Scans the whole window, not just the tail, so a retry that arrives after
+ *  another exchange is still recognised. */
+function windowContainsExchange(existing: SessionMessage[], eid: string): boolean {
+  return existing.some((m) => m.eid === eid);
+}
+
+/**
+ * Reads a session's history. Scoped by (client_id, session_id), which is the
+ * table's unique key, so one client can never read another's conversation.
+ */
+export async function loadAgentSession(
   clientId: string,
   sessionId: string,
-  messages: Array<{ role: string; content: string }>,
   supabase: SupabaseClient
-): Promise<void> {
+): Promise<SessionLoadOutcome> {
+  const total = deadlineIn(SESSION_OP_TIMEOUT_MS);
   try {
-    const recentMessages = messages.slice(-10);
-    await supabase
-      .from('agent_sessions')
-      .upsert({
-        client_id: clientId,
-        session_id: sessionId,
-        messages: recentMessages,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'client_id,session_id' });
+    const outcome = await withSessionDeadline(total, (signal) =>
+      withAbortSignal(
+        supabase
+          .from('agent_sessions')
+          .select('messages')
+          .eq('client_id', clientId)
+          .eq('session_id', sessionId),
+        signal,
+      ).maybeSingle());
+
+    if (outcome.timedOut) {
+      console.error('[agent/session] history read timed out', { limit_ms: SESSION_OP_TIMEOUT_MS });
+      return { messages: [], unavailable: true };
+    }
+    const { data, error } = outcome.value as { data: unknown; error: unknown };
+    if (error) {
+      // Sanitised: a driver message can carry row content. Code only.
+      console.error('[agent/session] history read failed', { code: sanitizeCode(error) });
+      return { messages: [], unavailable: true };
+    }
+    const raw = (data as { messages?: unknown } | null)?.messages;
+    const messages = Array.isArray(raw) ? raw.filter(isSessionMessage) : [];
+    return { messages: messages.slice(-SESSION_HISTORY_MAX_MESSAGES), unavailable: false };
   } catch (err) {
-    console.error('Failed to save session:', err);
+    console.error('[agent/session] history read threw', { code: sanitizeCode(err) });
+    return { messages: [], unavailable: true };
   }
+}
+
+/** Short, well-formed codes only — never a driver message, which can contain
+ *  SQL text and row values. */
+function sanitizeCode(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && /^\w{1,20}$/.test(code) ? code : 'unspecified';
+}
+
+/**
+ * Appends one completed exchange, keeping the newest
+ * SESSION_HISTORY_MAX_MESSAGES messages.
+ *
+ * Concurrency is handled with a compare-and-set on updated_at rather than a
+ * blind upsert: two requests in the same session would otherwise read the same
+ * history and the later write would erase the earlier exchange. A losing writer
+ * re-reads and retries, bounded, so no exchange is silently dropped.
+ *
+ * Returns an outcome rather than swallowing failure, so the caller can report
+ * honestly instead of implying a conversation was saved.
+ */
+export async function appendAgentSession(
+  clientId: string,
+  sessionId: string,
+  exchange: SessionMessage[],
+  supabase: SupabaseClient,
+  options: { exchangeId?: string } = {}
+): Promise<SessionSaveOutcome> {
+  const eid = options.exchangeId ?? contentFingerprint(exchange);
+  const tagged = exchange.map((m) => ({ role: m.role, content: m.content, eid }));
+  const total = deadlineIn(SESSION_TOTAL_TIMEOUT_MS);
+
+  for (let attempt = 1; attempt <= SESSION_WRITE_MAX_ATTEMPTS; attempt += 1) {
+    if (remaining(total) <= 0) {
+      console.error('[agent/session] persistence exhausted its total budget', {
+        attempt, limit_ms: SESSION_TOTAL_TIMEOUT_MS,
+      });
+      return { ok: false, code: 'timeout' };
+    }
+
+    let existing: SessionMessage[] = [];
+    let token: string | undefined;
+    try {
+      const read = await withSessionDeadline(total, (signal) =>
+        withAbortSignal(
+          supabase
+            .from('agent_sessions')
+            .select('messages, updated_at')
+            .eq('client_id', clientId)
+            .eq('session_id', sessionId),
+          signal,
+        ).maybeSingle());
+      if (read.timedOut) {
+        console.error('[agent/session] save read timed out', { attempt, limit_ms: SESSION_OP_TIMEOUT_MS });
+        return { ok: false, code: 'timeout' };
+      }
+      const { data, error } = read.value as { data: unknown; error: unknown };
+      if (error) {
+        console.error('[agent/session] save read failed', { attempt, code: sanitizeCode(error) });
+        return { ok: false, code: 'read_error' };
+      }
+      const row = data as { messages?: unknown; updated_at?: string } | null;
+      if (row) {
+        existing = Array.isArray(row.messages) ? row.messages.filter(isSessionMessage) : [];
+        token = row.updated_at;
+      }
+    } catch (err) {
+      console.error('[agent/session] save read threw', { attempt, code: sanitizeCode(err) });
+      return { ok: false, code: 'read_error' };
+    }
+
+    if (windowContainsExchange(existing, eid)) {
+      return { ok: true, stored: existing.length, created: false, duplicate: true };
+    }
+
+    const next = [...existing, ...tagged].slice(-SESSION_HISTORY_MAX_MESSAGES);
+    const updated_at = nextUpdatedAt(token);
+
+    try {
+      if (!token) {
+        const ins = await withSessionDeadline(total, (signal) =>
+          withAbortSignal(
+            supabase
+              .from('agent_sessions')
+              .insert({ client_id: clientId, session_id: sessionId, messages: next, updated_at }),
+            signal,
+          ).select('id'));
+        if (ins.timedOut) {
+          // INDETERMINATE: the insert may have committed. Reported as a timeout,
+          // never as "not saved".
+          console.error('[agent/session] insert timed out; state indeterminate', {
+            attempt, limit_ms: SESSION_OP_TIMEOUT_MS,
+          });
+          return { ok: false, code: 'timeout' };
+        }
+        const res = ins.value as { data?: unknown[] | null; error?: unknown };
+        if (!res.error) return { ok: true, stored: next.length, created: true, duplicate: false };
+        // Another request created the row first: retry as an update so its
+        // exchange is preserved rather than overwritten.
+        if (sanitizeCode(res.error) !== '23505') {
+          console.error('[agent/session] insert failed', { attempt, code: sanitizeCode(res.error) });
+          return { ok: false, code: 'write_error' };
+        }
+        continue;
+      }
+
+      const upd = await withSessionDeadline(total, (signal) =>
+        withAbortSignal(
+          supabase
+            .from('agent_sessions')
+            .update({ messages: next, updated_at })
+            .eq('client_id', clientId)
+            .eq('session_id', sessionId)
+            .eq('updated_at', token),
+          signal,
+        ).select('id'));
+      if (upd.timedOut) {
+        console.error('[agent/session] update timed out; state indeterminate', {
+          attempt, limit_ms: SESSION_OP_TIMEOUT_MS,
+        });
+        return { ok: false, code: 'timeout' };
+      }
+      const res = upd.value as { data?: unknown[] | null; error?: unknown };
+      if (res.error) {
+        console.error('[agent/session] update failed', { attempt, code: sanitizeCode(res.error) });
+        return { ok: false, code: 'write_error' };
+      }
+      if ((res.data?.length ?? 0) === 1) {
+        return { ok: true, stored: next.length, created: false, duplicate: false };
+      }
+      // Zero rows: a concurrent write moved the token. Re-read and retry.
+    } catch (err) {
+      console.error('[agent/session] write threw', { attempt, code: sanitizeCode(err) });
+      return { ok: false, code: 'write_error' };
+    }
+  }
+
+  console.error('[agent/session] gave up after concurrent writes', {
+    attempts: SESSION_WRITE_MAX_ATTEMPTS,
+  });
+  return { ok: false, code: 'conflict_exhausted' };
 }
 
 export async function updateClientPreferences(
@@ -1138,6 +1430,17 @@ export async function buildAgentContext(
     const supabase = _supabase ?? createServiceClient();
     if (!supabase) return fallback;
 
+    // Stage clock starts before the initial batch so nothing in context
+    // building is outside the measurement.
+    const stageStart = Date.now();
+    let stageMark = stageStart;
+    const stageMs: Record<string, number> = {};
+    const mark = (name: string): void => {
+      const now = Date.now();
+      stageMs[name] = now - stageMark;
+      stageMark = now;
+    };
+
     const [clientRes, watchlistRes, memoryRes, statsRes, alertRulesRes] = await Promise.allSettled([
       supabase.from('clients').select('id, name, plan').eq('id', clientId).single(),
       supabase.from('client_watchlist').select('entity_id, entities(id, name)').eq('client_id', clientId).limit(20),
@@ -1157,7 +1460,13 @@ export async function buildAgentContext(
     const total = statsRes.status === 'fulfilled' ? statsRes.value.count || 0 : 0;
     const alertRules = (alertRulesRes.status === 'fulfilled' ? alertRulesRes.value.data || [] : []) as AlertRuleRow[];
 
+    // Content-free stage timing. Durations only — no query text, no article
+    // bodies, no memory, no credentials — so a slow stage can be located
+    // without logging anything sensitive.
+    mark('initial_read_batch_ms');
+
     const entity_registry_matches = await loadEntityRegistryMatches(supabase, userQuery);
+    mark('entity_registry_ms');
     console.log('[agent/context] entity registry match count', { count: entity_registry_matches.length });
 
     // Extracted ONCE per agent query and consumed by three retrieval legs —
@@ -1166,6 +1475,7 @@ export async function buildAgentContext(
     // extractKeywords degrades to a simplified question internally, never throws.
     const retrievalQuery = userQuery ?? 'South Africa politics';
     const retrievalKeywords = await extractKeywords(retrievalQuery);
+    mark('keyword_extraction_ms');
 
     // content and summary are selected so the ordinary evidence sections can
     // carry a bounded excerpt. Feed bodies are often a short teaser, so what
@@ -1437,6 +1747,7 @@ export async function buildAgentContext(
       articles = mergeRelevanceFirst(relevantArticles, articles, 50);
     }
 
+    mark('article_retrieval_ms');
     console.log('[agent/context] recent article count', {
       count: articles.length,
       window: articleContextLabel,
@@ -1622,6 +1933,7 @@ export async function buildAgentContext(
       alertNameById,
       queryTimeWindow
     );
+    mark('historical_and_signals_ms');
     console.log('[agent/context] proxy risk candidate count', { count: proxy_risk_candidates.length });
 
     const top_articles: AgentContext['top_articles'] = articles.map((a) => {
@@ -1714,6 +2026,7 @@ export async function buildAgentContext(
       console.error('[agent/context] knowledge retrieval failed', err instanceof Error ? err.message : String(err));
       knowledge_chunks = [];
     }
+    mark('knowledge_search_ms');
     console.log('[agent/context] knowledge chunk count', { count: knowledge_chunks.length });
 
     // PMG parliamentary records: additional context source alongside
@@ -1735,6 +2048,14 @@ export async function buildAgentContext(
       console.error('[agent/context] pmg retrieval failed', err instanceof Error ? err.message : String(err));
       pmg_records = [];
     }
+    mark('pmg_search_ms');
+    console.log('[agent/context] context stage timings', {
+      // Sequential, non-overlapping stages …
+      ...stageMs,
+      // … and the elapsed total they sit inside. The total can exceed their sum
+      // when work happens between marks; it is not their arithmetic sum.
+      context_elapsed_ms: Date.now() - stageStart,
+    });
     console.log('[agent/context] pmg record count', { count: pmg_records.length });
 
     const articlesLast24h = articles.filter((a) => {

@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
+import { randomUUID } from 'node:crypto';
 import { getCurrentClientOrThrow, handleAuthError, type CurrentClient } from '@/lib/auth/get-client';
 import { createServiceClient } from '@/lib/supabase/server';
-import { buildAgentContext, loadClientMemory, loadSessionHistory, saveAgentSession, updateClientPreferences } from '@/lib/ai/agent-context';
+import { buildAgentContext, loadClientMemory, loadAgentSession, appendAgentSession, updateClientPreferences } from '@/lib/ai/agent-context';
 import { buildSystemPrompt, wrapUntrustedContext, FINAL_INPUT_TOKEN_BUDGET } from '@/lib/ai/agent-prompt';
 import { generatePulseAnswer } from '@/lib/ai/pulse-provider';
 import { CANONICAL_KNOWLEDGE_SOURCE_TITLES } from '@/lib/knowledge/search';
@@ -250,16 +251,95 @@ export async function POST(request: NextRequest) {
   const intent = classifyQueryIntent(messageText);
   const deterministicResponse = responseForIntent(intent);
 
+  // One identity per POST invocation, generated BEFORE the deterministic/
+  // provider branch so both paths persist under the same rules. Retrying
+  // persistence within THIS invocation is idempotent; two separate requests —
+  // including two identically worded greetings — carry different identities and
+  // are both retained.
+  //
+  // BOUNDARY: this identifies the invocation, not the HTTP exchange. A client
+  // that retries the POST produces a new invocation with a new identity, and
+  // that retry WILL be stored as a second exchange. Deduplicating across HTTP
+  // retries would need a caller-supplied idempotency key; none is added here.
+  const exchangeId = randomUUID();
+
+  /**
+   * Creates the persistence client without ever costing a locally generated
+   * reply. Two rules:
+   *   - No session id means nothing to persist, so no client is created at all.
+   *   - Construction can THROW when configuration is missing (for example
+   *     `supabaseUrl is required`), and that must degrade to "no client"
+   *     rather than escape and turn a ready answer into a 500.
+   * Only the error's name is recorded; a raw exception can carry configuration
+   * detail and never reaches the log.
+   */
+  const persistenceClientFor = (
+    sessionId: string | undefined
+  ): ReturnType<typeof createServiceClient> | null => {
+    if (!sessionId) return null;
+    try {
+      return createServiceClient();
+    } catch (err) {
+      console.error('[agent/chat] persistence client unavailable', {
+        code: err instanceof Error ? err.name : 'unknown',
+      });
+      return null;
+    }
+  };
+
+  /** Shared persistence reporting, so a deterministic reply is accounted for
+   *  exactly like a generated one — including an indeterminate timeout. */
+  const persistExchange = async (
+    db: ReturnType<typeof createServiceClient> | null,
+    userText: string,
+    assistantText: string,
+    deterministic: boolean,
+    extra: Record<string, unknown> = {},
+  ): Promise<void> => {
+    let state: 'saved' | 'not_saved' | 'indeterminate' | 'no_session' | 'no_client' = 'no_session';
+    let failureCode: string | null = null;
+    if (session_id) {
+      if (!db) {
+        // The reply is already generated and is still delivered; only the
+        // record of it is lost, and that is said plainly rather than implied.
+        state = 'no_client';
+      } else {
+        const outcome = await appendAgentSession(clientId, session_id, [
+          { role: 'user', content: userText },
+          { role: 'assistant', content: assistantText },
+        ], db, { exchangeId });
+        if (outcome.ok) state = 'saved';
+        else {
+          failureCode = outcome.code;
+          state = outcome.code === 'timeout' ? 'indeterminate' : 'not_saved';
+        }
+      }
+    }
+    console.log('[agent/chat] session persistence', {
+      session_present: Boolean(session_id),
+      deterministic,
+      saved: state === 'saved',
+      state,
+      failure_code: failureCode,
+      ...extra,
+    });
+  };
+
   // Deterministic replies are produced locally and never reach a paid provider,
   // so they must not consume daily or concurrency allowance.
   if (deterministicResponse) {
+    // A greeting is still a completed exchange, and a user may follow up on it,
+    // so it is persisted on the same awaited path as any other answer. A
+    // service client that cannot be created costs the RECORD, never the reply.
+    await persistExchange(
+      persistenceClientFor(session_id), messageText || '(empty)', deterministicResponse, true,
+    );
     return streamBufferedResponse(
       deterministicResponse,
       deterministicResponse,
       clientId,
       messageText || '(empty)',
       'deterministic-intent',
-      session_id
     );
   }
 
@@ -296,7 +376,9 @@ export async function POST(request: NextRequest) {
     try {
       db = createServiceClient();
     } catch (err) {
-      console.error('[agent/chat] createServiceClient failed:', err);
+      console.error('[agent/chat] createServiceClient failed', {
+        code: err instanceof Error ? err.name : 'unknown',
+      });
       db = null;
     }
 
@@ -309,13 +391,17 @@ export async function POST(request: NextRequest) {
     }
 
     let sessionHistory: Array<{ role: string; content: string }> = [];
-    try {
-      if (db && session_id) {
-        sessionHistory = await loadSessionHistory(clientId, session_id, db);
-      }
-    } catch (err) {
-      console.error('[agent/chat] loadSessionHistory failed:', err);
-      sessionHistory = [];
+    // A failed read is NOT an empty conversation. Answering continues either
+    // way, but the two are recorded differently so a broken read is visible
+    // instead of looking like a new session.
+    let historyUnavailable = false;
+    let sessionLoadMs = 0;
+    if (db && session_id) {
+      const loadStart = Date.now();
+      const loaded = await loadAgentSession(clientId, session_id, db);
+      sessionLoadMs = Date.now() - loadStart;
+      sessionHistory = loaded.messages;
+      historyUnavailable = loaded.unavailable;
     }
 
     const isDocumentGroundedQuery = Boolean(context.is_document_grounded_query);
@@ -404,17 +490,49 @@ export async function POST(request: NextRequest) {
 
     const contextReady = Date.now();
     const generation = await generatePulseAnswer(systemPrompt, userMessageText);
-    console.info('[agent/chat] timing', {
-      context_ms: contextReady - started,
-      generation_ms: Date.now() - contextReady,
-      before_delivery_ms: Date.now() - started,
-      model: generation.model,
-    });
+    const generationMs = Date.now() - contextReady;
     const responseText = generation.text;
     const modelUsed = generation.model;
 
     const fullText = formatAgentResponseForDisplay(stripMemoryNotation(responseText), messageText);
-    return streamBufferedResponse(fullText, responseText, clientId, messageText, modelUsed, session_id, generation.tokensUsed);
+
+    // Conversation persistence is ESSENTIAL and is awaited here, before the
+    // response is constructed, because an immediate follow-up would otherwise
+    // race a write that had merely been scheduled.
+    //
+    // In production the session row was missing while the query row landed. The
+    // demonstrated cause is that the write was not awaited at all. That the
+    // invocation ENDED before the floating task ran remains a HYPOTHESIS,
+    // consistent with the evidence but not established.
+    //
+    // Bounded: the write has per-operation and total deadlines, so a stalled
+    // database cannot hold an answer the user has already paid for. A timeout
+    // is INDETERMINATE — the write may have committed — and is reported that
+    // way rather than as a failure to save.
+    //
+    // Optional work — usage logging, preferences, memory extraction — stays
+    // non-blocking below, so it can never delay or fail an answer.
+    const persistStart = Date.now();
+    await persistExchange(db, messageText, fullText.slice(0, 2000), false, {
+      history_loaded: sessionHistory.length,
+      history_unavailable: historyUnavailable,
+    });
+    const persistenceMs = Date.now() - persistStart;
+
+    console.info('[agent/chat] timing', {
+      // These are NOT disjoint stages. context_ms is measured from the start of
+      // the request and already CONTAINS session_load_ms, so the figures must
+      // not be added together. context_ms is itself broken down, without
+      // overlap, by [agent/context] context stage timings.
+      context_ms: contextReady - started,
+      session_load_ms: sessionLoadMs,
+      generation_ms: generationMs,
+      persistence_ms: persistenceMs,
+      before_delivery_ms: Date.now() - started,
+      model: generation.model,
+    });
+
+    return streamBufferedResponse(fullText, responseText, clientId, messageText, modelUsed, generation.tokensUsed);
 
   } catch (err: unknown) {
     logAgentFailure('top-level', err);
@@ -470,7 +588,6 @@ function streamBufferedResponse(
   clientId: string,
   queryText: string,
   modelUsed: string,
-  sessionId?: string,
   tokensUsed = 0,
 ): Response {
   const encoder = new TextEncoder();
@@ -486,7 +603,7 @@ function streamBufferedResponse(
       }
       controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: tokensUsed })}\n\n`));
       controller.close();
-      logQuery(clientId, queryText, fullText, rawText, tokensUsed, modelUsed, sessionId);
+      logQuery(clientId, queryText, fullText, rawText, tokensUsed, modelUsed);
     },
   });
 
@@ -506,8 +623,7 @@ function logQuery(
   fullText: string,
   rawText: string,
   tokensUsed: number,
-  modelUsed: string,
-  sessionId?: string
+  modelUsed: string
 ) {
   ;(async () => {
     try {
@@ -525,15 +641,6 @@ function logQuery(
       } catch { /* non-fatal */ }
 
       try {
-        if (sessionId) {
-          await saveAgentSession(clientId, sessionId, [
-            { role: 'user', content: queryText },
-            { role: 'assistant', content: fullText.slice(0, 2000) },
-          ], db);
-        }
-      } catch { /* non-fatal */ }
-
-      try {
         await updateClientPreferences(clientId, queryText, extractEntityNames(queryText), db);
       } catch { /* non-fatal */ }
 
@@ -541,7 +648,10 @@ function logQuery(
         await persistGroundedMemories(db, clientId, rawText, queryText);
       } catch { /* non-fatal */ }
     } catch (err) {
-      console.error('[agent/chat] Post-response memory save failed:', err);
+      // Optional work only — the conversation itself is already persisted.
+      console.error('[agent/chat] optional post-response work failed', {
+        code: err instanceof Error ? err.name : 'unknown',
+      });
     }
   })();
 }
