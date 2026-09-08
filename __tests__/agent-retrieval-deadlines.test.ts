@@ -213,9 +213,14 @@ describe('relevance-leg execution bounds', () => {
     const payload = entry![1] as Record<string, unknown>;
     // Every stage is present, and every value is a duration.
     for (const key of [
-      'entity_registry_ms', 'keyword_extraction_ms', 'article_retrieval_ms',
-      'initial_read_batch_ms', 'historical_and_signals_ms', 'knowledge_search_ms',
-      'pmg_search_ms', 'context_elapsed_ms',
+      // Sequential stages …
+      'initial_read_batch_ms', 'entity_registry_ms', 'keyword_extraction_ms',
+      'article_retrieval_ms', 'historical_and_signals_ms',
+      // … concurrent durations, which overlap those and each other …
+      'concurrent_knowledge_ms', 'concurrent_pmg_ms',
+      'knowledge_wait_ms', 'pmg_wait_ms', 'supporting_span_ms',
+      // … and the wall clock they all sit inside.
+      'context_elapsed_ms',
     ]) {
       expect(typeof payload[key], `${key} should be a number`).toBe('number');
       expect(payload[key] as number).toBeGreaterThanOrEqual(0);

@@ -544,7 +544,13 @@ Rules:
 - If context is partial, say "The available OpenPulse documents show..." or "The available OpenPulse evidence shows..." instead of overclaiming
 - When a pinned YouTube item is supplied without transcript/content, answer from available metadata and state that transcript-level claims are unavailable. Do not invent what was said in the video.
 - Prefer recent data and mention uncertainty when evidence is thin
-- For intelligence answers, use concise plain-text sections only when useful: Current read, Key entities, Risk / watchpoint, Next 24h
+- Answer every quantity the question asks for, or say which one the context lacks. Never answer part of a multi-part question silently.
+- Use the exact figure from context. Do not round or approximate when the precise value is present.
+- Structure follows the request: a direct factual question gets a direct answer only. Current read, Key entities, Risk / watchpoint and Next 24h belong to requests that ask for analysis, risk or what to watch, and only where evidence fills them. Never fill a section because it exists.
+- Do not attribute a position, motive, political consequence or electoral effect to any party, government or official unless context states it. A source's dramatic wording is its framing, not grounds for a further inference.
+- Unlike counts are not comparable. Applications, applicants, parents, learners, places and similar each measure something different. Do not compare or subtract them to claim shortage, surplus or adequacy. Where context explains one count is not another, that governs.
+- An aggregate total does not establish local sufficiency, in either direction: a wide surplus or shortfall says nothing about a particular institution or case.
+- A number appearing only in a headline is not a supporting passage. Do not build a comparison, capacity claim or risk judgement on it without body evidence.
 - If the user explicitly asks for evidence or sources, use compact source lines such as "- [Source, date] \"Article title\"" or "- [Narrative/alert timestamp] Narrative or alert label"
 - If no evidence exists for a claim, say: "No supporting OpenPulse evidence was retrieved for this claim."
 - If the user says "today", use only context items timestamped from ${last24HoursStartIso} to ${nowIso} in the main answer
@@ -754,8 +760,8 @@ Morning brief grounding:
 1. WEEK OVERVIEW (3-4 sentences)
 2. ENTITY-BY-ENTITY ANALYSIS (for each watched entity: include scores only if explicit metrics exist in context; otherwise use cited evidence only)
 3. NARRATIVE SHIFTS (any detected shifts with context)
-4. RISK ASSESSMENT (entities requiring attention)
-5. FORWARD LOOK (2-3 bullets on what to watch next week)`;
+4. RISK ASSESSMENT (entities requiring attention, each tied to evidence already listed)
+5. FORWARD LOOK (2-3 bullets on what to watch next week, each tied to evidence already listed; if the context supports none, say "No forward indicators are supported by the retrieved evidence." rather than predicting)`;
   }
 
   // Memory extraction instruction

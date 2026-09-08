@@ -1477,6 +1477,93 @@ export async function buildAgentContext(
     const retrievalKeywords = await extractKeywords(retrievalQuery);
     mark('keyword_extraction_ms');
 
+    /**
+     * Supporting retrieval, started here and awaited later.
+     *
+     * Knowledge and parliamentary search depend ONLY on the extracted keywords,
+     * which exist now. They do not depend on article retrieval, on historical
+     * lookup, or on each other. Running them after those stages made the
+     * request pay for all three in sequence — measured at 3.9s and 7.9s behind
+     * 1.4s and 6.1s of unrelated work.
+     *
+     * Each leg owns its try/catch and resolves to a value, never rejects, so a
+     * failure in one removes only its own evidence. Neither leg is dropped for
+     * being unnecessary to a particular question; they are simply no longer
+     * serialised behind work they do not need.
+     *
+     * These durations OVERLAP the stages that follow. The timing log labels
+     * them as concurrent and never adds them into a sequential total.
+     */
+    const supportingStart = Date.now();
+    let knowledgeMs = 0;
+    let pmgMs = 0;
+
+    const knowledgePromise: Promise<Array<{
+      document_name: string; chunk_text: string; source_type?: string; section?: string;
+    }>> = (async () => {
+      const begun = Date.now();
+      try {
+        const kbLimit = isDocumentGroundedQuery
+          ? manifestoSourceTitles.length > 1
+            ? Math.min(18, Math.max(6, manifestoSourceTitles.length * 3))
+            : 6
+          : 10;
+        const kbChunkLength = isDocumentGroundedQuery
+          ? manifestoSourceTitles.length > 1
+            ? 850
+            : 1000
+          : 1200;
+        const kbResponse = await searchKnowledgeBaseHybrid(retrievalQuery, kbLimit, retrievalKeywords);
+        const chunks = kbResponse.results.map((r) => ({
+          document_name: r.source ? normalizeKnowledgeSourceTitle(r.source) : 'Knowledge base',
+          source_type: r.source_type,
+          section: r.section,
+          chunk_text: r.content.slice(0, kbChunkLength),
+        }));
+        console.log('[agent/context] knowledge retrieval', {
+          isDocumentGroundedQuery,
+          hasKnowledgeBaseEvidence: chunks.length > 0,
+          count: chunks.length,
+          manifesto_sources: manifestoSourceTitles,
+          sources: kbResponse.sources.map(normalizeKnowledgeSourceTitle),
+          vector_used: kbResponse.vectorAttempted,
+          keyword_fallback_used: kbResponse.keywordFallbackUsed,
+          source_title_fallback_used: kbResponse.sourceTitleFallbackUsed,
+        });
+        return chunks;
+      } catch (err) {
+        console.error('[agent/context] knowledge retrieval failed', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+        return [];
+      } finally {
+        knowledgeMs = Date.now() - begun;
+      }
+    })();
+
+    const pmgPromise: Promise<NonNullable<AgentContext['pmg_records']>> = (async () => {
+      const begun = Date.now();
+      try {
+        const pmgResults = await searchPmgContent(retrievalQuery, 6, retrievalKeywords);
+        return pmgResults.map((r) => ({
+          document_name: (r.title || 'Untitled parliamentary record').slice(0, 200),
+          chunk_text: r.body.slice(0, 1200),
+          content_type: r.content_type,
+          committee_name: r.committee_name,
+          published_at: r.published_at,
+          source_url: r.source_url,
+          source_attribution: r.source_attribution,
+        }));
+      } catch (err) {
+        console.error('[agent/context] pmg retrieval failed', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+        return [];
+      } finally {
+        pmgMs = Date.now() - begun;
+      }
+    })();
+
     // content and summary are selected so the ordinary evidence sections can
     // carry a bounded excerpt. Feed bodies are often a short teaser, so what
     // is stored is an excerpt, never a guaranteed full article.
@@ -1987,73 +2074,37 @@ export async function buildAgentContext(
       older_context.push('Current article retrieval fell back to latest available articles because fewer than 10 articles were found in the default 48-hour window.');
     }
 
-    let knowledge_chunks: Array<{
-      document_name: string;
-      chunk_text: string;
-      source_type?: string;
-      section?: string;
-    }> = [];
-    try {
-      const kbLimit = isDocumentGroundedQuery
-        ? manifestoSourceTitles.length > 1
-          ? Math.min(18, Math.max(6, manifestoSourceTitles.length * 3))
-          : 6
-        : 10;
-      const kbChunkLength = isDocumentGroundedQuery
-        ? manifestoSourceTitles.length > 1
-          ? 850
-          : 1000
-        : 1200;
-      const kbResponse = await searchKnowledgeBaseHybrid(retrievalQuery, kbLimit, retrievalKeywords);
-      knowledge_chunks = kbResponse.results.map((r) => ({
-        document_name: r.source ? normalizeKnowledgeSourceTitle(r.source) : 'Knowledge base',
-        source_type: r.source_type,
-        section: r.section,
-        chunk_text: r.content.slice(0, kbChunkLength),
-      }));
-      console.log('[agent/context] knowledge retrieval', {
-        query: userQuery ?? 'South Africa politics',
-        isDocumentGroundedQuery,
-        hasKnowledgeBaseEvidence: knowledge_chunks.length > 0,
-        count: knowledge_chunks.length,
-        manifesto_sources: manifestoSourceTitles,
-        sources: kbResponse.sources.map(normalizeKnowledgeSourceTitle),
-        vector_used: kbResponse.vectorAttempted,
-        keyword_fallback_used: kbResponse.keywordFallbackUsed,
-        source_title_fallback_used: kbResponse.sourceTitleFallbackUsed,
-      });
-    } catch (err) {
-      console.error('[agent/context] knowledge retrieval failed', err instanceof Error ? err.message : String(err));
-      knowledge_chunks = [];
-    }
-    mark('knowledge_search_ms');
+    // Started above, alongside the parliamentary leg; only the wait happens here.
+    const knowledgeWaitStart = Date.now();
+    const knowledge_chunks = await knowledgePromise;
+    const knowledgeWaitMs = Date.now() - knowledgeWaitStart;
     console.log('[agent/context] knowledge chunk count', { count: knowledge_chunks.length });
 
     // PMG parliamentary records: additional context source alongside
     // knowledge_chunks and articles. source_attribution is CC BY 3.0 ZA
     // licensing metadata and must reach the model context.
-    let pmg_records: NonNullable<AgentContext['pmg_records']> = [];
-    try {
-      const pmgResults = await searchPmgContent(retrievalQuery, 6, retrievalKeywords);
-      pmg_records = pmgResults.map((r) => ({
-        document_name: (r.title || 'Untitled parliamentary record').slice(0, 200),
-        chunk_text: r.body.slice(0, 1200),
-        content_type: r.content_type,
-        committee_name: r.committee_name,
-        published_at: r.published_at,
-        source_url: r.source_url,
-        source_attribution: r.source_attribution,
-      }));
-    } catch (err) {
-      console.error('[agent/context] pmg retrieval failed', err instanceof Error ? err.message : String(err));
-      pmg_records = [];
-    }
-    mark('pmg_search_ms');
+    const pmgWaitStart = Date.now();
+    const pmg_records = await pmgPromise;
+    const pmgWaitMs = Date.now() - pmgWaitStart;
+
     console.log('[agent/context] context stage timings', {
-      // Sequential, non-overlapping stages …
-      ...stageMs,
-      // … and the elapsed total they sit inside. The total can exceed their sum
-      // when work happens between marks; it is not their arithmetic sum.
+      // SEQUENTIAL stages. These run one after another and may be added.
+      initial_read_batch_ms: stageMs.initial_read_batch_ms,
+      entity_registry_ms: stageMs.entity_registry_ms,
+      keyword_extraction_ms: stageMs.keyword_extraction_ms,
+      article_retrieval_ms: stageMs.article_retrieval_ms,
+      historical_and_signals_ms: stageMs.historical_and_signals_ms,
+      // CONCURRENT with the two stages above and with each other. These are
+      // durations, not slices of the timeline, and must NOT be summed into a
+      // sequential total.
+      concurrent_knowledge_ms: knowledgeMs,
+      concurrent_pmg_ms: pmgMs,
+      // Time actually spent blocked at the await points — what the overlap did
+      // not already absorb.
+      knowledge_wait_ms: knowledgeWaitMs,
+      pmg_wait_ms: pmgWaitMs,
+      supporting_span_ms: Date.now() - supportingStart,
+      // Wall clock for the whole of context building. Not the sum of the above.
       context_elapsed_ms: Date.now() - stageStart,
     });
     console.log('[agent/context] pmg record count', { count: pmg_records.length });

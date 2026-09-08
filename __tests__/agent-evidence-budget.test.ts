@@ -134,10 +134,17 @@ describe('budget reporting describes the final rendered evidence', () => {
    *  Two chunks cross the target by an amount the excerpt trim alone can
    *  recover; four cross it by more than the excerpts are worth, forcing the
    *  second trim to remove whole articles. */
+  // Chunk size is tuned so two chunks stay under the soft target after the
+  // excerpt trim while four cross it. The grounding instructions grew by about
+  // 330 estimated tokens, which moved that boundary, so this shrank from 40 to
+  // 30 — measured range 26-34; below 26 the four-chunk case stops trimming
+  // articles and the test loses its point. Production runs far above the
+  // target (11,820 estimated tokens measured), where both trims already fire,
+  // so this tunes the SCENARIO, not the behaviour. No assertion changed.
   const withChunks = (n: number) => {
     h.chunks = Array.from({ length: n }, (_, i) => ({
       ev: `KB-${i}`, source: 'ANC 2024 Election Manifesto',
-      content: 'lorem ipsum dolor sit amet '.repeat(40),
+      content: 'lorem ipsum dolor sit amet '.repeat(30),
     }));
   };
 
@@ -367,7 +374,7 @@ describe('final-size reporting covers the whole returned prompt', () => {
   const buildAt = async (chunkCount: number) => {
     h.chunks = Array.from({ length: chunkCount }, (_, i) => ({
       ev: `KB-${i}`, source: 'ANC 2024 Election Manifesto',
-      content: 'lorem ipsum dolor sit amet '.repeat(40),
+      content: 'lorem ipsum dolor sit amet '.repeat(30),
     }));
     const articles = Array.from({ length: 9 }, (_, i) =>
       art({

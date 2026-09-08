@@ -340,6 +340,12 @@ describe('evidence budgeting keeps the answering article', () => {
 
   it('reclaims excerpt budget from articles the trim removed', () => {
     // Budget held by removed articles must not keep survivors truncated.
+    //
+    // The remainder below is sized to force the ARTICLE trim without reaching
+    // the hard final ceiling, where the last-resort pass sheds even protected
+    // excerpts by design. The grounding instructions grew by roughly 330
+    // estimated tokens, so this moved from 40,000 to 32,000 characters;
+    // 36,000 and 28,000 also hold. The assertion is unchanged.
     const decisive = 'RECLAIMED_FIGURE_346877';
     const target = { ...articleItem(0, true), excerpt: `${'P'.repeat(900)} ${decisive} ` };
     const bulk = Array.from({ length: 7 }, (_, i) => ({
@@ -347,7 +353,7 @@ describe('evidence budgeting keeps the answering article', () => {
       excerpt: 'R'.repeat(1_200),
     }));
     const system = buildSystemPrompt(
-      ctxWith({ top_articles: [target, ...bulk] }), [], 'query', 40_000,
+      ctxWith({ top_articles: [target, ...bulk] }), [], 'query', 32_000,
     );
     expect(system).toContain(decisive);
   });
