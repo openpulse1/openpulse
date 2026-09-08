@@ -134,18 +134,54 @@ function partitionEvidence(
   historical: EvidenceArticle[],
   windowStartMs: number,
 ): { current: EvidenceArticle[]; historical: EvidenceArticle[]; duplicatesCollapsed: number } {
-  const seen = new Set<string>();
+  const seen = new Map<string, { list: EvidenceArticle[]; index: number }>();
   const outCurrent: EvidenceArticle[] = [];
   const outHistorical: EvidenceArticle[] = [];
   let duplicatesCollapsed = 0;
 
+  // Collapsing a duplicate must not lose what the duplicate carried. Dropping
+  // the later copy outright discards its question_relevant flag, and with it
+  // the larger excerpt ceiling that flag earns, so the same stored row could
+  // reach the prompt as 400 characters purely because of arrival order.
+  //
+  // The excerpt is taken from the duplicate ONLY when the duplicate is
+  // question-matched and the retained copy is not. That is the one case where
+  // the two copies were cut at different ceilings, so the duplicate's text is
+  // the same stored row cut less severely — kept, never re-expanded from an
+  // already-truncated string.
+  //
+  // Deliberately not "whichever excerpt is longer". Length is the wrong test:
+  // the retained copy may be a short stored summary that is preferred over a
+  // longer body on purpose, and a longest-wins rule silently overturns that.
+  // A shallow copy is written back so the caller's context object is untouched.
+  const merge = (retained: EvidenceArticle, duplicate: EvidenceArticle): EvidenceArticle => {
+    const gainsRelevance = Boolean(duplicate.question_relevant) && !retained.question_relevant;
+    if (!gainsRelevance) return retained;
+    return {
+      ...retained,
+      question_relevant: true,
+      excerpt: duplicate.excerpt,
+      excerpt_truncated: duplicate.excerpt_truncated,
+      excerpt_source_chars: duplicate.excerpt_source_chars,
+    };
+  };
+
   const place = (a: EvidenceArticle, fallbackToCurrent: boolean) => {
     const key = evidenceKey(a);
-    if (key && seen.has(key)) { duplicatesCollapsed += 1; return; }
-    if (key) seen.add(key);
+    const existing = key ? seen.get(key) : undefined;
+    if (existing) {
+      duplicatesCollapsed += 1;
+      existing.list[existing.index] = merge(existing.list[existing.index], a);
+      return;
+    }
+    // An article with no publication date cannot be placed by time and stays
+    // in the section that retrieved it; one with a date is placed by that date
+    // against the window, whichever path found it.
     const published = publicationMs(a);
-    if (published === null) { (fallbackToCurrent ? outCurrent : outHistorical).push(a); return; }
-    (published >= windowStartMs ? outCurrent : outHistorical).push(a);
+    const placeInCurrent = published === null ? fallbackToCurrent : published >= windowStartMs;
+    const target = placeInCurrent ? outCurrent : outHistorical;
+    if (key) seen.set(key, { list: target, index: target.length });
+    target.push(a);
   };
 
   for (const a of current) place(a, true);
@@ -928,6 +964,34 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
     // Character-based estimates (chars/4), not tokenizer counts.
     final_input_estimated_tokens: systemPromptEstimatedTokens + extraTokens,
     final_input_token_budget: FINAL_INPUT_TOKEN_BUDGET,
+  });
+
+  // Derived from the FINAL rendered selection, after every trim and reallocation
+  // above, so it describes the prompt that is actually returned rather than an
+  // intermediate one.
+  //
+  // Content-free by construction: identifiers, lengths and flags only. No
+  // excerpt text, no title, no source, no URL, no question, no client memory,
+  // no credentials. The 2026-09-09 acceptance failure could not be diagnosed
+  // from the logs because nothing recorded how much of each stored body
+  // survived; `source_chars` against `excerpt_chars` is that missing fact and
+  // is the whole reason this line exists.
+  console.log('[agent-prompt] excerpt selection', {
+    articles: [...articlesList, ...historicalArticles].map((a) => {
+      const state = excerptStates.get(a);
+      return {
+        id: a.id ?? null,
+        question_relevant: Boolean(a.question_relevant),
+        source_chars: a.excerpt_source_chars ?? 0,
+        excerpt_chars: state?.kind === 'rendered' ? state.text.length : 0,
+        excerpt_state: state?.kind ?? 'unknown',
+        truncated: state?.kind === 'rendered' ? state.truncated : false,
+      };
+    }),
+    // The per-article ceilings live in agent-context, where the cut is made.
+    // They are not imported here: this module has no other reason to depend on
+    // the context module, and a log line is not one.
+    total_excerpt_budget_chars: TOTAL_EXCERPT_BUDGET_CHARS,
   });
 
   return prompt;

@@ -602,9 +602,14 @@ export interface AgentContext {
      *  as one. Null when nothing was stored. */
     excerpt?: string | null;
     excerpt_truncated?: boolean;
+    /** Length of the STORED body this excerpt was cut from, in characters.
+     *  Carried so diagnostics can report how much of the stored text actually
+     *  reached the prompt without ever logging the text itself. */
+    excerpt_source_chars?: number;
     /** True when this article was retrieved because it matches the question's
      *  own terms, rather than only because it is recent. Evidence budgeting
-     *  protects these before it protects recency-only results. */
+     *  protects these before it protects recency-only results, and their
+     *  excerpts are cut at a larger per-article ceiling. */
     question_relevant?: boolean;
   }>;
   entity_registry_matches?: Array<{
@@ -636,9 +641,12 @@ export interface AgentContext {
     entity_names: string[];
     entity_mentions: string[];
     match_reason: string;
-    /** Bounded excerpt of already-stored text; see top_articles.excerpt. */
+    /** Bounded excerpt of already-stored text; see top_articles.excerpt.
+     *  Historical articles are a recency fallback, never question-matched, so
+     *  they are always cut at the ordinary ceiling. */
     excerpt?: string | null;
     excerpt_truncated?: boolean;
+    excerpt_source_chars?: number;
   }>;
   recent_narratives?: Array<{
     entity_name: string;

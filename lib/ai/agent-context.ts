@@ -152,10 +152,29 @@ export function sastCalendarDate(now: Date = new Date()): string {
   }).format(now);
 }
 
-/** Per-article excerpt ceiling. Stored RSS bodies are usually a short teaser
- *  (median ~154 characters in production), so this is generous in practice and
- *  exists to bound the pathological case, not to trim the common one. */
+/** Per-article excerpt ceiling for recency-only articles.
+ *
+ *  This was written when stored RSS bodies were short teasers (median ~154
+ *  characters), so 400 bounded the pathological case rather than the common
+ *  one. Recovering full feed bodies changed that: a recovered body of 4,245
+ *  characters loses 91% of itself here. That is acceptable for an article the
+ *  question did not ask about, and not acceptable for one it did — hence the
+ *  separate ceiling below. */
 export const ARTICLE_EXCERPT_MAX_CHARS = 400;
+
+/** Per-article excerpt ceiling for question-matched articles.
+ *
+ *  A HEAD WINDOW, not passage selection: it takes the first 1,000 characters
+ *  of the stored body, so a figure that sits beyond 1,000 characters is still
+ *  missed. It is sized from measured evidence — in the two articles behind the
+ *  2026-09-09 acceptance failure the requested figures ended at 768 and 848
+ *  characters — not from a general claim about where facts live. Genuine
+ *  question-aware passage selection is the larger change this does not make.
+ *
+ *  This is a per-article ceiling, NOT an entitlement: TOTAL_EXCERPT_BUDGET_CHARS
+ *  still bounds the sum, so with three or more matched articles competing, some
+ *  receive less than 1,000 characters and some receive none. */
+export const RELEVANT_ARTICLE_EXCERPT_MAX_CHARS = 1_000;
 
 /** Builds a bounded, single-line excerpt from text ALREADY IN THE DATABASE.
  *  Nothing here fetches a website. Returns null when nothing was stored, so
@@ -177,7 +196,7 @@ function cleanStoredText(value: unknown, maxChars: number): string {
 export function buildArticleExcerpt(
   article: Pick<ArticleRow, 'content' | 'summary'>,
   maxChars = ARTICLE_EXCERPT_MAX_CHARS
-): { excerpt: string | null; truncated: boolean } {
+): { excerpt: string | null; truncated: boolean; sourceChars: number } {
   // summary is preferred, but only once it is CLEANED and proven non-empty.
   // A `??` on the raw value picks an empty string, a whitespace-only string or
   // a markup-only string over a perfectly good body, because all three are
@@ -185,11 +204,24 @@ export function buildArticleExcerpt(
   const fromSummary = cleanStoredText(article.summary, maxChars);
   const cleaned = fromSummary || cleanStoredText(article.content, maxChars);
 
-  if (!cleaned) return { excerpt: null, truncated: false };
-  if (cleaned.length <= maxChars) return { excerpt: cleaned, truncated: false };
+  // Length of the STORED field this excerpt was cut from, as stored: raw
+  // characters, markup included. It is deliberately not a cleaned length,
+  // because cleaning the whole body would undo the bounded scan above. It
+  // exists so diagnostics can report how much text was available without
+  // logging any of it, so an over- rather than under-statement is the safe
+  // direction.
+  const sourceChars = (fromSummary ? article.summary : article.content) ?? '';
+
+  if (!cleaned) return { excerpt: null, truncated: false, sourceChars: 0 };
+  const chars = typeof sourceChars === 'string' ? sourceChars.length : 0;
+  if (cleaned.length <= maxChars) return { excerpt: cleaned, truncated: false, sourceChars: chars };
   const cut = cleaned.slice(0, maxChars);
   const lastSpace = cut.lastIndexOf(' ');
-  return { excerpt: (lastSpace > maxChars * 0.6 ? cut.slice(0, lastSpace) : cut).trim(), truncated: true };
+  return {
+    excerpt: (lastSpace > maxChars * 0.6 ? cut.slice(0, lastSpace) : cut).trim(),
+    truncated: true,
+    sourceChars: chars,
+  };
 }
 
 function getCategory(article: ArticleRow): string | null {
@@ -805,7 +837,9 @@ async function loadRelevantHistoricalArticles(
   return dedupeHistoricalCandidates(candidates, 10).map(({ article, match_reason }) => {
     // This path already selected content and then discarded it, so the model
     // saw a headline where a stored excerpt was available.
-    const { excerpt, truncated } = buildArticleExcerpt(article);
+    // Historical articles are a last-180-days recency fallback and carry no
+    // question_relevant flag, so they keep the ordinary ceiling.
+    const { excerpt, truncated, sourceChars } = buildArticleExcerpt(article);
     return {
       id: article.id ?? null,
       title: (article.title || '').slice(0, 140),
@@ -821,6 +855,7 @@ async function loadRelevantHistoricalArticles(
       match_reason,
       excerpt,
       excerpt_truncated: truncated,
+      excerpt_source_chars: sourceChars,
     };
   });
 }
@@ -2035,7 +2070,16 @@ export async function buildAgentContext(
         ? Math.max(...mentions.map((m) => Math.abs(m.sentiment_score ?? 0)))
         : 0;
 
-      const { excerpt, truncated } = buildArticleExcerpt(a);
+      // Relevance is decided HERE, before the body is cut, and the cut is made
+      // once from the stored body. A matched article is never built from the
+      // 400-character string and then re-expanded: there is nothing to expand,
+      // the discarded characters are gone. That is why the cap is chosen at the
+      // single point where the source row is still in hand.
+      const questionRelevant = relevantKeys.has(a.id ?? a.url ?? a.title ?? '');
+      const { excerpt, truncated, sourceChars } = buildArticleExcerpt(
+        a,
+        questionRelevant ? RELEVANT_ARTICLE_EXCERPT_MAX_CHARS : ARTICLE_EXCERPT_MAX_CHARS
+      );
 
       return {
         id: a.id ?? null,
@@ -2055,7 +2099,8 @@ export async function buildAgentContext(
         entity_mentions: getArticleMentionLabels(a, entityNameById),
         excerpt,
         excerpt_truncated: truncated,
-        question_relevant: relevantKeys.has(a.id ?? a.url ?? a.title ?? ''),
+        excerpt_source_chars: sourceChars,
+        question_relevant: questionRelevant,
       };
     });
 
