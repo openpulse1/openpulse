@@ -687,6 +687,11 @@ export interface AgentContext {
     /** As for narratives: established from the signal's own evidence, never
      *  from the entity's identity, and only ever for the sampled sources. */
     local_applicability?: 'local' | 'partial' | 'not_established' | 'not_scoped';
+    /** True when the candidate comes from a machine annotation — a classifier's
+     *  entity sentiment, a risk category, a detected narrative shift — rather
+     *  than from a configured alert threshold. A derived candidate cites an
+     *  article for provenance; it is not a statement that article made. */
+    derived_signal?: boolean;
   }>;
   older_context?: string[];
   pipeline_stats: {

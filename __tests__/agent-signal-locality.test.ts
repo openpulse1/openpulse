@@ -409,11 +409,15 @@ describe('questions that legitimately want these signals keep them', () => {
 describe('what the numbers count is stated where they are rendered', () => {
   it('explains article counts, publication counts and magnitude as coverage', async () => {
     const { prompt } = await assemble(['src-local'], PROVINCE_QUESTION);
-    expect(prompt).toMatch(/counts ARTICLES in this window/);
+    // What the numbers COUNT is stated where they render…
+    expect(prompt).toMatch(/counts ARTICLES this window against last/);
     expect(prompt).toMatch(/counts distinct PUBLICATIONS/);
-    expect(prompt).toMatch(/3 articles from 2 publications is normal, not a contradiction/);
-    expect(prompt).toMatch(/It is not a sentiment change, not a performance judgement/);
-    expect(prompt).toMatch(/Do not infer why coverage rose/);
+    expect(prompt).toMatch(/3 articles from 2 publications is normal/);
+    expect(prompt).toMatch(/"magnitude" is a RATIO of those counts, not a count/);
+    // …and what they do NOT mean is stated once, in the rules. It used to be in
+    // both places, which was the same instruction twice.
+    expect(prompt).toMatch(/Coverage counts measure attention, not merit/);
+    expect(prompt).toMatch(/Never state or imply a cause for it/);
   });
 
   it('says nothing about metrics when no narrative was retrieved', async () => {
@@ -425,7 +429,7 @@ describe('what the numbers count is stated where they are rendered', () => {
     });
     const context = await buildAgentContext('client-1', PROVINCE_QUESTION, client as never);
     const prompt = buildSystemPrompt(context, [], 'query', 1_000);
-    expect(prompt).not.toMatch(/counts ARTICLES in this window/);
+    expect(prompt).not.toMatch(/counts ARTICLES this window against last/);
     expect(prompt).toContain('No recent narrative shifts detected.');
   });
 });

@@ -151,19 +151,32 @@ describe('the stored evidence contains every figure the question asked for', () 
 // ---------------------------------------------------------------------------
 
 describe('under the ordinary 400-character ceiling the figures do not arrive', () => {
-  it('delivers the applications total and loses the other two', async () => {
+  it('cuts an unmatched article at the ordinary ceiling: applications in, the other two out', async () => {
     // Same articles, same retrieval, but the question does not match them, so
     // they are recency-only and cut at ARTICLE_EXCERPT_MAX_CHARS. This is the
     // shape of the 2026-09-09 request, where the answer gave 805,688 exactly,
     // quoted the lead's rounded "more than 346,000" and said the parent count
     // was not in the evidence.
+    //
+    // Asserted on the CONTEXT's excerpts rather than the assembled prompt.
+    // Recency-only articles are not primary evidence, so once the fixed
+    // instruction text grew the request no longer fits under the soft target
+    // with their excerpts attached and the excerpt trim removes them before the
+    // prompt is returned. The cut this test is about happens upstream of that,
+    // at buildArticleExcerpt, and is still checked through the real retrieval
+    // path. The negative half is still asserted on the prompt, where it holds
+    // for both reasons at once.
     const ctx = await contextFor(UNRELATED);
     expect(ctx.top_articles.every((a) => !a.question_relevant)).toBe(true);
 
+    const excerpts = ctx.top_articles.map((a) => a.excerpt ?? '').join('\n');
+    expect(has(excerpts, APPLICATIONS), 'applications survive a 400-char cut').toBe(true);
+    expect(has(excerpts, PARENTS), 'parents do NOT').toBe(false);
+    expect(has(excerpts, LEARNERS), 'learners do NOT').toBe(false);
+
     const system = buildSystemPrompt(ctx, [], 'query', 2_000);
-    expect(has(system, APPLICATIONS), 'applications reach a 400-char excerpt').toBe(true);
-    expect(has(system, PARENTS), 'parents do NOT').toBe(false);
-    expect(has(system, LEARNERS), 'learners do NOT').toBe(false);
+    expect(has(system, PARENTS), 'parents never reach the request').toBe(false);
+    expect(has(system, LEARNERS), 'learners never reach the request').toBe(false);
   });
 
   it('names the cut: both figures sit beyond 400 characters of the stored body', () => {
@@ -425,7 +438,7 @@ const RULES = {
   aggregate: /A national or aggregate finding does not establish a provincial, municipal or institutional one/i,
   headline: /appearing only in a headline is not a supporting passage/i,
   citation: /Every concrete claim about what is happening must cite the retrieved item/i,
-  backgroundSeparation: /Keep local evidence and national background apart/i,
+  backgroundSeparation: /kept apart from local evidence/i,
   coverageCounts: /Coverage counts measure attention, not merit/i,
 };
 
@@ -479,8 +492,13 @@ describe('the instructions both routes send', () => {
 
   it('is general, not written around this question', async () => {
     const system = buildSystemPrompt(await contextFor(Q1), [], 'query', 0);
+    // Every rule must appear (the it.each above proves that). Here the point is
+    // that the LINES carrying them are general. Rules may share a line — some
+    // were consolidated deliberately — so the count of lines is not asserted
+    // against the count of rules.
     const ruleLines = system.split('\n').filter((l) => Object.values(RULES).some((p) => p.test(l)));
-    expect(ruleLines.length).toBeGreaterThanOrEqual(Object.keys(RULES).length);
+    expect(ruleLines.length).toBeGreaterThan(0);
+    for (const pattern of Object.values(RULES)) expect(system).toMatch(pattern);
     for (const line of ruleLines) {
       expect(line).not.toMatch(/gauteng/i);
       expect(line).not.toMatch(/805|357|346|405/);

@@ -138,46 +138,62 @@ describe('budget reporting describes the final rendered evidence', () => {
   // excerpt trim while four cross it. The boundary moves whenever the fixed
   // instruction text changes, and it has now moved twice: the grounding rules
   // added about 330 estimated tokens (40 -> 30, working range 26-34), and the
-  // Q3 reliability rules added about 280 more (30 -> 14). Measured: 14 is the
-  // ONLY value that holds. At 13 and below the four-chunk case stops trimming
-  // articles and the test loses its point; at 15 and above the two-chunk case
-  // starts trimming them and the two scenarios collapse into each other. A
-  // one-value window is fragile and worth saying so: the next change to the
+  // Q3 reliability rules added about 280 more (30 -> 14), and the
+  // evidence-boundary rules about 183 more again. Chunk size stopped being the
+  // useful lever at that point — supporting material is trimmed first, so it
+  // barely moves the post-trim size — and the ARTICLE COUNT became the lever
+  // instead (9 -> 5, see the fixture below). Chunk content is now 6.
+  //
+  // The margin here is a few tens of tokens either way. The next change to the
   // fixed instruction text will break this fixture, and the fix is to
-  // re-measure the window, never to relax an assertion. Production runs far above the target
+  // re-measure and re-base the scenario, never to relax an assertion. Production runs far above the target
   // (11,958 estimated tokens measured on 2026-09-09), where both trims already
   // fire, so this tunes the SCENARIO, not the behaviour. No assertion changed.
   const withChunks = (n: number) => {
     h.chunks = Array.from({ length: n }, (_, i) => ({
       ev: `KB-${i}`, source: 'ANC 2024 Election Manifesto',
-      content: 'lorem ipsum dolor sit amet '.repeat(14),
+      content: 'lorem ipsum dolor sit amet '.repeat(6),
     }));
   };
 
-  /** Nine articles, the newest of which has no stored text at all. That article
+  /** Seven articles, the newest of which has no stored text at all. That article
    *  is the control: whatever the budget does to the others, its line must keep
-   *  saying the text was never stored rather than that it was dropped. */
-  const fixture = () => Array.from({ length: 9 }, (_, i) =>
+   *  saying the text was never stored rather than that it was dropped.
+   *
+   *
+   *  Seven. The count tracks how much room the fixed instruction text leaves
+   *  under the soft target, and that text has grown: nine citation lines no
+   *  longer fit beneath it, so nine articles trim themselves before the
+   *  scenario can be observed. Seven is the largest count where the ARTICLE
+   *  trim stays quiet and only excerpts are shed, which is what this block is
+   *  about. Pressure for the whole-article case comes from the conversation
+   *  remainder instead, because background is shed before article evidence and
+   *  can no longer force that trim. No assertion was relaxed. */
+  const fixture = () => Array.from({ length: 7 }, (_, i) =>
     art({
       ev: `TR-${i}` as Ev, title: `Report ${i}`,
       content: i === 0 ? '' : `Body text for report ${i}. `.repeat(30),
       published_at: hoursAgo(i + 1), created_at: hoursAgo(i + 1),
     }));
 
-  const build = async () => {
+  /** `extraChars` is the conversation remainder the caller will send alongside
+   *  the prompt. It is the pressure source these scenarios use now: background
+   *  material is shed before article evidence, so knowledge chunks alone can no
+   *  longer force an article trim — which is the point of that ordering. */
+  const build = async (extraChars = 0) => {
     const { client } = makeSupabase({ articles: fixture(), entities: [{ id: 'ent-anc', name: 'ANC' }] });
     const ctx = await buildAgentContext('client-1', 'What is the ANC saying?', client as never);
-    return buildSystemPrompt(ctx, [], 'query');
+    return buildSystemPrompt(ctx, [], 'query', extraChars);
   };
 
   it('excerpt-only trim: every article survives and the counts say so', async () => {
-    withChunks(2);
+    withChunks(0);
     const prompt = await build();
     const dl = dataLimitations(prompt);
 
     // No article was removed, so the reported count must not imply one was.
-    expect(currentBlock(prompt).match(/^- title:/gm) ?? []).toHaveLength(9);
-    expect(dl).toContain('current_articles_rendered=9');
+    expect(currentBlock(prompt).match(/^- title:/gm) ?? []).toHaveLength(7);
+    expect(dl).toContain('current_articles_rendered=7');
     expect(dl).toContain('articles_removed_for_budget=0');
     expect(prompt).toMatch(/Article excerpts were removed from the evidence above/);
     expect(prompt).not.toMatch(/removed from CURRENT ARTICLES entirely/);
@@ -185,21 +201,21 @@ describe('budget reporting describes the final rendered evidence', () => {
     // The trim rewrites excerpt lines rather than deleting them, so the reason
     // for each absence is still legible — the whole point of the finding.
     expect(dl).toContain('excerpts_rendered=0');
-    expect(dl).toContain('excerpts_omitted_for_budget=8');
+    expect(dl).toContain('excerpts_omitted_for_budget=6');
     expect(dl).toContain('articles_with_no_stored_text=1');
-    expect(prompt.match(/^ {2}excerpt: omitted for budget \(stored text exists\)$/gm) ?? []).toHaveLength(8);
+    expect(prompt.match(/^ {2}excerpt: omitted for budget \(stored text exists\)$/gm) ?? []).toHaveLength(6);
     expect(prompt.match(/^ {2}excerpt: none stored$/gm) ?? []).toHaveLength(1);
   });
 
   it('whole-article trim: removals are counted, stated, and not called unchanged', async () => {
     withChunks(4);
-    const prompt = await build();
+    const prompt = await build(40_000);
     const dl = dataLimitations(prompt);
 
     expect(currentBlock(prompt).match(/^- title:/gm) ?? []).toHaveLength(3);
     expect(dl).toContain('current_articles_rendered=3');
-    expect(dl).toContain('articles_removed_for_budget=6');
-    expect(prompt).toMatch(/6 articles were removed from CURRENT ARTICLES entirely/);
+    expect(dl).toContain('articles_removed_for_budget=4');
+    expect(prompt).toMatch(/4 articles were removed from CURRENT ARTICLES entirely/);
     expect(prompt).toMatch(/the evidence here is incomplete/);
 
     // The unchanged-claim is scoped to survivors; unscoped it was false.
@@ -212,16 +228,16 @@ describe('budget reporting describes the final rendered evidence', () => {
   });
 
   it('counts track the trim: fewer articles rendered after the second trim than the first', async () => {
-    withChunks(2);
+    withChunks(0);
     const light = dataLimitations(await build());
     withChunks(4);
-    const heavy = dataLimitations(await build());
+    const heavy = dataLimitations(await build(40_000));
 
     const read = (dl: string, k: string) => Number(new RegExp(`${k}=(\\d+)`).exec(dl)![1]);
-    expect(read(light, 'current_articles_rendered')).toBe(9);
+    expect(read(light, 'current_articles_rendered')).toBe(7);
     expect(read(heavy, 'current_articles_rendered')).toBe(3);
     expect(read(light, 'articles_removed_for_budget')).toBe(0);
-    expect(read(heavy, 'articles_removed_for_budget')).toBe(6);
+    expect(read(heavy, 'articles_removed_for_budget')).toBe(4);
   });
 
   it('no trim: counts match what is rendered and no budget note appears', async () => {
@@ -377,12 +393,12 @@ describe('final-size reporting covers the whole returned prompt', () => {
     return call![1] as Record<string, unknown>;
   };
 
-  const buildAt = async (chunkCount: number) => {
+  const buildAt = async (chunkCount: number, articleCount = 9) => {
     h.chunks = Array.from({ length: chunkCount }, (_, i) => ({
       ev: `KB-${i}`, source: 'ANC 2024 Election Manifesto',
-      content: 'lorem ipsum dolor sit amet '.repeat(14),
+      content: 'lorem ipsum dolor sit amet '.repeat(6),
     }));
-    const articles = Array.from({ length: 9 }, (_, i) =>
+    const articles = Array.from({ length: articleCount }, (_, i) =>
       art({
         ev: `SZ-${i}` as Ev, title: `Report ${i}`,
         content: i === 0 ? '' : `Body text for report ${i}. `.repeat(30),
@@ -394,7 +410,7 @@ describe('final-size reporting covers the whole returned prompt', () => {
   };
 
   it('reports the size of the string it returns, at every size', async () => {
-    // 0 chunks sits under the target, 4 sits just above it: the reported figure
+    // 4 chunks sits under the target, 0 sits just above it: the reported figure
     // must be the returned string's own size in both, never a measurement taken
     // before the diagnostics and budget note were added.
     for (const chunkCount of [0, 1, 2, 3, 4, 5]) {
@@ -405,7 +421,8 @@ describe('final-size reporting covers the whole returned prompt', () => {
   });
 
   it('a request just above the target counts its diagnostics and budget note', async () => {
-    const prompt = await buildAt(4);
+    // Eight articles: enough citation lines to sit above the target.
+    const prompt = await buildAt(0, 8);
     const reported = logged().system_prompt_estimated_tokens as number;
 
     expect(reported).toBe(Math.ceil(prompt.length / 4));
@@ -435,7 +452,10 @@ describe('final-size reporting covers the whole returned prompt', () => {
   });
 
   it('a request under the target reports no overrun', async () => {
-    const prompt = await buildAt(0);
+    // Three articles, not nine: the fixed instruction text now occupies most of
+    // the soft target, so a nine-article request sits above it whatever the
+    // background. The scenario needs a request that genuinely fits.
+    const prompt = await buildAt(0, 3);
     expect(logged().system_prompt_estimated_tokens as number).toBeLessThanOrEqual(5000);
     expect(prompt).not.toContain('over its 5000-token target');
   });

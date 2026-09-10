@@ -218,7 +218,19 @@ describe('case 2 — relevant evidence beyond the newest 50 unrelated articles',
 });
 
 describe('case 3 — budget pressure', () => {
-  it('BASELINE DEBT: trims articles to 3 and still finishes over the 5000 target', async () => {
+  it('PAID: background yields first, so every article and passage survives', async () => {
+    // This recorded a debt: ten large knowledge chunks pushed the request over
+    // the soft target, five of eight articles were removed and every excerpt
+    // was shed, and the prompt still finished over target.
+    //
+    // The cause was not the trim order — that was already background-first — it
+    // was that the trim did not work. The section carrying knowledge chunks and
+    // parliamentary records was built into a string BEFORE the trims ran, so
+    // capping those lists changed the diagnostics and nothing else: the prompt
+    // kept rendering every chunk while knowledge_chunk_count reported zero, and
+    // article evidence was shed to pay for background that had supposedly been
+    // dropped. Rendering that section lazily, and letting background keep
+    // yielding until the request fits, pays the debt.
     const big = 'x'.repeat(2400);
     h.chunks = Array.from({ length: 10 }, (_, i) => ({
       ev: `KB-${i}`, source: 'ANC 2024 Election Manifesto', content: big,
@@ -230,38 +242,37 @@ describe('case 3 — budget pressure', () => {
 
     const all = targets.map((t) => t.ev);
     const r = report('3. budget pressure', all, all, context, prompt,
-      { assembly: 'first budget trim reduced CURRENT ARTICLES to 3 (agent-prompt.ts:451)' },
+      { assembly: 'background shed to fit; article evidence untouched' },
       [`estimated tokens ~${estimateTokens(prompt)} against the 5000 target`,
        `articles in prompt: ${evsIn(prompt, all).length} of ${all.length} retrieved`]);
 
     expect(r.retrieved).toHaveLength(8);
+
+    // Every article survives, in CURRENT ARTICLES, none re-entering as "older
+    // context" and none silently absent.
     const inCurrent = all.filter((ev) => r.sections[ev]!.includes('CURRENT ARTICLES'));
     const inHistorical = all.filter((ev) => r.sections[ev]!.includes('RELEVANT HISTORICAL ARTICLES'));
-    expect(inCurrent).toHaveLength(3);
-    // Previously all eight ALSO appeared under HISTORICAL, which masked the
-    // trim: five articles were dropped from the current block and silently
-    // re-entered as "older context". With duplicates collapsed the trim's real
-    // cost is visible — five evidence items are genuinely absent.
+    expect(inCurrent).toHaveLength(8);
     expect(inHistorical).toHaveLength(0);
-    expect(all.filter((ev) => r.sections[ev]![0] === '(absent)')).toHaveLength(5);
-    expect(currentArticlesBlock(prompt).match(/^- title:/gm) ?? []).toHaveLength(3);
+    expect(all.filter((ev) => r.sections[ev]![0] === '(absent)')).toHaveLength(0);
+    expect(currentArticlesBlock(prompt).match(/^- title:/gm) ?? []).toHaveLength(8);
 
-    // REMAINING DEBT (F3): still over target after both trims — but the prompt
-    // now states it instead of only logging it, and excerpts are shed before
-    // any evidence item is removed.
-    expect(r.estimatedTokens).toBeGreaterThan(5000);
-    expect(prompt).toMatch(/Article excerpts were removed from the evidence above/);
-    expect(prompt).toMatch(/over its 5000-token target at ~\d+ estimated tokens/);
+    // …with their passages, not just their citation lines.
+    expect(prompt).toMatch(/excerpts_rendered=8/);
+    expect(prompt).toMatch(/articles_removed_for_budget=0/);
+    expect(prompt).not.toMatch(/articles were removed from CURRENT ARTICLES entirely/);
 
-    // Removed articles are reported explicitly, not implied by silence.
-    expect(prompt).toMatch(/5 articles were removed from CURRENT ARTICLES entirely/);
-    expect(prompt).toMatch(/the evidence here is incomplete/);
-    // The "unchanged" claim is scoped to surviving articles, not the whole set.
-    expect(prompt).toMatch(/FOR THE ARTICLES STILL LISTED/);
+    // Background paid instead, and the count now describes what was actually
+    // removed from the prompt rather than from a list nobody read.
+    expect(prompt).toMatch(/supporting_removed_for_budget=10/);
+    expect(prompt).toMatch(/knowledge_chunk_count=0/);
+    expect(prompt).not.toContain(big);
 
-    // DATA LIMITATIONS describes what was RENDERED, measured after both trims.
-    expect(prompt).toMatch(/current_articles_rendered=3/);
-    expect(prompt).toMatch(/articles_removed_for_budget=5/);
+    // And the request finishes UNDER the soft target, so no overrun is claimed.
+    expect(r.estimatedTokens).toBeLessThanOrEqual(5000);
+    expect(prompt).not.toMatch(/over its 5000-token target/);
+
+    expect(prompt).toMatch(/current_articles_rendered=8/);
     expect(prompt).toMatch(/historical_articles_rendered=0/);
   });
 });

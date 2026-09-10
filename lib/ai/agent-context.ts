@@ -1166,6 +1166,7 @@ function buildProxyRiskCandidates(
       entity_name: entityName,
       signal_type: 'alert_event',
       local_applicability: queriedProvinces.length > 0 ? 'not_established' : 'not_scoped',
+      derived_signal: false,
       timestamp,
       evidence: `${alertNameById.get(event.alert_id ?? '') ?? event.condition_type ?? 'alert'} at ${timestamp}`,
       reason: `${event.condition_type ?? 'alert'} crossed threshold ${event.threshold_value ?? 'unknown'} with actual value ${event.actual_value ?? 'unknown'}`,
@@ -1189,6 +1190,7 @@ function buildProxyRiskCandidates(
         reason: 'negative narrative shift inside the selected OpenPulse time window',
         confidence: isAtWindowEdge(timestamp, window) ? 'LOW' : 'HIGH',
         local_applicability: applicability,
+        derived_signal: true,
       });
     } else if (isVolumeSpike(narrative)) {
       candidates.push({
@@ -1199,6 +1201,7 @@ function buildProxyRiskCandidates(
         reason: 'volume spike inside the selected OpenPulse time window',
         confidence: 'LOW',
         local_applicability: applicability,
+        derived_signal: true,
       });
     }
   }
@@ -1240,6 +1243,7 @@ function buildProxyRiskCandidates(
           reason: `negative entity sentiment (${mention.sentiment_score}) inside the selected OpenPulse time window`,
           confidence: isAtWindowEdge(timestamp, window) ? 'LOW' : 'MEDIUM',
           local_applicability: articleApplicability,
+          derived_signal: true,
         });
       }
 
@@ -1250,6 +1254,7 @@ function buildProxyRiskCandidates(
           timestamp,
           evidence,
           reason: `article category indicates proxy risk: ${category}`,
+          derived_signal: true,
           confidence: isAtWindowEdge(timestamp, window) ? 'LOW' : 'MEDIUM',
           local_applicability: articleApplicability,
         });
