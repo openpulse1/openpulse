@@ -135,16 +135,22 @@ describe('budget reporting describes the final rendered evidence', () => {
    *  recover; four cross it by more than the excerpts are worth, forcing the
    *  second trim to remove whole articles. */
   // Chunk size is tuned so two chunks stay under the soft target after the
-  // excerpt trim while four cross it. The grounding instructions grew by about
-  // 330 estimated tokens, which moved that boundary, so this shrank from 40 to
-  // 30 — measured range 26-34; below 26 the four-chunk case stops trimming
-  // articles and the test loses its point. Production runs far above the
-  // target (11,820 estimated tokens measured), where both trims already fire,
-  // so this tunes the SCENARIO, not the behaviour. No assertion changed.
+  // excerpt trim while four cross it. The boundary moves whenever the fixed
+  // instruction text changes, and it has now moved twice: the grounding rules
+  // added about 330 estimated tokens (40 -> 30, working range 26-34), and the
+  // Q3 reliability rules added about 280 more (30 -> 14). Measured: 14 is the
+  // ONLY value that holds. At 13 and below the four-chunk case stops trimming
+  // articles and the test loses its point; at 15 and above the two-chunk case
+  // starts trimming them and the two scenarios collapse into each other. A
+  // one-value window is fragile and worth saying so: the next change to the
+  // fixed instruction text will break this fixture, and the fix is to
+  // re-measure the window, never to relax an assertion. Production runs far above the target
+  // (11,958 estimated tokens measured on 2026-09-09), where both trims already
+  // fire, so this tunes the SCENARIO, not the behaviour. No assertion changed.
   const withChunks = (n: number) => {
     h.chunks = Array.from({ length: n }, (_, i) => ({
       ev: `KB-${i}`, source: 'ANC 2024 Election Manifesto',
-      content: 'lorem ipsum dolor sit amet '.repeat(30),
+      content: 'lorem ipsum dolor sit amet '.repeat(14),
     }));
   };
 
@@ -374,7 +380,7 @@ describe('final-size reporting covers the whole returned prompt', () => {
   const buildAt = async (chunkCount: number) => {
     h.chunks = Array.from({ length: chunkCount }, (_, i) => ({
       ev: `KB-${i}`, source: 'ANC 2024 Election Manifesto',
-      content: 'lorem ipsum dolor sit amet '.repeat(30),
+      content: 'lorem ipsum dolor sit amet '.repeat(14),
     }));
     const articles = Array.from({ length: 9 }, (_, i) =>
       art({

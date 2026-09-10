@@ -27,6 +27,10 @@ type ArticleRow = {
   entity_mentions?: unknown;
   metadata?: unknown;
   url?: string | null;
+  /** Provinces whose name aliases APPEAR IN THE TEXT — a place mentioned, not
+   *  where the event happened. Selected so geographic focus can be judged from
+   *  the article itself rather than from this tag alone. */
+  province_tags?: unknown;
 };
 
 type EntityMentionRow = {
@@ -58,6 +62,10 @@ type NarrativeRow = {
   magnitude?: number | string | null;
   narrative_tag?: string | null;
   source_count?: number | null;
+  /** The articles the shift was computed from. Requested so geographic
+   *  applicability can be established from the shift's OWN evidence rather than
+   *  from the entity's identity. */
+  sample_article_ids?: string[] | null;
 };
 
 type EntityRegistryRow = {
@@ -175,6 +183,279 @@ export const ARTICLE_EXCERPT_MAX_CHARS = 400;
  *  still bounds the sum, so with three or more matched articles competing, some
  *  receive less than 1,000 characters and some receive none. */
 export const RELEVANT_ARTICLE_EXCERPT_MAX_CHARS = 1_000;
+
+/** Characters of an article treated as its LEAD for geographic classification.
+ *  News convention puts the place a story is about in the headline and opening
+ *  paragraph; a province named further down is usually comparison, background
+ *  or biography. 400 is the ordinary excerpt window, so this reads the same
+ *  span the model would otherwise have seen alone. */
+const GEO_LEAD_CHARS = 400;
+
+/**
+ * How strongly an article is ABOUT a queried province, as distinct from
+ * mentioning it.
+ *
+ *   primary     the province appears in the lead and no other province does
+ *   shared      the province appears in the lead alongside others
+ *   incidental  the article carries the province tag, but the lead is about
+ *               somewhere else — the tag came from a passing mention
+ *   none        not tagged with the queried province at all
+ *
+ * Deliberately NOT tag-count based. A single tag does not prove a story is
+ * local, and nine tags do not disqualify one: a national weather warning that
+ * names the province in its headline is shared, not incidental, and a
+ * single-tagged article whose only mention is a politician's former job is
+ * incidental despite the lone tag. Position in the text is the signal, because
+ * that is what distinguishes reporting from reference.
+ *
+ * This is a bounded heuristic over text already retrieved. It is not
+ * place-resolution, and it cannot tell a dateline from a quotation.
+ */
+export type GeoFocus = 'primary' | 'shared' | 'incidental' | 'none';
+
+/**
+ * Lexical overlap between a question's terms and an article, on the same
+ * title-weighted basis the relevance ladder already ranks by. Exposed as a
+ * SCORE rather than the ladder's binary flag: the flag says only that a
+ * conjunction of substrings matched somewhere, which is true of a biosphere
+ * reserve for "local government issues", and a binary signal cannot express
+ * that one article matched three terms in its headline and another matched one
+ * in its footer.
+ */
+export function scoreTermOverlap(
+  article: Pick<ArticleRow, 'title' | 'content' | 'summary'>,
+  terms: string[]
+): number {
+  if (terms.length === 0) return 0;
+  const title = (article.title ?? '').toLowerCase();
+  const body = `${article.content ?? ''} ${article.summary ?? ''}`.toLowerCase();
+  let score = 0;
+  for (const term of terms) {
+    if (title.includes(term)) score += 2;
+    if (body.includes(term)) score += 1;
+  }
+  return score;
+}
+
+/**
+ * What role an article may play as evidence.
+ *
+ *   local       reporting from the queried province, by lead position
+ *   relevant    question-matched, on a question that named no province
+ *   out_of_area question-matched, but the lead is about somewhere else
+ *   recency     eligible and recent, with no established claim to either
+ *
+ * When no province is named the classification collapses to the previous
+ * relevant/recency split, so questions that never had a geographic scope keep
+ * exactly the behaviour they had.
+ */
+/**
+ * Whether a supporting signal has an established claim to be LOCAL evidence.
+ *
+ *   local           every sampled source was read AND reports from the queried
+ *                   province — established FOR THE SAMPLE, see the caveat below
+ *   partial         some sampled sources report from the province and the rest
+ *                   do not, or could not be read. Deliberately one state for
+ *                   both: an unread source is not a confirmed non-local source,
+ *                   and claiming otherwise reports an absence of evidence as
+ *                   evidence of absence. Either way the metric is wider than
+ *                   the area.
+ *   not_established no sampled source could be established as local, or the
+ *                   read failed. NOT a finding that none exists.
+ *   not_scoped      the question named no province, so the question does not arise
+ *
+ * SCOPE CAVEAT, which is why 'partial' exists as its own state.
+ * sample_article_ids is a SAMPLE of the articles a shift was computed over, not
+ * the whole set. So a shift can only ever be characterised through the sources
+ * that were sampled, and one local sample says nothing about the remainder.
+ * Treating "one sample is local" as "the metric is local" turned a mixed
+ * national aggregate into a local finding — the same error as reading a
+ * national statistic as a provincial one, arrived at from the other end.
+ */
+export type LocalApplicability = 'local' | 'partial' | 'not_established' | 'not_scoped';
+
+/** Sample articles read per request to establish narrative locality. Five
+ *  narratives carrying three ids each is fifteen rows; the cap bounds the
+ *  pathological case without adding a second round trip in the normal one. */
+const NARRATIVE_SAMPLE_LOOKUP_LIMIT = 60;
+
+export function narrativeKey(shift: { entity_id?: string | null; detected_at?: string | null }): string {
+  return `${shift.entity_id ?? ''}@${shift.detected_at ?? ''}`;
+}
+
+/**
+ * Establishes, per narrative shift, whether its own evidence is local.
+ *
+ * One extra read of articles already referenced by the shifts, projected to the
+ * few columns the classifier needs. Returns 'not_established' when the sample
+ * ids are missing or unreadable: an unverifiable signal is not promoted, and it
+ * is not discarded either.
+ */
+export async function classifyNarrativeLocality(
+  supabase: SupabaseClient,
+  shifts: NarrativeRow[],
+  queriedProvinces: string[]
+): Promise<Map<string, LocalApplicability>> {
+  const out = new Map<string, LocalApplicability>();
+  if (queriedProvinces.length === 0) {
+    for (const shift of shifts) out.set(narrativeKey(shift), 'not_scoped');
+    return out;
+  }
+  for (const shift of shifts) out.set(narrativeKey(shift), 'not_established');
+
+  const ids = uniqueStrings(
+    shifts.flatMap((s) => (Array.isArray(s.sample_article_ids) ? s.sample_article_ids : []))
+  ).slice(0, NARRATIVE_SAMPLE_LOOKUP_LIMIT);
+  if (ids.length === 0) return out;
+
+  const read = await readSampleArticles(supabase, ids);
+
+  // An empty result is not a failure and a failure is not an empty result. Both
+  // leave applicability unestablished, but only one of them is worth an
+  // operator's attention, so they are logged and counted apart.
+  console.log('[agent/context] narrative locality lookup', {
+    outcome: read.outcome,
+    sample_ids_requested: ids.length,
+    rows_returned: read.rows.length,
+    shifts: shifts.length,
+    // Deliberately no exception message: a database error string can carry row
+    // values, identifiers and connection detail. The outcome and the error's
+    // CLASS are what a reader needs.
+    error_kind: read.errorKind ?? null,
+  });
+  if (read.outcome !== 'ok') return out;
+
+  const localIds = new Set<string>();
+  const readableIds = new Set<string>();
+  for (const row of read.rows) {
+    if (!row.id) continue;
+    readableIds.add(row.id);
+    const focus = classifyGeoFocus(row, queriedProvinces);
+    if (focus === 'primary' || focus === 'shared') localIds.add(row.id);
+  }
+
+  for (const shift of shifts) {
+    const verdict = classifySample(shift.sample_article_ids, readableIds, localIds);
+    if (verdict) out.set(narrativeKey(shift), verdict);
+  }
+  return out;
+}
+
+/**
+ * One shift's sample, against the sources that could be read and those that are
+ * local. Returns null to leave the caller's default of 'not_established' in
+ * place, so "no local source" and "nothing readable" are not written twice.
+ *
+ * An unreadable id is a GAP in the sample, not a local source, so it cannot
+ * count towards a wholly-local verdict either — an incomplete sample is at best
+ * partial.
+ */
+function classifySample(
+  sampleIds: string[] | null | undefined,
+  readableIds: Set<string>,
+  localIds: Set<string>
+): 'local' | 'partial' | null {
+  const sample = Array.isArray(sampleIds) ? sampleIds : [];
+  const readable = sample.filter((id) => readableIds.has(id));
+  const localCount = readable.filter((id) => localIds.has(id)).length;
+  if (localCount === 0) return null;
+  const mixed = readable.length > localCount || sample.length > readable.length;
+  return mixed ? 'partial' : 'local';
+}
+
+/** Deadline for the optional narrative-source read. It is an OPTIONAL leg: the
+ *  answer must not wait on it, and a stalled database must not hold a paid
+ *  request open. Matched to the relevance leg's per-query budget. */
+const NARRATIVE_LOCALITY_TIMEOUT_MS = 1_500;
+
+type SampleRead = {
+  outcome: 'ok' | 'error' | 'timeout';
+  rows: ArticleRow[];
+  errorKind?: string;
+};
+
+/**
+ * Bounded read of the articles a narrative shift was computed from.
+ *
+ * Cancellation is REQUESTED through an abort signal and the result is also
+ * RACED against a timer, because a client that ignores the signal would
+ * otherwise keep the request open indefinitely. Requesting cancellation without
+ * racing it is a request, not a bound.
+ *
+ * Never throws. Distinguishes a failure from an honest empty result, and logs
+ * only the error's class — never its message, which can carry row values and
+ * connection detail.
+ */
+async function readSampleArticles(supabase: SupabaseClient, ids: string[]): Promise<SampleRead> {
+  const budget = createBudgetSignal(Date.now() + NARRATIVE_LOCALITY_TIMEOUT_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<SampleRead>((resolve) => {
+      timer = setTimeout(() => resolve({ outcome: 'timeout', rows: [] }), NARRATIVE_LOCALITY_TIMEOUT_MS);
+      (timer as unknown as { unref?: () => void }).unref?.();
+    });
+
+    const query = (async (): Promise<SampleRead> => {
+      try {
+        const res = await withAbortSignal(
+          supabase
+            .from('articles')
+            .select('id, title, content, summary, province_tags')
+            .in('id', ids),
+          budget.signal
+        );
+        if (res.error) return { outcome: 'error', rows: [], errorKind: 'query_error' };
+        return { outcome: 'ok', rows: (res.data ?? []) as ArticleRow[] };
+      } catch (err) {
+        return { outcome: 'error', rows: [], errorKind: err instanceof Error ? err.name : 'unknown' };
+      }
+    })();
+
+    return await Promise.race([query, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    budget.dispose();
+  }
+}
+
+export type EvidenceTier = 'local' | 'relevant' | 'out_of_area' | 'recency';
+
+export function classifyEvidenceTier(input: {
+  provinceScoped: boolean;
+  geoFocus: GeoFocus;
+  questionRelevant: boolean;
+  overlapScore: number;
+}): EvidenceTier {
+  if (!input.provinceScoped) return input.questionRelevant ? 'relevant' : 'recency';
+  if (input.geoFocus === 'incidental' || input.geoFocus === 'none') {
+    return input.questionRelevant ? 'out_of_area' : 'recency';
+  }
+  return input.questionRelevant || input.overlapScore > 0 ? 'local' : 'recency';
+}
+
+export function classifyGeoFocus(
+  article: Pick<ArticleRow, 'title' | 'content' | 'summary' | 'province_tags'>,
+  queriedProvinces: string[]
+): GeoFocus {
+  if (queriedProvinces.length === 0) return 'none';
+  const tags = Array.isArray(article.province_tags) ? article.province_tags as string[] : [];
+  const taggedWithQueried = tags.some((t) => queriedProvinces.includes(t));
+
+  // cleanStoredText bounds its SCAN at maxChars * 8, not its output, so the
+  // cleaned body must be cut to the lead window explicitly. Reading further
+  // turned a passing "Cape Town" 530 characters into a Johannesburg story into
+  // a shared classification, which is the error this whole signal exists to
+  // avoid.
+  const body = (cleanStoredText(article.summary, GEO_LEAD_CHARS)
+    || cleanStoredText(article.content, GEO_LEAD_CHARS)).slice(0, GEO_LEAD_CHARS);
+  const lead = `${article.title ?? ''} ${body}`;
+  const leadProvinces = tagProvinces(lead);
+  const queriedInLead = leadProvinces.some((p) => queriedProvinces.includes(p));
+  const othersInLead = leadProvinces.some((p) => !queriedProvinces.includes(p));
+
+  if (queriedInLead) return othersInLead ? 'shared' : 'primary';
+  return taggedWithQueried ? 'incidental' : 'none';
+}
 
 /** Builds a bounded, single-line excerpt from text ALREADY IN THE DATABASE.
  *  Nothing here fetches a website. Returns null when nothing was stored, so
@@ -866,7 +1147,14 @@ function buildProxyRiskCandidates(
   narratives: NarrativeRow[],
   entityNameById: Map<string, string>,
   alertNameById: Map<string, string | null>,
-  window: DerivedQueryTimeWindow
+  window: DerivedQueryTimeWindow,
+  /** Locality per narrative, keyed by narrativeKey. Narrative-derived proxy
+   *  candidates inherit the locality of the shift they came from: a signal that
+   *  is not established as local does not become local by being relabelled a
+   *  risk candidate. */
+  narrativeLocality: Map<string, LocalApplicability> = new Map(),
+  /** Provinces the question named, for article-derived candidates. */
+  queriedProvinces: string[] = []
 ): ProxyRiskCandidate[] {
   const candidates: ProxyRiskCandidate[] = [];
 
@@ -877,6 +1165,7 @@ function buildProxyRiskCandidates(
     candidates.push({
       entity_name: entityName,
       signal_type: 'alert_event',
+      local_applicability: queriedProvinces.length > 0 ? 'not_established' : 'not_scoped',
       timestamp,
       evidence: `${alertNameById.get(event.alert_id ?? '') ?? event.condition_type ?? 'alert'} at ${timestamp}`,
       reason: `${event.condition_type ?? 'alert'} crossed threshold ${event.threshold_value ?? 'unknown'} with actual value ${event.actual_value ?? 'unknown'}`,
@@ -888,6 +1177,8 @@ function buildProxyRiskCandidates(
     if (!isTimestampInWindow(narrative.detected_at, window)) continue;
     const timestamp = narrative.detected_at ?? '';
     const entityName = narrative.entity_id ? entityNameById.get(narrative.entity_id) ?? 'Unknown' : 'Unknown';
+    const applicability = narrativeLocality.get(narrativeKey(narrative))
+      ?? (queriedProvinces.length > 0 ? 'not_established' : 'not_scoped');
 
     if (isNegativeNarrativeShift(narrative.shift_type)) {
       candidates.push({
@@ -897,6 +1188,7 @@ function buildProxyRiskCandidates(
         evidence: `${narrative.narrative_tag ?? narrative.shift_type ?? 'negative narrative shift'} at ${timestamp}`,
         reason: 'negative narrative shift inside the selected OpenPulse time window',
         confidence: isAtWindowEdge(timestamp, window) ? 'LOW' : 'HIGH',
+        local_applicability: applicability,
       });
     } else if (isVolumeSpike(narrative)) {
       candidates.push({
@@ -906,6 +1198,7 @@ function buildProxyRiskCandidates(
         evidence: `${narrative.narrative_tag ?? narrative.shift_type ?? 'volume spike'} at ${timestamp}`,
         reason: 'volume spike inside the selected OpenPulse time window',
         confidence: 'LOW',
+        local_applicability: applicability,
       });
     }
   }
@@ -921,6 +1214,16 @@ function buildProxyRiskCandidates(
     const evidence = `[${source}, ${timestamp}] "${title}"`;
     const category = getCategory(article);
     const mentions = getMentions(article.entity_mentions);
+    // An article-derived signal is local when the ARTICLE reports from the
+    // queried province, judged the same way article evidence is judged.
+    const articleFocus = queriedProvinces.length > 0
+      ? classifyGeoFocus(article, queriedProvinces)
+      : 'none';
+    const articleIsLocal = articleFocus === 'primary' || articleFocus === 'shared';
+    let articleApplicability: LocalApplicability = 'not_scoped';
+    if (queriedProvinces.length > 0) {
+      articleApplicability = articleIsLocal ? 'local' : 'not_established';
+    }
 
     for (const mention of mentions) {
       const entityName = mention.entity_id && entityNameById.has(mention.entity_id)
@@ -936,6 +1239,7 @@ function buildProxyRiskCandidates(
           evidence,
           reason: `negative entity sentiment (${mention.sentiment_score}) inside the selected OpenPulse time window`,
           confidence: isAtWindowEdge(timestamp, window) ? 'LOW' : 'MEDIUM',
+          local_applicability: articleApplicability,
         });
       }
 
@@ -947,6 +1251,7 @@ function buildProxyRiskCandidates(
           evidence,
           reason: `article category indicates proxy risk: ${category}`,
           confidence: isAtWindowEdge(timestamp, window) ? 'LOW' : 'MEDIUM',
+          local_applicability: articleApplicability,
         });
       }
     }
@@ -1602,7 +1907,11 @@ export async function buildAgentContext(
     // content and summary are selected so the ordinary evidence sections can
     // carry a bounded excerpt. Feed bodies are often a short teaser, so what
     // is stored is an excerpt, never a guaranteed full article.
-    const articleFields = 'id, title, content, summary, source_name, platform, published_at, created_at, issue_categories, dominant_themes, entity_mentions, url';
+    // province_tags is requested, not merely filtered on. The province filter is a
+    // server-side overlap test, so the column was never returned and the assembled
+    // context could not tell an article ABOUT the province from one that mentions
+    // it once. Reading it back costs one column and makes that distinction possible.
+    const articleFields = 'id, title, content, summary, source_name, platform, published_at, created_at, issue_categories, dominant_themes, entity_mentions, url, province_tags';
     const articleWindowStartIso = queryTimeWindow.label === 'latest' ? null : queryTimeWindow.startIso;
 
     // Phase A geo retrieval: if the query names a province, boost articles tagged
@@ -1951,7 +2260,7 @@ export async function buildAgentContext(
 
     let narrativeQuery = supabase
       .from('narrative_shifts')
-      .select('entity_id, detected_at, shift_type, magnitude, narrative_tag, source_count')
+      .select('entity_id, detected_at, shift_type, magnitude, narrative_tag, source_count, sample_article_ids')
       .eq('is_active', true)
       .order('detected_at', { ascending: false })
       .limit(20);
@@ -2038,6 +2347,21 @@ export async function buildAgentContext(
       triggered_at: e.triggered_at ?? '',
     }));
 
+    // Geographic applicability of a narrative shift is decided by the articles
+    // the shift was computed from, not by who the entity is. A national party
+    // has shifts every day; that says nothing about whether any of the coverage
+    // driving one is reporting from the province the question named. Where the
+    // sample articles cannot be read, applicability is NOT ESTABLISHED — never
+    // assumed either way.
+    // Measured separately and reported inside the existing stage rather than
+    // as a new stage, so historical_and_signals_ms keeps the meaning it had in
+    // the recorded baselines and the added cost is still visible.
+    const localityStart = Date.now();
+    const narrativeLocality = await classifyNarrativeLocality(
+      supabase, narrativeRows, hasProvinceFilter ? detectedProvinces : []
+    );
+    const narrativeLocalityMs = Date.now() - localityStart;
+
     const recent_narratives: AgentContext['recent_narratives'] = narrativeRows.map((shift) => ({
       entity_name: shift.entity_id ? entityNameById.get(shift.entity_id) ?? 'Unknown' : 'Unknown',
       shift_type: shift.shift_type ?? 'unknown',
@@ -2045,6 +2369,7 @@ export async function buildAgentContext(
       narrative_tag: shift.narrative_tag ?? null,
       source_count: shift.source_count ?? 0,
       detected_at: shift.detected_at ?? '',
+      local_applicability: narrativeLocality.get(narrativeKey(shift)) ?? 'not_scoped',
     }));
 
     const proxy_risk_candidates = buildProxyRiskCandidates(
@@ -2053,7 +2378,9 @@ export async function buildAgentContext(
       narrativeRows,
       entityNameById,
       alertNameById,
-      queryTimeWindow
+      queryTimeWindow,
+      narrativeLocality,
+      hasProvinceFilter ? detectedProvinces : []
     );
     mark('historical_and_signals_ms');
     console.log('[agent/context] proxy risk candidate count', { count: proxy_risk_candidates.length });
@@ -2070,15 +2397,29 @@ export async function buildAgentContext(
         ? Math.max(...mentions.map((m) => Math.abs(m.sentiment_score ?? 0)))
         : 0;
 
-      // Relevance is decided HERE, before the body is cut, and the cut is made
-      // once from the stored body. A matched article is never built from the
-      // 400-character string and then re-expanded: there is nothing to expand,
-      // the discarded characters are gone. That is why the cap is chosen at the
-      // single point where the source row is still in hand.
+      // Relevance, geography and tier are all decided HERE, before the body is
+      // cut, and the cut is made once from the stored body. A matched article is
+      // never built from the 400-character string and then re-expanded: there is
+      // nothing to expand, the discarded characters are gone. That is why the
+      // cap is chosen at the single point where the source row is still in hand.
+      //
+      // The wider ceiling follows the TIER, not the lexical flag. Letting a
+      // substring conjunction alone earn it gave a Johannesburg podcast 995
+      // characters in a Western Cape question while the Cape Town sanitation
+      // story it displaced kept 397.
       const questionRelevant = relevantKeys.has(a.id ?? a.url ?? a.title ?? '');
+      const geoFocus = classifyGeoFocus(a, detectedProvinces);
+      const overlapScore = scoreTermOverlap(a, relevanceTerms);
+      const evidenceTier = classifyEvidenceTier({
+        provinceScoped: hasProvinceFilter,
+        geoFocus,
+        questionRelevant,
+        overlapScore,
+      });
+      const widerExcerpt = evidenceTier === 'local' || evidenceTier === 'relevant';
       const { excerpt, truncated, sourceChars } = buildArticleExcerpt(
         a,
-        questionRelevant ? RELEVANT_ARTICLE_EXCERPT_MAX_CHARS : ARTICLE_EXCERPT_MAX_CHARS
+        widerExcerpt ? RELEVANT_ARTICLE_EXCERPT_MAX_CHARS : ARTICLE_EXCERPT_MAX_CHARS
       );
 
       return {
@@ -2101,6 +2442,9 @@ export async function buildAgentContext(
         excerpt_truncated: truncated,
         excerpt_source_chars: sourceChars,
         question_relevant: questionRelevant,
+        geo_focus: geoFocus,
+        relevance_score: overlapScore,
+        evidence_tier: evidenceTier,
       };
     });
 
@@ -2139,6 +2483,8 @@ export async function buildAgentContext(
       keyword_extraction_ms: stageMs.keyword_extraction_ms,
       article_retrieval_ms: stageMs.article_retrieval_ms,
       historical_and_signals_ms: stageMs.historical_and_signals_ms,
+      // Contained WITHIN historical_and_signals_ms above, not additional to it.
+      narrative_locality_ms: narrativeLocalityMs,
       // CONCURRENT with the two stages above and with each other. These are
       // durations, not slices of the timeline, and must NOT be summed into a
       // sequential total.

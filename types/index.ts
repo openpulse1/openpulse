@@ -607,10 +607,19 @@ export interface AgentContext {
      *  reached the prompt without ever logging the text itself. */
     excerpt_source_chars?: number;
     /** True when this article was retrieved because it matches the question's
-     *  own terms, rather than only because it is recent. Evidence budgeting
-     *  protects these before it protects recency-only results, and their
-     *  excerpts are cut at a larger per-article ceiling. */
+     *  own terms, rather than only because it is recent. A weak signal on its
+     *  own: it means a conjunction of substrings matched somewhere. */
     question_relevant?: boolean;
+    /** How strongly the article is ABOUT a province the question named, judged
+     *  from the headline and opening paragraph rather than from tags. 'none'
+     *  when the question named no province. */
+    geo_focus?: 'primary' | 'shared' | 'incidental' | 'none';
+    /** Title-weighted lexical overlap with the question's terms. A score, not a
+     *  flag, so weak and strong matches can be told apart. */
+    relevance_score?: number;
+    /** The role this article may play as evidence. Decides selection order
+     *  under budget pressure and which excerpt ceiling applies. */
+    evidence_tier?: 'local' | 'relevant' | 'out_of_area' | 'recency';
   }>;
   entity_registry_matches?: Array<{
     id: string;
@@ -651,10 +660,22 @@ export interface AgentContext {
   recent_narratives?: Array<{
     entity_name: string;
     shift_type: string;
+    /** For a volume spike this is a RATIO of article counts, not a count. */
     magnitude: number;
+    /** Carries "(current vs previous articles)" — ARTICLE counts, which are a
+     *  different quantity from source_count below. */
     narrative_tag: string | null;
+    /** Distinct PUBLICATIONS among the current articles, not articles. */
     source_count: number;
     detected_at: string;
+    /** Whether the shift's own SAMPLED source articles report from a province
+     *  the question named. 'partial' when only some sampled sources could be
+     *  established as local — because the rest are elsewhere, or because they
+     *  could not be read; an unread source is not a confirmed non-local one.
+     *  'not_established' means locality could not be shown, not that none
+     *  exists. 'not_scoped' when the question named no province. The sample
+     *  never establishes the scope of the whole underlying metric. */
+    local_applicability?: 'local' | 'partial' | 'not_established' | 'not_scoped';
   }>;
   proxy_risk_candidates?: Array<{
     entity_name: string;
@@ -663,6 +684,9 @@ export interface AgentContext {
     evidence: string;
     reason: string;
     confidence: 'HIGH' | 'MEDIUM' | 'LOW';
+    /** As for narratives: established from the signal's own evidence, never
+     *  from the entity's identity, and only ever for the sampled sources. */
+    local_applicability?: 'local' | 'partial' | 'not_established' | 'not_scoped';
   }>;
   older_context?: string[];
   pipeline_stats: {

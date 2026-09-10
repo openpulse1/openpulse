@@ -419,11 +419,14 @@ describe('the excerpt-selection diagnostic reports the cut without logging the t
 const RULES = {
   completeness: /Answer every quantity the question asks for, or say which one the context lacks/i,
   exactFigure: /Use the exact figure from context/i,
-  conditionalStructure: /a direct factual question gets a direct answer only/i,
+  conditionalStructure: /gets the reporting and nothing else/i,
   noAttribution: /Do not attribute a position, motive, political consequence or electoral effect/i,
   unlikeCounts: /Unlike counts are not comparable/i,
-  aggregate: /An aggregate total does not establish local sufficiency/i,
+  aggregate: /A national or aggregate finding does not establish a provincial, municipal or institutional one/i,
   headline: /appearing only in a headline is not a supporting passage/i,
+  citation: /Every concrete claim about what is happening must cite the retrieved item/i,
+  backgroundSeparation: /Keep local evidence and national background apart/i,
+  coverageCounts: /Coverage counts measure attention, not merit/i,
 };
 
 describe('the instructions both routes send', () => {
@@ -440,7 +443,21 @@ describe('the instructions both routes send', () => {
   it('does not mandate analytical sections for a plain factual request', async () => {
     const system = buildSystemPrompt(await contextFor(Q1), [], 'query', 0);
     expect(system).not.toMatch(/STRUCTURE YOUR RESPONSE/i);
-    expect(system).toMatch(/Never fill a section because it exists/i);
+    expect(system).toMatch(/Never add a section because the shape is available/i);
+  });
+
+  it('does not name the analytical sections it forbids', async () => {
+    // The delivered Q3 answer produced "Key entities", "Risk and watchpoint"
+    // and "Next 24h" in that order, and the ONLY place those names appeared in
+    // the builder was the rule prohibiting them. Whether the enumeration caused
+    // the output is a HYPOTHESIS — a starved evidence path is at least as
+    // plausible, and no experiment here separates them. Removing the names is
+    // cheap and loses nothing either way, so the rule now describes the
+    // behaviour instead of listing the template.
+    const system = buildSystemPrompt(await contextFor(Q1), [], 'query', 0);
+    for (const name of ['Current read', 'Key entities', 'Risk / watchpoint', 'Next 24h']) {
+      expect(system, `${name} must not be named on the query path`).not.toContain(name);
+    }
   });
 
   it('keeps an explicitly analytical request structured, but evidence-bound', async () => {
@@ -463,7 +480,7 @@ describe('the instructions both routes send', () => {
   it('is general, not written around this question', async () => {
     const system = buildSystemPrompt(await contextFor(Q1), [], 'query', 0);
     const ruleLines = system.split('\n').filter((l) => Object.values(RULES).some((p) => p.test(l)));
-    expect(ruleLines.length).toBeGreaterThanOrEqual(7);
+    expect(ruleLines.length).toBeGreaterThanOrEqual(Object.keys(RULES).length);
     for (const line of ruleLines) {
       expect(line).not.toMatch(/gauteng/i);
       expect(line).not.toMatch(/805|357|346|405/);

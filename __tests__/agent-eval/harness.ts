@@ -70,6 +70,19 @@ export interface Corpus {
   omitColumns?: string[];
   watchlist?: Array<{ client_id?: string; entity_id: string; name: string }>;
   memory?: Array<{ client_id?: string; memory_key: string; memory_value: string }>;
+  /** Narrative shifts, so the geographic scoping of supporting signals can be
+   *  exercised. sample_article_ids point at rows in `articles`, which is how
+   *  production establishes whether a shift has local evidence behind it. */
+  narratives?: Array<{
+    entity_id: string;
+    detected_at: string;
+    shift_type: string;
+    magnitude?: number;
+    narrative_tag?: string;
+    source_count?: number;
+    sample_article_ids?: string[];
+    is_active?: boolean;
+  }>;
 }
 
 /** Network attempts during an offline evaluation are defects.
@@ -217,6 +230,11 @@ function makeBuilder(table: string, corpus: Corpus, log: string[]) {
 
   b.gte = (col: string, val: string) => {
     ops.push(`gte:${col}`);
+    if (!isArticleRow(table)) {
+      tenantRows = (tenantRows ?? tenantTable(table, corpus))
+        .filter((r) => Date.parse(String(r[col] ?? '')) >= Date.parse(val));
+      return b;
+    }
     if (isArticleRow(table)) {
       predicates.push((r) => {
         const t = col === 'published_at' ? r.published_at : r.created_at;
@@ -250,7 +268,10 @@ function makeBuilder(table: string, corpus: Corpus, log: string[]) {
 
   b.in = (col: string, vals: unknown[]) => {
     ops.push(`in:${col}`);
-    if (isArticleRow(table) && col === 'id') predicates.push((r) => vals.includes(r.id));
+    if (isArticleRow(table) && col === 'id') { predicates.push((r) => vals.includes(r.id)); return b; }
+    if (!isArticleRow(table)) {
+      tenantRows = (tenantRows ?? tenantTable(table, corpus)).filter((r) => vals.includes(r[col]));
+    }
     return b;
   };
 
@@ -328,8 +349,21 @@ function makeBuilder(table: string, corpus: Corpus, log: string[]) {
       return { data: rows.map((r) => project(r, selected)), error: null };
     }
 
-    const scoped = tenantRows ?? tenantTable(table, corpus);
+    let scoped = tenantRows ?? tenantTable(table, corpus);
     if (table === 'clients') return { data: scoped[0] ?? null, error: null };
+    // Tenant tables obey ORDER BY then LIMIT the same way article rows do, so a
+    // fixture cannot pass by returning rows production's limit would have cut.
+    if (orderKeys.length > 0) {
+      scoped = [...scoped].sort((x, y) => {
+        for (const k of orderKeys) {
+          const xv = Date.parse(String(x[k.col] ?? '')) || 0;
+          const yv = Date.parse(String(y[k.col] ?? '')) || 0;
+          if (xv !== yv) return k.ascending ? xv - yv : yv - xv;
+        }
+        return 0;
+      });
+    }
+    if (limitN !== null) scoped = scoped.slice(0, limitN);
     return { data: scoped, error: null };
   }
 
@@ -354,6 +388,17 @@ function tenantTable(table: string, corpus: Corpus): Array<Record<string, unknow
         client_id: m.client_id ?? corpus.clientId ?? 'client-1',
         memory_key: m.memory_key,
         memory_value: m.memory_value,
+      }));
+    case 'narrative_shifts':
+      return (corpus.narratives ?? []).map((n) => ({
+        entity_id: n.entity_id,
+        detected_at: n.detected_at,
+        shift_type: n.shift_type,
+        magnitude: n.magnitude ?? 3,
+        narrative_tag: n.narrative_tag ?? 'volume spike (3 vs 0 articles)',
+        source_count: n.source_count ?? 2,
+        sample_article_ids: n.sample_article_ids ?? [],
+        is_active: n.is_active ?? true,
       }));
     case 'entities':
       return (corpus.entities ?? []).map((e) => ({

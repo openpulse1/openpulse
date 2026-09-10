@@ -86,21 +86,69 @@ const MAX_PROTECTED_RELEVANT_ARTICLES = 5;
 type EvidenceArticle = AgentContext['top_articles'][number]
   & { match_reason?: string };
 
-/**
- * Reduces the article list under budget pressure WITHOUT discarding the
- * articles that match the question.
+
+/** Slots a question-matched but OUT-OF-AREA article may occupy when the
+ *  question named a province.
  *
- * Slicing by position alone dropped question-matched evidence purely because
- * something newer sat above it, which is the same recency bias that caused the
- * evidence to be missed in retrieval. Protection is bounded so it cannot itself
- * exhaust the budget, and the floor is still honoured for recency-only items.
+ *  One, deliberately. Such an article can be genuinely worth citing — a
+ *  neighbouring province's version of the same policy, say — but it is not
+ *  local reporting, and letting the tier compete freely is what filled a
+ *  Western Cape answer with a Johannesburg mayoral campaign while the Cape Town
+ *  sanitation story was dropped entirely. */
+const MAX_OUT_OF_AREA_ARTICLES = 1;
+
+/** Tier when the context predates evidence tiering, so an older or hand-built
+ *  context still reduces the way it always did. */
+function tierOf(a: EvidenceArticle): 'local' | 'relevant' | 'out_of_area' | 'recency' {
+  if (a.evidence_tier) return a.evidence_tier;
+  return a.question_relevant ? 'relevant' : 'recency';
+}
+
+/** Primary evidence: reporting from the queried area, or a question match on a
+ *  question that named no area. These earn excerpt priority. */
+function isPrimaryEvidence(a: EvidenceArticle): boolean {
+  const tier = tierOf(a);
+  return tier === 'local' || tier === 'relevant';
+}
+
+/**
+ * Reduces the article list under budget pressure by EVIDENCE ROLE, not by a
+ * single binary flag.
+ *
+ * Two failures shaped this. Slicing by position alone dropped question-matched
+ * evidence because something newer sat above it. Then protecting every
+ * question-matched article dropped everything else, and since the match is a
+ * conjunction of substrings, "local government issues" matched a biosphere
+ * reserve, an animal-welfare story and a Johannesburg podcast — which survived,
+ * while the province's actual municipal-sanitation reporting did not.
+ *
+ * So the order is: local reporting first, then question matches on questions
+ * with no geographic scope, then a CAPPED number of out-of-area matches, then
+ * recency. Protection is still bounded, and the floor is still honoured.
+ *
+ * A recency floor alone would not have fixed this: of 62 eligible articles in
+ * the failing case, 40 were geographically primary, and the most recent of them
+ * were an inquest, a hijacking and a weather forecast. Recency selects
+ * something local; it does not select something relevant. Both signals are
+ * needed, which is why tiering combines them rather than replacing one with the
+ * other.
  */
 function reduceArticlesPreservingRelevance(list: EvidenceArticle[], floor: number): EvidenceArticle[] {
-  const relevant = list.filter((a) => a.question_relevant);
-  if (relevant.length === 0) return list.slice(0, floor);
-  const rest = list.filter((a) => !a.question_relevant);
-  const keepRelevant = relevant.slice(0, MAX_PROTECTED_RELEVANT_ARTICLES);
-  return [...keepRelevant, ...rest].slice(0, Math.max(floor, keepRelevant.length));
+  const inTier = (t: string) => list.filter((a) => tierOf(a) === t);
+  const local = inTier('local');
+  const relevant = inTier('relevant');
+  const outOfArea = inTier('out_of_area').slice(0, MAX_OUT_OF_AREA_ARTICLES);
+  const recency = inTier('recency');
+
+  const protectedEvidence = [...local, ...relevant].slice(0, MAX_PROTECTED_RELEVANT_ARTICLES);
+  if (protectedEvidence.length === 0) {
+    // Nothing established a claim to the answer. Keep the caller's order, which
+    // is recency, and keep the out-of-area match visible rather than silently
+    // preferring older recency rows to it.
+    return [...outOfArea, ...recency].slice(0, floor);
+  }
+  return [...protectedEvidence, ...outOfArea, ...recency]
+    .slice(0, Math.max(floor, protectedEvidence.length));
 }
 
 /** Identity for cross-section de-duplication, matching how articles are keyed
@@ -235,9 +283,37 @@ function allocateExcerpts(
   let remaining = budget;
   const byLength = (x: EvidenceArticle, y: EvidenceArticle) => x.excerpt!.length - y.excerpt!.length;
   const stored = articles.filter((a) => (a.excerpt ?? '').length > 0);
+  const position = new Map(articles.map((a, i) => [a, i]));
+
+  /**
+   * Primary evidence is served in RANK order, not shortest-first.
+   *
+   * Shortest-first inside the primary group starved the very passage the
+   * ranking had chosen: four lower-ranked local excerpts of ~750 characters
+   * consumed the whole 3,000-character budget and the highest-ranked article
+   * kept its citation line with its excerpt removed. The ranking decided which
+   * article answered the question and the allocator then overrode it on length.
+   *
+   * Anti-starvation is not lost, because it never rested on this comparator.
+   * The primary/non-primary split is what stops unrelated excerpts consuming
+   * the budget, and the per-article ceiling means the top-ranked article can
+   * take at most a third of it.
+   *
+   * Note what the tiebreak actually does: CALLER POSITION breaks ties before
+   * length, so two articles of equal score are served in the order the caller
+   * supplied, not shortest-first. Length only separates articles that are equal
+   * on both score and position, which in practice is nothing. Shortest-first is
+   * therefore NOT retained for equal-score articles — an earlier version of
+   * this comment claimed it was, and that was wrong.
+   */
+  const byRank = (x: EvidenceArticle, y: EvidenceArticle) =>
+    (y.relevance_score ?? 0) - (x.relevance_score ?? 0)
+    || (position.get(x) ?? 0) - (position.get(y) ?? 0)
+    || byLength(x, y);
+
   const withExcerpt = [
-    ...stored.filter((a) => a.question_relevant).sort(byLength),
-    ...stored.filter((a) => !a.question_relevant).sort(byLength),
+    ...stored.filter((a) => isPrimaryEvidence(a)).sort(byRank),
+    ...stored.filter((a) => !isPrimaryEvidence(a)).sort(byLength),
   ];
 
   for (const a of withExcerpt) {
@@ -249,7 +325,11 @@ function allocateExcerpts(
       continue;
     }
     if (remaining >= 120) {
-      states.set(a, { kind: 'rendered', text: `${full.slice(0, remaining).trim()}\u2026`, truncated: true });
+      // The ellipsis is part of the rendered excerpt, so it has to come OUT of
+      // the remaining budget rather than be appended after it. Slicing to the
+      // full remainder and then adding a character rendered budget+1 and made
+      // excerpt_char_budget a figure the request could exceed.
+      states.set(a, { kind: 'rendered', text: `${full.slice(0, remaining - 1).trim()}\u2026`, truncated: true });
       remaining = 0;
     } else {
       states.set(a, { kind: 'omitted_for_budget' });
@@ -271,11 +351,20 @@ function allocateExcerpts(
  * articles keep their excerpts until `includeRelevant` is set, which is the
  * last resort before the budget would otherwise be missed.
  */
+/**
+ * Drops rendered excerpts to fit the budget, sparing PRIMARY evidence until the
+ * last resort.
+ *
+ * Sparing `question_relevant` instead was the same mistake as everywhere else:
+ * the flag is a substring conjunction, so an out-of-area lexical match kept its
+ * passage while the province's own reporting was reduced to a citation line —
+ * present in the request, and unable to support an answer.
+ */
 function dropExcerptsForBudget(states: ExcerptStates, includeRelevant = false): boolean {
   let changed = false;
   for (const [article, state] of states) {
     if (state.kind !== 'rendered') continue;
-    if (!includeRelevant && article.question_relevant) continue;
+    if (!includeRelevant && isPrimaryEvidence(article)) continue;
     states.set(article, { kind: 'omitted_for_budget' });
     changed = true;
   }
@@ -446,6 +535,39 @@ ${evidenceBlock}`;
   return prompt;
 }
 
+/** 'partial' is background alongside 'not_established'. A metric whose sampled
+ *  sources mix local and non-local reporting is not a local metric, and only
+ *  established local evidence belongs in the local section. It is still shown,
+ *  and still labelled for what it is. */
+function isBackgroundSignal(applicability?: string): boolean {
+  return applicability === 'not_established' || applicability === 'partial';
+}
+
+/**
+ * The two background reasons are labelled apart, in wording that claims only
+ * what was checked.
+ *
+ * Both labels are deliberately NEUTRAL about why the rest of the sample did not
+ * qualify. 'partial' covers a sample that mixes areas AND a sample that could
+ * not be fully read, and the earlier wording asserted the first of those in
+ * both cases — telling a reader that sources were confirmed non-local when one
+ * had simply not been read. 'not_established' likewise means locality could not
+ * be established, not that no local source exists.
+ */
+function applicabilityLabel(applicability?: string): string {
+  if (applicability === 'partial') return ' [PART OF SAMPLE LOCAL; REMAINDER NOT ESTABLISHED]';
+  if (applicability === 'not_established') return ' [LOCAL APPLICABILITY NOT ESTABLISHED]';
+  return '';
+}
+
+function renderNarrative(n: NonNullable<AgentContext['recent_narratives']>[number]): string {
+  return `- ${n.entity_name}: ${n.narrative_tag ?? n.shift_type} (${n.shift_type}, magnitude ${n.magnitude}, sources ${n.source_count}) at ${n.detected_at}${applicabilityLabel(n.local_applicability)}`;
+}
+
+function renderProxyCandidate(c: NonNullable<AgentContext['proxy_risk_candidates']>[number]): string {
+  return `- entity_name: ${c.entity_name}; signal_type: ${c.signal_type}; timestamp: ${c.timestamp}; confidence: ${c.confidence}; evidence: ${c.evidence}; reason: ${c.reason}${applicabilityLabel(c.local_applicability)}`;
+}
+
 export function buildSystemPrompt(
   context: AgentContext,
   knowledgeChunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string }>,
@@ -474,14 +596,39 @@ export function buildSystemPrompt(
   // Candidate set is unchanged: the same eight recency candidates and the same
   // historical list. Only the SECTION each one renders in is decided here, by
   // its own publication time, and each article renders exactly once.
-  // Relevance-first, then the caller's order. Retrieval already returns
+  // Evidence role first, then the caller's order. Retrieval already returns
   // question-matched articles first, but this must not DEPEND on that: a plain
   // positional slice silently discarded the answering article whenever it sat
   // below the cap, which is the same recency bias the retrieval fix removed.
-  const currentCandidates = [
-    ...context.top_articles.filter((a) => a.question_relevant),
-    ...context.top_articles.filter((a) => !a.question_relevant),
-  ].slice(0, 8);
+  //
+  // The candidate pool is ordered by the SAME tiers the later trim uses.
+  // Ordering it by the lexical flag alone made the trim's tiering unreachable:
+  // the province's own reporting sat at retrieval position 21 and was cut here,
+  // eight articles before anything could notice it was local.
+  const candidateOrder = (a: EvidenceArticle): number => {
+    switch (tierOf(a)) {
+      case 'local': return 0;
+      case 'relevant': return 1;
+      case 'out_of_area': return 2;
+      default: return 3;
+    }
+  };
+  //
+  // WITHIN a tier, order by lexical overlap and only then by the caller's
+  // recency order. Tier alone is not enough: in the failing case 40 of 62
+  // eligible articles were geographically local, and the most recent of them
+  // were an inquest, a hijacking and a weather forecast. Geography says the
+  // article is from here; the overlap score says it is about what was asked.
+  // Neither signal selects useful evidence alone, which is why a recency floor
+  // would not have fixed this either.
+  const currentCandidates = [...context.top_articles]
+    .map((a, index) => ({ a, index }))
+    .sort((x, y) =>
+      candidateOrder(x.a) - candidateOrder(y.a)
+      || (y.a.relevance_score ?? 0) - (x.a.relevance_score ?? 0)
+      || x.index - y.index)
+    .map(({ a }) => a)
+    .slice(0, 8);
   const historicalCandidates = (context.relevant_historical_articles ?? []) as EvidenceArticle[];
   const windowStartMs = context.query_time_window_start
     ? Date.parse(context.query_time_window_start)
@@ -511,6 +658,43 @@ export function buildSystemPrompt(
   const excerptStates = allocateExcerpts([...articlesList, ...historicalArticles]);
   const currentCandidatesBeforeTrim = articlesList.length;
   const proxyRiskCandidates = context.proxy_risk_candidates ?? [];
+
+  // Supporting signals are split by whether their OWN evidence ties them to the
+  // area the question named. A watchlist shift for a national party is a real
+  // signal; it is not local reporting, and presenting it under a local heading
+  // is how a Western Cape question came back answered with a Johannesburg
+  // mayoral campaign and a national municipal-distress statistic.
+  //
+  // Split, not suppressed. A question that legitimately asks for these — a
+  // national read, a risk question, an entity question — names no province, so
+  // every item is 'not_scoped' and everything renders exactly as before.
+  const allNarratives = context.recent_narratives ?? [];
+  const localNarratives = allNarratives.filter((n) => !isBackgroundSignal(n.local_applicability));
+  const backgroundNarratives = allNarratives.filter((n) => isBackgroundSignal(n.local_applicability));
+  const localProxyCandidates = proxyRiskCandidates.filter((c) => !isBackgroundSignal(c.local_applicability));
+  const backgroundProxyCandidates = proxyRiskCandidates.filter((c) => isBackgroundSignal(c.local_applicability));
+
+  const queriedAreaLabel = 'the area this question named';
+  const narrativeScopeNote = backgroundNarratives.length > 0
+    ? '; shifts that are not established local metrics are listed separately below'
+    : '';
+
+  // What these numbers COUNT. Without this the labels read as sentiment and
+  // performance: a delivered answer turned "negative volume spike" into "the
+  // DA's negative sentiment shift" and then into "emerging criticism of their
+  // stewardship", none of which the row says.
+  // True when the question named an area, so applicability was assessed at all.
+  const provinceScoped = (context.top_articles ?? []).some((a) => a.geo_focus && a.geo_focus !== 'none')
+    || allNarratives.some((n) => n.local_applicability && n.local_applicability !== 'not_scoped');
+
+  const sampleScopeNote = provinceScoped && localNarratives.length > 0
+    ? 'Locality here was established from each shift\'s SAMPLED source articles. That sample is not the whole set the metric was computed over, so none of these is a complete or area-wide measurement, and none may be reported as one.\n'
+    : '';
+
+  const narrativeMetricNote = allNarratives.length > 0
+    ? `How to read these: "(N vs M articles)" counts ARTICLES in this window against the previous one. "sources" counts distinct PUBLICATIONS among them, which is a different quantity — 3 articles from 2 publications is normal, not a contradiction. For a volume spike, "magnitude" is a RATIO of those article counts, not a count. A volume spike measures HOW MUCH COVERAGE APPEARED. It is not a sentiment change, not a performance judgement, not evidence of scrutiny, criticism or wrongdoing, and it carries no cause. Do not infer why coverage rose.\n`
+    : '';
+
   const olderContext = context.older_context ?? [];
   const pinnedArticle = context.pinned_article ?? null;
   const pinnedTranscriptNoteLine = pinnedArticle?.transcript_note
@@ -582,10 +766,13 @@ Rules:
 - Prefer recent data and mention uncertainty when evidence is thin
 - Answer every quantity the question asks for, or say which one the context lacks. Never answer part of a multi-part question silently.
 - Use the exact figure from context. Do not round or approximate when the precise value is present.
-- Structure follows the request: a direct factual question gets a direct answer only. Current read, Key entities, Risk / watchpoint and Next 24h belong to requests that ask for analysis, risk or what to watch, and only where evidence fills them. Never fill a section because it exists.
+- Structure follows the request. A question asking what is happening, or asking for a fact, gets the reporting and nothing else: no headed sections, no watch list, no forward look, no risk read. Add an analytical section only when the request asks for analysis, risk or what to watch AND the evidence fills it. Never add a section because the shape is available.
 - Do not attribute a position, motive, political consequence or electoral effect to any party, government or official unless context states it. A source's dramatic wording is its framing, not grounds for a further inference.
 - Unlike counts are not comparable. Applications, applicants, parents, learners, places and similar each measure something different. Do not compare or subtract them to claim shortage, surplus or adequacy. Where context explains one count is not another, that governs.
-- An aggregate total does not establish local sufficiency, in either direction: a wide surplus or shortfall says nothing about a particular institution or case.
+- A national or aggregate finding does not establish a provincial, municipal or institutional one, in either direction. This covers distress, risk, performance, capacity, sufficiency and compliance alike: a national audit statistic, a countrywide shortfall and a countrywide surplus each say nothing about any particular province, municipality, department or case. Report the national finding as national background, plainly labelled, or not at all.
+- Every concrete claim about what is happening must cite the retrieved item it comes from, by source and date. If you cannot cite it, do not make it. A claim you cannot attach to a listed article, record or document does not belong in the answer.
+- Keep local evidence and national background apart, and say which is which. Material listed as background has no established connection to the area or subject asked about, and must never be presented as reporting on it, nor used to characterise it.
+- Coverage counts measure attention, not merit. A rise or fall in the number of articles about someone is not a sentiment change, not a performance judgement, not scrutiny, not criticism and not evidence of any event. Never state or imply a cause for it.
 - A number appearing only in a headline is not a supporting passage. Do not build a comparison, capacity claim or risk judgement on it without body evidence.
 - If the user explicitly asks for evidence or sources, use compact source lines such as "- [Source, date] \"Article title\"" or "- [Narrative/alert timestamp] Narrative or alert label"
 - If no evidence exists for a claim, say: "No supporting OpenPulse evidence was retrieved for this claim."
@@ -702,19 +889,22 @@ ${context.recent_alerts.length > 0
     }).join('\n')
     : 'No alert events in the last 24 hours.'}
 
-RECENT NARRATIVES (${context.recent_narratives?.length ?? 0}; selected query window=${queryWindowLabel}):
-${context.recent_narratives && context.recent_narratives.length > 0
-    ? context.recent_narratives.map((n) =>
-      `- ${n.entity_name}: ${n.narrative_tag ?? n.shift_type} (${n.shift_type}, magnitude ${n.magnitude}, sources ${n.source_count}) at ${n.detected_at}`
-    ).join('\n')
-    : 'No recent narrative shifts detected.'}
+RECENT NARRATIVES (${localNarratives.length}; selected query window=${queryWindowLabel}${narrativeScopeNote}):
+${narrativeMetricNote}${sampleScopeNote}${localNarratives.length > 0
+    ? localNarratives.map(renderNarrative).join('\n')
+    : 'No recent narrative shifts detected.'}${backgroundNarratives.length > 0
+    ? `\n\nNATIONAL WATCHLIST BACKGROUND (${backgroundNarratives.length}; NOT local reporting):
+These shifts are real, and none of them is established as a local metric for ${queriedAreaLabel}. LOCAL APPLICABILITY NOT ESTABLISHED means no sampled source could be established as reporting from there — which is not the same as knowing none does. PART OF SAMPLE LOCAL; REMAINDER NOT ESTABLISHED means some sampled sources report from there and the rest either report from elsewhere or could not be read; either way the metric is wider than the area. Both are statements about what was checked, not about what is true. Treat both as background: do not present either as local reporting, as evidence about ${queriedAreaLabel}, as a figure for it, or as an answer to a question about it.
+${backgroundNarratives.map(renderNarrative).join('\n')}`
+    : ''}
 
 PROXY RISK CANDIDATES:
-${proxyRiskCandidates.length > 0
-    ? proxyRiskCandidates.map((candidate) =>
-      `- entity_name: ${candidate.entity_name}; signal_type: ${candidate.signal_type}; timestamp: ${candidate.timestamp}; confidence: ${candidate.confidence}; evidence: ${candidate.evidence}; reason: ${candidate.reason}`
-    ).join('\n')
-    : 'No proxy risk candidates found in the selected OpenPulse time window.'}
+${localProxyCandidates.length > 0
+    ? localProxyCandidates.map(renderProxyCandidate).join('\n')
+    : 'No proxy risk candidates found in the selected OpenPulse time window.'}${backgroundProxyCandidates.length > 0
+    ? `\n\nPROXY RISK BACKGROUND (${backgroundProxyCandidates.length}; local applicability NOT established):
+${backgroundProxyCandidates.map(renderProxyCandidate).join('\n')}`
+    : ''}
 
 KNOWLEDGE BASE:
 ${mergedChunks.length > 0
