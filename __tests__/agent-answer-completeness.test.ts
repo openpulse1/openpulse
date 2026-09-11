@@ -437,7 +437,7 @@ const RULES = {
   unlikeCounts: /Unlike counts are not comparable/i,
   aggregate: /A national or aggregate finding does not establish a provincial, municipal or institutional one/i,
   headline: /appearing only in a headline is not a supporting passage/i,
-  citation: /Every concrete claim about what is happening must cite the retrieved item/i,
+  citation: /Every factual claim must cite the retrieved item it comes from/i,
   backgroundSeparation: /kept apart from local evidence/i,
   coverageCounts: /Coverage counts measure attention, not merit/i,
 };

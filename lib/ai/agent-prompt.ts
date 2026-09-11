@@ -370,6 +370,11 @@ function allocateExcerpts(
  * Primary evidence is spared while any non-primary passage remains to shed. It
  * becomes eligible only when the caller allows it, which is the last-resort
  * pass against the HARD ceiling — that one must fit, so it may take anything.
+ *
+ * `floor` is how few rendered passages this pass may leave behind. The
+ * soft-target passes stop at MIN_RENDERED_PASSAGES so a permanently
+ * unreachable target cannot empty the evidence section; the hard-ceiling pass
+ * passes 0, because that budget is not optional.
  */
 function shedExcerptsToFit(
   states: ExcerptStates,
@@ -377,12 +382,15 @@ function shedExcerptsToFit(
   assemble: () => string,
   isOver: (prompt: string) => boolean,
   includePrimary = false,
-): { changed: boolean; prompt: string } {
+  floor = 0,
+): { changed: boolean; floored: boolean; prompt: string } {
   let prompt = assemble();
   let changed = false;
 
   const sheddable = (a: EvidenceArticle) =>
     states.get(a)?.kind === 'rendered' && (includePrimary || !isPrimaryEvidence(a));
+  const renderedCount = () =>
+    ordered.filter((a) => states.get(a)?.kind === 'rendered').length;
 
   // Reverse allocation order: non-primary first, and within each group the
   // lowest-ranked. `ordered` is the list allocateExcerpts served.
@@ -393,12 +401,31 @@ function shedExcerptsToFit(
 
   for (const article of queue) {
     if (!isOver(prompt)) break;
+    if (renderedCount() <= floor) break;
     if (!sheddable(article)) continue;
     states.set(article, { kind: 'omitted_for_budget' });
     changed = true;
     prompt = assemble();
   }
-  return { changed, prompt };
+  // `floored` says the pass gave up on the budget to keep the section
+  // reportable, rather than fitting. The caller needs to know which of the two
+  // happened, because it decides whether anything else should still be paid
+  // for that same budget.
+  return { changed, floored: isOver(prompt) && renderedCount() <= floor, prompt };
+}
+
+/** Refills an existing state map from a fresh allocation over `articles`,
+ *  IN PLACE, because the assembly closures hold the map itself.
+ *
+ *  Articles no longer in the list are dropped from the map entirely, which is
+ *  the point: a removed article must stop reserving excerpt budget its
+ *  survivors could use. Every state is replaced, so an omission taken under
+ *  earlier budget pressure is reconsidered against the space now available
+ *  rather than outliving the pressure that caused it. */
+function reallocateExcerptsInto(states: ExcerptStates, articles: EvidenceArticle[]): void {
+  const fresh = allocateExcerpts(articles);
+  states.clear();
+  for (const [article, state] of fresh) states.set(article, state);
 }
 
 function renderExcerptField(state: ExcerptState): string {
@@ -504,6 +531,27 @@ function summarizeEvidence(
  *  provider-request estimate (system prompt plus conversation) belongs to the
  *  caller and is computed there; this number is not that. */
 const SYSTEM_PROMPT_TOKEN_TARGET = 5000;
+
+/**
+ * The reportable-evidence floor.
+ *
+ * SYSTEM_PROMPT_TOKEN_TARGET is a SOFT target and FINAL_INPUT_TOKEN_BUDGET is
+ * the HARD ceiling, and the difference between them is not decoration. The
+ * fixed instruction text alone estimates at roughly 4,400 tokens, so almost any
+ * request carrying real evidence starts over the soft target — and a trim ladder
+ * that chases an unreachable target keeps taking evidence until there is none
+ * left. That is what happened: a fixture crossed the soft target and arrived
+ * with citation lines naming eight sources and not one passage between them,
+ * while the complete request estimated under 5,200 tokens against a ceiling of
+ * 14,000.
+ *
+ * So the soft-target trims stop here. They may shed down to this many rendered
+ * passages, highest-ranked kept, and no further. Going below it is reserved for
+ * the HARD ceiling, which must be met and may therefore take anything. The
+ * resulting soft-target overrun is permitted and stated in the budget note; it
+ * is not silent, and neither number has been raised to buy it.
+ */
+const MIN_RENDERED_PASSAGES = 3;
 
 function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
@@ -813,18 +861,13 @@ Rules:
 - NEVER use: "Great question", "Certainly", "Happy to help", "It appears", "It seems", "I should note"
 - Use correct SA political terminology (GNU, NCOP, CoGTA, MEC, etc.)
 - Maximum ${maxWords} words
-- Answer from the provided OpenPulse context only
-- Every factual political claim must be grounded in provided OpenPulse context
+- Answer from the provided OpenPulse context only: general political knowledge is not evidence, and generic South African political commentary is not an answer
 - For document, legal, governance, manifesto, report, or policy questions, check KNOWLEDGE BASE first
 - If KNOWLEDGE BASE contains relevant evidence, answer from the document evidence and cite/name the source
 - PARLIAMENTARY RECORD (PMG) items are official parliamentary monitoring records (committee meetings, hansard, bills, questions to ministers), distinct from news articles; use them for parliament, committee, legislation, and oversight questions
 - Whenever your answer uses PARLIAMENTARY RECORD (PMG) content, credit it to Parliamentary Monitoring Group (pmg.org.za) in the visible answer — this attribution is a licensing requirement and is never optional
 - Do not say "coverage is thin" because CURRENT ARTICLES are empty when KNOWLEDGE BASE contains evidence for a static document question
 - The 24-hour and 48-hour live-data windows apply to live news/current-events questions only, not static document questions
-- For every major claim, include evidence from available fields: article title, source_name, published_at or created_at, narrative timestamp, or alert timestamp
-- If the context does not contain evidence for a claim, do not make that claim
-- Do not use general political knowledge as evidence
-- Do not produce generic South African political commentary
 - Use article titles, source names, dates, entities, alerts, and narratives from context where available
 - If no retrieved OpenPulse context supports an answer, say exactly: "Insufficient OpenPulse context to answer this question."
 - If the user asks when you got news from a prior answer, point to the exact context source if available; otherwise say exactly: "That claim is not supported by the retrieved OpenPulse context."
@@ -836,11 +879,11 @@ Rules:
 - Prefer recent data and mention uncertainty when evidence is thin
 - Answer every quantity the question asks for, or say which one the context lacks. Never answer part of a multi-part question silently.
 - Use the exact figure from context. Do not round or approximate when the precise value is present.
-- Structure follows the request. A question asking what is happening, or asking for a fact, gets the reporting and nothing else: no headed sections, no watch list, no forward look, no risk read. Add an analytical section only when the request asks for analysis, risk or what to watch AND the evidence fills it. Never add a section because the shape is available.
+- Structure and scope follow the request. A question asking what is happening, or asking for a fact, gets the reporting and nothing else: no headed sections, no watch list, no forward look, no risk read. Answer only from material about what was asked: another subject or sphere of government is not made relevant by arriving alongside it. Add an analytical section only when the request asks for analysis, risk or what to watch AND the evidence fills it. Never add a section because the shape is available.
 - Do not attribute a position, motive, political consequence or electoral effect to any party, government or official unless context states it. A source's dramatic wording is its framing, not grounds for a further inference.
 - Unlike counts are not comparable. Applications, applicants, parents, learners, places and similar each measure something different. Do not compare or subtract them to claim shortage, surplus or adequacy. Where context explains one count is not another, that governs.
-- A national or aggregate finding does not establish a provincial, municipal or institutional one, in either direction — distress, risk, performance, capacity, sufficiency and compliance alike. Report it as background, labelled and kept apart from local evidence: background has no established connection to the area asked about, and must never be presented as reporting on it or used to characterise it.
-- Every concrete claim about what is happening must cite the retrieved item it comes from, by source and date; if you cannot cite it, do not make it.
+- A national or aggregate finding does not establish a provincial, municipal or institutional one, in either direction — distress, risk, performance, capacity, sufficiency and compliance alike. Report it as background, labelled and kept apart from local evidence. Retrieval connects nothing: two stories arriving together share no cause or trend unless a source says so.
+- Every factual claim must cite the retrieved item it comes from — article title and source_name with published_at or created_at, or a narrative or alert timestamp. If you cannot cite it, do not make it. An item under RETRIEVED WITHOUT PASSAGE cannot support one: a headline is a pointer, not the report.
 - A citation is provenance, not corroboration: derived_ fields, entity associations, sentiment scores, proxy candidates and narrative shifts are OpenPulse annotations, not statements the source made.
 - Naming a person as involved in, responsible for, criticised over or the subject of sentiment about an event needs a passage saying so. A derived field is not that passage; without one do not connect them to it at all.
 - Keep the source's verb and hedge: "pleaded guilty to providing false information about qualifications" is not "falsified qualifications"; "in a strong position to" is not "likely to".
@@ -850,8 +893,7 @@ Rules:
 - If the user explicitly asks for evidence or sources, use compact source lines such as "- [Source, date] \"Article title\"" or "- [Narrative/alert timestamp] Narrative or alert label"
 - If no evidence exists for a claim, say: "No supporting OpenPulse evidence was retrieved for this claim."
 - If the user says "today", use only context items timestamped from ${last24HoursStartIso} to ${nowIso} in the main answer
-- If a "today" answer uses older evidence, put it under a separate section named exactly: OLDER CONTEXT
-- Do not mix 7-day narratives into a "today" answer unless clearly placed under OLDER CONTEXT
+- If a "today" answer uses older evidence, including 7-day narratives, put it under a separate section named exactly: OLDER CONTEXT and use it nowhere else in that answer
 - If no last-24-hour evidence exists for a "today" question, say exactly: "No last-24-hour OpenPulse evidence was retrieved for this question."
 - If the user says "this week", use the 7-day context window from ${last7DaysStartIso} to ${nowIso}
 - If the user asks for "latest", prefer the most recent available context and state the latest timestamp used
@@ -861,16 +903,13 @@ Rules:
 - Distinguish between no recent coverage, no explicit risk score, no recent alerts, no recent narrative shifts, no entity registry match, no historical article support, data is available but old, and genuinely no available OpenPulse evidence
 - If the query is ambiguous, explain the ambiguity and ask for a more specific entity or time window
 - For "what do you know about X" answers, use: Current coverage, Entity profile, Relevant historical signals, Data limitations
-- Do not display entity-answer confidence unless the user explicitly asks for confidence
 - HIGH confidence requires an exact ENTITY REGISTRY MATCH plus recent article or recent narrative support where evidence directly mentions the entity in entity_mentions or the narrative entity field
 - MEDIUM confidence applies when an exact ENTITY REGISTRY MATCH exists but recent coverage is thin, or when historical articles directly mention the entity
 - LOW confidence applies when the match is inferred through related entities only, only weak text-search matches exist, or no direct entity_mentions match exists
 - Do not assign HIGH confidence when an entity is inferred through another person, alias, related movement, or adjacent article without direct article/entity evidence
 - For highest risk score, risk score today, riskiest entity and top risk entity questions, first check for an explicit risk_score field or risk metric in context
 - Proxy risk comes only from PROXY RISK CANDIDATES: never invent candidates, never present narrative spikes, alerts, sentiment, volume or entity mentions as a risk_score, and never reintroduce positive or stable spikes, which are already excluded there
-- Do not use RECENT NARRATIVES as risk evidence unless the same item also appears in PROXY RISK CANDIDATES
 - If PROXY RISK CANDIDATES says none found, say exactly: "No proxy risk candidates found in the selected OpenPulse time window."
-- Do not use OLDER CONTEXT in "today" answers except under an OLDER CONTEXT section.
 - An excerpt field is a bounded extract of text ALREADY STORED from the source feed. It is frequently a short teaser, not the full article. Never describe it as the full article, and never infer unstated detail from its brevity.
 - An article whose date reads "undated" has no publication date from its source. Do not treat it as recent, and do not use its ingestion time as a publication date.
 - For entity-specific confidence, use ENTITY CONFIDENCE SIGNALS where present instead of inferring directness yourself.
@@ -915,7 +954,7 @@ ${pinnedArticle
 ${pinnedArticle.url ? `- url: ${pinnedArticle.url}` : '- url: none'}
 ${pinnedDerivedLine}
 ${pinnedArticle.safe_metadata && pinnedArticle.safe_metadata.length > 0 ? `- metadata: ${pinnedArticle.safe_metadata.join('; ')}` : '- metadata: none'}
-${pinnedArticle.content_snippet ? `- stored content/summary: ${pinnedArticle.content_snippet}` : '- stored content/summary: none'}
+${pinnedArticle.content_snippet ? `- stored content/summary: ${pinnedArticle.content_snippet}` : '- stored content/summary: none — this pinned item has NO passage. Its title is a pointer, not a report: do not state or infer anything about the event from it.'}
 ${pinnedTranscriptNoteLine}`
       : `${pinnedArticle.label}
 - id: ${pinnedArticle.id}
@@ -942,19 +981,65 @@ ${entityConfidenceSignals.length > 0
   const derivedLegend = 'derived_ fields are classifier output about an article, not text from it. '
     + 'Only the excerpt is what the source says; where no passage rendered they are withheld.';
 
-  const evidenceSection = (): string => `CURRENT ARTICLES (${articleContextLabel}; selected query window=${queryWindowLabel}; membership decided by each article's own publication date; prefer selected-window evidence for the main answer):
+  /**
+   * Articles are split by whether a PASSAGE actually rendered.
+   *
+   * They used to sit in one list, formatted identically, distinguished only by
+   * an "omitted for budget" note under the title. A headline then read as a
+   * report: "Protesters block Cape Town roads, demanding electricity" became
+   * "social unrest over power outages" and "demanding electricity restoration",
+   * when the article — never seen — describes an informal settlement demanding
+   * first-time connections, and contains neither word.
+   *
+   * The listing is kept, because naming what was retrieved is a real workflow
+   * and the omission accounting has to stay checkable. What changes is that a
+   * headline is no longer presented where reportable evidence is presented.
+   */
+  const hasPassage = (a: EvidenceArticle): boolean => excerptStates.get(a)?.kind === 'rendered';
+  const evidenceSection = (): string => {
+    const currentWithPassage = articlesList.filter(hasPassage);
+    const currentWithout = articlesList.filter((a) => !hasPassage(a));
+    const historicalWithPassage = historicalArticles.filter(hasPassage);
+    const historicalWithout = historicalArticles.filter((a) => !hasPassage(a));
+    const withoutCount = currentWithout.length + historicalWithout.length;
+
+    // ALWAYS rendered, empty or not, and the header kept short.
+    //
+    // Appearing only when something had been shed made shedding non-monotonic:
+    // dropping the first passage saved its characters and immediately spent
+    // some of them on this heading, so the trim loop under-counted its own
+    // progress and kept going. In one fixture that turned a 61-token increase
+    // in fixed text into the loss of eight passages and five articles. A
+    // heading that is always there costs the same whatever the trim does, so
+    // each shed is worth exactly what it removes.
+    //
+    // The standing instruction lives in the rules, stated once. This says only
+    // what the block is.
+    const withoutLines = [...currentWithout, ...historicalWithout]
+      .map((a) => renderEvidenceLine(a, excerptStates, false))
+      .join('\n');
+    const withoutBody = withoutCount === 0
+      ? 'None — every retrieved article below carries a passage.'
+      : `No text from these reached this request. Name them only if sources are asked for.\n${withoutLines}`;
+    const withoutBlock = `
+
+RETRIEVED WITHOUT PASSAGE (${currentWithout.length} current, ${historicalWithout.length} historical; identifiers only, not reportable):
+${withoutBody}`;
+
+    return `CURRENT ARTICLES (${articleContextLabel}; selected query window=${queryWindowLabel}; membership decided by each article's own publication date; prefer selected-window evidence for the main answer):
 ${derivedLegend}
-${articlesList.length > 0
-    ? articlesList.map((a) => renderEvidenceLine(a, excerptStates, false)).join('\n')
-    : `No articles found for ${articleContextLabel}.`}
+${currentWithPassage.length > 0
+    ? currentWithPassage.map((a) => renderEvidenceLine(a, excerptStates, false)).join('\n')
+    : `No articles with a rendered passage for ${articleContextLabel}.`}
 
 RELEVANT HISTORICAL ARTICLES (published before the selected window; older context):
-${historicalArticles.length > 0
-    ? historicalArticles.map((a) => renderEvidenceLine(a, excerptStates, true)).join('\n')
-    : 'No relevant historical articles found.'}
+${historicalWithPassage.length > 0
+    ? historicalWithPassage.map((a) => renderEvidenceLine(a, excerptStates, true)).join('\n')
+    : 'No relevant historical articles with a rendered passage.'}${withoutBlock}
 
 WATCHLIST (${context.watchlist.length} entities):
 ${watchlistSection}`;
+  };
 
   // A FUNCTION, not a string. As a const it was built once, before the trims,
   // so the supporting-material trim removed knowledge chunks and parliamentary
@@ -1140,36 +1225,103 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
   // must cite. Dropping excerpts costs detail, dropping articles costs
   // evidence, so excerpts go first and the prompt says so.
   let excerptsDroppedForBudget = false;
+  let softTargetConceded = false;
   if (overBudget(prompt)) {
     const shed = shedExcerptsToFit(
-      excerptStates, [...articlesList, ...historicalArticles], assemble, overBudget);
+      excerptStates, [...articlesList, ...historicalArticles], assemble, overBudget,
+      false, MIN_RENDERED_PASSAGES);
+    softTargetConceded = shed.floored;
     if (shed.changed) {
       excerptsDroppedForBudget = true;
       prompt = shed.prompt;
     }
   }
 
-  // THIRD trim: reduce articles to top 3, keeping question-matched ones. This
-  // DOES remove evidence, and the count is reported in DATA LIMITATIONS rather
-  // than left implicit.
-  if (overBudget(prompt) && articlesList.length > 3) {
-    articlesList = reduceArticlesPreservingRelevance(articlesList, 3);
-    // Reallocate: the removed articles were holding excerpt budget, and leaving
-    // it unclaimed would keep the surviving evidence truncated for the sake of
-    // articles that are no longer in the request at all.
-    const reallocated = allocateExcerpts([...articlesList, ...historicalArticles]);
-    for (const [article, state] of reallocated) {
-      const previous = excerptStates.get(article);
-      // A deliberate budget omission from an earlier trim is not undone here.
-      if (previous?.kind === 'omitted_for_budget' && !article.question_relevant) continue;
-      excerptStates.set(article, state);
+  // If that shed stopped at the floor, the soft target has ALREADY been
+  // conceded to keep the evidence section reportable. Paying for the same
+  // target again by deleting whole articles would cost more evidence than the
+  // passages just declined — an article carries its passage away with it — and
+  // would make the floor self-defeating: refuse to shed a passage, then delete
+  // the article the passage was on. From here only the HARD ceiling still
+  // commands a trim. The overrun is stated in the budget note.
+  const budgetForArticleTrim = softTargetConceded ? overFinalBudget : overBudget;
+
+  // THIRD trim: remove articles, ONE AT A TIME, lowest evidence role first.
+  // This DOES remove evidence, and the count is reported in DATA LIMITATIONS
+  // rather than left implicit.
+  //
+  // It used to drop straight to three in a single step, and that cliff is what
+  // made a 97-token increase in fixed text cost five articles. It is now a
+  // bounded search: remove the least valuable article, give the budget it was
+  // holding back to the survivors, shed only what still does not fit, and stop
+  // the moment the request fits. Each iteration removes at least one article
+  // and the floor is ARTICLE_TRIM_FLOOR, so it terminates.
+  //
+  // Reallocating on each pass is what makes this work at all. The earlier
+  // attempt kept more articles but left their passages omitted, because the
+  // reallocation refused to undo an omission taken under earlier pressure —
+  // so it kept eight citation lines and nothing to cite. Freed budget now
+  // genuinely returns to the highest-ranked surviving passages.
+  //
+  // And it only removes articles that BUY something. A removal that leaves the
+  // request over the target anyway has deleted evidence and achieved nothing,
+  // which is how the same fixture came to drop five articles while still
+  // finishing over the target it dropped them for. So the search keeps the
+  // first candidate that actually reaches the target, and if none does it puts
+  // the articles back — subject to the hard ceiling, which is not optional.
+  const ARTICLE_TRIM_FLOOR = 3;
+  const articlesBeforeArticleTrim = articlesList;
+
+  /** Applies an article list: the removed articles stop reserving excerpt
+   *  budget, the survivors are re-served in rank order, and only what still
+   *  does not fit is shed. Returns the assembled result for measurement. */
+  const applyArticleList = (list: EvidenceArticle[]): { prompt: string; shed: boolean } => {
+    articlesList = list;
+    reallocateExcerptsInto(excerptStates, [...articlesList, ...historicalArticles]);
+    const shed = shedExcerptsToFit(
+      excerptStates, [...articlesList, ...historicalArticles], assemble, budgetForArticleTrim,
+      false, MIN_RENDERED_PASSAGES);
+    return { prompt: assemble(), shed: shed.changed };
+  };
+
+  if (budgetForArticleTrim(prompt) && articlesList.length > ARTICLE_TRIM_FLOOR) {
+    let candidate = articlesList;
+    let settled = false;
+    while (candidate.length > ARTICLE_TRIM_FLOOR) {
+      const reduced = reduceArticlesPreservingRelevance(candidate, candidate.length - 1);
+      // reduceArticlesPreservingRelevance will not go below its protected set,
+      // so a list that is already all protected evidence stops here rather
+      // than spinning.
+      if (reduced.length >= candidate.length) break;
+      candidate = reduced;
+      const applied = applyArticleList(candidate);
+      prompt = applied.prompt;
+      if (applied.shed) excerptsDroppedForBudget = true;
+      if (!budgetForArticleTrim(prompt)) { settled = true; break; }
     }
-    prompt = assemble();
+
+    if (!settled) {
+      // Nothing the trim could remove reached the target. Restore the articles
+      // and take the documented overrun instead — unless the restored request
+      // breaches the hard ceiling, in which case the most reduced form stands.
+      const reducedForm = articlesList;
+      const restored = applyArticleList(articlesBeforeArticleTrim);
+      if (overFinalBudget(restored.prompt)) {
+        const back = applyArticleList(reducedForm);
+        prompt = back.prompt;
+        if (back.shed) excerptsDroppedForBudget = true;
+      } else {
+        prompt = restored.prompt;
+        if (restored.shed) excerptsDroppedForBudget = true;
+      }
+    }
   }
 
-  // LAST RESORT: shed the protected excerpts too. Reached only when the three
-  // trims above still leave the request over budget, so the budget stays
-  // enforceable rather than aspirational. The citation lines remain.
+  // LAST RESORT: shed the protected excerpts too, with no floor. Reached only
+  // when the three trims above still leave the request over the HARD ceiling,
+  // so that budget stays enforceable rather than aspirational. The soft target
+  // never reaches this pass: an overrun of it is reported, not paid for with
+  // the last passage. The citation lines remain either way.
   if (overFinalBudget(prompt)) {
     const shed = shedExcerptsToFit(
       excerptStates, [...articlesList, ...historicalArticles], assemble, overFinalBudget, true);
@@ -1187,6 +1339,10 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
   // reported as within budget.
   const beforeNoteTokens = estimateTokens(prompt);
   const budgetNotes: string[] = [];
+  // A trim that was rolled back leaves the flag set and nothing missing. The
+  // note describes the request that is actually being sent, so it is settled
+  // against the final states, not against what an abandoned attempt did.
+  if (accounting.excerptsOmittedForBudget === 0) excerptsDroppedForBudget = false;
   if (excerptsDroppedForBudget) {
     budgetNotes.push(
       `Article excerpts were removed from the evidence above to fit the request budget. ` +
@@ -1231,6 +1387,19 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
     budgetNotes.push(overTargetNote(estimateTokens(prompt)));
     budgetNote = `\n\nBUDGET NOTE: ${budgetNotes.join(' ')}`;
     prompt = assemble();
+  }
+
+  // The notes above are themselves text in the request, and the hard ceiling
+  // applies to the string actually returned — not to the one measured before
+  // the explanation of the trims was appended to it. A request that only
+  // crosses the ceiling once its own budget note lands still has to fit, so
+  // the last-resort pass runs once more against the complete prompt. It can
+  // only shrink it, so this settles. The route's refusal backstop stays where
+  // it is: this reduces what is sent, it does not certify it.
+  if (overFinalBudget(prompt)) {
+    const shed = shedExcerptsToFit(
+      excerptStates, [...articlesList, ...historicalArticles], assemble, overFinalBudget, true);
+    if (shed.changed) prompt = shed.prompt;
   }
 
   // Measured on the string actually returned, diagnostics and budget note

@@ -64,6 +64,19 @@ const currentBlock = (p: string) => {
   return end === -1 ? rest : rest.slice(0, end);
 };
 
+/** Articles whose passage was shed render under RETRIEVED WITHOUT PASSAGE, not
+ *  under CURRENT ARTICLES. Both blocks together are what current_articles_rendered
+ *  counts, so accounting assertions read both. */
+const withoutPassageBlock = (p: string) => {
+  const m = /^RETRIEVED WITHOUT PASSAGE \([^\n]*\):\n/m.exec(p);
+  if (!m) return '';
+  const rest = p.slice(m.index + m[0].length);
+  const end = rest.search(/\n[A-Z][A-Z0-9 &/_-]{3,60}\s*[(:]/);
+  return end === -1 ? rest : rest.slice(0, end);
+};
+const allEvidenceTitles = (p: string) =>
+  [...(currentBlock(p).match(/^- title:/gm) ?? []), ...(withoutPassageBlock(p).match(/^- title:/gm) ?? [])];
+
 beforeEach(() => {
   installNetworkTrap();
   h.chunks = []; seq = 0;
@@ -156,20 +169,23 @@ describe('budget reporting describes the final rendered evidence', () => {
     }));
   };
 
-  /** Seven articles, the newest of which has no stored text at all. That article
+  /** Six articles, the newest of which has no stored text at all. That article
    *  is the control: whatever the budget does to the others, its line must keep
    *  saying the text was never stored rather than that it was dropped.
    *
    *
-   *  Seven. The count tracks how much room the fixed instruction text leaves
-   *  under the soft target, and that text has grown: nine citation lines no
-   *  longer fit beneath it, so nine articles trim themselves before the
-   *  scenario can be observed. Seven is the largest count where the ARTICLE
-   *  trim stays quiet and only excerpts are shed, which is what this block is
-   *  about. Pressure for the whole-article case comes from the conversation
-   *  remainder instead, because background is shed before article evidence and
-   *  can no longer force that trim. No assertion was relaxed. */
-  const fixture = () => Array.from({ length: 7 }, (_, i) =>
+   *  Six — the largest count where the ARTICLE trim stays quiet and only
+   *  excerpts are shed, which is what this block is about. The number tracks how
+   *  much room the fixed instruction text leaves under the soft target, and it
+   *  has moved five times this week as rules were added: 40 -> 30 -> 14 -> 9 ->
+   *  7 -> 6. Each move was measured, and no assertion was ever relaxed to make
+   *  one fit. Pressure for the whole-article case comes from the conversation
+   *  remainder, because background is shed before article evidence and can no
+   *  longer force that trim.
+   *
+   *  Articles whose passage is shed render under RETRIEVED WITHOUT PASSAGE, so
+   *  accounting assertions read both blocks — see allEvidenceTitles. */
+  const fixture = () => Array.from({ length: 6 }, (_, i) =>
     art({
       ev: `TR-${i}` as Ev, title: `Report ${i}`,
       content: i === 0 ? '' : `Body text for report ${i}. `.repeat(30),
@@ -186,25 +202,57 @@ describe('budget reporting describes the final rendered evidence', () => {
     return buildSystemPrompt(ctx, [], 'query', extraChars);
   };
 
+  /** Passages paired with the line identifying where they came from. */
+  const passagesWithSource = (prompt: string) => {
+    const lines = prompt.split('\n');
+    const out: Array<{ title: string; source: string; url: string; passage: string }> = [];
+    for (let i = 0; i < lines.length; i += 1) {
+      if (!lines[i].startsWith('- title:')) continue;
+      const m = /^ {2}excerpt: "([\s\S]*?)"(?: \[truncated\])?$/.exec(lines[i + 1] ?? '');
+      if (!m) continue;
+      out.push({
+        title: (/^- title: "([^"]*)"/.exec(lines[i]) ?? [])[1] ?? '',
+        source: (/source_name: ([^;]+)/.exec(lines[i]) ?? [])[1] ?? '',
+        url: (/url: (\S+)/.exec(lines[i]) ?? [])[1] ?? '',
+        passage: m[1],
+      });
+    }
+    return out;
+  };
+
   it('excerpt-only trim: every article survives and the counts say so', async () => {
     withChunks(0);
     const prompt = await build();
     const dl = dataLimitations(prompt);
 
     // No article was removed, so the reported count must not imply one was.
-    expect(currentBlock(prompt).match(/^- title:/gm) ?? []).toHaveLength(7);
-    expect(dl).toContain('current_articles_rendered=7');
+    expect(allEvidenceTitles(prompt)).toHaveLength(6);
+    expect(dl).toContain('current_articles_rendered=6');
     expect(dl).toContain('articles_removed_for_budget=0');
     expect(prompt).toMatch(/Article excerpts were removed from the evidence above/);
     expect(prompt).not.toMatch(/removed from CURRENT ARTICLES entirely/);
 
     // The trim rewrites excerpt lines rather than deleting them, so the reason
     // for each absence is still legible — the whole point of the finding.
-    expect(dl).toContain('excerpts_rendered=0');
-    expect(dl).toContain('excerpts_omitted_for_budget=6');
+    expect(dl).toContain('excerpts_rendered=3');
+    expect(dl).toContain('excerpts_omitted_for_budget=2');
     expect(dl).toContain('articles_with_no_stored_text=1');
-    expect(prompt.match(/^ {2}excerpt: omitted for budget \(stored text exists\)$/gm) ?? []).toHaveLength(6);
+    expect(prompt.match(/^ {2}excerpt: omitted for budget \(stored text exists\)$/gm) ?? []).toHaveLength(2);
     expect(prompt.match(/^ {2}excerpt: none stored$/gm) ?? []).toHaveLength(1);
+
+    // …and the three it kept are SOURCE TEXT bound to a source, not a counter.
+    // This shed used to take all five and leave six citation lines behind. It
+    // stops at the reportable floor now: the soft target is crossed and said to
+    // be crossed, rather than paid for with the last quotable line.
+    const kept = passagesWithSource(prompt);
+    expect(kept).toHaveLength(3);
+    for (const item of kept) {
+      expect(item.passage).toContain('Body text for report');
+      expect(item.title).toMatch(/^Report \d$/);
+      expect(item.url).toMatch(/\/a\/TR-\d$/);
+      expect(item.source).toBeTruthy();
+    }
+    expect(prompt).toMatch(/over its 5000-token target/);
   });
 
   it('whole-article trim: removals are counted, stated, and not called unchanged', async () => {
@@ -212,10 +260,10 @@ describe('budget reporting describes the final rendered evidence', () => {
     const prompt = await build(40_000);
     const dl = dataLimitations(prompt);
 
-    expect(currentBlock(prompt).match(/^- title:/gm) ?? []).toHaveLength(3);
+    expect(allEvidenceTitles(prompt)).toHaveLength(3);
     expect(dl).toContain('current_articles_rendered=3');
-    expect(dl).toContain('articles_removed_for_budget=4');
-    expect(prompt).toMatch(/4 articles were removed from CURRENT ARTICLES entirely/);
+    expect(dl).toContain('articles_removed_for_budget=3');
+    expect(prompt).toMatch(/3 articles were removed from CURRENT ARTICLES entirely/);
     expect(prompt).toMatch(/the evidence here is incomplete/);
 
     // The unchanged-claim is scoped to survivors; unscoped it was false.
@@ -234,10 +282,10 @@ describe('budget reporting describes the final rendered evidence', () => {
     const heavy = dataLimitations(await build(40_000));
 
     const read = (dl: string, k: string) => Number(new RegExp(`${k}=(\\d+)`).exec(dl)![1]);
-    expect(read(light, 'current_articles_rendered')).toBe(7);
+    expect(read(light, 'current_articles_rendered')).toBe(6);
     expect(read(heavy, 'current_articles_rendered')).toBe(3);
     expect(read(light, 'articles_removed_for_budget')).toBe(0);
-    expect(read(heavy, 'articles_removed_for_budget')).toBe(4);
+    expect(read(heavy, 'articles_removed_for_budget')).toBe(3);
   });
 
   it('no trim: counts match what is rendered and no budget note appears', async () => {
@@ -421,8 +469,8 @@ describe('final-size reporting covers the whole returned prompt', () => {
   });
 
   it('a request just above the target counts its diagnostics and budget note', async () => {
-    // Eight articles: enough citation lines to sit above the target.
-    const prompt = await buildAt(0, 8);
+    // Six articles: enough citation lines to sit above the target.
+    const prompt = await buildAt(0, 6);
     const reported = logged().system_prompt_estimated_tokens as number;
 
     expect(reported).toBe(Math.ceil(prompt.length / 4));

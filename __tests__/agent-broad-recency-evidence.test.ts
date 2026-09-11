@@ -62,6 +62,26 @@ const withSupportingPressure = (n: number) => {
   }));
 };
 
+/** Passages paired with the source line they were rendered under. Asserting on
+ *  these is what distinguishes reportable evidence from a citation the model
+ *  cannot read. */
+function sourcedPassages(prompt: string): Array<{ title: string; source: string; url: string; passage: string }> {
+  const lines = prompt.split('\n');
+  const out: Array<{ title: string; source: string; url: string; passage: string }> = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (!lines[i].startsWith('- title:')) continue;
+    const m = /^ {2}excerpt: "([\s\S]*?)"(?: \[truncated\])?$/.exec(lines[i + 1] ?? '');
+    if (!m) continue;
+    out.push({
+      title: (/^- title: "([^"]*)"/.exec(lines[i]) ?? [])[1] ?? '',
+      source: (/source_name: ([^;]+)/.exec(lines[i]) ?? [])[1] ?? '',
+      url: (/url: (\S+)/.exec(lines[i]) ?? [])[1] ?? '',
+      passage: m[1],
+    });
+  }
+  return out;
+}
+
 async function assemble(count: number, extraChars = 2_000) {
   const { client } = makeSupabase({ articles: Array.from({ length: count }, (_, i) => article(i)) });
   const context = await buildAgentContext('client-1', 'Give me the latest developments', client as never);
@@ -102,13 +122,46 @@ describe('a broad recency question keeps source passages', () => {
     expect(lines[i - 1]).toContain('url: https://pub.example/');
   });
 
-  it('sheds proportionately rather than emptying the section', async () => {
-    const relaxed = await assemble(2);
-    const squeezed = await assemble(8);
-    // More articles means more shedding, never all-or-nothing.
-    expect(relaxed.passages).toBeGreaterThan(0);
-    expect(squeezed.passages).toBeGreaterThan(0);
-    expect(squeezed.prompt).toContain(PASSAGE);
+  it('sheds proportionately, and never below the reportable floor', async () => {
+    const seen: Array<{ n: number; passages: number; sourced: number }> = [];
+    for (const n of [2, 3, 4, 5, 6, 7, 8, 12]) {
+      const { prompt, passages } = await assemble(n);
+      // Every surviving passage must be the SOURCE TEXT, sitting on a line the
+      // model can attribute. A count of rendered excerpts proves neither.
+      const sourced = sourcedPassages(prompt).filter((x) => x.passage.includes(PASSAGE)).length;
+      seen.push({ n, passages, sourced });
+    }
+
+    for (const row of seen) {
+      expect(row.passages, `n=${row.n}: the section must not be emptied`)
+        .toBeGreaterThanOrEqual(Math.min(3, row.n));
+      expect(row.sourced, `n=${row.n}: every passage carries its source`).toBe(row.passages);
+    }
+  });
+
+  it('holds the floor past the point where the fixed text fills the target', async () => {
+    // The boundary this replaces was recorded as a limit to live with: at seven
+    // articles the shed emptied the section and at eight the article trim
+    // removed five at once. Neither was a property of the question — both were
+    // the ladder chasing a target the fixed instruction text had already
+    // consumed. Crossing the soft target is now answered by saying so.
+    for (const n of [7, 8]) {
+      const { prompt, passages } = await assemble(n);
+      expect(passages, `n=${n}`).toBeGreaterThanOrEqual(3);
+      expect(prompt, `n=${n}`).toContain(PASSAGE);
+
+      // The articles stay too: an article carries its passage away with it, so
+      // deleting one to buy a target already conceded costs more than it saves.
+      expect(prompt, `n=${n}`).toMatch(/articles_removed_for_budget=0/);
+
+      // The overrun is stated, not hidden, and it is nowhere near the ceiling.
+      expect(prompt, `n=${n}`).toMatch(/over its 5000-token target/);
+      expect(Math.ceil(prompt.length / 4) + 500).toBeLessThan(FINAL_INPUT_TOKEN_BUDGET);
+
+      // Whatever was shed is still accounted for by name.
+      expect(prompt, `n=${n}`).toMatch(/RETRIEVED WITHOUT PASSAGE \(\d+ current, \d+ historical; identifiers only, not reportable\)/);
+      expect(prompt, `n=${n}`).toMatch(/excerpts_omitted_for_budget=[1-9]/);
+    }
   });
 
   it('keeps passages under realistic supporting-context pressure', async () => {

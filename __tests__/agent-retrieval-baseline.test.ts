@@ -147,6 +147,37 @@ function currentArticlesBlock(prompt: string): string {
   return end === -1 ? rest : rest.slice(0, end);
 }
 
+/** Articles whose passage was shed render here, not among the reports. Both
+ *  blocks together are what current_articles_rendered counts. */
+function withoutPassageBlock(prompt: string): string {
+  const m = prompt.match(/^RETRIEVED WITHOUT PASSAGE \([^\n]*\):\n/m);
+  if (!m) return '';
+  const rest = prompt.slice(m.index! + m[0].length);
+  const end = rest.search(/\n[A-Z][A-Z0-9 &/_-]{3,60}[(:]/);
+  return end === -1 ? rest : rest.slice(0, end);
+}
+
+/** Reportable evidence as the model receives it: each PASSAGE bound to the
+ *  line that says where it came from. Counting titles proves an article was
+ *  listed; this proves a claim made from it could be cited. */
+function reportablePassages(prompt: string): Array<{ title: string; source: string; date: string; url: string; passage: string }> {
+  const lines = currentArticlesBlock(prompt).split('\n');
+  const out: Array<{ title: string; source: string; date: string; url: string; passage: string }> = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (!lines[i].startsWith('- title:')) continue;
+    const excerpt = /^ {2}excerpt: "([\s\S]*?)"(?: \[truncated\])?$/.exec(lines[i + 1] ?? '');
+    if (!excerpt) continue;
+    const field = (k: string) => (new RegExp(`${k}: ([^;]+)`).exec(lines[i]) ?? [])[1] ?? '';
+    out.push({
+      title: (/^- title: "([^"]*)"/.exec(lines[i]) ?? [])[1] ?? '',
+      source: field('source_name'), date: field('date'),
+      url: (/url: (\S+)/.exec(lines[i]) ?? [])[1] ?? '',
+      passage: excerpt[1],
+    });
+  }
+  return out;
+}
+
 beforeEach(() => {
   installNetworkTrap();
   h.chunks = []; h.pmg = []; h.kbCalls = 0;
@@ -178,10 +209,31 @@ describe('case 1 — relevant evidence ninth among recent articles', () => {
        'agent-prompt.ts:146 — const articlesList = context.top_articles.slice(0, 8)']);
 
     expect(r.retrieved).toContain('EV-01');            // retrieval succeeded
-    // FIXED: two hours old, so it renders as CURRENT regardless of which
-    // retrieval path found it, and exactly once.
+    // FIXED: two hours old, so it is placed by publication date rather than by
+    // the path that found it, and it appears exactly once.
+    expect(r.sections['EV-01']).toHaveLength(1);
+
+    // AND THE DEBT THAT SPLITTING THE SECTIONS EXPOSED, now paid. For a while
+    // this article arrived with NO PASSAGE and was listed under RETRIEVED
+    // WITHOUT PASSAGE: it reaches the context through the last-180-days entity
+    // path, such articles are never question-matched and so are never primary
+    // evidence, and non-primary passages were shed first — which put the
+    // answering article first in line to lose its text. Before the sections
+    // were split it lost the text anyway and kept sitting in CURRENT ARTICLES
+    // looking like a report, which is how a headline came to be read as one.
+    //
+    // The reportable-evidence floor is what pays it: the soft-target shed stops
+    // while the section still carries passages, so the overrun is reported
+    // instead of being paid for with the only text that answers the question.
     expect(r.sections['EV-01']).toEqual(['CURRENT ARTICLES']);
-    expect(currentArticlesBlock(prompt)).toContain('/a/EV-01');
+    expect(prompt).toMatch(/RETRIEVED WITHOUT PASSAGE \(\d+ current, \d+ historical; identifiers only, not reportable\)/);
+
+    // Asserted as a passage bound to its source, not as a rendered count.
+    const answering = reportablePassages(prompt).find((x) => x.url.endsWith('/a/EV-01'));
+    expect(answering, 'the answering article must arrive with its text').toBeDefined();
+    expect(answering!.passage).toBe('Body text.');
+    expect(answering!.title).toBe('ANC coalition talks collapse in Johannesburg');
+    expect(answering!.source).toBe('Daily Maverick');
 
     // REMAINING DEBT (F1): it never entered the eight recency candidates. It is
     // present only because an entity match pulled it through the historical
@@ -261,6 +313,25 @@ describe('case 3 — budget pressure', () => {
     expect(prompt).toMatch(/excerpts_rendered=8/);
     expect(prompt).toMatch(/articles_removed_for_budget=0/);
     expect(prompt).not.toMatch(/articles were removed from CURRENT ARTICLES entirely/);
+
+    // And what "with their passages" MEANS, asserted on the text rather than on
+    // the counter that reports it. Each of the eight carries the stored body,
+    // attached to the title, source, date and URL a claim drawn from it would
+    // have to cite. A counter reading eight while the section holds identifiers
+    // is precisely the failure this fixture exists to catch, so the counter is
+    // not the evidence here.
+    const reportable = reportablePassages(prompt);
+    expect(reportable).toHaveLength(8);
+    for (const item of reportable) {
+      expect(item.passage).toBe('Body text.');
+      expect(item.title).toMatch(/^Coalition report \d$/);
+      expect(item.source).toBe('Generic Source');
+      expect(item.url).toMatch(/\/a\/EV-03\d$/);
+      expect(item.date).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    }
+    // Every retrieved article is reportable, so nothing sits in the
+    // identifiers-only block.
+    expect(withoutPassageBlock(prompt)).toContain('None — every retrieved article below carries a passage.');
 
     // Background paid instead, and the count now describes what was actually
     // removed from the prompt rather than from a list nobody read.
