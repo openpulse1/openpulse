@@ -4,6 +4,7 @@ import { getManifestoSourceTitlesForQuery, isDocumentKnowledgeQuery, normalizeKn
 import { extractKeywords } from '@/lib/knowledge/extract-keywords';
 import { createBudgetSignal, withAbortSignal } from '@/lib/ingestion/rss-run';
 import { tagProvinces } from '@/lib/geo/tagger';
+import { blankLeadingDateline } from '@/lib/geo/dateline';
 import type { AgentContext, AgentWatchlistEntity } from '@/types';
 
 type RelatedEntity = { id?: string | null; name?: string | null } | null;
@@ -448,7 +449,12 @@ export function classifyGeoFocus(
   // avoid.
   const body = (cleanStoredText(article.summary, GEO_LEAD_CHARS)
     || cleanStoredText(article.content, GEO_LEAD_CHARS)).slice(0, GEO_LEAD_CHARS);
-  const lead = `${article.title ?? ''} ${body}`;
+  // A place named only in a newsroom dateline says where the copy was filed,
+  // not where the story happened: "JOHANNESBURG -" made an Eastern Cape
+  // municipal row local to Gauteng. The dateline is blanked AFTER the cut, with
+  // spaces of equal length, so the window neither grows nor shifts, and the
+  // title and any other mention of the same place still count.
+  const lead = `${article.title ?? ''} ${blankLeadingDateline(body)}`;
   const leadProvinces = tagProvinces(lead);
   const queriedInLead = leadProvinces.some((p) => queriedProvinces.includes(p));
   const othersInLead = leadProvinces.some((p) => !queriedProvinces.includes(p));
