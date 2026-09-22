@@ -235,11 +235,16 @@ describe('case 1 — relevant evidence ninth among recent articles', () => {
     expect(answering!.title).toBe('ANC coalition talks collapse in Johannesburg');
     expect(answering!.source).toBe('Daily Maverick');
 
-    // REMAINING DEBT (F1): it never entered the eight recency candidates. It is
-    // present only because an entity match pulled it through the historical
-    // query. A query matching no registry entity still loses it — case 6.
+    // F1, PAID BY PACKAGE L. This article used to reach the context ONLY
+    // because an entity match pulled it through the historical query: the
+    // question's own terms were led by "happening", which no article contains,
+    // so every tier of the relevance ladder was empty. With the question's
+    // leading frame removed the ladder searches for "coalition talks" and
+    // finds it, so it now enters the first eight candidates on the strength of
+    // the question rather than of the registry. A query matching no registry
+    // entity AND no article terms still loses it — case 6.
     const recencyCandidates = context.top_articles.slice(0, 8).map((a) => a.url ?? '');
-    expect(recencyCandidates.some((u) => u.includes('/a/EV-01'))).toBe(false);
+    expect(recencyCandidates.some((u) => u.includes('/a/EV-01'))).toBe(true);
   });
 });
 
@@ -405,7 +410,7 @@ describe('case 5 — regional question needs provincial evidence', () => {
 });
 
 describe('case 6 — follow-up depends on an entity from conversation history', () => {
-  it('BASELINE DEBT: loses the evidence entirely — no entity token, no fallback', async () => {
+  it('loses the evidence when retrieval is given no conversation to resolve it from', async () => {
     const target = art({
       ev: 'EV-06', title: 'Ramaphosa addresses cabinet reshuffle questions',
       source_name: 'EWN', published_at: hoursAgo(2),
@@ -415,13 +420,16 @@ describe('case 6 — follow-up depends on an entity from conversation history', 
       articles: [...filler(8, 0), target],
       entities: [{ id: 'ent-cr', name: 'Cyril Ramaphosa', aliases: ['Ramaphosa'] }],
     };
-    // The pronoun-only follow-up carries no entity token of its own.
+    // The pronoun-only follow-up carries no entity token of its own, and this
+    // case calls buildAgentContext with no conversation — so it measures what a
+    // reference costs when there is nothing to resolve it against, which is
+    // still the outcome for the first message of a session.
     const { context, prompt } = await run(corpus, 'And what did he say about it?');
 
     const r = report('6. follow-up via conversation history', ['EV-06'], ['EV-06'], context, prompt,
-      { assembly: 'query carries no entity token; buildAgentContext receives only the latest message' },
-      ['app/api/agent/chat/route.ts:310 — buildAgentContext(clientId, messageText, ...) is passed the current message only',
-       'session history is loaded separately and never reaches retrieval term extraction',
+      { assembly: 'query carries no entity token and no conversation was supplied to resolve it' },
+      ['buildAgentContext resolves a reference only from the conversation its caller passes',
+       'the chat route now passes the loaded session and browser history; this case passes none',
        `entity_registry_matches=${(context.entity_registry_matches ?? []).length}`]);
 
     // Retrieved by recency, then dropped: rank 9 of 9 against an 8-item slice,

@@ -96,7 +96,15 @@ async function assemble(articles: SynthArticle[], requestType: 'query' | 'mornin
     for (let j = i + 1; j < lines.length && lines[j].startsWith('  '); j += 1) block.push(lines[j]);
     return block.join('\n');
   };
-  return { context, prompt, lineFor };
+  const lineForRecord = (id: string) => {
+    const lines = prompt.split('\n');
+    const i = lines.findIndex((l) => l.includes(`record_id: ${id}`));
+    if (i === -1) return undefined;
+    const block = [lines[i]];
+    for (let j = i + 1; j < lines.length && lines[j].startsWith('  '); j += 1) block.push(lines[j]);
+    return block.join('\n');
+  };
+  return { context, prompt, lineFor, lineForRecord };
 }
 
 beforeEach(() => {
@@ -110,10 +118,12 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(
 
 describe('an article with no rendered body carries no derived annotation', () => {
   it('does not name an official whose name comes only from entity metadata', async () => {
-    const { lineFor, prompt } = await assemble([...BULK, PROTEST]);
-    const line = lineFor(PROTEST.title)!;
+    const { lineFor, lineForRecord, prompt } = await assemble([...BULK, PROTEST]);
+    const line = lineForRecord(PROTEST.id)!;
 
     expect(line, 'the article must still be listed').toBeTruthy();
+    expect(lineFor(PROTEST.title), 'listed by identifier, not by headline').toBeUndefined();
+    expect(prompt).not.toContain(PROTEST.title);
     expect(line).not.toMatch(/excerpt: "/);              // no PASSAGE rendered
     expect(line).toMatch(/excerpt: omitted for budget/);  // and it says why
     expect(line, 'no official named on a body-less line').not.toContain(OFFICIAL_NAME);

@@ -101,15 +101,22 @@ describe('the reproduction is not vacuous', () => {
 });
 
 describe('DEFECT 1 — substring conjunction still confers relevance on the wrong articles', () => {
-  it('WHAT WENT WRONG, still true: the lexical flag is not a topical judgement', async () => {
-    // Unfixed and deliberately so. "local", "government" and "issues" all
-    // appear as substrings in a podcast about Johannesburg's mayoralty, and not
-    // together in the province's own municipal-sanitation reporting. Making the
-    // matcher itself topical is a retrieval-subsystem change, out of scope here.
-    // What changed is that the flag no longer DECIDES anything on its own.
+  it('CHANGED: the flag is now topical for a local-government question, and still not geographic', async () => {
+    // It used to be a substring conjunction: "local", "government" and
+    // "issues" all appeared in a podcast about Johannesburg's mayoralty and
+    // not together in the province's own municipal-sanitation reporting, so
+    // the podcast matched and the sanitation story did not.
+    //
+    // For a question that asks about local government, the relevance leg now
+    // asks for municipal wording and confirms it on word boundaries. The
+    // sanitation story's council now counts. So does the podcast's mayoralty:
+    // it is about local government, in the wrong province. The flag says
+    // what an article is about, never where — which is why the evidence
+    // tier, not the flag, still decides locality.
     const { find } = await assemble();
-    expect(find(CONTROL).question_relevant, 'Johannesburg story still matches lexically').toBe(true);
-    expect(find(TARGET).question_relevant, 'sanitation story still does not').toBe(false);
+    expect(find(TARGET).question_relevant, 'sanitation story now matches').toBe(true);
+    expect(find(CONTROL).question_relevant, 'Johannesburg mayoralty matches on subject').toBe(true);
+    expect(find(CONTROL).evidence_tier, 'and is still not local').toBe('out_of_area');
   });
 
   it('CORRECTED: geographic focus is judged from the lead, not from tags', async () => {
@@ -151,12 +158,16 @@ describe('DEFECT 3 — the budget trim evicted every recency-only article', () =
     // pass for the wrong reason the moment the corpus moved.
     //
     // Honest about what this does NOT establish: the specific Cape Town
-    // sanitation story does not survive. It ties on lexical overlap with a
-    // marathon sponsorship and a Heritage Day listicle, because the question's
-    // terms barely appear in it. Higher-ranked survivors — a municipality
-    // agreement and a provincial compliance operation — are better answers to
-    // the question asked, but that is a judgement this test cannot make, so it
-    // asserts the property it can check.
+    // sanitation story still does not arrive with a passage. Municipal ranking
+    // moved it from eighth to fifth of the eight candidates, but its body says
+    // "council" twice and nothing else on the cue list, so it scores one
+    // municipal family — level with a weather alert that names
+    // municipalities. The three passages go to a municipality agreement, a
+    // biosphere-reserve visit that mentions a municipality and a council, and a
+    // murals project whose councillor and mayoral mentions sit 3,900 characters
+    // into the body. Word cues measure mention, not what a story is about;
+    // closing that gap lexically would need the synonym list this correction
+    // deliberately does not build. This test asserts the property it can check.
     const { context, prompt } = await assemble();
     const rendered = context.top_articles.filter((a) => prompt.includes(a.title));
     expect(rendered.length).toBeGreaterThan(0);

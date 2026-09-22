@@ -214,12 +214,15 @@ describe('a fact stored only in article content reaches the provider request', (
     await drain(res);
     const system = h.captured[0]!.system;
 
-    // The article still reaches the model; only the stored text is gone.
-    expect(system).toContain('/a/EV-C2');
+    // The article still reaches the model, as an identifier; only the stored
+    // text is gone, and with no passage its headline and URL are withheld too.
+    expect(system).toContain(`record_id: ${target.id}`);
     expect(system).toContain('The Witness');
     expect(system).not.toContain(secret);
+    expect(system).not.toContain('/a/EV-C2');
+    expect(system).not.toContain('Council debates water budget');
     // And the renderer says the text is absent rather than implying none exists.
-    const line = system.split('\n').find((l) => l.includes('/a/EV-C2'))!;
+    const line = system.split('\n').find((l) => l.includes(`record_id: ${target.id}`))!;
     const excerptLine = system.split('\n')[system.split('\n').indexOf(line) + 1]!;
     expect(excerptLine).toMatch(/excerpt: none stored/);
   });

@@ -1,7 +1,8 @@
 import { getCurrentClientOrThrow, handleAuthError, type CurrentClient } from '@/lib/auth/get-client';
 import { buildAgentContext } from '@/lib/ai/agent-context';
-import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
+import { buildSystemPrompt, FINAL_INPUT_TOKEN_BUDGET } from '@/lib/ai/agent-prompt';
 import { generatePulseAnswer } from '@/lib/ai/pulse-provider';
+import { RESPONSE_STYLE_INSTRUCTIONS, estimateTokens, stripMemoryNotation } from '@/lib/ai/agent-delivery';
 import { createServiceClient } from '@/lib/supabase/server';
 import { agentErrorResponse } from '@/lib/ai/agent-request';
 import { acquirePaidUsage, releasePaidUsage } from '@/lib/redis/paid-usage-guard';
@@ -51,14 +52,37 @@ export async function POST() {
       });
     }
 
-    const systemPrompt = buildSystemPrompt(context, [], 'morning_brief');
+    // The same response rules and the same final ceiling as the chat route,
+    // measured on the exact strings handed to the provider. A brief carries no
+    // conversation to shed, so a request that does not fit is refused here,
+    // before it is sent and charged for, rather than trimmed by a provider.
+    const systemPrompt = buildSystemPrompt(context, [], 'morning_brief', RESPONSE_STYLE_INSTRUCTIONS.length + message.length)
+      + RESPONSE_STYLE_INSTRUCTIONS;
+    const finalEstimatedTokens = estimateTokens(systemPrompt) + estimateTokens(message);
+    console.log('[agent/morning-brief] prompt diagnostics', {
+      final_estimated_tokens: finalEstimatedTokens,
+      final_input_token_budget: FINAL_INPUT_TOKEN_BUDGET,
+    });
+    if (finalEstimatedTokens > FINAL_INPUT_TOKEN_BUDGET) {
+      console.error('[agent/morning-brief] refusing oversized request before generation', {
+        final_estimated_tokens: finalEstimatedTokens,
+        final_input_token_budget: FINAL_INPUT_TOKEN_BUDGET,
+      });
+      return agentErrorResponse(413, 'REQUEST_CONTEXT_TOO_LARGE', {
+        final_estimated_tokens: finalEstimatedTokens,
+        final_input_token_budget: FINAL_INPUT_TOKEN_BUDGET,
+        estimate_basis: 'characters/4, not a tokenizer count',
+      });
+    }
 
     let text = '';
     let modelUsed = 'unavailable';
     let tokensUsed = 0;
     try {
       const generation = await generatePulseAnswer(systemPrompt, message);
-      text = generation.text;
+      // Memory notation is written for the extractor, never for the reader:
+      // the visible brief and its logged preview carry none of it.
+      text = stripMemoryNotation(generation.text);
       modelUsed = generation.model;
       tokensUsed = generation.tokensUsed;
     } catch {

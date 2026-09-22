@@ -93,6 +93,11 @@ type DerivedQueryTimeWindow = {
 
 type BuildAgentContextOptions = {
   pinnedArticleId?: string;
+  /** Earlier turns, oldest first, in the order the model receives them. Used
+   *  ONLY to work out what a referential message points at so that thing can be
+   *  searched for — see resolveReferenceContext. Never rendered, never
+   *  evidence, and never a source of any restriction decision. */
+  conversation?: ReadonlyArray<{ role: string; content: string }>;
 };
 
 type ProxyRiskCandidate = NonNullable<AgentContext['proxy_risk_candidates']>[number];
@@ -214,6 +219,21 @@ const GEO_LEAD_CHARS = 400;
  */
 export type GeoFocus = 'primary' | 'shared' | 'incidental' | 'none';
 
+/** Longest stretch of a stored field read when scoring it against a question.
+ *  Scoring used to scan whole bodies with includes(); tokenising is also linear,
+ *  but a bound keeps a pathological row from costing more than any real one. */
+const RELEVANCE_SCAN_CHARS = 20_000;
+
+/** The stored text an article is scored on. */
+type ScoredText = Pick<ArticleRow, 'title' | 'content' | 'summary'>;
+
+/** Lowercase word tokens: every run of [a-z0-9]. "KwaZulu-Natal" is two words,
+ *  "Council's" is "council" and "s". */
+function wordTokens(value: unknown): string[] {
+  if (typeof value !== 'string' || value.length === 0) return [];
+  return value.slice(0, RELEVANCE_SCAN_CHARS).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+}
+
 /**
  * Lexical overlap between a question's terms and an article, on the same
  * title-weighted basis the relevance ladder already ranks by. Exposed as a
@@ -222,20 +242,224 @@ export type GeoFocus = 'primary' | 'shared' | 'incidental' | 'none';
  * reserve for "local government issues", and a binary signal cannot express
  * that one article matched three terms in its headline and another matched one
  * in its footer.
+ *
+ * A term matches the START of a word, not any substring. includes() scored
+ * "natal" inside "antenatal", "cape" inside "landscape" and "issues" inside
+ * "tissues", so a question naming KwaZulu-Natal credited maternity reporting
+ * with provincial relevance. Matching at the word start still admits the
+ * inflections the old match relied on — "government" finds "governments",
+ * "municipal" finds "municipality" — and rejects the fragments.
  */
 export function scoreTermOverlap(
-  article: Pick<ArticleRow, 'title' | 'content' | 'summary'>,
+  article: ScoredText,
   terms: string[]
 ): number {
   if (terms.length === 0) return 0;
-  const title = (article.title ?? '').toLowerCase();
-  const body = `${article.content ?? ''} ${article.summary ?? ''}`.toLowerCase();
+  const title = new Set(wordTokens(article.title));
+  const body = new Set([...wordTokens(article.content), ...wordTokens(article.summary)]);
+  const startsAWord = (words: Set<string>, term: string) => {
+    for (const word of words) if (word.startsWith(term)) return true;
+    return false;
+  };
   let score = 0;
   for (const term of terms) {
-    if (title.includes(term)) score += 2;
-    if (body.includes(term)) score += 1;
+    if (startsAWord(title, term)) score += 2;
+    if (startsAWord(body, term)) score += 1;
   }
   return score;
+}
+
+/**
+ * Whether a question explicitly asks about local government.
+ *
+ * Deliberately narrow. The words that name the subject — "local government",
+ * "municipal", "service delivery", "councillor", "mayor" — have to be in the
+ * question itself. "Government" alone is any sphere, "local" alone is any
+ * place, and a bare "council" names the National Council of Provinces as
+ * readily as a city council, so none of those is enough. A broad or national
+ * question never reaches the municipal ranking below.
+ */
+export function asksAboutLocalGovernment(question: string): boolean {
+  const text = ` ${(question ?? '').slice(0, 2_000).toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
+  return / local government /.test(text)
+    || / municipal[a-z]* /.test(text)
+    || / service delivery /.test(text)
+    || / councill?ors? /.test(text)
+    || / mayor(s|al)? /.test(text);
+}
+
+/**
+ * How municipal reporting is actually written. A question asks about "local
+ * government issues"; the reporting says a council approved a plan, a ward
+ * councillor spoke, a mayoral committee published a decision. None of those
+ * words is in the question, so term overlap alone scored a council's housing
+ * decision at zero while a blood-donation appeal scored six on the province's
+ * name repeated in its headline and first sentence.
+ *
+ * A short, fixed list — the institutions and duties that make a story
+ * municipal — and not a topic taxonomy: water, housing and roads are also
+ * provincial and national subjects, so they are not cues. Each entry is a word
+ * sequence; `prefix` lets the LAST word match at a word start. Families count
+ * once per field, so "council" five times is still one family. Place names are
+ * deliberately absent: a municipality's name is also a place, and a place
+ * mention must not earn municipal authority.
+ */
+const MUNICIPAL_CUES: ReadonlyArray<{ family: string; words: readonly string[]; prefix?: boolean }> = [
+  { family: 'municipality', words: ['municipal'], prefix: true },
+  // A metro is a municipality by its institutional name; "Metro FM" is a
+  // broadcaster and is excluded below.
+  { family: 'municipality', words: ['metro'], prefix: true },
+  { family: 'council', words: ['council'] },
+  { family: 'council', words: ['councils'] },
+  { family: 'councillor', words: ['councillor'], prefix: true },
+  { family: 'mayor', words: ['mayor'], prefix: true },
+  { family: 'ward', words: ['ward', 'committee'], prefix: true },
+  { family: 'service delivery', words: ['service', 'delivery'] },
+  { family: 'utilities', words: ['utilities'] },
+  { family: 'local government', words: ['local', 'government'] },
+  { family: 'institution', words: ['salga'] },
+  { family: 'institution', words: ['cogta'] },
+];
+
+/** Councils that are not municipal, identified by the word before "council".
+ *  Kept short: it only has to stop national and statutory bodies reading as a
+ *  city council. */
+const NON_MUNICIPAL_COUNCIL_QUALIFIERS = new Set([
+  'national', 'security', 'rights', 'research', 'student', 'representative', 'medical', 'practice',
+]);
+
+/** "City of <Name>": the institutional form of a metropolitan municipality
+ *  acting as itself. Read on the raw text, because the capital letter is the
+ *  signal — "a city of contrasts" is prose, "the City of Cape Town" is an
+ *  institution. The place name after it earns nothing on its own. */
+const CITY_OF_INSTITUTION = /\bCity of [A-Z]/;
+
+/** Most a single article can earn from municipal cues. */
+const MUNICIPAL_SIGNAL_CAP = 6;
+
+type MunicipalCue = (typeof MUNICIPAL_CUES)[number];
+
+/** Whether `cue` starts at tokens[i]. Only the cue's last word may match at a
+ *  word start, and only when the cue allows it. */
+function cueStartsAt(tokens: string[], i: number, cue: MunicipalCue): boolean {
+  return cue.words.every((wanted, k) => {
+    const token = tokens[i + k];
+    if (token === undefined) return false;
+    const isLast = k === cue.words.length - 1;
+    return token === wanted || (isLast && Boolean(cue.prefix) && token.startsWith(wanted));
+  });
+}
+
+/** A council named for a national or statutory body, not a municipality. */
+function isNonMunicipalCouncil(tokens: string[], i: number): boolean {
+  return NON_MUNICIPAL_COUNCIL_QUALIFIERS.has(tokens[i - 1] ?? '')
+    || (tokens[i + 1] === 'of' && tokens[i + 2] === 'provinces')
+    || tokens[i + 1] === 'for';
+}
+
+/** Whether a cue found at tokens[i] is the municipal sense of the word. */
+function cueIsMunicipal(tokens: string[], i: number, cue: MunicipalCue): boolean {
+  if (cue.family === 'council') return !isNonMunicipalCouncil(tokens, i);
+  // Metrorail is a national rail operator; Metro FM a broadcaster.
+  if (cue.words[0] === 'metro') return tokens[i] !== 'metrorail' && tokens[i + 1] !== 'fm';
+  return true;
+}
+
+function municipalFamilies(tokens: string[]): Set<string> {
+  const found = new Set<string>();
+  for (let i = 0; i < tokens.length; i += 1) {
+    // "ward 26": a ward identified by number is municipal by construction.
+    if (tokens[i] === 'ward' && /^\d{1,3}$/.test(tokens[i + 1] ?? '')) found.add('ward');
+    for (const cue of MUNICIPAL_CUES) {
+      if (found.has(cue.family) || !cueStartsAt(tokens, i, cue)) continue;
+      if (cueIsMunicipal(tokens, i, cue)) found.add(cue.family);
+    }
+  }
+  return found;
+}
+
+/**
+ * Municipal reporting signal for one article: two per cue family in the title,
+ * one per family in the body, capped. Bounded by MUNICIPAL_SIGNAL_CAP and by
+ * RELEVANCE_SCAN_CHARS per field.
+ *
+ * It says what an article is ABOUT, never WHERE. Locality stays with
+ * classifyGeoFocus, and classifyEvidenceTier still refuses local authority to
+ * an article whose lead is about somewhere else, however municipal it reads.
+ */
+export function scoreMunicipalSignal(article: ScoredText): number {
+  const inTitle = municipalFamilies(wordTokens(article.title));
+  const inBody = municipalFamilies([...wordTokens(article.content), ...wordTokens(article.summary)]);
+  const cityOf = (value: unknown) => typeof value === 'string' && CITY_OF_INSTITUTION.test(value.slice(0, RELEVANCE_SCAN_CHARS));
+  if (cityOf(article.title)) inTitle.add('municipality');
+  if (cityOf(article.content) || cityOf(article.summary)) inBody.add('municipality');
+  return Math.min(MUNICIPAL_SIGNAL_CAP, inTitle.size * 2 + inBody.size);
+}
+
+/** Words a local-government question is asked WITH rather than ABOUT: the
+ *  generic reporting vocabulary of a question. They stay retrieval terms; they
+ *  just carry no specificity. Kept as short as the relevance stopwords, for the
+ *  same reason: over-filtering silently removes a real subject word. */
+const QUESTION_FRAME_WORDS = new Set([
+  'issues', 'issue', 'reported', 'reporting', 'reports', 'report', 'today', 'latest',
+  'news', 'happening', 'saying', 'says', 'developments', 'update', 'updates',
+]);
+
+/** The words that make a question a local-government question at all. */
+const LOCAL_GOVERNMENT_INTENT_WORD = /^(local|government|municipal[a-z]*|service|delivery|councill?ors?|mayor(s|al)?)$/;
+
+/**
+ * The terms that say what a local-government question is ABOUT, as distinct
+ * from what it asks for. "What local government issues are being reported in
+ * the Western Cape today?" is about nothing in particular: every term is the
+ * intent vocabulary, the province, or a reporting word. "What are councillors
+ * saying about the Mbombela water crisis?" is about Mbombela, water and the
+ * crisis. Province words are taken from the provinces the question resolved
+ * to, so a question that names a town still treats its province as framing.
+ */
+export function specificQuestionTerms(terms: string[], provinces: string[], municipalIntent = true): string[] {
+  if (!municipalIntent) return [];
+  const provinceWords = new Set(provinces.flatMap((p) => p.split('_')));
+  return terms.filter((t) => !QUESTION_FRAME_WORDS.has(t) && !LOCAL_GOVERNMENT_INTENT_WORD.test(t) && !provinceWords.has(t));
+}
+
+/**
+ * The question-relevance rank used for ordering evidence.
+ *
+ * For a question that is not about local government this IS the term overlap,
+ * unchanged. For one that is, three keys, in order:
+ *
+ *   1. SPECIFICITY — overlap on the question's own subject terms. A report
+ *      about the subject the question named outranks any amount of municipal
+ *      wording about something else: the generic budgets of three other
+ *      councils buried the one report on the water crisis actually asked about.
+ *   2. MUNICIPAL — the municipal cue signal, graded by cue family. A gate
+ *      (any cue at all) was measured against it on the frozen Gauteng pool
+ *      and delivered two municipal passages where the graded count delivered
+ *      four; within the municipal band, how institutionally a story is written
+ *      is the better tie-break the evidence offers.
+ *   3. OVERLAP — the ordinary term overlap, within each of the above.
+ *
+ * The weighting is lexicographic, not a blend: no amount of a province's name
+ * repeated in a headline can outrank a council decision on a generic
+ * provincial question, which is the ordering that first failed, and on a
+ * generic question specificity is zero for every article, so keys 2 and 3
+ * decide exactly as before.
+ */
+export function scoreQuestionRelevance(
+  article: ScoredText,
+  terms: string[],
+  municipalIntent: boolean,
+  specificTerms: string[] = [],
+): number {
+  // The largest overlap a capped term list can produce: two for the title and
+  // one for the body, per term.
+  const maxOverlap = RELEVANCE_MAX_TERMS * 3;
+  const overlap = Math.min(scoreTermOverlap(article, terms), maxOverlap);
+  if (!municipalIntent) return overlap;
+  const municipal = scoreMunicipalSignal(article);
+  const specificity = Math.min(scoreTermOverlap(article, specificTerms), maxOverlap);
+  return specificity * (MUNICIPAL_SIGNAL_CAP + 1) * (maxOverlap + 1) + municipal * (maxOverlap + 1) + overlap;
 }
 
 /**
@@ -650,6 +874,11 @@ const RELEVANCE_MIN_TERM_CHARS = 4;
  *  few rows. Execution is bounded by the deadlines below, not by this. */
 const RELEVANCE_CANDIDATE_LIMIT = 40;
 const RELEVANCE_KEEP = 12;
+/** Database patterns for the municipal tier. Substrings, because that is what
+ *  the index-free ilike leg can express; every returned row is confirmed on
+ *  word boundaries by scoreMunicipalSignal before it counts. "Ward" is absent on
+ *  purpose — as a substring it finds "towards" and "award". */
+const MUNICIPAL_RETRIEVAL_PATTERNS = ['municipal', 'council', 'mayor', 'service delivery', 'local government'] as const;
 /** Per-query and whole-leg deadlines. The leg is an optimisation: if it cannot
  *  finish inside its budget the recency evidence must still be served. */
 const RELEVANCE_QUERY_TIMEOUT_MS = 1_500;
@@ -701,23 +930,1390 @@ export function buildRelevanceTerms(keywords: string, question: string): string[
   return terms;
 }
 
-/** Deterministic relevance order: more matched terms first, then newer, then
- *  by id so equal rows never reorder between runs. Title matches count double
- *  because a headline term is a stronger signal than one body mention. */
-function rankByTermOverlap(rows: ArticleRow[], terms: string[]): ArticleRow[] {
+/**
+ * THE FOUR SETS BELOW ANSWER ONE QUESTION EACH, AND NOT EACH OTHER'S.
+ *
+ * Deciding that a word cannot BE a subject is a different job from deciding
+ * that a message REFERS BACKWARD, and conflating them is how "What is a point
+ * of order?" and "What is the First Amendment?" came to be searched for with
+ * whatever conversation preceded them. "Point" is discountable as a subject and
+ * is still an ordinary noun; "first" is discountable and is still part of a
+ * named thing. Neither is evidence of anything on its own.
+ *
+ * Evidence is a CONSTRUCTION, assembled in refersBackward: a word that stands
+ * in for something already said, or a placeholder SELECTED from what was said —
+ * "the first issue", "that point", "the topic you mentioned". The implication
+ * runs one way only, which is why NON_SUBJECT_WORDS is derived from these and
+ * never the reverse: everything that points is a non-subject; a non-subject is
+ * not thereby a pointer.
+ */
+
+/** Nouns that stand in for a subject instead of naming one. NOT evidence alone:
+ *  "a point of order" and "an issue of trust" name their own subjects. */
+const REFERENCE_PLACEHOLDERS = new Set([
+  'detail', 'details', 'issue', 'issues', 'item', 'items', 'one', 'ones',
+  'point', 'points', 'question', 'questions', 'story', 'stories', 'thing',
+  'things', 'topic', 'topics',
+]);
+
+/** Words that SELECT one of several things already named — ordinals,
+ *  demonstratives, positions in a list. NOT evidence alone: "the First
+ *  Amendment" and "the fourth estate" are named things, not selections from an
+ *  earlier turn. They become evidence in front of a placeholder, or used as a
+ *  noun with the noun left out ("what about the first?"). */
+const REFERENCE_SELECTORS = new Set([
+  'above', 'again', 'another', 'both', 'earlier', 'else', 'fifth', 'first',
+  'former', 'fourth', 'last', 'latter', 'mentioned', 'more', 'next', 'other',
+  'others', 'previous', 'same', 'second', 'that', 'these', 'third', 'this',
+  'those',
+]);
+
+/** Function words that can only stand in for something already said. These ARE
+ *  evidence on their own: no reading of "it", "them" or "that" names a subject
+ *  a retrieval leg could search for. */
+const REFERENCE_ANAPHORA = new Set([
+  'he', 'her', 'hers', 'him', 'his', 'it', 'its', 'she', 'that', 'their',
+  'theirs', 'them', 'these', 'they', 'this', 'those',
+]);
+
+/** Having-been-said verbs, which turn a bare placeholder into a reference:
+ *  "the point you mentioned", "the issue we discussed". */
+const REFERENCE_MENTION_VERBS = new Set([
+  'asked', 'discussed', 'made', 'mentioned', 'noted', 'raised', 'said',
+]);
+/** How far after a placeholder such a verb may sit and still attach to it. */
+const REFERENCE_MENTION_WINDOW = 3;
+
+/**
+ * Words that cannot be a searchable subject, so they are discounted when
+ * counting what a message names and dropped from relevance-ladder terms.
+ *
+ * Derived from the sets above plus a few that point at nothing and name
+ * nothing. Being in here says NOTHING about whether a reference exists — that
+ * is refersBackward's job, and only constructions satisfy it.
+ */
+const NON_SUBJECT_WORDS = new Set([
+  ...REFERENCE_PLACEHOLDERS, ...REFERENCE_SELECTORS, ...REFERENCE_ANAPHORA,
+  'anything', 'before', 'elsewhere', 'further', 'once',
+]);
+
+/** How much of the recent conversation a referential message may be searched
+ *  with. Bounded because this text reaches keyword extraction and the knowledge
+ *  base's embedding leg, both of which cost time and money per request. */
+const REFERENCE_CONTEXT_TURNS = 4;
+const REFERENCE_CONTEXT_MAX_CHARS = 600;
+
+/** The sanitisation buildRelevanceTerms applies, without its six-term cap, so a
+ *  long message cannot hide its subject behind words that name nothing.
+ *  `discount` is a word the caller has already established is doing something
+ *  other than naming — a position beyond the fifth, which no set above holds. */
+function countsAsOwnSubject(question: string, discount?: string): number {
+  const seen = new Set<string>();
+  for (const raw of question.toLowerCase().split(/[^a-z0-9]+/)) {
+    if (raw.length < RELEVANCE_MIN_TERM_CHARS) continue;
+    if (RELEVANCE_STOPWORDS.has(raw)) continue;
+    if (NON_SUBJECT_WORDS.has(raw)) continue;
+    if (raw === discount) continue;
+    seen.add(raw);
+  }
+  return seen.size;
+}
+
+/**
+ * Whether the message contains a CONSTRUCTION that points at something already
+ * said. This is the positive evidence a reference exists.
+ *
+ * Membership in a word list is not that evidence. Every discountable word is
+ * also ordinary English: "a point of order" is a named thing whose head noun is
+ * a placeholder, "the First Amendment" is a named thing whose modifier is an
+ * ordinal, and both were being sent to retrieval with the previous conversation
+ * in front of them. So a placeholder counts only when something SELECTS it —
+ * "the first issue", "that point" — or when a having-been-said verb attaches to
+ * it — "the topic you mentioned". A selector counts only when it stands where
+ * its noun would be, with nothing after it: "what about the first?".
+ *
+ * Anaphora is the one standalone case, because it is the one class of word with
+ * no reading that names anything: "that", "it", "them".
+ *
+ * Length is not filtered here. "it" and "he" are below RELEVANCE_MIN_TERM_CHARS
+ * and are still the clearest evidence a message has of pointing backward.
+ */
+function refersBackward(question: string): boolean {
+  const words = question.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i]!;
+    if (REFERENCE_ANAPHORA.has(word)) return true;
+    if (REFERENCE_SELECTORS.has(word) && i === words.length - 1) return true;
+    if (!REFERENCE_PLACEHOLDERS.has(word)) continue;
+    if (i > 0 && REFERENCE_SELECTORS.has(words[i - 1]!)) return true;
+    if (words.slice(i + 1, i + 1 + REFERENCE_MENTION_WINDOW).some((w) => REFERENCE_MENTION_VERBS.has(w))) return true;
+  }
+  return false;
+}
+
+/**
+ * Positions an ordinal reference can select, by the word that names them.
+ *
+ * Deliberately short. "last", "latter", "former" and "the other one" are
+ * positional too, but each is relative to a list whose length must be known
+ * with certainty before it means anything, and a miscount retrieves a
+ * confidently wrong subject instead of failing visibly. They are not resolved;
+ * see UNRESOLVED_POSITION_WORDS for what happens instead.
+ */
+const REFERENCE_ORDINAL_POSITIONS = new Map<string, number>([
+  ['first', 0], ['second', 1], ['third', 2], ['fourth', 3], ['fifth', 4],
+]);
+
+/**
+ * Which position the message asks for, or null if it asks for none or for more
+ * than one. "Is the first issue worse than the second?" names two, and choosing
+ * between them would be inventing the subject rather than resolving it.
+ */
+function requestedOrdinalPosition(question: string): number | null {
+  let found: number | null = null;
+  for (const word of question.toLowerCase().split(/[^a-z0-9]+/)) {
+    const position = REFERENCE_ORDINAL_POSITIONS.get(word);
+    if (position === undefined) continue;
+    if (found !== null && found !== position) return null;
+    found = position;
+  }
+  return found;
+}
+
+/**
+ * Words that ask for ONE item of a list and that selection does not resolve:
+ * the relative positions above, and the sixth to tenth, which are past what an
+ * enumeration is read for. The sixth to tenth are in no reference set, so
+ * "What more about the sixth issue?" used to be searched for as those words,
+ * while "that sixth issue" passed the gate on "that" and was searched for with
+ * the whole conversation. Both now reach the same decision.
+ */
+const UNRESOLVED_POSITION_WORDS = new Set([
+  'eighth', 'former', 'last', 'latter', 'ninth', 'other', 'seventh', 'sixth', 'tenth',
+]);
+
+/** Placeholders that name exactly one thing. "The last issues" asks for several
+ *  and is not a selection of one. */
+const SINGULAR_PLACEHOLDERS = new Set([
+  'detail', 'issue', 'item', 'one', 'point', 'question', 'story', 'thing', 'topic',
+]);
+
+/** Prepositions that make a bare ordinal a date: "on the sixth", "by the fifth". */
+const DATE_PREPOSITIONS = new Set(['at', 'by', 'from', 'on', 'since', 'till', 'until']);
+
+/**
+ * The position words the message uses to SELECT one item, in the two
+ * constructions that do that: in front of a singular placeholder — "the second
+ * issue", "the other one" — or standing for its noun at the very end — "what
+ * about the latter?".
+ *
+ * A position word anywhere else is not a selection. "The First Amendment",
+ * "the seventh parliament", "last week", "the former president", "at first" and
+ * "on the sixth" all use one, and none of them asks for an item of a list.
+ */
+function selectedPositions(question: string): string[] {
+  const words = question.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const selected = new Set<string>();
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i]!;
+    if (!REFERENCE_ORDINAL_POSITIONS.has(word) && !UNRESOLVED_POSITION_WORDS.has(word)) continue;
+    const beforePlaceholder = SINGULAR_PLACEHOLDERS.has(words[i + 1] ?? '');
+    const standsForNoun = i === words.length - 1 && words[i - 1] === 'the'
+      && !DATE_PREPOSITIONS.has(words[i - 2] ?? '');
+    if (beforePlaceholder || standsForNoun) selected.add(word);
+  }
+  return [...selected];
+}
+
+/** Placeholders that name several things: "both issues", "the first and second points". */
+const PLURAL_PLACEHOLDERS = new Set([
+  'details', 'issues', 'items', 'ones', 'points', 'questions', 'stories', 'things', 'topics',
+]);
+
+/** Words a run of positions is joined with: "the first and the second". */
+const POSITION_JOINERS = new Set(['and', 'or', 'the']);
+
+const isPositionWord = (word: string) => REFERENCE_ORDINAL_POSITIONS.has(word) || UNRESOLVED_POSITION_WORDS.has(word);
+
+/** "both issues", "both of them", "what about both?" */
+function asksForBoth(words: string[]): boolean {
+  return words.some((word, i) => word === 'both'
+    && (i === words.length - 1 || words[i + 1] === 'of' || PLURAL_PLACEHOLDERS.has(words[i + 1]!)));
+}
+
+/**
+ * The positions in a run beginning at `start` — "first and the second",
+ * "first, second and third" — when the run ends the message or is followed by
+ * the thing it counts; otherwise none.
+ */
+function positionRunAt(words: string[], start: number): string[] {
+  const run: string[] = [];
+  let end = start;
+  while (end < words.length && (isPositionWord(words[end]!) || (run.length > 0 && POSITION_JOINERS.has(words[end]!)))) {
+    if (isPositionWord(words[end]!)) run.push(words[end]!);
+    end += 1;
+  }
+  const closes = end === words.length
+    || PLURAL_PLACEHOLDERS.has(words[end]!) || SINGULAR_PLACEHOLDERS.has(words[end]!);
+  return run.length >= 2 && closes ? run : [];
+}
+
+/**
+ * The positions a message asks for TOGETHER, or null when it asks for fewer
+ * than two.
+ *
+ * Three constructions do that: two single selections — "is the first issue
+ * worse than the second issue?"; a run of positions — "the first and the
+ * second", "the first and second issues"; and "both", which means the whole
+ * list only when that list has exactly two items. A run is one request, so
+ * "the former and the latter" is two positions asked for together, not "the
+ * latter" asked for alone, and "the first and the second" is not "the second".
+ */
+function positionsRequestedTogether(question: string): { words: string[]; both: boolean } | null {
+  const words = question.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const requested = new Set(selectedPositions(question));
+  words.forEach((word, i) => {
+    if (isPositionWord(word)) for (const position of positionRunAt(words, i)) requested.add(position);
+  });
+  const both = asksForBoth(words);
+  return requested.size >= 2 || both ? { words: [...requested], both } : null;
+}
+
+/**
+ * The one position the message asks for, with its index when selection can
+ * resolve it and null when it cannot, or null when the message is not asking
+ * for exactly one position at all.
+ *
+ * Positions asked for together — a comparison, "both" — are a request about
+ * each of them, and are never narrowed to one or answered by asking for one.
+ * A message that names subjects of its own is answered from them: the same
+ * subject gate as every other reference, discounting only the position word,
+ * which for the sixth to tenth no set above already discounts.
+ */
+function singlePositionRequest(question: string): { word: string; position: number | null } | null {
+  if (positionsRequestedTogether(question)) return null;
+  const selected = selectedPositions(question);
+  if (selected.length !== 1) return null;
+  const word = selected[0]!;
+  if (countsAsOwnSubject(question, word) >= RELEVANCE_MIN_TERMS) return null;
+  return { word, position: REFERENCE_ORDINAL_POSITIONS.get(word) ?? null };
+}
+
+/** The words a clause can open with before the marker itself. */
+const CLAUSE_LEAD_WORDS = new Set(['a', 'an', 'and', 'but', 'the']);
+/** More leading words than any clause lead has. Bounding the walk keeps this
+ *  linear in the turn's length: conversation text is attacker-supplied, and a
+ *  backtracking scan over it is a denial of service, not a slow function. */
+const CLAUSE_LEAD_MAX_WORDS = 4;
+const isBlank = (c: string | undefined) => c === ' ' || c === '\t';
+const isLetter = (c: string | undefined) => c !== undefined && c.toLowerCase() !== c.toUpperCase();
+
+/** Walks back over a clause lead — "the", "And the" — to where it begins. */
+function clauseLeadStart(text: string, index: number): number {
+  let end = index;
+  for (let peeled = 0; peeled < CLAUSE_LEAD_MAX_WORDS; peeled += 1) {
+    let wordEnd = end;
+    while (wordEnd > 0 && isBlank(text[wordEnd - 1])) wordEnd -= 1;
+    let wordStart = wordEnd;
+    while (wordStart > 0 && isLetter(text[wordStart - 1])) wordStart -= 1;
+    if (wordStart === wordEnd) return end;
+    if (!CLAUSE_LEAD_WORDS.has(text.slice(wordStart, wordEnd).toLowerCase())) return end;
+    while (wordStart > 0 && isBlank(text[wordStart - 1])) wordStart -= 1;
+    end = wordStart;
+  }
+  return end;
+}
+
+/**
+ * Where the clause containing the marker at `index` opens, or null if the
+ * marker sits inside a clause rather than opening one.
+ *
+ * This is the whole difference between a list and a coincidence. "The second
+ * issue is the rail delays" opens a clause; "repairs enter a second month" does
+ * not, and splitting there would cut one subject in half and hand back its tail
+ * as if it were the next item. The clause lead is peeled off first so "And the
+ * second..." still reads as opening a clause — and the returned index is where
+ * that lead starts, so the previous item ends before it instead of trailing a
+ * bare "The" borrowed from the item after it.
+ */
+function clauseOpensAt(text: string, index: number): number | null {
+  const opensAt = clauseLeadStart(text, index);
+  let boundary = opensAt;
+  while (boundary > 0 && isBlank(text[boundary - 1])) boundary -= 1;
+  if (boundary === 0) return opensAt;
+  return '\n.;:!?•-'.includes(text[boundary - 1]!) ? opensAt : null;
+}
+
+/** A list runs 0, 1, 2 in order. Markers that skip, repeat or start in the
+ *  middle are prose that happens to contain them, not an enumeration. */
+function isSequential(marks: ReadonlyArray<{ position: number }>): boolean {
+  return marks.length >= 2 && marks.every((mark, index) => mark.position === index);
+}
+
+/** Items an answer marked with ordinals: "The first issue is X. The second is Y." */
+function byOrdinalMarkers(text: string): string[] {
+  const marks: Array<{ opens: number; body: number; position: number }> = [];
+  for (const match of text.matchAll(/\b(first|second|third|fourth|fifth)\b/gi)) {
+    const opens = match.index === undefined ? null : clauseOpensAt(text, match.index);
+    if (opens === null) continue;
+    marks.push({ opens, body: match.index!, position: REFERENCE_ORDINAL_POSITIONS.get(match[1]!.toLowerCase())! });
+  }
+  if (!isSequential(marks)) return [];
+  return marks.map((mark, i) => text.slice(mark.body, marks[i + 1]?.opens ?? text.length).trim());
+}
+
+/** Items an answer numbered: "1. X  2. Y" or "1) X  2) Y". */
+function byNumberedMarkers(text: string): string[] {
+  const marks: Array<{ opens: number; body: number; position: number }> = [];
+  // Two digits at most: a bounded repetition cannot backtrack over a long run
+  // of digits, and no list this selects from has a hundredth item.
+  for (const match of text.matchAll(/(\d{1,2})[.)][ \t]+/g)) {
+    const opens = match.index === undefined ? null : clauseOpensAt(text, match.index);
+    if (opens === null) continue;
+    marks.push({ opens, body: match.index! + match[0].length, position: Number(match[1]) - 1 });
+  }
+  if (!isSequential(marks)) return [];
+  return marks.map((mark, i) => text.slice(mark.body, marks[i + 1]?.opens ?? text.length).trim());
+}
+
+/** Items an answer bulleted, one per line — separated clearly, numbered not at all. */
+function byBulletLines(text: string): string[] {
+  const items: string[] = [];
+  for (const line of text.split('\n')) {
+    // The trailing trim is done in code: "(.*\S)[ \t]*$" is the shape that
+    // backtracks quadratically on a line of spaces.
+    const item = /^[ \t]*[-•*][ \t]+(\S.*)$/.exec(line)?.[1].trimEnd();
+    if (item) items.push(item);
+  }
+  return items.length >= 2 ? items : [];
+}
+
+/**
+ * The subjects an earlier turn enumerated, in list order, or [] when it did not
+ * enumerate anything clearly enough to be split.
+ *
+ * Only structural boundaries count. Sentence breaks deliberately do not: one
+ * subject is routinely described across two sentences, so splitting on them
+ * would manufacture a second issue nobody offered and then retrieve for it.
+ * Prose without markers is ambiguous, and ambiguity is handled by not selecting.
+ */
+function enumeratedSubjects(text: string): string[] {
+  for (const strategy of [byOrdinalMarkers, byNumberedMarkers, byBulletLines]) {
+    const subjects = strategy(text).filter(Boolean);
+    if (subjects.length >= 2) return subjects;
+  }
+  return [];
+}
+
+/**
+ * The one subject an ordinal reference points at, or '' when nothing supports
+ * the selection, with the length of the list it was chosen from — 0 when no
+ * turn enumerated anything.
+ *
+ * The most recent enumerating turn is the one a reference points at, so the
+ * scan stops at it. If the requested position is past the end of THAT list the
+ * reference is out of range, and reaching further back for an older list long
+ * enough to satisfy it would retrieve about a subject the reader never had in
+ * mind.
+ */
+function selectOrdinalSubject(
+  position: number,
+  conversation: ReadonlyArray<{ role: string; content: string }>,
+): { subject: string; listLength: number } {
+  const subjects = mostRecentEnumeration(conversation);
+  return { subject: (subjects[position] ?? '').slice(0, REFERENCE_CONTEXT_MAX_CHARS), listLength: subjects.length };
+}
+
+/** The items of the most recent turn in the window that enumerated anything,
+ *  or [] when none did. */
+function mostRecentEnumeration(conversation: ReadonlyArray<{ role: string; content: string }>): string[] {
+  for (const message of conversation.slice(-REFERENCE_CONTEXT_TURNS).reverse()) {
+    const text = (message.content ?? '').trim();
+    if (!text) continue;
+    const subjects = enumeratedSubjects(text);
+    if (subjects.length < 2) continue;
+    return subjects;
+  }
+  return [];
+}
+
+/**
+ * Subjects searched for together, bounded to the ONE reference allowance with
+ * their separators, and sharing it: each gets an equal part of what the
+ * shorter ones leave. Cut as a single string, a long first item would spend
+ * the whole allowance and the second would never be searched for.
+ */
+function shareReferenceAllowance(subjects: string[]): string[] {
+  const kept = subjects.map(() => '');
+  let remaining = REFERENCE_CONTEXT_MAX_CHARS - (subjects.length - 1);
+  const shortestFirst = subjects.map((_, i) => i)
+    .sort((a, b) => subjects[a]!.length - subjects[b]!.length || a - b);
+  shortestFirst.forEach((index, done) => {
+    kept[index] = subjects[index]!.slice(0, Math.floor(remaining / (subjects.length - done)));
+    remaining -= kept[index]!.length;
+  });
+  return kept;
+}
+
+/** Why a request for one position could not be resolved. */
+export type PositionUnresolvedReason =
+  | 'unsupported_position'
+  | 'no_enumeration'
+  | 'out_of_range'
+  | 'history_unavailable';
+
+/**
+ * What a message refers to. Decided once, by resolveReference, so the route's
+ * decision to clarify and retrieval's choice of what to search for are the
+ * same decision and cannot drift apart.
+ */
+export type ReferenceResolution =
+  | { kind: 'self_contained' }
+  | { kind: 'follow_up'; context: string }
+  | { kind: 'position_resolved'; context: string }
+  /** Several listed subjects asked for together, each searched for on its own. */
+  | { kind: 'positions_resolved'; subjects: string[]; context: string }
+  | { kind: 'position_unresolved'; reason: PositionUnresolvedReason };
+
+const SELF_CONTAINED: ReferenceResolution = { kind: 'self_contained' };
+
+/** The text a resolution is searched with: '' when nothing was resolved. */
+function searchTextFor(resolution: ReferenceResolution): string {
+  return 'context' in resolution ? resolution.context : '';
+}
+
+/**
+ * Positions asked for together, against the most recent list: each listed
+ * subject, or null when they cannot ALL be identified from it — one that is
+ * not first to fifth, one past the end of the list, "both" of anything but a
+ * two-item list, or no list at all. Null keeps the whole slice: every subject
+ * stays in the search text, and none is chosen for the user.
+ */
+function resolvePositions(
+  request: { words: string[]; both: boolean },
+  conversation: ReadonlyArray<{ role: string; content: string }>,
+): ReferenceResolution | null {
+  if (request.words.some((word) => !REFERENCE_ORDINAL_POSITIONS.has(word))) return null;
+  const items = mostRecentEnumeration(conversation);
+  let positions = request.words.map((word) => REFERENCE_ORDINAL_POSITIONS.get(word)!).sort((a, b) => a - b);
+  if (positions.length < 2) positions = request.both && items.length === 2 ? [0, 1] : [];
+  if (positions.length < 2 || positions.some((position) => position >= items.length)) return null;
+  const subjects = shareReferenceAllowance(positions.map((position) => items[position]!));
+  return { kind: 'positions_resolved', subjects, context: subjects.join(' ') };
+}
+
+/** The bounded whole-conversation slice, newest turn first. */
+function recentConversationSlice(conversation: ReadonlyArray<{ role: string; content: string }>): string {
+  const parts: string[] = [];
+  let remaining = REFERENCE_CONTEXT_MAX_CHARS;
+  for (const message of conversation.slice(-REFERENCE_CONTEXT_TURNS).reverse()) {
+    // Every turn after the first also costs the space it is joined with. The
+    // allowance is on the string this returns, so the separators are spent out
+    // of it too — charging only the slices let four turns return 603 characters.
+    const separator = parts.length > 0 ? 1 : 0;
+    if (remaining - separator <= 0) break;
+    const text = (message.content ?? '').trim();
+    if (!text) continue;
+    const kept = text.slice(0, remaining - separator);
+    parts.push(kept);
+    remaining -= kept.length + separator;
+  }
+  return parts.join(' ');
+}
+
+/**
+ * One requested position, against the conversation it was asked in.
+ *
+ * With no conversation at all there is nothing to have selected from, and the
+ * question alone is searched, as before: nothing from another subject can
+ * reach retrieval that way. A conversation that could not be READ is different
+ * — the user is plainly pointing at one — and is reported as such rather than
+ * answered as if the session were new.
+ */
+function resolvePosition(
+  position: number | null,
+  conversation: ReadonlyArray<{ role: string; content: string }>,
+  historyUnavailable: boolean,
+): ReferenceResolution {
+  if (conversation.length === 0) {
+    return historyUnavailable ? { kind: 'position_unresolved', reason: 'history_unavailable' } : SELF_CONTAINED;
+  }
+  if (position === null) return { kind: 'position_unresolved', reason: 'unsupported_position' };
+  const { subject, listLength } = selectOrdinalSubject(position, conversation);
+  if (subject) return { kind: 'position_resolved', context: subject };
+  return { kind: 'position_unresolved', reason: listLength === 0 ? 'no_enumeration' : 'out_of_range' };
+}
+
+/**
+ * What a message refers to, and the recent conversation it must be searched
+ * with.
+ *
+ * "What more about the first issue?" names nothing that can be retrieved. The
+ * earlier turns are what say the first issue was the Soweto water repairs, and
+ * they reached the answer model while no retrieval leg ever saw them — so the
+ * request carried a reference the model could resolve and no passage that could
+ * answer it.
+ *
+ * TWO things must both be true, and neither alone is enough. The message must
+ * point backward as refersBackward defines it — a construction, not a word from
+ * a list — AND it must carry fewer than RELEVANCE_MIN_TERMS subjects of its own
+ * once words that cannot be a subject are discounted. Requiring only the second
+ * treats every short question as a reference: "What is inflation?" names one
+ * subject, is entirely searchable, and was being searched for with whatever
+ * unrelated conversation happened to precede it. Reading the discount list as
+ * evidence does the same thing to "What is a point of order?" and "What is the
+ * First Amendment?". A self-contained question of any length returns '' here and
+ * retrieves exactly as it did before.
+ *
+ * A SUPPORTED ORDINAL selects one subject instead. "The second issue" is
+ * resolved to the second item of the turn that enumerated them, so it retrieves
+ * that subject rather than a slice holding every subject, where the relevance
+ * ladder's positional heuristic returned the first one for both ordinals and
+ * the second issue's passage was never delivered at all.
+ *
+ * A POSITION THAT CANNOT BE RESOLVED is reported, not searched for. A request
+ * for one item — "the last issue", the third of two, "the second issue" of an
+ * answer that listed nothing — used to fall through to the whole slice, where
+ * the same heuristic delivered the first subject whichever was asked for, and
+ * where it happened to be the right one that looked like success.
+ *
+ * POSITIONS ASKED FOR TOGETHER — "is the first issue worse than the second?",
+ * "both issues" — resolve to each listed subject, and each is searched for on
+ * its own; see fetchRelevantArticlesForSubjects. Searched for as one slice,
+ * the first subject's terms led every tier and the second was never found.
+ * When they cannot all be identified they keep the slice, and "tell me more
+ * about that" keeps it too: none of these is narrowed to one choice.
+ *
+ * An earlier ANSWER is included, because that is usually what a reference points
+ * at. That cannot make the answer evidence: this text is used to CHOOSE stored
+ * records and is never rendered into the request. A wrong earlier answer can
+ * therefore only cost this request its retrieval, never supply it a fact.
+ */
+export function resolveReference(
+  question: string | undefined,
+  conversation: ReadonlyArray<{ role: string; content: string }> = [],
+  options: { historyUnavailable?: boolean } = {},
+): ReferenceResolution {
+  if (!question?.trim()) return SELF_CONTAINED;
+  const single = singlePositionRequest(question);
+  if (single) return resolvePosition(single.position, conversation, options.historyUnavailable === true);
+
+  if (conversation.length === 0) return SELF_CONTAINED;
+  if (!refersBackward(question)) return SELF_CONTAINED;
+  if (countsAsOwnSubject(question) >= RELEVANCE_MIN_TERMS) return SELF_CONTAINED;
+
+  // Both gates above still decide whether the conversation is consulted at all,
+  // so a named subject built out of an ordinal — "the First Amendment" — never
+  // reaches this and never selects anything.
+  const together = positionsRequestedTogether(question);
+  if (together) {
+    return resolvePositions(together, conversation)
+      ?? { kind: 'follow_up', context: recentConversationSlice(conversation) };
+  }
+
+  // Not a request for one position or for several — "at first", say — and G's
+  // selection and the slice apply exactly as before.
+  const position = requestedOrdinalPosition(question);
+  if (position !== null) {
+    const { subject } = selectOrdinalSubject(position, conversation);
+    if (subject) return { kind: 'position_resolved', context: subject };
+  }
+  return { kind: 'follow_up', context: recentConversationSlice(conversation) };
+}
+
+/**
+ * The text a referential message is searched with, or ''.
+ *
+ * An unresolved position gets '': the route answers it with a clarification
+ * before retrieval runs, and were it ever to reach here, the question alone
+ * names nothing that another subject could be retrieved for.
+ */
+export function resolveReferenceContext(
+  question: string | undefined,
+  conversation?: ReadonlyArray<{ role: string; content: string }>,
+): string {
+  return searchTextFor(resolveReference(question, conversation));
+}
+
+/**
+ * True when the message asks for exactly one position — the only kind of
+ * message resolveReference can report unresolved. Decided from the words
+ * alone, so the route knows before reading any history whether it may have to
+ * ask instead of answering.
+ */
+export function asksForOnePosition(question: string): boolean {
+  return Boolean(question.trim()) && singlePositionRequest(question) !== null;
+}
+
+/**
+ * The fixed reply to a position that cannot be resolved.
+ *
+ * It never repeats the earlier list. That text is untrusted — browser history
+ * is caller-supplied and an earlier answer can be wrong — and quoting it back
+ * would present it as fact in the one reply that retrieved nothing to check it.
+ */
+export function positionClarification(reason: PositionUnresolvedReason, historyUnavailable: boolean): string {
+  if (historyUnavailable || reason === 'history_unavailable') {
+    return "I couldn't load our earlier conversation, so I can't tell which one you mean. "
+      + "Please name it, and I'll look up the right information.";
+  }
+  if (reason === 'out_of_range') {
+    return "That position isn't in the most recent list in our conversation. "
+      + "Please name the one you mean, and I'll look up the right information.";
+  }
+  return "I can't tell which one you mean from our conversation. "
+    + "Please name it, and I'll look up the right information.";
+}
+
+/**
+ * Drops words that cannot be a subject from text about to become SEARCH TERMS.
+ *
+ * Applied ONLY once a reference has been resolved. Those words are what made
+ * the message unsearchable, and the turn that resolves it normally repeats them
+ * — "The first issue is the Soweto water repairs" — where, leading the term
+ * list, they would be ANDed into every tier of the ladder and match nothing.
+ * The unstripped text still goes to the knowledge base, whose vector leg reads
+ * sentences rather than conjunctions of terms.
+ */
+function withoutNonSubjectWords(text: string): string {
+  return text
+    .toLowerCase()
+    .split(/([^a-z0-9]+)/)
+    .map((part) => (NON_SUBJECT_WORDS.has(part) ? ' ' : part))
+    .join('');
+}
+
+/** Deterministic relevance order: higher question relevance first, then newer,
+ *  then by id so equal rows never reorder between runs. Title matches count
+ *  double because a headline term is a stronger signal than one body mention. */
+function rankByQuestionRelevance(rows: ArticleRow[], terms: string[], municipalIntent: boolean, specificTerms: string[]): ArticleRow[] {
   return rows
-    .map((row) => {
-      const title = (row.title ?? '').toLowerCase();
-      const content = `${row.content ?? ''} ${row.summary ?? ''}`.toLowerCase();
-      let score = 0;
-      for (const t of terms) {
-        if (title.includes(t)) score += 2;
-        if (content.includes(t)) score += 1;
-      }
-      return { row, score, at: getArticleTimeMs(row), id: row.id ?? row.url ?? '' };
-    })
+    .map((row) => ({
+      row,
+      // The same score the evidence is later ordered by, so the leg does not
+      // keep twelve rows on one rule and hand them to a pipeline using another.
+      score: scoreQuestionRelevance(row, terms, municipalIntent, specificTerms),
+      at: getArticleTimeMs(row),
+      id: row.id ?? row.url ?? '',
+    }))
     .sort((a, b) => (b.score - a.score) || (b.at - a.at) || a.id.localeCompare(b.id))
     .map((x) => x.row);
+}
+
+type RelevanceTier = { terms: string[] } | { municipal: true };
+
+/**
+ * The relevance leg's tiers, most selective first.
+ *
+ * A local-government question is answered by reporting that says "council",
+ * "municipality" or "mayor" — words the question does not contain, so no
+ * conjunction of its terms can find that reporting past the recency cap. One
+ * tier asks for them directly. It runs FIRST, takes one of the
+ * RELEVANCE_MAX_QUERIES slots, and obeys the same platform, window, province
+ * filter, row limit and deadlines as every other tier.
+ */
+function buildRelevanceLadder(
+  terms: string[], municipalIntent: boolean, handedOver: string[] = [],
+): RelevanceTier[] {
+  const ladder: RelevanceTier[] = [];
+  if (municipalIntent) ladder.push({ municipal: true });
+  if (terms.length > 3) ladder.push({ terms: terms.slice(0, RELEVANCE_MAX_TERMS) });
+  if (terms.length >= 3) ladder.push({ terms: terms.slice(0, 3) });
+  const nameQuery: RelevanceTier = { terms: terms.slice(0, 2) };
+  // The phrase the question handed over to. A prefix relaxes by dropping the
+  // LAST terms, which is where the words that identify the subject sit once a
+  // request describes it before naming it: "the latest report ON THE Soweto
+  // water repairs" relaxed to `latest report` and returned fourteen Alexandra
+  // reports, none of them about Soweto.
+  //
+  // WHICH OF THE TWO RUNS FIRST IS DECIDED BY THE PREFIX, NOT BY A FIXED
+  // POSITION. A two-term prefix that still carries the first word of the named
+  // phrase is still asking about that name — "the Report on the World funding"
+  // relaxes to `report world`, which is how the stored "Report on the World"
+  // is found — so it runs first. Where the prefix has dropped even that word,
+  // it has left the subject behind and the named phrase is asked for first.
+  // Both orders stay inside the unchanged query cap.
+  const phrase = handedOver.length >= RELEVANCE_MIN_TERMS
+    && ![...ladder, nameQuery].some((tier) => 'terms' in tier && sameTerms(tier.terms, handedOver))
+    ? [{ terms: handedOver.slice(0, RELEVANCE_MAX_TERMS) }]
+    : [];
+  const prefixKeepsTheName = handedOver.length > 0 && nameQuery.terms.includes(handedOver[0] ?? '');
+  ladder.push(...(prefixKeepsTheName ? [nameQuery, ...phrase] : [...phrase, nameQuery]));
+  ladder.push({ terms: terms.slice(0, 1) });
+  return ladder;
+}
+
+const sameTerms = (a: string[], b: string[]) => a.length === b.length && a.every((t, i) => t === b[i]);
+
+/**
+ * The terms of the phrase the question HANDS OVER TO, or none when it hands
+ * over to nothing.
+ *
+ * A request can describe what it wants before naming its subject — "the latest
+ * report on THE Soweto water repairs", "what is happening with THE ...". The
+ * leading-frame rules already remove an opening that demonstrably frames; what
+ * they deliberately keep is a word that could name something ("latest",
+ * "report"). Those kept words then lead every prefix tier, and the prefix that
+ * finally matches can be the one that has dropped the subject entirely.
+ *
+ * The question marks the handover itself: a topic introducer followed by a
+ * determiner or possessive — the same marker `openingRecipient` reads in "any
+ * news for us ABOUT THE ...". Only that marker counts. "between the mayor and
+ * the premier" and "did the Gauteng Education Department receive" are framing
+ * words in front of determiners too, and neither hands a request's topic over;
+ * reading them would search for part of a subject the earlier packages
+ * deliberately keep whole. The LAST such handover starts the phrase, so
+ * "Tell me about the latest report on the Soweto water repairs" hands over at
+ * "on the", not at "about the". Nothing is removed from the request's terms —
+ * this only supplies one more thing to ask for.
+ *
+ * It reads the question as asked. The phrase begins AFTER the handover, so no
+ * word the leading-frame rules removed can return through it, and a handover
+ * inside an opening those rules remove still names the subject: "What is
+ * happening ABOUT THE Soweto water repairs?" with keywords that match nothing
+ * reaches the Soweto record here, where reading only the trimmed text reached
+ * six Alexandra passages instead.
+ *
+ * Where the question hands over to nothing — no determiner after the framing,
+ * as in "the latest report on Soweto water repairs" — this returns no terms
+ * and the ladder is exactly as it was.
+ */
+function handedOverPhraseTerms(question: string): string[] {
+  const words = question.split(/\s+/).filter(Boolean);
+  const plain = words.map((word) => word.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  let start = -1;
+  for (let at = 0; at < plain.length - 1; at += 1) {
+    if (INTRODUCES_A_TOPIC.has(plain[at] ?? '') && PHRASE_OPENERS.has(plain[at + 1] ?? '')) start = at + 2;
+  }
+  if (start < 0 || start >= words.length) return [];
+  return buildRelevanceTerms(words.slice(start).join(' '), '');
+}
+
+/** The or() expressions for one tier; repeated or() clauses are ANDed. The
+ *  municipal tier is ONE disjunction, so it is one query. Its substring
+ *  patterns over-match ("council" finds "National Council of Provinces"), so
+ *  its rows are confirmed on words before they count as matches. */
+function relevanceTierFilters(tier: RelevanceTier): string[] {
+  if ('municipal' in tier) {
+    return [MUNICIPAL_RETRIEVAL_PATTERNS
+      .flatMap((pattern) => [`title.ilike.*${pattern}*`, `content.ilike.*${pattern}*`])
+      .join(',')];
+  }
+  return tier.terms.map((term) => `title.ilike.*${term}*,content.ilike.*${term}*`);
+}
+
+/** Sanitised on purpose: a driver message can carry SQL text and row values.
+ *  Only a short, well-formed code is kept; never the message. */
+function sanitizeRelevanceErrorCode(rawCode: unknown): string {
+  return typeof rawCode === 'string' && /^\w{1,20}$/.test(rawCode) ? rawCode : 'unspecified';
+}
+
+/**
+ * The relevance leg's kept rows when a local-government question ran BOTH the
+ * municipal tier and the term ladder.
+ *
+ * The municipal tier used to end the leg on its first rows, so the question's
+ * own terms were never searched: "what are councillors saying about the
+ * Mbombela water crisis" retrieved three unrelated council budgets and left
+ * the water-crisis report, which names no council, behind the recency cap.
+ * The two share RELEVANCE_KEEP: up to half go to rows matching the question's
+ * terms, any slot one side cannot fill goes to the other, and the kept set is
+ * ordered by question relevance. With only one side present this is exactly
+ * the previous top-RELEVANCE_KEEP.
+ */
+function combineRelevanceRows(
+  municipal: ArticleRow[], term: ArticleRow[], terms: string[], municipalIntent: boolean, specificTerms: string[],
+): ArticleRow[] {
+  const key = (r: ArticleRow) => r.id ?? r.url ?? r.title ?? '';
+  const rankedTerm = rankByQuestionRelevance(term, terms, municipalIntent, specificTerms);
+  const rankedMunicipal = rankByQuestionRelevance(municipal, terms, municipalIntent, specificTerms);
+  const kept = new Map<string, ArticleRow>();
+  for (const r of rankedTerm.slice(0, Math.ceil(RELEVANCE_KEEP / 2))) kept.set(key(r), r);
+  for (const r of [...rankedMunicipal, ...rankedTerm]) {
+    if (kept.size >= RELEVANCE_KEEP) break;
+    if (!kept.has(key(r))) kept.set(key(r), r);
+  }
+  return rankByQuestionRelevance([...kept.values()], terms, municipalIntent, specificTerms);
+}
+
+/** One relevance query's outcome. Errors and failures are logged where they
+ *  happen; the ladder only needs to know which it was. */
+type RelevanceTierResult =
+  | { kind: 'rows'; rows: ArticleRow[] }
+  | { kind: 'error' }
+  | { kind: 'failed' }
+  | { kind: 'out_of_time' };
+
+/**
+ * A listed subject's tiers: its leading three terms, then two.
+ *
+ * A whole request gets a tier of every term first, so a tighter conjunction
+ * is tried before a looser one saturates. A listed item often ends in the
+ * source it was attributed to — "[Rail Monitor]" — which the article itself
+ * does not say, so that tier would usually be empty and would spend a shared
+ * query for nothing. Its leading terms are the subject.
+ */
+function subjectLadder(terms: string[]): RelevanceTier[] {
+  if (terms.length < RELEVANCE_MIN_TERMS) return [];
+  if (terms.length < 3) return [{ terms: terms.slice(0, 2) }];
+  return [{ terms: terms.slice(0, 3) }, { terms: terms.slice(0, 2) }];
+}
+
+/**
+ * Listed subjects' ladders, in turns: every subject's first tier, then the
+ * next for any still unmatched, until the query cap or the deadline. A
+ * subject stops at its first tier that returns rows, as a single ladder does.
+ */
+async function searchEachSubject(
+  ladders: RelevanceTier[][],
+  runTier: (tier: RelevanceTier, tierIndex: number) => Promise<RelevanceTierResult>,
+): Promise<{ found: ArticleRow[][]; queries: number; errors: number; saturated: boolean; timedOut: boolean }> {
+  const found: ArticleRow[][] = ladders.map(() => []);
+  const depth = Math.max(0, ...ladders.map((ladder) => ladder.length));
+  const turns = Array.from({ length: depth }, (_, level) => level)
+    .flatMap((level) => ladders.map((ladder, subject) => ({ subject, tier: ladder[level] })));
+  let queries = 0;
+  let errors = 0;
+  let saturated = false;
+  let timedOut = false;
+  for (const { subject, tier } of turns) {
+    if (!tier || found[subject]!.length > 0) continue;
+    if (queries >= RELEVANCE_MAX_QUERIES) break;
+    const result = await runTier(tier, queries + 1);
+    if (result.kind === 'out_of_time') {
+      timedOut = true;
+      break;
+    }
+    queries += 1;
+    if (result.kind === 'error') errors += 1;
+    if (result.kind !== 'rows') continue;
+    found[subject] = result.rows;
+    if (result.rows.length >= RELEVANCE_CANDIDATE_LIMIT) saturated = true;
+  }
+  return { found, queries, errors, saturated, timedOut };
+}
+
+/**
+ * Each subject's rows, ranked by its own terms, taken in turns up to
+ * RELEVANCE_KEEP, with each kept row's rank within its subject. Ranked
+ * together by one list, the subject that list leads with would take every
+ * slot. The kept rows are then ordered by the request-wide list; the ranks
+ * are what later keeps each subject's best row in front of the others' second.
+ */
+function keepEachSubject(
+  found: ArticleRow[][], subjectTerms: string[][], requestTerms: string[], municipalIntent: boolean, specificTerms: string[],
+): { rows: ArticleRow[]; ranks: Map<string, number> } {
+  const key = (r: ArticleRow) => r.id ?? r.url ?? r.title ?? '';
+  const ranked = found.map((rows, subject) => rankByQuestionRelevance(rows, subjectTerms[subject]!, municipalIntent, specificTerms));
+  const kept = new Map<string, ArticleRow>();
+  const ranks = new Map<string, number>();
+  const longest = Math.max(0, ...ranked.map((rows) => rows.length));
+  for (let depth = 0; depth < longest && kept.size < RELEVANCE_KEEP; depth += 1) {
+    for (const rows of ranked) {
+      const row = rows[depth];
+      if (!row || kept.size >= RELEVANCE_KEEP || kept.has(key(row))) continue;
+      kept.set(key(row), row);
+      ranks.set(key(row), depth);
+    }
+  }
+  return { rows: rankByQuestionRelevance([...kept.values()], requestTerms, municipalIntent, specificTerms), ranks };
+}
+
+/** The article's rank within its listed subject, as a field to spread, or no
+ *  field at all when the request listed no subjects together. */
+function rankWithinSubject(ranks: Map<string, number>, a: ArticleRow): { reference_subject_rank?: number } {
+  const rank = ranks.get(a.id ?? a.url ?? a.title ?? '');
+  return rank === undefined ? {} : { reference_subject_rank: rank };
+}
+
+/** The relevance terms for a request that asked for no listed subjects
+ *  together: from the resolved search text when a reference was resolved,
+ *  and from the user's own words when not. */
+function requestRelevanceTerms(
+  referenceContext: string, keywords: string, retrievalQuery: string, userQuery: string | undefined,
+): string[] {
+  if (referenceContext) {
+    return buildRelevanceTerms(withoutNonSubjectWords(keywords), withoutNonSubjectWords(retrievalQuery));
+  }
+  // The question is the authority on where its own subject begins. Extracted
+  // keywords are read against it, so framing a model adds of its own — "latest
+  // news ..." — cannot survive by leading the keyword string, and a word the
+  // question uses to NAME its subject is never deleted from the keywords.
+  const question = withoutLeadingFrame(userQuery ?? '');
+  return buildRelevanceTerms(withoutLeadingFrame(keywords, wordsIn(question)), question);
+}
+
+/** Every distinct word of a text, for asking whether it contains one. */
+function wordsIn(text: string): Set<string> {
+  return new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+}
+
+/**
+ * Words that mark the comparison itself rather than either subject. A question
+ * must contain one of these before any separator below is read as separating
+ * subjects, and they are dropped from the subjects' own search terms.
+ */
+const COMPARISON_WORDS = new Set([
+  'compare', 'compared', 'compares', 'comparing', 'comparison', 'comparisons',
+  'differ', 'difference', 'differences', 'differs', 'versus', 'vs',
+]);
+
+/**
+ * Words that ask for a RELATIONSHIP between the subjects rather than about
+ * each of them. Passages about each subject separately are not evidence of a
+ * relationship, so a question carrying one of these is searched differently
+ * below. They are never part of a subject's own terms.
+ */
+const RELATIONSHIP_WORDS = new Set([
+  'connect', 'connected', 'connection', 'connections', 'link', 'linked',
+  'links', 'relate', 'related', 'relation', 'relations', 'relationship',
+  'relationships',
+]);
+
+/**
+ * Separators that can stand between two named subjects, most explicit first.
+ * Only the FIRST group present is read, and if its split does not yield two
+ * searchable subjects the question is left alone: falling through to a looser
+ * separator is how "the Department of Water and Sanitation" becomes two
+ * subjects that were never asked about.
+ */
+const SUBJECT_SEPARATORS: ReadonlyArray<ReadonlySet<string>> = [
+  new Set(['versus', 'vs']),
+  new Set(['with', 'against', 'than']),
+  new Set(['and', 'or', 'to']),
+];
+
+/** With nothing saying the question compares or relates its subjects, only
+ *  "and" and "or" may separate them: "with" and "to" join a phrase to its
+ *  object far more often than they separate two subjects. */
+const JOINING_SEPARATORS: ReadonlyArray<ReadonlySet<string>> = [new Set(['and', 'or'])];
+
+/**
+ * Words that frame a question rather than naming what it is about.
+ *
+ * A subject is the run of words beside the separator that frames nothing, so
+ * "What is happening with the Soweto water repairs and ..." names "the Soweto
+ * water repairs" and never "happening". This is what keeps a question's own
+ * words out of the search terms: every tier of the relevance ladder is a
+ * conjunction of the leading terms, and no article contains "happening",
+ * "link" or "between", so one of them at the head of that list empties every
+ * tier — for one named subject as surely as for two.
+ *
+ * Determiners, "of" and "and" are deliberately NOT here: they sit inside names
+ * — "the Department of Water and Sanitation" — and cutting a subject at them
+ * would search for half of it.
+ */
+const QUESTION_FRAME = new Set([
+  ...COMPARISON_WORDS, ...RELATIONSHIP_WORDS,
+  'about', 'above', 'across', 'affect', 'affected', 'affects', 'after', 'against',
+  'along', 'among', 'are', 'around', 'at', 'be', 'because', 'been', 'before',
+  'behind', 'being', 'below', 'between', 'beyond', 'by', 'can', 'cause', 'caused',
+  'causes', 'could', 'did', 'do', 'does', 'during', 'for', 'from', 'give', 'going',
+  'had', 'happen', 'happened', 'happening', 'happens', 'has', 'have', 'how', 'impact',
+  'impacted', 'impacts', 'in', 'inside', 'into', 'is', 'know', 'latest', 'may',
+  'might', 'must', 'near', 'news', 'on', 'onto', 'over', 'regarding', 'said', 'say',
+  'says', 'shall', 'should', 'show', 'since', 'status', 'tell', 'think', 'through',
+  'throughout', 'to', 'told', 'toward', 'towards', 'under', 'until', 'up', 'update',
+  'updates', 'upon', 'was', 'were', 'what', 'when', 'where', 'which', 'while', 'who',
+  'whom', 'whose', 'why', 'will', 'with', 'within', 'without', 'would',
+]);
+
+/** Words that open a noun phrase, so what follows a separator begins a subject
+ *  of its own rather than continuing the one before it. */
+const PHRASE_OPENERS = new Set([
+  'a', 'all', 'an', 'another', 'any', 'each', 'her', 'his', 'its', 'my', 'our',
+  'that', 'the', 'their', 'these', 'this', 'those', 'your',
+]);
+
+const framesQuestion = (word: string | undefined) => word !== undefined && QUESTION_FRAME.has(word);
+
+/**
+ * Search text with the words that FRAME the question removed from the front.
+ *
+ * Every tier of the relevance ladder is a conjunction of the LEADING terms, and
+ * the ladder relaxes by dropping trailing ones. A framing word at the head of
+ * the list therefore sits in every tier and no article contains it: "What is
+ * happening with the Soweto water repairs?" searched for `happening soweto
+ * water repairs`, then `happening soweto water`, `happening soweto` and
+ * `happening`, matched nothing at all, and delivered no passage about the
+ * subject it named. "What more about the Soweto water repairs?" — the same
+ * subject, framed with words the term builder already discards — delivered it
+ * from the first tier. The keyword extractor does not protect against this: its
+ * documented degraded path returns the whole question, and its model output is
+ * free text that can lead with "latest news" just as easily.
+ *
+ * Only the LEADING run is removed, and only while the subject has not begun: a
+ * framing word inside the subject's own phrase — "the Gautrain link", "the
+ * Eskom impact" — is kept, because there it names part of what was asked
+ * about. The determiners and possessives that open a phrase are passed over
+ * with the frame rather than ending it, so "any news on ...", "the latest on
+ * ..." and "another Soweto water outage" all reach the subject: no article
+ * contains "another" either.
+ *
+ * A word can FRAME a question and also NAME a subject — "News Cafe Sandton",
+ * "Impact Trust" — so membership in the set is not enough to delete one. Where
+ * the question's own grammar shows the word beginning a subject rather than
+ * framing it, it stays: see `namesTheSubject`. Deleting it is worse than
+ * keeping it, because the query does not go empty, it goes BROAD — "News Cafe
+ * Sandton closure" became `cafe sandton closure`, which every other Sandton
+ * cafe satisfies, and the named record lost its place among the kept rows.
+ *
+ * `subjectWords` are the words of the question this text was derived from,
+ * passed when the text is extracted keywords rather than the question itself:
+ * a framing word the question never used cannot be part of its subject.
+ *
+ * If nothing frames the text, or removing the frame would leave too little to
+ * search with, the text is used exactly as it was.
+ */
+function withoutLeadingFrame(text: string, subjectWords: Set<string> | null = null): string {
+  const words = text.split(/\s+/).filter(Boolean);
+  const plain = words.map((word) => word.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const start = leadingFrameEnd(plain, subjectWords);
+  if (start === 0) return text;
+  const framed = words.slice(start).join(' ');
+  return buildRelevanceTerms(framed, '').length >= RELEVANCE_MIN_TERMS ? framed : text;
+}
+
+/**
+ * Where the leading frame ends and the subject begins.
+ *
+ * POSITION DECIDES, AND THE WORD'S CLASS IS CONSULTED ONLY WHERE POSITION
+ * LEAVES THE QUESTION OPEN. A word's membership in QUESTION_FRAME says what it
+ * can be, never what it is doing here: "Beyond Zero" and "Think Tank" begin
+ * with a preposition and a verb, and deleting those deleted the subject — not
+ * emptying the query but BROADENING it, so the named record lost its place
+ * among other subjects' records.
+ *
+ * In order:
+ *  - A determiner or possessive is passed over — it is never a search term —
+ *    and it marks that the subject's phrase has been OPENED.
+ *  - Framing that hands the question on to a phrase of its own is framing
+ *    wherever it sits: "with THE Soweto water repairs", "the latest ON THE
+ *    Soweto water repairs", "the impact OF THE Gautrain link".
+ *  - Once the subject's phrase has been opened, what follows belongs to the
+ *    subject: "the Beyond Zero funding", "the think tank funding", "the latest
+ *    Soweto water repairs".
+ *  - Before any determiner, a text that OPENS with an interrogative or an
+ *    auxiliary is a request construction — a name does not begin "What is" —
+ *    and its framing is removed up to the first word that could head a name.
+ *    That last test is the only place a word's class is used, and it is used
+ *    to KEEP a word, never to delete one that position has already settled.
+ *  - Anything else begins the subject.
+ *
+ * `subjectWords` are the words of the question this text was derived from,
+ * passed when the text is extracted keywords rather than the question itself.
+ * The question has already found its subject, so the keywords are read against
+ * it: framing a model invented cannot survive by leading them, and a word the
+ * question used to name its subject is never deleted from them.
+ *
+ * No list of organisation names is consulted, and none is maintained.
+ */
+function leadingFrameEnd(plain: string[], subjectWords: Set<string> | null): number {
+  const request = OPENS_A_REQUEST.has(plain[0] ?? '');
+  const recipient = openingRecipient(plain);
+  let subjectOpened = false;
+  let at = 0;
+  while (at < plain.length) {
+    const word = plain[at] ?? '';
+    if (PHRASE_OPENERS.has(word)) {
+      subjectOpened = true;
+      at += 1;
+      continue;
+    }
+    // Cross only the recipient identified in the complete opening.
+    if (at === recipient) {
+      at += 1;
+      continue;
+    }
+    if (!framesQuestion(word)) break;
+    if (!framesRatherThanNames(plain, at, { subjectWords, subjectOpened, request, recipient })) break;
+    at += 1;
+  }
+  return at;
+}
+
+/**
+ * The recipient in a complete leading request, or -1 when none is established.
+ * Commands address it directly ("tell ME about THE ..."); an "any" question
+ * names what is requested and addresses it with "for" ("any news FOR US about
+ * THE ..."). The latter requires "about/on" followed by a determiner;
+ * "Any News For Us Against the World" can be a title, not a topic handover.
+ *
+ * Read only these openings, once. A recipient-looking word inside a subject
+ * is not enough: crossing "Us" in "the Us Against the World" exposes its
+ * identifying word to deletion. Likewise "News For Us Africa" has no handover,
+ * and a determiner before that title does not make it an addressed question.
+ */
+function openingRecipient(plain: string[]): number {
+  const addressed = plain[0] === 'any' && plain[2] === 'for'
+    && (plain[4] === 'about' || plain[4] === 'on') && PHRASE_OPENERS.has(plain[5] ?? '');
+  const recipient = addressed ? 3 : 1;
+  if (!addressed && !framesQuestion(plain[0])) return -1;
+  if (!RECEIVES_A_COMMAND.has(plain[recipient] ?? '')) return -1;
+  return handsOverToAPhrase(plain, recipient + 1) ? recipient : -1;
+}
+
+/** One framing word's verdict, in the order `leadingFrameEnd` documents:
+ *  the question's own subject for keywords, then handing over, then the
+ *  determiner that has already opened the subject, and only then the word's
+ *  class — which can keep a word but never delete one. */
+function framesRatherThanNames(
+  plain: string[], at: number,
+  ctx: { subjectWords: Set<string> | null; subjectOpened: boolean; request: boolean; recipient: number },
+): boolean {
+  const word = plain[at] ?? '';
+  if (ctx.subjectWords) return !ctx.subjectWords.has(word);
+  if (at < ctx.recipient) return true;
+  if (handsOverToAPhrase(plain, at)) return true;
+  if (ctx.subjectOpened) return false;
+  return ctx.request && !FRAME_WORDS_THAT_NAME.has(word);
+}
+
+/**
+ * Whether the framing run starting at `at` hands the question on to a phrase
+ * of its own, rather than running into the subject itself.
+ *
+ * "of" and "and" are deliberately not framing words — they sit inside names,
+ * "the Department of Water and Sanitation" — but "of the" and "and the" hand
+ * over just as a determiner does: "the impact OF THE Gautrain link".
+ *
+ * A request's own recipient is read by `openingRecipient`, which calls this
+ * for the framing behind it; this scan knows nothing about recipients.
+ */
+function handsOverToAPhrase(plain: string[], at: number): boolean {
+  let end = at;
+  while (end < plain.length && framesQuestion(plain[end])) end += 1;
+  const next = plain[end];
+  if (PHRASE_OPENERS.has(next ?? '')) return true;
+  return (next === 'of' || next === 'and') && PHRASE_OPENERS.has(plain[end + 1] ?? '');
+}
+
+/** The words that introduce what a request is ABOUT, before the phrase that
+ *  names it. `openingRecipient` reads the same two in an addressed opening. */
+const INTRODUCES_A_TOPIC = new Set(['about', 'on']);
+
+/** Who a command is addressed to. Never evidence on its own: read only as the
+ *  middle of a construction `openingRecipient` recognises. */
+const RECEIVES_A_COMMAND = new Set(['me', 'us']);
+
+/**
+ * The words that open a REQUEST rather than a subject: interrogatives and the
+ * auxiliaries and modals that carry a question. A name can begin with a
+ * preposition or a verb — "Beyond Zero", "Think Tank" — but not with "What
+ * is", so this is what tells a request's own framing apart from a subject that
+ * happens to be named with framing words.
+ */
+const OPENS_A_REQUEST = new Set([
+  'am', 'are', 'be', 'been', 'being', 'can', 'could', 'did', 'do', 'does',
+  'had', 'has', 'have', 'how', 'is', 'may', 'might', 'must', 'shall', 'should',
+  'was', 'were', 'what', 'when', 'where', 'which', 'who', 'whom', 'whose',
+  'why', 'will', 'would',
+]);
+
+/**
+ * The framing words that can also HEAD a subject's name, as a last resort
+ * where position has settled nothing: a request opening that reaches the
+ * subject with no determiner to mark it. Consulted only to KEEP such a word.
+ *
+ * This is a grammatical distinction, not a list of organisations: it says what
+ * kind of word could be a subject, never which subjects exist.
+ */
+const FRAME_WORDS_THAT_NAME = new Set([
+  'cause', 'causes', 'comparison', 'comparisons', 'connection', 'connections',
+  'difference', 'differences', 'impact', 'impacts', 'latest', 'link', 'links',
+  'news', 'relation', 'relations', 'relationship', 'relationships', 'status',
+  'update', 'updates',
+]);
+
+/** A word that reads as part of a name rather than as a separator: "Water and
+ *  Sanitation", "Trade and Industry" — capitalised on both sides. A separator
+ *  at either end of the question separates nothing, and is skipped too. */
+function joinsAName(words: string[], plain: string[], at: number): boolean {
+  if (!(plain[at] === 'and' || plain[at] === 'or')) return false;
+  const before = words[at - 1];
+  const after = words[at + 1];
+  if (before === undefined || after === undefined) return true;
+  const capitalised = (word: string) => /^[("']*[A-Z]/.test(word);
+  return capitalised(before) && capitalised(after);
+}
+
+/** The subject named before a separator: the framing words beside it are
+ *  skipped, then the run that frames nothing is taken. */
+function subjectBefore(words: string[], plain: string[], at: number): string {
+  let end = at - 1;
+  while (end >= 0 && framesQuestion(plain[end])) end -= 1;
+  let start = end;
+  while (start >= 0 && !framesQuestion(plain[start])) start -= 1;
+  return words.slice(start + 1, end + 1).join(' ').trim();
+}
+
+/** The subject named after a separator, read the same way. */
+function subjectAfter(words: string[], plain: string[], at: number): string {
+  let start = at + 1;
+  while (start < words.length && framesQuestion(plain[start])) start += 1;
+  let end = start;
+  while (end < words.length && !framesQuestion(plain[end])) end += 1;
+  return words.slice(start, end).join(' ').trim();
+}
+
+/** Whether what follows the separator opens a phrase of its own. "and the
+ *  Mabopane rail delays" does; "and sanitation crisis" continues the phrase it
+ *  belongs to, and splitting there invents a subject nobody named. */
+function opensOwnPhrase(words: string[], plain: string[], at: number): boolean {
+  const next = words[at + 1];
+  const plainNext = plain[at + 1];
+  if (next === undefined || plainNext === undefined) return false;
+  return PHRASE_OPENERS.has(plainNext) || /^[("']*[A-Z]/.test(next);
+}
+
+/**
+ * Whether a side begins with a determiner or a possessive, which is what makes
+ * it a subject in its own right.
+ *
+ * Required of BOTH sides when nothing in the question says it compares or
+ * relates them. It is the difference between "the Soweto water repairs and the
+ * Mabopane rail delays" and "2027 Grade 1 and Grade 8 places", where the "and"
+ * belongs to one subject's own list and splitting there searches for two
+ * things nobody asked about.
+ */
+function beginsOwnPhrase(subject: string): boolean {
+  const first = subject.split(/\s+/)[0];
+  if (first === undefined) return false;
+  return PHRASE_OPENERS.has(first.toLowerCase().replace(/[^a-z0-9]/g, '')) || /['\u2019]s$/.test(first);
+}
+
+/**
+ * The two subjects a question names beside a separator, and whether it asks
+ * for a RELATIONSHIP between them, or null when it does not clearly name two.
+ *
+ * This reads the CURRENT question only. Searched as one term list, a question
+ * naming two subjects puts one subject's words first, so the ladder stopped at
+ * that subject and never searched for the other — and where a question word
+ * led the list, "happening" or "link" sat in every tier and NEITHER subject
+ * was found.
+ *
+ * Both sides must name at least RELEVANCE_MIN_TERMS searchable terms, must
+ * differ, and the second must open a phrase of its own. Otherwise the question
+ * is left exactly as it was: not every "and" separates subjects.
+ */
+function namedSubjectsInQuestion(question: string): { subjects: string[]; relationship: boolean } | null {
+  const words = question.split(/\s+/).filter(Boolean);
+  const plain = words.map((word) => word.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const relationship = plain.some((word) => RELATIONSHIP_WORDS.has(word));
+  const comparison = plain.some((word) => COMPARISON_WORDS.has(word));
+
+  for (const separators of comparison || relationship ? SUBJECT_SEPARATORS : JOINING_SEPARATORS) {
+    const at = plain.findIndex((word, i) => separators.has(word) && !joinsAName(words, plain, i));
+    if (at === -1) continue;
+    const subjects = [subjectBefore(words, plain, at), subjectAfter(words, plain, at)];
+    const terms = subjects.map((subject) => buildRelevanceTerms(withoutNonSubjectWords(subject), ''));
+    const searchable = terms.every((list) => list.length >= RELEVANCE_MIN_TERMS);
+    const distinct = terms[0]!.join(' ') !== terms[1]!.join(' ');
+    // A question that says it is comparing or relating its subjects has said
+    // so; one that does not has to show two phrases that stand on their own.
+    const separates = comparison || relationship
+      ? opensOwnPhrase(words, plain, at)
+      : subjects.every(beginsOwnPhrase);
+    return searchable && distinct && separates ? { subjects, relationship } : null;
+  }
+  return null;
+}
+
+/**
+ * The subjects to search for separately: the ones the conversation listed, or,
+ * when it listed none, the ones the question itself compares. A question is
+ * only read for subjects when no list resolved, so a listed selection is never
+ * overridden by the words the question happens to use.
+ */
+function subjectsToSearch(listed: string[], question: string | undefined): {
+  compared: string[]; searched: string[]; relationship: boolean;
+} {
+  if (listed.length > 0) return { compared: [], searched: listed, relationship: false };
+  const named = namedSubjectsInQuestion(question ?? '');
+  const compared = named?.subjects ?? [];
+  return { compared, searched: compared, relationship: named?.relationship ?? false };
+}
+
+/** Whether a record covering BOTH subjects was found. Only a covering search
+ *  can find one, and it is the first search when it was built at all: where
+ *  the two subjects could not be told apart no such search runs, and a match
+ *  on the first subject is a match on the first subject. */
+function foundRecordCoveringBoth(coveringSearched: boolean, matchedBySubject: boolean[]): boolean {
+  return coveringSearched && matchedBySubject[0] === true;
+}
+
+/**
+ * The tiers of the covering search: the one that looks for a record about BOTH
+ * subjects at once.
+ *
+ * EVERY TIER MUST KEEP A TERM THAT TELLS EACH SUBJECT APART, because a match is
+ * reported as a record covering both. Two subjects can share words — the same
+ * township, the same department — and those shared words lead both term lists.
+ * The ordinary ladder relaxes by dropping trailing terms, so on a shared pair
+ * it relaxed down to what they have in common: "the Soweto water repairs" and
+ * "the Soweto rail delays" became `soweto water`, which the water record alone
+ * satisfies, and a one-sided match was then indistinguishable from a covering
+ * one.
+ *
+ * So relaxation drops the SHARED terms, never a subject's own: the tight tier
+ * is a shared term plus one distinguishing term from each side, and the
+ * relaxed tier is the distinguishing terms alone. Where a subject has no term
+ * of its own — its name is contained in the other's — no tier can distinguish
+ * the two, and NO covering search is built. The caller then reports no
+ * covering record rather than trusting a search that cannot prove one.
+ */
+function coveringLadder(first: string[], second: string[]): RelevanceTier[] {
+  const shared = first.filter((term) => second.includes(term));
+  const own = [first, second].map((terms) => terms.filter((term) => !shared.includes(term)));
+  if (own.some((terms) => terms.length === 0)) return [];
+  // interleaveTerms leads with one own term from each side, so any prefix of
+  // three keeps both subjects whether or not the pair shares a word.
+  const tightest = [...shared.slice(0, 1), ...interleaveTerms(own)].slice(0, 3);
+  const distinguishing = own.map((terms) => terms[0]!);
+  return tightest.length > distinguishing.length
+    ? [{ terms: tightest }, { terms: distinguishing }]
+    : [{ terms: distinguishing }];
+}
+
+/** A search the relevance leg runs for one subject: the terms that rank its
+ *  rows, and the tiers it queries with. */
+type SubjectSearch = { terms: string[]; ladder: RelevanceTier[] };
+
+/**
+ * Each subject's own search, and for a relationship question the search for
+ * the record that could answer it.
+ *
+ * A relationship question is not answered by evidence about each subject: two
+ * independent reports say nothing about a link between them. The record that
+ * could answer it is one covering BOTH, so it is searched for first, with a
+ * ladder that keeps both subjects in every tier. Where no such record exists,
+ * none is delivered and nothing is put in its place; where no such search can
+ * be built, none is run and none is reported.
+ */
+function subjectSearchesFor(
+  subjects: string[], relationship: boolean,
+): { searches: SubjectSearch[]; covering: boolean } {
+  const terms = subjects.map((subject) => buildRelevanceTerms(withoutNonSubjectWords(subject), ''));
+  const eachSubject = terms.map((list) => ({ terms: list, ladder: subjectLadder(list) }));
+  if (!relationship || terms.length !== 2) return { searches: eachSubject, covering: false };
+  const ladder = coveringLadder(terms[0]!, terms[1]!);
+  if (ladder.length === 0) return { searches: eachSubject, covering: false };
+  const covering = { terms: interleaveTerms(terms.map((list) => list.slice(0, 2))), ladder };
+  return { searches: [covering, ...eachSubject], covering: true };
+}
+
+/** Several subjects' terms taken in turns, so the request-wide list that ranks
+ *  and scores evidence does not lead with any one of them. */
+function interleaveTerms(termSets: string[][]): string[] {
+  const out: string[] = [];
+  const longest = Math.max(0, ...termSets.map((set) => set.length));
+  for (let depth = 0; depth < longest; depth += 1) {
+    for (const set of termSets) {
+      const term = set[depth];
+      if (term !== undefined && !out.includes(term) && out.length < RELEVANCE_MAX_TERMS) out.push(term);
+    }
+  }
+  return out;
 }
 
 /** Relevance results first, recency results after, deduplicated on the same
@@ -1782,13 +3378,17 @@ export async function buildAgentContext(
     if (!supabase) return fallback;
 
     // Stage clock starts before the initial batch so nothing in context
-    // building is outside the measurement.
-    const stageStart = Date.now();
+    // building is outside the measurement. Every figure here is a DURATION,
+    // so it is read from the monotonic clock: the wall clock on the hosts
+    // this runs on is stepped by time synchronisation, and a step between two
+    // readings once reported a supporting leg of -2,041 ms.
+    const stageStart = performance.now();
     let stageMark = stageStart;
     const stageMs: Record<string, number> = {};
+    const elapsed = (since: number): number => Math.round(performance.now() - since);
     const mark = (name: string): void => {
-      const now = Date.now();
-      stageMs[name] = now - stageMark;
+      const now = performance.now();
+      stageMs[name] = Math.round(now - stageMark);
       stageMark = now;
     };
 
@@ -1824,7 +3424,21 @@ export async function buildAgentContext(
     // article relevance, knowledge_chunks and PMG. Moved above article
     // retrieval so the article leg can reuse it; still one provider call.
     // extractKeywords degrades to a simplified question internally, never throws.
-    const retrievalQuery = userQuery ?? 'South Africa politics';
+    //
+    // A referential message is searched for with the recent conversation in
+    // front of it, so "the first issue" reaches retrieval as the subject it
+    // points at. The search text is '' unless the message actually points
+    // backward, so a self-contained question of any length — "What is
+    // inflation?" included — keeps byte-identical keywords. The window,
+    // province, municipal and document-grounding decisions are NOT made from
+    // this text — they stay on the user's own words, below and above.
+    const reference = resolveReference(userQuery, options.conversation);
+    const referenceContext = searchTextFor(reference);
+    // Listed subjects asked for together, each searched for on its own below.
+    const referenceSubjects = reference.kind === 'positions_resolved' ? reference.subjects : [];
+    const retrievalQuery = referenceContext
+      ? `${referenceContext} ${userQuery ?? ''}`.trim()
+      : userQuery ?? 'South Africa politics';
     const retrievalKeywords = await extractKeywords(retrievalQuery);
     mark('keyword_extraction_ms');
 
@@ -1845,14 +3459,14 @@ export async function buildAgentContext(
      * These durations OVERLAP the stages that follow. The timing log labels
      * them as concurrent and never adds them into a sequential total.
      */
-    const supportingStart = Date.now();
+    const supportingStart = performance.now();
     let knowledgeMs = 0;
     let pmgMs = 0;
 
     const knowledgePromise: Promise<Array<{
       document_name: string; chunk_text: string; source_type?: string; section?: string;
     }>> = (async () => {
-      const begun = Date.now();
+      const begun = performance.now();
       try {
         const kbLimit = isDocumentGroundedQuery
           ? manifestoSourceTitles.length > 1
@@ -1888,12 +3502,12 @@ export async function buildAgentContext(
         });
         return [];
       } finally {
-        knowledgeMs = Date.now() - begun;
+        knowledgeMs = elapsed(begun);
       }
     })();
 
     const pmgPromise: Promise<NonNullable<AgentContext['pmg_records']>> = (async () => {
-      const begun = Date.now();
+      const begun = performance.now();
       try {
         const pmgResults = await searchPmgContent(retrievalQuery, 6, retrievalKeywords);
         return pmgResults.map((r) => ({
@@ -1911,7 +3525,7 @@ export async function buildAgentContext(
         });
         return [];
       } finally {
-        pmgMs = Date.now() - begun;
+        pmgMs = elapsed(begun);
       }
     })();
 
@@ -1970,6 +3584,72 @@ export async function buildAgentContext(
     };
 
     /**
+     * One relevance tier's query, inside the leg's deadline and the same
+     * eligibility as the recency leg. Errors and failures are logged here and
+     * reported by kind, so each ladder decides what a failed tier costs it.
+     * `tierIndex` is the position this query takes in its leg, for the log.
+     */
+    const queryRelevanceTier = async (
+      tier: RelevanceTier,
+      legDeadlineAt: number,
+      tierIndex: number,
+    ): Promise<RelevanceTierResult> => {
+      const tierTerms = 'terms' in tier ? tier.terms : [];
+      const remainingMs = legDeadlineAt - Date.now();
+      if (remainingMs <= 0) return { kind: 'out_of_time' };
+
+      // Abort, not Promise.race: postgrest-js hands the signal to fetch, so
+      // the HTTP request is torn down rather than merely abandoned. That
+      // stops this process waiting and releases the socket; it does NOT
+      // guarantee PostgreSQL stops executing the statement already in
+      // flight, which is the server's decision once the client disconnects.
+      const budget = createBudgetSignal(Date.now() + Math.min(RELEVANCE_QUERY_TIMEOUT_MS, remainingMs));
+      try {
+        let query = supabase
+          .from('articles')
+          .select(articleFields)
+          .neq('platform', 'bluesky')
+          .order('published_at', { ascending: false, nullsFirst: false })
+          .order('created_at', { ascending: false })
+          .limit(RELEVANCE_CANDIDATE_LIMIT);
+
+        if (articleWindowStartIso) query = query.gte('published_at', articleWindowStartIso);
+        if (hasProvinceFilter) query = query.filter('province_tags', 'ov', provinceOverlapValue);
+        for (const expression of relevanceTierFilters(tier)) query = query.or(expression);
+
+        const res = await withAbortSignal(query, budget.signal) as {
+          data?: unknown; error?: { code?: unknown; message?: unknown } | null;
+        };
+
+        // PostgREST reports failure in `error` with `data: null`. Reading
+        // `data ?? []` first would turn a broken query into "no matches",
+        // silently degrading retrieval instead of falling back.
+        if (res.error) {
+          // Sanitised on purpose: a driver message can carry SQL text and row
+          // values. Only a short, well-formed code is kept; never the message.
+          console.error('[agent/context] relevance query returned an error', {
+            terms: tierTerms.length,
+            code: sanitizeRelevanceErrorCode(res.error.code),
+            tier_index: tierIndex,
+          });
+          return { kind: 'error' };
+        }
+        return { kind: 'rows', rows: (res.data ?? []) as ArticleRow[] };
+      } catch (err) {
+        // A failed, aborted or never-settling tier costs this tier only. The
+        // ladder continues while budget remains, and recency evidence is
+        // never put at risk by this optimisation.
+        console.error('[agent/context] relevance tier failed', {
+          terms: tierTerms.length,
+          message: err instanceof Error ? err.message : String(err),
+        });
+        return { kind: 'failed' };
+      } finally {
+        budget.dispose();
+      }
+    };
+
+    /**
      * Question-aware leg. Runs inside the SAME eligibility as the recency leg
      * — platform, time window and province filter — so it can only surface
      * articles the recency leg was already allowed to return, never widen the
@@ -2008,7 +3688,10 @@ export async function buildAgentContext(
      * says so.
      */
     const fetchRelevantArticles = async (
-      terms: string[]
+      terms: string[],
+      municipalIntent: boolean,
+      specificTerms: string[],
+      handedOver: string[],
     ): Promise<{
       rows: ArticleRow[];
       saturated: boolean;
@@ -2027,112 +3710,156 @@ export async function buildAgentContext(
       // article entirely, then falls back to a looser tier that saturates on
       // recency. Terms are whitelisted to [a-z0-9] upstream, so building this
       // expression cannot carry filter syntax out of the question text.
-      const ladder: string[][] = [];
-      if (terms.length > 3) ladder.push(terms.slice(0, RELEVANCE_MAX_TERMS));
-      if (terms.length >= 3) ladder.push(terms.slice(0, 3));
-      ladder.push(terms.slice(0, 2));
-      ladder.push(terms.slice(0, 1));
+      const ladder = buildRelevanceLadder(terms, municipalIntent, handedOver);
 
       const legDeadlineAt = Date.now() + RELEVANCE_TOTAL_TIMEOUT_MS;
       let queries = 0;
       let errors = 0;
+      // Confirmed municipal-tier rows are HELD, not returned: the term ladder
+      // still runs, inside the same query cap and deadline, and both are kept.
+      let municipalRows: ArticleRow[] = [];
+      let municipalSaturated = false;
+      const finish = (termRows: ArticleRow[], termSaturated: boolean, timedOut: boolean) => ({
+        rows: combineRelevanceRows(municipalRows, termRows, terms, municipalIntent, specificTerms),
+        saturated: municipalSaturated || termSaturated,
+        queries,
+        timedOut,
+        errors,
+      });
 
-      for (const tierTerms of ladder) {
+      for (const tier of ladder) {
         if (queries >= RELEVANCE_MAX_QUERIES) break;
-        const remainingMs = legDeadlineAt - Date.now();
-        if (remainingMs <= 0) return { rows: [], saturated: false, queries, timedOut: true, errors };
+        const result = await queryRelevanceTier(tier, legDeadlineAt, queries + 1);
+        if (result.kind === 'out_of_time') return finish([], false, true);
+        queries += 1;
+        if (result.kind === 'error') errors += 1;
+        if (result.kind !== 'rows') continue;
 
-        // Abort, not Promise.race: postgrest-js hands the signal to fetch, so
-        // the HTTP request is torn down rather than merely abandoned. That
-        // stops this process waiting and releases the socket; it does NOT
-        // guarantee PostgreSQL stops executing the statement already in
-        // flight, which is the server's decision once the client disconnects.
-        const budget = createBudgetSignal(Date.now() + Math.min(RELEVANCE_QUERY_TIMEOUT_MS, remainingMs));
-        try {
-          let query = supabase
-            .from('articles')
-            .select(articleFields)
-            .neq('platform', 'bluesky')
-            .order('published_at', { ascending: false, nullsFirst: false })
-            .order('created_at', { ascending: false })
-            .limit(RELEVANCE_CANDIDATE_LIMIT);
-
-          if (articleWindowStartIso) query = query.gte('published_at', articleWindowStartIso);
-          if (hasProvinceFilter) query = query.filter('province_tags', 'ov', provinceOverlapValue);
-          for (const term of tierTerms) {
-            query = query.or(`title.ilike.*${term}*,content.ilike.*${term}*`);
-          }
-
-          const res = await withAbortSignal(query, budget.signal) as {
-            data?: unknown; error?: { code?: unknown; message?: unknown } | null;
-          };
-          queries += 1;
-
-          // PostgREST reports failure in `error` with `data: null`. Reading
-          // `data ?? []` first would turn a broken query into "no matches",
-          // silently degrading retrieval instead of falling back.
-          if (res.error) {
-            errors += 1;
-            // Sanitised on purpose: a driver message can carry SQL text and row
-            // values. Only a short, well-formed code is kept; never the message.
-            const rawCode = res.error.code;
-            const code = typeof rawCode === 'string' && /^\w{1,20}$/.test(rawCode)
-              ? rawCode
-              : 'unspecified';
-            console.error('[agent/context] relevance query returned an error', {
-              terms: tierTerms.length,
-              code,
-              tier_index: queries,
-            });
-            continue;
-          }
-
-          const rows = (res.data ?? []) as ArticleRow[];
-          if (rows.length > 0) {
-            return {
-              rows: rankByTermOverlap(rows, terms).slice(0, RELEVANCE_KEEP),
-              saturated: rows.length >= RELEVANCE_CANDIDATE_LIMIT,
-              queries,
-              timedOut: false,
-              errors,
-            };
-          }
-        } catch (err) {
-          queries += 1;
-          // A failed, aborted or never-settling tier costs this tier only. The
-          // ladder continues while budget remains, and recency evidence is
-          // never put at risk by this optimisation.
-          console.error('[agent/context] relevance tier failed', {
-            terms: tierTerms.length,
-            message: err instanceof Error ? err.message : String(err),
-          });
-        } finally {
-          budget.dispose();
+        const returned = result.rows;
+        if ('municipal' in tier) {
+          // A municipal-tier row counts only if its WORDS carry a municipal
+          // cue; substring accidents are discarded. Either way the term
+          // ladder runs next.
+          municipalRows = returned.filter((row) => scoreMunicipalSignal(row) > 0);
+          municipalSaturated = returned.length >= RELEVANCE_CANDIDATE_LIMIT;
+          continue;
+        }
+        if (returned.length > 0) {
+          return finish(returned, returned.length >= RELEVANCE_CANDIDATE_LIMIT, false);
         }
       }
-      return { rows: [], saturated: false, queries, timedOut: false, errors };
+      return finish([], false, false);
     };
 
-    const relevanceTerms = buildRelevanceTerms(retrievalKeywords, userQuery ?? '');
+    /**
+     * The relevance leg for a request about several listed subjects.
+     *
+     * One ladder over the whole request stops at the first tier that matches,
+     * and a list's leading terms are all its first subject's: that subject
+     * matched, the ladder stopped, and the others were never searched for.
+     * Here each subject is searched for on its own, in turns inside the SAME
+     * query cap and deadline, and each keeps a share of the kept rows. The
+     * municipal tier is not run: it finds council reporting for a question
+     * about local government in general, and each listed subject is specific.
+     */
+    const fetchRelevantArticlesForSubjects = async (
+      subjectSearches: SubjectSearch[],
+      questionTerms: string[],
+      municipalIntent: boolean,
+      specificTerms: string[],
+    ) => {
+      const legDeadlineAt = Date.now() + RELEVANCE_TOTAL_TIMEOUT_MS;
+      const search = await searchEachSubject(
+        subjectSearches.map((subject) => subject.ladder),
+        (tier, tierIndex) => queryRelevanceTier(tier, legDeadlineAt, tierIndex),
+      );
+      const kept = keepEachSubject(
+        search.found, subjectSearches.map((subject) => subject.terms),
+        questionTerms, municipalIntent, specificTerms,
+      );
+      return {
+        rows: kept.rows,
+        subjectRanks: kept.ranks,
+        saturated: search.saturated,
+        queries: search.queries,
+        timedOut: search.timedOut,
+        errors: search.errors,
+        subjectsMatched: search.found.filter((rows) => rows.length > 0).length,
+        matchedBySubject: search.found.map((rows) => rows.length > 0),
+      };
+    };
+
+    // When a reference was resolved the second source is the resolved query,
+    // not the user's words: the extractor may or may not have carried the
+    // subject through, and the leg must not depend on that. With no reference
+    // resolved the arguments are exactly what they always were, including the
+    // empty second source when there is no user question at all.
+    //
+    // Listed subjects asked for together each get terms from their own item
+    // text alone: the extractor read them joined, so its keywords cannot say
+    // which subject they came from. The request-wide list takes their terms
+    // in turns, so no one subject leads the ranking of what is kept.
+    //
+    // A question that names two subjects itself is split the same way, when
+    // the conversation listed none. The text searched with is still the
+    // question alone: only which article queries run changes.
+    const {
+      compared: comparedSubjects, searched: searchedSubjects, relationship: relationshipAsked,
+    } = subjectsToSearch(referenceSubjects, userQuery);
+    const {
+      searches: subjectSearches, covering: coveringSearched,
+    } = subjectSearchesFor(searchedSubjects, relationshipAsked);
+    const subjectTerms = subjectSearches.map((subject) => subject.terms);
+    const relevanceTerms = subjectTerms.length > 0
+      ? interleaveTerms(subjectTerms)
+      : requestRelevanceTerms(referenceContext, retrievalKeywords, retrievalQuery, userQuery);
+    // Decided from the user's own words, never from extracted keywords, so a
+    // keyword model cannot switch municipal ranking on for a question that did
+    // not ask for it.
+    const municipalIntent = asksAboutLocalGovernment(userQuery ?? '');
+    const specificTerms = specificQuestionTerms(relevanceTerms, detectedProvinces, municipalIntent);
     let relevantArticles: ArticleRow[] = [];
     let relevanceSaturated = false;
     let relevanceQueries = 0;
     let relevanceTimedOut = false;
     let relevanceErrors = 0;
-    if (relevanceTerms.length >= RELEVANCE_MIN_TERMS) {
-      try {
-        const outcome = await fetchRelevantArticles(relevanceTerms);
+    let referenceSubjectsMatched = 0;
+    let referenceSubjectRanks = new Map<string, number>();
+    // Whether a record covering BOTH subjects was found, never inferred from
+    // having found each of them.
+    let relationshipMatched = false;
+    // Listed subjects are searched for each on its own; anything else runs the
+    // single ladder, as before, once it has enough terms.
+    const runRelevanceLeg = async () => {
+      if (subjectSearches.length > 0) {
+        return fetchRelevantArticlesForSubjects(subjectSearches, relevanceTerms, municipalIntent, specificTerms);
+      }
+      if (relevanceTerms.length < RELEVANCE_MIN_TERMS) return null;
+      return {
+        ...await fetchRelevantArticles(relevanceTerms, municipalIntent, specificTerms,
+          handedOverPhraseTerms(userQuery ?? '')),
+        subjectsMatched: 0,
+        subjectRanks: new Map<string, number>(),
+        matchedBySubject: [] as boolean[],
+      };
+    };
+    try {
+      const outcome = await runRelevanceLeg();
+      if (outcome) {
         relevantArticles = outcome.rows;
         relevanceSaturated = outcome.saturated;
         relevanceQueries = outcome.queries;
         relevanceTimedOut = outcome.timedOut;
         relevanceErrors = outcome.errors;
-      } catch (err) {
-        // A failed relevance leg must never cost the recency evidence.
-        console.error('[agent/context] relevance article fetch failed',
-          err instanceof Error ? err.message : String(err));
-        relevantArticles = [];
+        referenceSubjectsMatched = outcome.subjectsMatched;
+        referenceSubjectRanks = outcome.subjectRanks;
+        relationshipMatched = foundRecordCoveringBoth(coveringSearched, outcome.matchedBySubject);
       }
+    } catch (err) {
+      // A failed relevance leg must never cost the recency evidence.
+      console.error('[agent/context] relevance article fetch failed',
+        err instanceof Error ? err.message : String(err));
+      relevantArticles = [];
     }
     const relevantKeys = new Set(
       relevantArticles.map((a) => a.id ?? a.url ?? a.title ?? '').filter(Boolean)
@@ -2194,6 +3921,24 @@ export async function buildAgentContext(
       count: articles.length,
       window: articleContextLabel,
       relevance_terms: relevanceTerms.length,
+      // Content-free: whether the current message needed the conversation to be
+      // searchable at all, never the conversation itself.
+      reference_resolved: referenceContext.length > 0,
+      // How many listed subjects were asked for together, and how many of them
+      // the relevance leg found anything for. A subject with no match has no
+      // passage, and nothing is put in its place.
+      reference_subjects: referenceSubjects.length,
+      // Subjects the question named itself, searched for the same way.
+      compared_subjects: comparedSubjects.length,
+      // Whether the question asked for a relationship between them, whether a
+      // search that keeps both subjects apart could be built at all, and
+      // whether a record covering both was actually found.
+      relationship_requested: relationshipAsked,
+      covering_searched: coveringSearched,
+      relationship_matched: relationshipMatched,
+      reference_subjects_matched: referenceSubjectsMatched,
+      municipal_intent: municipalIntent,
+      specific_terms: specificTerms.length,
       relevance_matched: relevantArticles.length,
       relevance_queries: relevanceQueries,
       relevance_saturated: relevanceSaturated,
@@ -2367,11 +4112,11 @@ export async function buildAgentContext(
     // Measured separately and reported inside the existing stage rather than
     // as a new stage, so historical_and_signals_ms keeps the meaning it had in
     // the recorded baselines and the added cost is still visible.
-    const localityStart = Date.now();
+    const localityStart = performance.now();
     const narrativeLocality = await classifyNarrativeLocality(
       supabase, narrativeRows, hasProvinceFilter ? detectedProvinces : []
     );
-    const narrativeLocalityMs = Date.now() - localityStart;
+    const narrativeLocalityMs = elapsed(localityStart);
 
     const recent_narratives: AgentContext['recent_narratives'] = narrativeRows.map((shift) => ({
       entity_name: shift.entity_id ? entityNameById.get(shift.entity_id) ?? 'Unknown' : 'Unknown',
@@ -2420,7 +4165,7 @@ export async function buildAgentContext(
       // story it displaced kept 397.
       const questionRelevant = relevantKeys.has(a.id ?? a.url ?? a.title ?? '');
       const geoFocus = classifyGeoFocus(a, detectedProvinces);
-      const overlapScore = scoreTermOverlap(a, relevanceTerms);
+      const overlapScore = scoreQuestionRelevance(a, relevanceTerms, municipalIntent, specificTerms);
       const evidenceTier = classifyEvidenceTier({
         provinceScoped: hasProvinceFilter,
         geoFocus,
@@ -2456,6 +4201,7 @@ export async function buildAgentContext(
         geo_focus: geoFocus,
         relevance_score: overlapScore,
         evidence_tier: evidenceTier,
+        ...rankWithinSubject(referenceSubjectRanks, a),
       };
     });
 
@@ -2475,17 +4221,17 @@ export async function buildAgentContext(
     }
 
     // Started above, alongside the parliamentary leg; only the wait happens here.
-    const knowledgeWaitStart = Date.now();
+    const knowledgeWaitStart = performance.now();
     const knowledge_chunks = await knowledgePromise;
-    const knowledgeWaitMs = Date.now() - knowledgeWaitStart;
+    const knowledgeWaitMs = elapsed(knowledgeWaitStart);
     console.log('[agent/context] knowledge chunk count', { count: knowledge_chunks.length });
 
     // PMG parliamentary records: additional context source alongside
     // knowledge_chunks and articles. source_attribution is CC BY 3.0 ZA
     // licensing metadata and must reach the model context.
-    const pmgWaitStart = Date.now();
+    const pmgWaitStart = performance.now();
     const pmg_records = await pmgPromise;
-    const pmgWaitMs = Date.now() - pmgWaitStart;
+    const pmgWaitMs = elapsed(pmgWaitStart);
 
     console.log('[agent/context] context stage timings', {
       // SEQUENTIAL stages. These run one after another and may be added.
@@ -2505,9 +4251,9 @@ export async function buildAgentContext(
       // not already absorb.
       knowledge_wait_ms: knowledgeWaitMs,
       pmg_wait_ms: pmgWaitMs,
-      supporting_span_ms: Date.now() - supportingStart,
+      supporting_span_ms: elapsed(supportingStart),
       // Wall clock for the whole of context building. Not the sum of the above.
-      context_elapsed_ms: Date.now() - stageStart,
+      context_elapsed_ms: elapsed(stageStart),
     });
     console.log('[agent/context] pmg record count', { count: pmg_records.length });
 

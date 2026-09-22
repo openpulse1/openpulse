@@ -75,20 +75,22 @@ const ACCESS_WITH_PASSAGE = make({
   tags: ['western_cape'],
 });
 
-async function assemble(articles: SynthArticle[]) {
+async function assemble(articles: SynthArticle[], question = QUESTION) {
   const { client } = makeSupabase({ articles, entities: [] });
-  const context = await buildAgentContext('client-1', QUESTION, client as never);
+  const context = await buildAgentContext('client-1', question, client as never);
   const prompt = buildSystemPrompt(context, [], 'query', 1_000);
   const lines = prompt.split('\n');
-  const sectionOf = (title: string) => {
-    const i = lines.findIndex((l) => l.startsWith(`- title: "${title}`));
+  const sectionAt = (i: number) => {
     if (i === -1) return '(absent)';
     for (let j = i; j >= 0; j -= 1) {
       if (/^[A-Z][A-Z0-9 &/_-]{3,60}\s*[(:]/.test(lines[j])) return lines[j].split(' (')[0].replace(':', '');
     }
     return '(no section)';
   };
-  return { context, prompt, lines, sectionOf };
+  const sectionOf = (title: string) => sectionAt(lines.findIndex((l) => l.startsWith(`- title: "${title}`)));
+  // A record with no passage is listed by record_id; its headline is withheld.
+  const sectionOfRecord = (id: string) => sectionAt(lines.findIndex((l) => l.includes(`record_id: ${id}`)));
+  return { context, prompt, lines, sectionOf, sectionOfRecord };
 }
 
 beforeEach(() => {
@@ -102,9 +104,10 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(
 
 describe('a headline with no passage cannot supply reportable evidence', () => {
   it('is separated from the reports rather than listed among them', async () => {
-    const { prompt, sectionOf } = await assemble([...BULK, DEMAND_HEADLINE]);
+    const { prompt, sectionOf, sectionOfRecord } = await assemble([...BULK, DEMAND_HEADLINE]);
 
-    expect(sectionOf(DEMAND_HEADLINE.title)).toBe('RETRIEVED WITHOUT PASSAGE');
+    expect(sectionOfRecord(DEMAND_HEADLINE.id)).toBe('RETRIEVED WITHOUT PASSAGE');
+    expect(sectionOf(DEMAND_HEADLINE.title)).toBe('(absent)');
     expect(sectionOf(BULK[0].title)).toBe('CURRENT ARTICLES');
     expect(prompt).toMatch(/RETRIEVED WITHOUT PASSAGE \(\d+ current, \d+ historical; identifiers only, not reportable\)/);
     expect(prompt).toMatch(/No text from these reached this request/);
@@ -113,9 +116,11 @@ describe('a headline with no passage cannot supply reportable evidence', () => {
   it('supplies no outage or restoration evidence, because its body never arrived', async () => {
     const { prompt } = await assemble([...BULK, DEMAND_HEADLINE]);
 
-    // The title is all that reached the request…
-    expect(prompt).toContain(DEMAND_HEADLINE.title);
-    // …and it carries neither word the failing answer used.
+    // Not even the title reaches a reporting request: the record arrives as an
+    // identifier, because an answer reported a headline despite the label…
+    expect(prompt).toContain(`record_id: ${DEMAND_HEADLINE.id}`);
+    expect(prompt).not.toContain(DEMAND_HEADLINE.title);
+    // …and the request carries neither word the failing answer used.
     expect(prompt).not.toMatch(/outage/i);
     expect(prompt).not.toMatch(/restoration/i);
     // The body says what the demand actually is, and it is NOT in the request.
@@ -156,13 +161,23 @@ describe('omitted articles stay accounted for', () => {
   it('keeps identifiers, omission reason and counts', async () => {
     const { prompt } = await assemble([...BULK, DEMAND_HEADLINE]);
 
-    // Identifier and provenance survive, so sources can still be named.
-    expect(prompt).toContain('url: https://pub.example/demand');
+    // The identifier survives; the URL, whose slug repeats the headline, does not.
+    expect(prompt).toMatch(/^- title: withheld \(no passage reached this request\); source_name: Wire; [^\n]*record_id: demand$/m);
+    expect(prompt).not.toContain('url: https://pub.example/demand');
     // The reason is stated, and distinguished from "never stored".
     expect(prompt).toMatch(/^ {2}excerpt: omitted for budget \(stored text exists\)$/m);
     // And the counts describe it.
     expect(prompt).toMatch(/excerpts_omitted_for_budget=[1-9]/);
     expect(prompt).toMatch(/current_articles_rendered=[1-9]/);
+  });
+
+  it('names it by headline and URL when the request asks which sources were retrieved', async () => {
+    const { prompt, sectionOf } = await assemble([...BULK, DEMAND_HEADLINE], 'Which sources reported on Western Cape municipal service issues today?');
+    expect(sectionOf(DEMAND_HEADLINE.title)).toBe('RETRIEVED WITHOUT PASSAGE');
+    expect(prompt).toContain('url: https://pub.example/demand');
+    expect(prompt).toMatch(/Name them only as retrieved sources, never as reporting/);
+    // Still no body text.
+    expect(prompt).not.toContain('first-time supply');
   });
 
   it('renders the block even when nothing was omitted, so shedding stays monotonic', async () => {

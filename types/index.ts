@@ -620,6 +620,10 @@ export interface AgentContext {
     /** The role this article may play as evidence. Decides selection order
      *  under budget pressure and which excerpt ceiling applies. */
     evidence_tier?: 'local' | 'relevant' | 'out_of_area' | 'recency';
+    /** For a request about several listed subjects: this article's rank
+     *  within the subject it was retrieved for, 0 for each subject's best.
+     *  Absent on every other request. */
+    reference_subject_rank?: number;
   }>;
   entity_registry_matches?: Array<{
     id: string;

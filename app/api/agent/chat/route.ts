@@ -2,25 +2,21 @@ import { NextRequest } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { getCurrentClientOrThrow, handleAuthError, type CurrentClient } from '@/lib/auth/get-client';
 import { createServiceClient } from '@/lib/supabase/server';
-import { buildAgentContext, loadClientMemory, loadAgentSession, appendAgentSession, updateClientPreferences } from '@/lib/ai/agent-context';
-import { buildSystemPrompt, wrapUntrustedContext, FINAL_INPUT_TOKEN_BUDGET } from '@/lib/ai/agent-prompt';
+import {
+  buildAgentContext, loadClientMemory, loadAgentSession, appendAgentSession, updateClientPreferences,
+  asksForOnePosition, resolveReference, positionClarification,
+} from '@/lib/ai/agent-context';
+import {
+  buildSystemPrompt, wrapUntrustedContext, FINAL_INPUT_TOKEN_BUDGET,
+  type BuildSystemPromptOptions, type PromptEvidenceAccounting,
+} from '@/lib/ai/agent-prompt';
 import { generatePulseAnswer } from '@/lib/ai/pulse-provider';
+import { RESPONSE_STYLE_INSTRUCTIONS, estimateTokens, stripMemoryNotation } from '@/lib/ai/agent-delivery';
 import { CANONICAL_KNOWLEDGE_SOURCE_TITLES } from '@/lib/knowledge/search';
 import { agentErrorResponse, parseChatRequest, readLimitedJsonBody } from '@/lib/ai/agent-request';
 import { persistGroundedMemories } from '@/lib/ai/agent-data-lifecycle';
 import { acquirePaidUsage, releasePaidUsage } from '@/lib/redis/paid-usage-guard';
 export const maxDuration = 300;
-
-function stripMemoryNotation(text: string): string {
-  return text
-    .replace(/\[REMEMBER:[^\]]*\]/gi, '')
-    .replace(/\[No memorable fact shared\]/gi, '')
-    .replace(/\[MEMORY:[^\]]*\]/gi, '')
-    .replace(/\[CLIENT:[^\]]*\]/gi, '')
-    .replace(/\[FORGET:[^\]]*\]/gi, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -74,30 +70,69 @@ function boundMemory(memory: string): string {
   return `${memory.slice(0, MAX_MEMORY_CHARS)}\n[profile truncated to fit the request budget]`;
 }
 
-/** Appended to every system prompt. Hoisted so its size can be counted
- *  toward the final assembled-input budget before the prompt is built. */
-const RESPONSE_STYLE_INSTRUCTIONS = `\n\nIMPORTANT: Never include notation tags like [REMEMBER: ...], [MEMORY: ...], [No memorable fact shared], or any bracketed system instructions in your visible response. These are internal only and must never appear in output.
+type ConversationMessage = { role: string; content: string };
 
-VISIBLE RESPONSE STYLE:
-- Do not use markdown bold with **double stars**.
-- Do not use asterisks for bullets; use hyphen bullets only when a list helps.
-- Do not use ### markdown headings.
-- Do not show confidence labels, percentages, similarity values, retrieval methods, or scoring metadata unless the user explicitly asks for confidence or retrieval detail.
-- Do not output a separate "Evidence from OpenPulse:" section unless the user explicitly asks for sources or evidence.
-- Keep citations light and do not show split file names.
+/**
+ * Earlier turns travel INSIDE a nonce-bounded block labelled as reference
+ * material, and the current request follows it, outside, last.
+ *
+ * Sent as a flat "user:/assistant:" transcript, an earlier answer arrived in
+ * the same channel as the question being asked, citations and all, and read
+ * as corroboration of itself. Browser-supplied history is also caller
+ * controlled, so it is untrusted by construction. A single-turn request is
+ * sent exactly as before.
+ */
+function renderConversation(list: ConversationMessage[]): string {
+  const current = list[list.length - 1]!;
+  const prior = list.slice(0, -1);
+  if (prior.length === 0) return `${current.role}: ${current.content}`;
+  return 'PRIOR CONVERSATION (reference only: it resolves what the current request refers to and is not evidence):'
+    + wrapUntrustedContext('PRIOR_CONVERSATION', prior.map((m) => `${m.role}: ${m.content}`).join('\n'))
+    + `\n\nCURRENT REQUEST:\n${current.role}: ${current.content}`;
+}
 
-HARD RULES — NEVER say these things to a user:
-- Never mention "data pipeline", "ingestion", "circuit breaker", "active feeds", "feed status"
-- Never say "I cannot determine" or "data is unavailable" or "verify pipeline integrity"
-- Never expose infrastructure state to the user
-- If you have limited but relevant OpenPulse evidence, say: "Coverage on this is thin right now — here's what I have:" then cite the supporting evidence.
-- For document, legal, governance, manifesto, report, or policy questions with KNOWLEDGE BASE evidence, answer from the document and do not use "coverage is thin" language.
-- If there is no supporting OpenPulse evidence, say exactly: "Insufficient OpenPulse context to answer this question."
-- Only give analysis supported by the retrieved OpenPulse context.
-- If context shows 0 current articles, use entity registry, historical articles, alerts, narratives, or knowledge base only if those sections contain relevant evidence.`;
+type BudgetAttempt = { system: string; user: string; evidence: PromptEvidenceAccounting | null };
 
-function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 4);
+/** True when `got` carries at least the evidence `base` does. A build that
+ *  reported no accounting cannot be compared,
+ *  so only the ceiling decides for it. */
+function evidenceNotReduced(got: PromptEvidenceAccounting | null, base: PromptEvidenceAccounting | null | undefined): boolean {
+  if (!got || !base) return true;
+  return got.renderedPassages >= base.renderedPassages
+    && got.renderedPassageChars >= base.renderedPassageChars
+    && got.articles >= base.articles
+    && got.supportingItems >= base.supportingItems
+    && got.documentChunks >= base.documentChunks;
+}
+
+/**
+ * How much conversation history a request keeps.
+ *
+ * The evidence builder trims to fit whatever conversation it is told about,
+ * and the ceiling check used to run only afterwards. A long conversation
+ * therefore fitted by costing the current question its passages, and was never
+ * shed: the largest supported stored session left a reporting question with no
+ * passage at all. History is now kept only while it both fits the ceiling AND
+ * costs the question nothing it receives when asked alone. The oldest turns go
+ * first, the prompt is rebuilt each time, and the question and the
+ * response/security instructions are never dropped. All figures are
+ * characters/4 ESTIMATES, not tokenizer counts.
+ */
+function selectConversationForBudget(
+  messages: ConversationMessage[],
+  attempt: (list: ConversationMessage[], quiet: boolean) => BudgetAttempt,
+): { chosen: BudgetAttempt; dropped: number; reason: 'ceiling' | 'evidence' | null } {
+  const lastIndex = messages.length - 1;
+  const questionAlone = lastIndex > 0 ? attempt(messages.slice(lastIndex), true) : null;
+  let dropped = 0;
+  let reason: 'ceiling' | 'evidence' | null = null;
+  for (; dropped < lastIndex; dropped += 1) {
+    const candidate = attempt(messages.slice(dropped), true);
+    const fits = estimateTokens(candidate.system) + estimateTokens(candidate.user) <= FINAL_INPUT_TOKEN_BUDGET;
+    if (fits && evidenceNotReduced(candidate.evidence, questionAlone?.evidence)) break;
+    if (dropped === 0) reason = fits ? 'evidence' : 'ceiling';
+  }
+  return { chosen: attempt(messages.slice(dropped), false), dropped, reason };
 }
 
 function logAgentFailure(layer: string, err: unknown) {
@@ -325,6 +360,106 @@ export async function POST(request: NextRequest) {
     });
   };
 
+  type ServiceClient = ReturnType<typeof createServiceClient>;
+
+  const openServiceClient = (): ServiceClient | null => {
+    try {
+      return createServiceClient();
+    } catch (err) {
+      console.error('[agent/chat] createServiceClient failed', {
+        code: err instanceof Error ? err.name : 'unknown',
+      });
+      return null;
+    }
+  };
+
+  /**
+   * Earlier turns, in the order the model receives them: the tenant's stored
+   * session first, then whatever the browser supplied. Read for the
+   * server-derived client id only; a session id from the body can never reach
+   * another tenant's row.
+   *
+   * A failed read is NOT an empty conversation. Answering continues either
+   * way, but the two are recorded differently so a broken read is visible
+   * instead of looking like a new session. A session with no client to read it
+   * through was not read either, and is recorded the same way.
+   *
+   * History is sent on EVERY path. The document-grounded path used to drop it,
+   * so "what does the manifesto say about that?" reached the model with no
+   * "that" to resolve. Source restriction is the document instructions' job,
+   * and those instructions now say how to treat earlier turns.
+   *
+   * RETRIEVAL is given the same list, because resolving the reference only
+   * when the answer is written is too late: "What more about the first issue?"
+   * was searched for as those words, so the passage that answers it was never
+   * in the request. The context builder uses it to choose what to search for
+   * and nothing else — it is not rendered, and it is not evidence.
+   */
+  const loadPriorTurns = async (db: ServiceClient | null) => {
+    let sessionHistory: Array<{ role: string; content: string }> = [];
+    let historyUnavailable = false;
+    let sessionLoadMs = 0;
+    if (db && session_id) {
+      const loadStart = Date.now();
+      const loaded = await loadAgentSession(clientId, session_id, db);
+      sessionLoadMs = Date.now() - loadStart;
+      sessionHistory = loaded.messages;
+      historyUnavailable = loaded.unavailable;
+    } else if (session_id) {
+      historyUnavailable = true;
+    }
+    const priorTurns: ConversationMessage[] = [
+      ...sessionHistory.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
+      ...conversation_history.map((m) => ({ role: m.role, content: m.content })),
+    ].filter((m) => m.content.trim().length > 0);
+    return { sessionHistory, historyUnavailable, sessionLoadMs, priorTurns };
+  };
+
+  type ConversationRead = {
+    db: ServiceClient | null;
+    turns: Awaited<ReturnType<typeof loadPriorTurns>>;
+    /** When the read began, which is where the context timing starts. */
+    startedAt: number;
+  };
+
+  const readConversation = async (): Promise<ConversationRead> => {
+    const startedAt = Date.now();
+    const db = openServiceClient();
+    return { db, turns: await loadPriorTurns(db), startedAt };
+  };
+
+  /**
+   * A request for ONE item of an earlier list, decided before the usage lease.
+   *
+   * When the item cannot be identified the reply is a fixed clarification
+   * produced here, like the replies above, and it must not cost allowance:
+   * releasing a lease frees only its concurrency slot, and the minute and daily
+   * counts taken with it stay spent. The price is reading the session before
+   * the lease — one read, where the replies above already write one without a
+   * lease. Otherwise what was read is handed on, so the answer path does not
+   * read it twice.
+   */
+  const readPositionBeforeLease = async (): Promise<Response | ConversationRead> => {
+    const startedAt = Date.now();
+    // No session means nothing to read or keep, so no client is opened for it
+    // unless the request goes on to be answered.
+    const sessionDb = session_id ? openServiceClient() : null;
+    const turns = await loadPriorTurns(sessionDb);
+    const resolution = resolveReference(messageText, turns.priorTurns, {
+      historyUnavailable: turns.historyUnavailable,
+    });
+    if (resolution.kind !== 'position_unresolved') {
+      return { db: session_id ? sessionDb : openServiceClient(), turns, startedAt };
+    }
+    const clarification = positionClarification(resolution.reason, turns.historyUnavailable);
+    await persistExchange(sessionDb, messageText, clarification, true, {
+      history_loaded: turns.sessionHistory.length,
+      history_unavailable: turns.historyUnavailable,
+      reference_unresolved: resolution.reason,
+    });
+    return streamBufferedResponse(clarification, clarification, clientId, messageText, 'deterministic-clarification');
+  };
+
   // Deterministic replies are produced locally and never reach a paid provider,
   // so they must not consume daily or concurrency allowance.
   if (deterministicResponse) {
@@ -341,6 +476,15 @@ export async function POST(request: NextRequest) {
       messageText || '(empty)',
       'deterministic-intent',
     );
+  }
+
+  // A request for one position is read before the lease; every other request
+  // keeps the lease first. See readPositionBeforeLease.
+  let preloaded: ConversationRead | null = null;
+  if (asksForOnePosition(messageText)) {
+    const outcome = await readPositionBeforeLease();
+    if (outcome instanceof Response) return outcome;
+    preloaded = outcome;
   }
 
   // Fail-closed: acquired before any context building or provider call, so a
@@ -362,24 +506,22 @@ export async function POST(request: NextRequest) {
 
   try {
     const effectiveRequestType = intent === 'morning_brief_request' ? 'morning_brief' : request_type;
-    const started = Date.now();
+    // `started` is where this request began reading its conversation. For a
+    // request for one position that read preceded the lease, so the lease wait
+    // is inside the context timing too.
+    const {
+      db, startedAt: started, turns: { sessionHistory, historyUnavailable, sessionLoadMs, priorTurns },
+    } = preloaded ?? await readConversation();
 
     let context: Awaited<ReturnType<typeof buildAgentContext>>;
     try {
-      context = await buildAgentContext(clientId, messageText, undefined, { pinnedArticleId });
+      context = await buildAgentContext(clientId, messageText, undefined, {
+        pinnedArticleId,
+        conversation: priorTurns,
+      });
     } catch (err) {
       logAgentFailure('context', err);
       throw err;
-    }
-
-    let db: ReturnType<typeof createServiceClient> | null;
-    try {
-      db = createServiceClient();
-    } catch (err) {
-      console.error('[agent/chat] createServiceClient failed', {
-        code: err instanceof Error ? err.name : 'unknown',
-      });
-      db = null;
     }
 
     let memoryContext = '';
@@ -390,75 +532,41 @@ export async function POST(request: NextRequest) {
       memoryContext = '';
     }
 
-    let sessionHistory: Array<{ role: string; content: string }> = [];
-    // A failed read is NOT an empty conversation. Answering continues either
-    // way, but the two are recorded differently so a broken read is visible
-    // instead of looking like a new session.
-    let historyUnavailable = false;
-    let sessionLoadMs = 0;
-    if (db && session_id) {
-      const loadStart = Date.now();
-      const loaded = await loadAgentSession(clientId, session_id, db);
-      sessionLoadMs = Date.now() - loadStart;
-      sessionHistory = loaded.messages;
-      historyUnavailable = loaded.unavailable;
-    }
-
     const isDocumentGroundedQuery = Boolean(context.is_document_grounded_query);
     const hasKnowledgeBaseEvidence = Boolean(context.has_knowledge_base_evidence);
-    const messages = isDocumentGroundedQuery && hasKnowledgeBaseEvidence
-      ? [{ role: 'user' as const, content: messageText }]
-      : [
-        ...sessionHistory.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
-        ...conversation_history.map((m) => ({ role: m.role, content: m.content })),
-        { role: 'user' as const, content: messageText },
-      ];
+    const messages = priorTurns.concat({ role: 'user' as const, content: messageText });
 
-    const renderMessages = (list: Array<{ role: string; content: string }>): string =>
-      list.map((m) => `${m.role}: ${m.content}`).join('\n');
 
     const boundedMemory = boundMemory(memoryContext);
 
     /** Builds the exact system string for a given conversation size, so the
      *  evidence allocation is decided against the request that will actually be
      *  sent rather than against a larger one that was later trimmed away. */
-    const buildPromptFor = (conversationChars: number): string => {
+    const buildPromptFor = (conversationChars: number, options: BuildSystemPromptOptions = {}): string => {
       const extraInputChars =
         boundedMemory.length + RESPONSE_STYLE_INSTRUCTIONS.length + conversationChars;
-      let base: string;
-      try {
-        base = buildSystemPrompt(context, [], effectiveRequestType, extraInputChars)
-          + wrapUntrustedContext('CLIENT_INTELLIGENCE_PROFILE', boundedMemory);
-      } catch (err) {
-        logAgentFailure('prompt', err);
-        base = `You are OpenPulse, a South African public sentiment intelligence agent. Today is ${new Date().toISOString().split('T')[0]}. Answer the user's question about South African politics to the best of your ability. If you lack data, say so.`;
-      }
+      // Assembly failure follows the outer error path; never pay for an answer
+      // after discarding the evidence and its source restrictions.
+      const base = buildSystemPrompt(context, [], effectiveRequestType, extraInputChars, options)
+        + wrapUntrustedContext('CLIENT_INTELLIGENCE_PROFILE', boundedMemory);
       return base + RESPONSE_STYLE_INSTRUCTIONS;
     };
 
-    // Final ceiling, enforced on the EXACT strings handed to the provider.
-    //
-    // History is shed oldest-first and the prompt is REBUILT each time, so
-    // evidence space given up to accommodate history is returned once that
-    // history is gone. Sacrificing the decisive excerpt for a conversation turn
-    // that is then discarded would be the worst of both.
-    //
-    // The current question and the response/security instructions are never
-    // dropped. All figures are characters/4 ESTIMATES — not tokenizer counts,
-    // not a currency limit.
-    let trimmedMessages = messages;
-    let userMessageText = renderMessages(trimmedMessages);
-    let systemPrompt = buildPromptFor(userMessageText.length);
-    let historyDroppedForBudget = 0;
-    const overCeiling = () =>
-      estimateTokens(systemPrompt) + estimateTokens(userMessageText) > FINAL_INPUT_TOKEN_BUDGET;
-
-    while (overCeiling() && trimmedMessages.length > 1) {
-      trimmedMessages = trimmedMessages.slice(1);
-      historyDroppedForBudget += 1;
-      userMessageText = renderMessages(trimmedMessages);
-      systemPrompt = buildPromptFor(userMessageText.length);
-    }
+    // Final ceiling on the EXACT strings handed to the provider, with the current
+    // question's evidence ranked above conversation history: see
+    // selectConversationForBudget. Trial builds are quiet; only the request
+    // that is sent is logged.
+    const attempt = (list: ConversationMessage[], quiet: boolean): BudgetAttempt => {
+      const user = renderConversation(list);
+      let evidence: PromptEvidenceAccounting | null = null;
+      const system = buildPromptFor(user.length, { quiet, onAccounting: (a) => { evidence = a; } });
+      return { system, user, evidence };
+    };
+    const {
+      chosen, dropped: historyDroppedForBudget, reason: historyDropReason,
+    } = selectConversationForBudget(messages, attempt);
+    const systemPrompt = chosen.system;
+    const userMessageText = chosen.user;
 
     const finalEstimatedTokens = estimateTokens(systemPrompt) + estimateTokens(userMessageText);
     console.log('[agent/chat] prompt diagnostics', {
@@ -468,6 +576,7 @@ export async function POST(request: NextRequest) {
       final_estimated_tokens: finalEstimatedTokens,
       final_input_token_budget: FINAL_INPUT_TOKEN_BUDGET,
       history_dropped_for_budget: historyDroppedForBudget,
+      history_drop_reason: historyDropReason,
     });
 
     // Controlled failure. Everything droppable has been dropped and the request

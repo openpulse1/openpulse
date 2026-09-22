@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installNetworkTrap, makeSupabase, type SynthArticle } from './agent-eval/harness';
 import type { AgentContext } from '@/types';
 
@@ -118,6 +118,9 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
+// The fake clock and the network trap are per-file state; they are put back
+// so nothing this file installs outlives it.
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('question-aware retrieval reaches evidence recency cannot', () => {
   it('retrieves the answering article from behind sixty newer province articles', async () => {
@@ -290,9 +293,10 @@ describe('evidence budgeting keeps the answering article', () => {
     const relaxed = build(0);
     const squeezed = build(400_000);
     expect(removed(squeezed)).toBeGreaterThan(removed(relaxed));
-    // Whatever the squeeze, the article that answers the question survives.
+    // Whatever the squeeze, the article that answers the question survives:
+    // with its citation when its passage fits, as its identifier when not.
     expect(rendered(squeezed)).toBe(1);
-    expect(squeezed).toContain('/a/A-99');
+    expect(squeezed.includes('url: https://pub.example/a/A-99') || squeezed.includes('record_id: a-99')).toBe(true);
   });
 
   it('preserves document-first behaviour for a genuinely document-grounded question', () => {

@@ -313,9 +313,15 @@ describe('budget reporting describes the final rendered evidence', () => {
     const prompt = buildSystemPrompt(ctx, [], 'query');
 
     const lines = prompt.split('\n');
-    const lineAfter = (ev: string) => lines[lines.findIndex((l) => l.includes(`/a/${ev}`)) + 1]!;
-    expect(lineAfter('HAS')).toMatch(/^ {2}excerpt: "/);
-    expect(lineAfter('EMPTY')).toBe('  excerpt: none stored');
+    const lineAfter = (marker: string) => {
+      const i = lines.findIndex((l) => l.includes(marker));
+      expect(i, marker).toBeGreaterThan(-1);
+      return lines[i + 1]!;
+    };
+    expect(lineAfter('/a/HAS')).toMatch(/^ {2}excerpt: "/);
+    // No passage: listed by record_id, headline and URL withheld.
+    expect(lineAfter(`record_id: ${articles[1]!.id}`)).toBe('  excerpt: none stored');
+    expect(prompt).not.toContain('/a/EMPTY');
     expect(dataLimitations(prompt)).toContain('articles_with_no_stored_text=1');
   });
 });

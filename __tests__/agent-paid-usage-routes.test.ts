@@ -90,6 +90,9 @@ vi.mock('@/lib/ai/agent-context', () => ({
   loadAgentSession: async () => ({ messages: [], unavailable: false }),
   appendAgentSession: async () => ({ ok: true, stored: 2, created: true, duplicate: false }),
   updateClientPreferences: async () => undefined,
+  // No message in this file asks for one position of an earlier list, so the
+  // route's pre-lease positional read never runs here.
+  asksForOnePosition: () => false,
 }));
 
 vi.mock('@/lib/ai/agent-prompt', () => ({

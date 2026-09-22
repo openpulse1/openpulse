@@ -54,6 +54,17 @@ describe('agent instruction boundary', () => {
           sentiment_score: 0,
           entity_names: [],
           entity_mentions: [],
+          // A passage, so the headline is delivered at all: a record with no
+          // passage is listed by identifier and its headline withheld.
+          excerpt: 'Stored passage.',
+        }, {
+          title: 'BODYLESS_TITLE_PAYLOAD',
+          source: 'Source',
+          source_type: 'rss',
+          published_at: '2026-08-10T00:00:00Z',
+          sentiment_score: 0,
+          entity_names: [],
+          entity_mentions: [],
         }],
       }),
       [],
@@ -64,6 +75,7 @@ describe('agent instruction boundary', () => {
       instruction.indexOf(articlePayload)
     );
     expectNonceBoundBlock(instruction, 'OPENPULSE_EVIDENCE', articlePayload);
+    expect(instruction).not.toContain('BODYLESS_TITLE_PAYLOAD');
     expectNonceBoundBlock(instruction, 'OPENPULSE_EVIDENCE', memoryPayload);
   });
 
