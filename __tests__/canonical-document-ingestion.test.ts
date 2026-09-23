@@ -275,11 +275,24 @@ describe('canonical source register integrity', () => {
     for (const r of iec) expect(r.ingestion_disposition).toBe('retain_until_migration');
   });
 
-  it('marks exactly the eight damaged manifestos for repair', () => {
+  it('marks exactly the seven still-damaged manifestos for repair', () => {
     const repair = rows.filter((r) => r.ingestion_disposition === 'repair_replace');
-    expect(repair).toHaveLength(8);
+    expect(repair.map((r) => r.source_id)).toEqual(['KB-016', 'KB-018', 'KB-021', 'KB-022', 'KB-024', 'KB-025', 'KB-026']);
     for (const r of repair) expect(r.document_class).toBe('manifesto');
+    for (const r of repair) expect(r.current_production_state).toBe('damaged');
     expect(repair.some((r) => r.source_title.includes('Constitution'))).toBe(false);
+  });
+
+  it('records GOOD as a completed repair with its approved binding intact', () => {
+    // Promoted 2026-09-01; file, text and all nine chunk hashes re-verified.
+    // Not a repair target any more, but the evidence of what was published stays.
+    const good = rows.find((r) => r.source_id === 'KB-023')!;
+    expect(good.ingestion_disposition).toBe('leave_unchanged');
+    expect(good.current_production_state).toBe('present_healthy');
+    expect(good.ingestion_source_root).toBe('repaired');
+    expect(good.ingestion_source_path).toBe('2024_GOOD_Election_Manifesto_REPAIRED.pdf');
+    expect(good.ingestion_source_sha256).toBe('f6659ab914eb19a9d2986034cd6e1ca52b8bfff5400ceefe0a75b90daec8abbf');
+    expect(good.notes).toContain('d68d605d-e718-4363-9570-fae18e64f186');
   });
 
   it('leaves every healthy production document unchanged', () => {
@@ -420,10 +433,10 @@ describe('only canonical dispositions are selectable', () => {
     }
   });
 
-  it('selects nothing from the shipped register except the eight repairs', () => {
+  it('selects nothing from the shipped register except the seven remaining repairs', () => {
     const shipped = parseRegisterCsv(readFileSync(path.join(process.cwd(), 'docs/phase-3/canonical-source-register.csv'), 'utf8'));
     const repairs = selectCanonicalWork(shipped, 'repair');
-    expect(repairs).toHaveLength(8);
+    expect(repairs.map((r) => r.source_id)).toEqual(['KB-016', 'KB-018', 'KB-021', 'KB-022', 'KB-024', 'KB-025', 'KB-026']);
     for (const r of repairs) expect(r.document_class).toBe('manifesto');
     // Nothing electoral or deferred can appear in either phase.
     for (const phase of ['repair', 'new'] as const) {
@@ -439,9 +452,9 @@ describe('retrieval eligibility gates executable selection', () => {
   const shipped = () =>
     parseRegisterCsv(readFileSync(path.join(process.cwd(), 'docs/phase-3/canonical-source-register.csv'), 'utf8'));
 
-  it('selects exactly the eight repairs from the shipped register', () => {
+  it('selects exactly the seven remaining repairs from the shipped register', () => {
     const repairs = selectCanonicalWork(shipped(), 'repair');
-    expect(repairs).toHaveLength(8);
+    expect(repairs.map((r) => r.source_id)).toEqual(['KB-016', 'KB-018', 'KB-021', 'KB-022', 'KB-024', 'KB-025', 'KB-026']);
     for (const r of repairs) expect(r.retrieval_eligibility).toBe('eligible');
   });
 
@@ -820,15 +833,15 @@ describe('register requires an approved-source binding', () => {
     }
   });
 
-  it('the eight repairs resolve to eight explicit, distinct artifacts', () => {
+  it('the seven repairs resolve to seven explicit, distinct artifacts', () => {
     const shipped = parseRegisterCsv(readFileSync(path.join(process.cwd(), 'docs/phase-3/canonical-source-register.csv'), 'utf8'));
     const repairs = selectCanonicalWork(shipped, 'repair');
-    expect(repairs).toHaveLength(8);
+    expect(repairs).toHaveLength(7);
     for (const r of repairs) expect(r.ingestion_source_root).toBe('repaired');
     // No convention-guessing: each names one file, and no two share it.
     const artifacts = repairs.map((r) => r.ingestion_source_path);
-    expect(new Set(artifacts).size).toBe(8);
-    expect(new Set(repairs.map((r) => r.ingestion_source_sha256)).size).toBe(8);
+    expect(new Set(artifacts).size).toBe(7);
+    expect(new Set(repairs.map((r) => r.ingestion_source_sha256)).size).toBe(7);
   });
 });
 

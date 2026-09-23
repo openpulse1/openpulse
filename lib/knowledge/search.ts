@@ -1,7 +1,10 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { embedText } from './embed';
 import { extractKeywords } from './extract-keywords';
+import { isKnowledgeDocumentType, type KnowledgeDocumentType } from './document-types';
 import { PMG_ATTRIBUTION } from '@/lib/ingestion/pmg';
+
+export type { KnowledgeDocumentType } from './document-types';
 
 let supabase: SupabaseClient | null = null;
 
@@ -246,6 +249,42 @@ export interface KnowledgeSearchResponse {
   keywordFallbackUsed: boolean;
   sourceTitleFallbackUsed: boolean;
   sources: string[];
+  /** The class restriction applied to every path, or null when none was asked for. */
+  documentTypeFilter?: KnowledgeDocumentType[] | null;
+  /** A filter was requested but the filtered vector RPC could not run. The
+   *  vector leg then contributes nothing; it is never replaced by the
+   *  unfiltered RPC, which would widen the requested class. */
+  vectorFilterUnavailable?: boolean;
+  /** Rows outside the requested classes removed by the final guard. Every path
+   *  filters at the source, so anything above zero means a path leaked. */
+  filterViolationsDropped?: number;
+}
+
+export interface KnowledgeSearchOptions {
+  /**
+   * Restricts EVERY retrieval path — the vector/FTS RPC, the broad keyword and
+   * source-title scan, and the Constitution and manifesto fallbacks — to these
+   * document classes. Omit it for the unrestricted behaviour. An empty list or
+   * an unknown class is a caller error and throws before any query runs: an
+   * empty filter must never be read as "no filter", which would widen it.
+   */
+  documentTypes?: readonly KnowledgeDocumentType[];
+}
+
+export const FILTERED_KNOWLEDGE_RPC = 'match_knowledge_chunks_by_type';
+
+/** Validates and canonicalises a filter; null means none was requested. */
+export function resolveDocumentTypeFilter(options?: KnowledgeSearchOptions): KnowledgeDocumentType[] | null {
+  const requested = options?.documentTypes;
+  if (requested === undefined) return null;
+  if (!Array.isArray(requested) || requested.length === 0) {
+    throw new TypeError('INVALID_DOCUMENT_TYPE_FILTER: documentTypes must be a non-empty list when given');
+  }
+  const unknown = requested.filter((t) => !isKnowledgeDocumentType(t));
+  if (unknown.length > 0) {
+    throw new TypeError(`INVALID_DOCUMENT_TYPE_FILTER: unknown document type(s) ${unknown.map(String).join(', ')}`);
+  }
+  return [...new Set(requested)].sort();
 }
 
 type KnowledgeRow = {
@@ -680,10 +719,16 @@ function sortResults(results: RankedResult[], documentQuery: boolean): RankedRes
   });
 }
 
-async function fetchKnowledgeCandidates(): Promise<KnowledgeRow[]> {
-  const { data, error } = await getSupabaseClient()
-    .from('knowledge_chunks')
-    .select(KNOWLEDGE_SELECT)
+/** Applies a class restriction in the query itself, before any ordering or
+ *  limit, so the database never returns a row the caller excluded and a
+ *  larger class cannot crowd a smaller one out of the candidate window. */
+function knowledgeChunksQuery(documentTypes: KnowledgeDocumentType[] | null) {
+  const query = getSupabaseClient().from('knowledge_chunks').select(KNOWLEDGE_SELECT);
+  return documentTypes ? query.in('document_type', documentTypes) : query;
+}
+
+async function fetchKnowledgeCandidates(documentTypes: KnowledgeDocumentType[] | null): Promise<KnowledgeRow[]> {
+  const { data, error } = await knowledgeChunksQuery(documentTypes)
     .order('created_at', { ascending: false })
     .limit(CANDIDATE_LIMIT);
 
@@ -695,13 +740,13 @@ async function fetchKnowledgeCandidates(): Promise<KnowledgeRow[]> {
   return (data ?? []) as KnowledgeRow[];
 }
 
-async function fetchConstitutionChapter9Candidates(): Promise<KnowledgeRow[]> {
+async function fetchConstitutionChapter9Candidates(
+  documentTypes: KnowledgeDocumentType[] | null
+): Promise<KnowledgeRow[]> {
   const byKey = new Map<string, KnowledgeRow>();
 
   for (const term of CONSTITUTION_CHAPTER_9_LOOKUP_TERMS) {
-    const { data, error } = await getSupabaseClient()
-      .from('knowledge_chunks')
-      .select(KNOWLEDGE_SELECT)
+    const { data, error } = await knowledgeChunksQuery(documentTypes)
       .ilike('source_title', '%Constitution%')
       .ilike('content', `%${term}%`)
       .limit(40);
@@ -723,17 +768,15 @@ async function fetchConstitutionChapter9Candidates(): Promise<KnowledgeRow[]> {
   return [...byKey.values()];
 }
 
-async function fetchManifestoSourceCandidates(sourceTitle: string): Promise<KnowledgeRow[]> {
-  const db = getSupabaseClient();
+async function fetchManifestoSourceCandidates(
+  sourceTitle: string,
+  documentTypes: KnowledgeDocumentType[] | null
+): Promise<KnowledgeRow[]> {
   const [sourceRes, documentRes] = await Promise.all([
-    db
-      .from('knowledge_chunks')
-      .select(KNOWLEDGE_SELECT)
+    knowledgeChunksQuery(documentTypes)
       .ilike('source_title', `%${sourceTitle}%`)
       .limit(CANDIDATE_LIMIT),
-    db
-      .from('knowledge_chunks')
-      .select(KNOWLEDGE_SELECT)
+    knowledgeChunksQuery(documentTypes)
       .ilike('title', `%${sourceTitle}%`)
       .limit(CANDIDATE_LIMIT),
   ]);
@@ -765,9 +808,10 @@ async function fetchManifestoSourceCandidates(sourceTitle: string): Promise<Know
 
 async function searchConstitutionChapter9(
   limit: number,
-  terms: string[]
+  terms: string[],
+  documentTypes: KnowledgeDocumentType[] | null
 ): Promise<RankedResult[]> {
-  const candidates = await fetchConstitutionChapter9Candidates();
+  const candidates = await fetchConstitutionChapter9Candidates(documentTypes);
   const ranked = candidates
     .map((row) => ({ row, score: scoreConstitutionChapter9Row(row) }))
     .filter((item) => item.score > 0)
@@ -804,12 +848,13 @@ async function searchConstitutionChapter9(
 async function searchManifestoSources(
   sourceTitles: string[],
   limit: number,
-  terms: string[]
+  terms: string[],
+  documentTypes: KnowledgeDocumentType[] | null
 ): Promise<RankedResult[]> {
   const perSourceResults: Array<{ sourceTitle: string; results: RankedResult[] }> = [];
 
   for (const sourceTitle of sourceTitles) {
-    const candidates = await fetchManifestoSourceCandidates(sourceTitle);
+    const candidates = await fetchManifestoSourceCandidates(sourceTitle, documentTypes);
     const results = candidates
       .map((row) => ({ row, score: scoreManifestoRow(row, terms, sourceTitle) }))
       .filter((item) => item.score > 0)
@@ -865,7 +910,19 @@ type MatchRow = KnowledgeRow & {
   matched_by?: string | null;
 };
 
-async function searchByVector(query: string, limit: number, terms: string[], preExtractedKeywords?: string): Promise<RankedResult[]> {
+interface VectorLeg {
+  results: RankedResult[];
+  /** The filtered RPC was requested and failed; nothing was substituted. */
+  filteredRpcFailed: boolean;
+}
+
+async function searchByVector(
+  query: string,
+  limit: number,
+  terms: string[],
+  preExtractedKeywords: string | undefined,
+  documentTypes: KnowledgeDocumentType[] | null
+): Promise<VectorLeg> {
   // match_knowledge_chunks runs a vector leg and an FTS leg fused with RRF.
   // The FTS leg needs pre-extracted keywords — raw questions return no FTS hits.
   // Callers that already extracted keywords pass them in to avoid a duplicate
@@ -875,18 +932,33 @@ async function searchByVector(query: string, limit: number, terms: string[], pre
     preExtractedKeywords !== undefined ? Promise.resolve(preExtractedKeywords) : extractKeywords(query),
   ]);
 
-  const { data, error } = await getSupabaseClient().rpc('match_knowledge_chunks', {
-    query_embedding: queryEmbedding,
-    query_keywords: queryKeywords,
-    match_count: limit,
-  });
+  // A class filter cannot be applied to the unfiltered RPC's output: its legs
+  // are cut at 2 x match_count over ALL classes first, so a large class would
+  // leave a small one nothing to keep. The filtered function ranks within the
+  // requested classes. If it is unavailable the vector leg contributes nothing;
+  // falling back to the unfiltered RPC would silently widen the request.
+  const { data, error } = documentTypes
+    ? await getSupabaseClient().rpc(FILTERED_KNOWLEDGE_RPC, {
+      query_embedding: queryEmbedding,
+      query_keywords: queryKeywords,
+      match_count: limit,
+      filter_document_types: documentTypes,
+    })
+    : await getSupabaseClient().rpc('match_knowledge_chunks', {
+      query_embedding: queryEmbedding,
+      query_keywords: queryKeywords,
+      match_count: limit,
+    });
 
   if (error) {
-    console.error('[knowledge/search] RPC error:', error.message);
-    return [];
+    console.error(
+      documentTypes ? '[knowledge/search] filtered RPC error:' : '[knowledge/search] RPC error:',
+      error.message
+    );
+    return { results: [], filteredRpcFailed: documentTypes !== null };
   }
 
-  return ((data ?? []) as MatchRow[])
+  const results = ((data ?? []) as MatchRow[])
     .map((row, index) => {
       const rrfScore = Number(row.rrf_score ?? 0);
       const vectorRank = typeof row.vector_rank === 'number' ? row.vector_rank : index;
@@ -895,13 +967,41 @@ async function searchByVector(query: string, limit: number, terms: string[], pre
       ranked.matched_by = row.matched_by ?? undefined;
       return ranked;
     });
+  return { results, filteredRpcFailed: false };
+}
+
+/**
+ * Every path already filters at its source. This guard is what makes a leak
+ * impossible rather than merely unlikely, and the count is what keeps one from
+ * being silent. It runs before the limit, so a dropped row never costs the
+ * caller a permitted one.
+ */
+function guardDocumentTypes(
+  assembled: RankedResult[],
+  documentTypes: KnowledgeDocumentType[] | null
+): { kept: RankedResult[]; dropped: number } {
+  if (!documentTypes) return { kept: assembled, dropped: 0 };
+  const allowed = new Set<string>(documentTypes);
+  const kept = assembled.filter((result) => allowed.has(result.source_type));
+  const dropped = assembled.length - kept.length;
+  if (dropped > 0) {
+    console.error('[knowledge/search] rows outside the requested document types reached assembly', {
+      document_types: documentTypes,
+      dropped,
+    });
+  }
+  return { kept, dropped };
 }
 
 export async function searchKnowledgeBaseHybrid(
   query: string,
   limit = DEFAULT_KNOWLEDGE_LIMIT,
-  preExtractedKeywords?: string
+  preExtractedKeywords?: string,
+  options?: KnowledgeSearchOptions
 ): Promise<KnowledgeSearchResponse> {
+  // Validated before anything else: a malformed filter must fail before a
+  // single query or provider call, never degrade into an unfiltered search.
+  const documentTypes = resolveDocumentTypeFilter(options);
   const trimmedQuery = query.trim();
   const effectiveLimit = Math.max(1, limit);
   const terms = getQueryTerms(trimmedQuery);
@@ -914,6 +1014,7 @@ export async function searchKnowledgeBaseHybrid(
   let vectorAttempted = false;
   let keywordFallbackUsed = false;
   let sourceTitleFallbackUsed = false;
+  let vectorFilterUnavailable = false;
 
   if (!trimmedQuery || terms.length === 0) {
     return {
@@ -922,18 +1023,23 @@ export async function searchKnowledgeBaseHybrid(
       keywordFallbackUsed,
       sourceTitleFallbackUsed,
       sources: [],
+      documentTypeFilter: documentTypes,
+      vectorFilterUnavailable,
+      filterViolationsDropped: 0,
     };
   }
 
   try {
     vectorAttempted = true;
-    rankedResults.push(...await searchByVector(trimmedQuery, effectiveLimit, terms, preExtractedKeywords));
+    const vectorLeg = await searchByVector(trimmedQuery, effectiveLimit, terms, preExtractedKeywords, documentTypes);
+    rankedResults.push(...vectorLeg.results);
+    vectorFilterUnavailable = vectorLeg.filteredRpcFailed;
   } catch (err) {
     console.error('[knowledge/search] vector search error:', err instanceof Error ? err.message : String(err));
   }
 
   if (constitutionChapter9Query) {
-    constitutionPriorityResults = await searchConstitutionChapter9(effectiveLimit, terms);
+    constitutionPriorityResults = await searchConstitutionChapter9(effectiveLimit, terms, documentTypes);
     keywordFallbackUsed = keywordFallbackUsed || constitutionPriorityResults.length > 0;
   } else if (/\bconstitution\b/i.test(trimmedQuery)) {
     console.log('[knowledge/search] Constitution Chapter 9 fallback', {
@@ -945,13 +1051,13 @@ export async function searchKnowledgeBaseHybrid(
   }
 
   if (manifestoSourceTitles.length > 0) {
-    manifestoPriorityResults = await searchManifestoSources(manifestoSourceTitles, effectiveLimit, terms);
+    manifestoPriorityResults = await searchManifestoSources(manifestoSourceTitles, effectiveLimit, terms, documentTypes);
     sourceTitleFallbackUsed = sourceTitleFallbackUsed || manifestoPriorityResults.length > 0;
   }
 
   const shouldUseFallbacks = documentQuery || rankedResults.length < effectiveLimit;
   if (shouldUseFallbacks) {
-    const candidates = await fetchKnowledgeCandidates();
+    const candidates = await fetchKnowledgeCandidates(documentTypes);
 
     const keywordMatches = candidates
       .map((row) => ({ row, score: scoreKeywordMatch(row, terms) }))
@@ -983,9 +1089,12 @@ export async function searchKnowledgeBaseHybrid(
 
   const sortedGeneralResults = sortResults(mergeRankedResults(rankedResults), documentQuery);
   const priorityResults = [...constitutionPriorityResults, ...manifestoPriorityResults];
-  const finalRankedResults = priorityResults.length > 0
+  const assembledResults = priorityResults.length > 0
     ? prependPriorityResults(priorityResults, sortedGeneralResults)
     : sortedGeneralResults;
+
+  const { kept: finalRankedResults, dropped: filterViolationsDropped } =
+    guardDocumentTypes(assembledResults, documentTypes);
 
   const results = finalRankedResults
     .slice(0, effectiveLimit)
@@ -997,14 +1106,18 @@ export async function searchKnowledgeBaseHybrid(
     keywordFallbackUsed,
     sourceTitleFallbackUsed,
     sources: [...new Set(results.map((result) => result.source).filter(Boolean))],
+    documentTypeFilter: documentTypes,
+    vectorFilterUnavailable,
+    filterViolationsDropped,
   };
 }
 
 export async function searchKnowledgeBase(
   query: string,
-  limit = DEFAULT_KNOWLEDGE_LIMIT
+  limit = DEFAULT_KNOWLEDGE_LIMIT,
+  options?: KnowledgeSearchOptions
 ): Promise<SearchResult[]> {
-  const response = await searchKnowledgeBaseHybrid(query, limit);
+  const response = await searchKnowledgeBaseHybrid(query, limit, undefined, options);
   return response.results;
 }
 

@@ -1,6 +1,6 @@
 # Phase 3 — Canonical Ingestion Plan
 
-**Status: Phase 3A is ACTIVE.** Verified live on 2026-09-01.
+**Status: Phase 3A is ACTIVE.** State refreshed live on 2026-09-23.
 
 The staging migration `20260814170000` **is applied** — recorded exactly once in
 `supabase_migrations.schema_migrations`. An earlier revision of this document
@@ -11,23 +11,79 @@ What is done:
 - staging migration `20260814170000` applied and verified
 - the eight-manifesto repair dry run executed twice with identical results:
   8 documents, 302 replacement chunks, 0 quarantined, 0 skipped, 0 errors
+- the dry run was reproduced on 2026-09-23 with the same 302-chunk distribution
+- GOOD (`KB-023`) was promoted on 2026-09-01 as run
+  `d68d605d-e718-4363-9570-fae18e64f186`. Its nine chunks are embedded and
+  searchable, indexes 0..8. On 2026-09-23 I verified the approved PDF hash,
+  normalised-text hash and all nine chunk hashes against production. Preserve
+  this completed repair; the remaining work is seven documents, not eight. The
+  register records it as `present_healthy` / `leave_unchanged`.
 
 What is NOT done, and keeps Phase 3A open:
 
-- **no manifesto repair has been promoted** — `knowledge_ingestion_runs` and
-  `knowledge_chunk_staging` both hold 0 rows, and `knowledge_chunks` is
-  unchanged at its 609-row baseline with the newest row still dated 2026-05-25
-- **no embedding has been generated** by this work
-- retrieval verification is outstanding
+- **seven manifesto repairs remain** — `knowledge_ingestion_runs` holds one
+  promoted run, `knowledge_chunk_staging` holds 0 rows, and `knowledge_chunks`
+  holds 614 rows across 21 documents. The newest chunks are GOOD's, dated
+  2026-09-01. The earlier 609-row, zero-promotion status was stale.
+- the remaining seven documents currently hold 27 chunks and produce 293
+  replacement chunks in the dry run. With all other documents preserved and
+  no concurrent corpus change, their repair would bring the total to 880.
+- live retrieval verification of the repaired corpus is outstanding
 - approved new-document ingestion (`new_ingest`, 27 rows) is outstanding
+
+The current bounded milestone prepares those seven repairs and the offline
+retrieval gate. The 27 new-ingest rows remain blocked; completing this milestone
+does not itself complete all canonical ingestion or authorise broader ingestion.
+
+### Prepared on 2026-09-23 — local candidate, not yet in production
+
+- **Register.** `KB-023` now reads `present_healthy` / `leave_unchanged`, with
+  its run id in the notes and its approved source binding unchanged. The repair
+  phase selects exactly the seven remaining documents; GOOD is refused by id.
+- **Single-document execution.** `--execute` takes exactly one `--source-id`. The
+  document is prepared locally (hash, parse, quality gate, limits) before any
+  credential loads. A read-only preflight then refuses a live run, a fresh run of
+  an artifact that is already promoted (`ALREADY_PROMOTED` — replaying that run's
+  promotion would be a harmless no-op, but a fresh run re-embeds and republishes
+  identical content), and content that is already live. After promotion the
+  runner re-reads every row with all columns. Each target row must hold the
+  prepared text (its stored text is hashed, never the `content_hash` label), the
+  staged embedding, a search vector and every field promotion writes; every
+  other row must match a digest over all of its columns, including its id.
+  `scripts/run-canonical-repair.ts` runs documents one at a time and stops at
+  the first runner or logging failure.
+- **Class filtering.** `searchKnowledgeBaseHybrid` accepts an optional
+  `documentTypes` filter applied to every path: the RPC, the broad scan, and the
+  Constitution and manifesto fallbacks, plus a final guard that counts any leak.
+  An empty or unknown filter throws before any query. Without a filter, results
+  and every issued query are byte-identical to the previous code on sixteen
+  questions. No caller passes a filter yet — wiring the agent is a separate change.
+- **Filtered RPC.** Migration `20260923190000` adds
+  `match_knowledge_chunks_by_type` beside the existing function, which is left
+  untouched. It ranks exactly within the requested classes, because a class
+  condition on the HNSW-served scan starved a rare class in testing (0 of 5 rows
+  reached). Verified against PostgreSQL 17 with pgvector: 22 of 22 checks,
+  including privileges, rollback and parity with the existing function.
+  **Not applied** — it needs a separate, explicit, by-name application.
+- **Offline retrieval gate.** `__tests__/document-retrieval-gate.test.ts` runs the
+  real search assembly over 62 byte-verified passages — the approved repairs plus
+  healthy production excerpts, including GOOD, ActionSA, DA, the Constitution,
+  POPIA and the GNU statement. Support counts only when the delivered content
+  holds the expected evidence. Vectors are supplied rather than learned, so the
+  gate proves plumbing and filtering, not semantic embedding quality.
+- **Production plan.** Seven single-document runs, smallest first (Al Jama-ah
+  first, EFF last), 614 → 880 rows: 9 logical embedding batches and about 213k
+  input tokens when nothing fails. The existing SDK and outer retries allow up
+  to 12 HTTP attempts per batch, so the ceiling is 108 attempts; the wrapper
+  stops at the first failed document. It awaits approval.
 
 `lib/knowledge/embed.ts` remains a live production dependency of
 `/api/knowledge/upload`, so changes under this phase are not documentation-only.
 
 > ## ⚠ Release hazard — do not run `supabase db push`
 >
-> Production's latest applied migration is `20260829011657`. Migration state
-> verified live on 2026-09-01:
+> Production's latest recorded migration is `20260907030000`. Staging and
+> retention migration membership were rechecked live on 2026-09-23:
 >
 > | Version | What it does | Applied |
 > | --- | --- | --- |
@@ -35,7 +91,7 @@ What is NOT done, and keeps Phase 3A open:
 > | `20260814170000` | Adds canonical ingestion staging. Creates structures only; moves no data | **Yes** |
 > | `20260829011657` | Adds the durable cron execution ledger | **Yes** |
 >
-> The hazard is unchanged and still live. `20260811140507` sits BELOW two applied
+> The hazard is unchanged and still live. `20260811140507` sits below later applied
 > migrations by timestamp but is itself still unapplied, so `supabase db push`
 > would still run the **destructive retention purge**. That purge is a separate
 > founder decision that has not been taken and is gated on a legal retention
@@ -49,8 +105,9 @@ What is NOT done, and keeps Phase 3A open:
 ## Why this exists
 
 The canonical knowledge corpus is smaller and more damaged than the roadmap records.
-Production holds 609 chunks across 21 documents; the local library holds 80 PDFs.
-Eight party manifestos are catastrophically truncated — the ANC manifesto is
+Production now holds 614 chunks across 21 documents; the local library holds 80 PDFs.
+Eight party manifestos were identified as truncated; GOOD is now repaired and
+seven remain — the ANC manifesto is
 represented by four chunks and the EFF by five, against a 260-page source. Pulse
 answers policy questions about the governing party from roughly 2% of its manifesto
 and cannot tell that its evidence is thin.
@@ -124,9 +181,9 @@ limits and are not to be raised; those documents are split by volume instead.
 | --- | ---: | --- | --- | ---: |
 | new_ingest | 27 | | canonical_chunks | 36 |
 | structured_defer | 16 | | structured_defer | 16 |
-| leave_unchanged | 11 | | pending | 15 |
+| leave_unchanged | 12 | | pending | 15 |
 | quarantine_ocr | 11 | | structured_companion | 10 |
-| repair_replace | 8 | | retain_until_migration | 2 |
+| repair_replace | 7 | | retain_until_migration | 2 |
 | split_required | 4 | | discovery_only | 2 |
 | retain_until_migration | 2 | | | |
 | discovery_only | 2 | | | |
