@@ -72,6 +72,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
+const REPAIRED_IDS = ['KB-016', 'KB-018', 'KB-021', 'KB-022', 'KB-023', 'KB-024', 'KB-025', 'KB-026'];
 
 describe('chunk_text_v1 canonical behaviour', () => {
   it('emits a 400-word first chunk and 450-word chunks thereafter', () => {
@@ -275,12 +276,16 @@ describe('canonical source register integrity', () => {
     for (const r of iec) expect(r.ingestion_disposition).toBe('retain_until_migration');
   });
 
-  it('marks exactly the seven still-damaged manifestos for repair', () => {
-    const repair = rows.filter((r) => r.ingestion_disposition === 'repair_replace');
-    expect(repair.map((r) => r.source_id)).toEqual(['KB-016', 'KB-018', 'KB-021', 'KB-022', 'KB-024', 'KB-025', 'KB-026']);
-    for (const r of repair) expect(r.document_class).toBe('manifesto');
-    for (const r of repair) expect(r.current_production_state).toBe('damaged');
-    expect(repair.some((r) => r.source_title.includes('Constitution'))).toBe(false);
+  it('records all eight completed repairs as healthy with their publication provenance', () => {
+    const repaired = rows.filter((r) => REPAIRED_IDS.includes(r.source_id));
+    expect(repaired.map((r) => r.source_id)).toEqual(REPAIRED_IDS);
+    for (const r of repaired) {
+      expect(r.document_class).toBe('manifesto');
+      expect(r.current_production_state).toBe('present_healthy');
+      expect(r.ingestion_disposition).toBe('leave_unchanged');
+      expect(r.notes).toMatch(/Repaired 2026-09-\d{2} as run [a-f0-9-]{36} \(\d+ chunks at chunk_text_v1\)/);
+    }
+    expect(rows.filter((r) => r.ingestion_disposition === 'repair_replace')).toEqual([]);
   });
 
   it('records GOOD as a completed repair with its approved binding intact', () => {
@@ -433,17 +438,10 @@ describe('only canonical dispositions are selectable', () => {
     }
   });
 
-  it('selects nothing from the shipped register except the seven remaining repairs', () => {
+  it('selects no completed repair or blocked new document from the shipped register', () => {
     const shipped = parseRegisterCsv(readFileSync(path.join(process.cwd(), 'docs/phase-3/canonical-source-register.csv'), 'utf8'));
-    const repairs = selectCanonicalWork(shipped, 'repair');
-    expect(repairs.map((r) => r.source_id)).toEqual(['KB-016', 'KB-018', 'KB-021', 'KB-022', 'KB-024', 'KB-025', 'KB-026']);
-    for (const r of repairs) expect(r.document_class).toBe('manifesto');
-    // Nothing electoral or deferred can appear in either phase.
     for (const phase of ['repair', 'new'] as const) {
-      for (const r of selectCanonicalWork(shipped, phase)) {
-        expect(['party_funding_disclosure', 'election_result']).not.toContain(r.document_class);
-        expect(['canonical_chunks', 'structured_companion']).toContain(r.storage_mode);
-      }
+      expect(selectCanonicalWork(shipped, phase)).toEqual([]);
     }
   });
 });
@@ -452,10 +450,12 @@ describe('retrieval eligibility gates executable selection', () => {
   const shipped = () =>
     parseRegisterCsv(readFileSync(path.join(process.cwd(), 'docs/phase-3/canonical-source-register.csv'), 'utf8'));
 
-  it('selects exactly the seven remaining repairs from the shipped register', () => {
-    const repairs = selectCanonicalWork(shipped(), 'repair');
-    expect(repairs.map((r) => r.source_id)).toEqual(['KB-016', 'KB-018', 'KB-021', 'KB-022', 'KB-024', 'KB-025', 'KB-026']);
-    for (const r of repairs) expect(r.retrieval_eligibility).toBe('eligible');
+  it('keeps completed repairs eligible for retrieval without selecting them for ingestion', () => {
+    const rows = shipped();
+    const repaired = rows.filter((r) => REPAIRED_IDS.includes(r.source_id));
+    expect(repaired).toHaveLength(8);
+    for (const r of repaired) expect(r.retrieval_eligibility).toBe('eligible');
+    expect(selectCanonicalWork(rows, 'repair')).toEqual([]);
   });
 
   it('selects zero new-ingest rows from the shipped register', () => {
@@ -833,15 +833,19 @@ describe('register requires an approved-source binding', () => {
     }
   });
 
-  it('the seven repairs resolve to seven explicit, distinct artifacts', () => {
+  it('retains eight explicit, distinct approved artifacts for the completed repairs', () => {
     const shipped = parseRegisterCsv(readFileSync(path.join(process.cwd(), 'docs/phase-3/canonical-source-register.csv'), 'utf8'));
-    const repairs = selectCanonicalWork(shipped, 'repair');
-    expect(repairs).toHaveLength(7);
-    for (const r of repairs) expect(r.ingestion_source_root).toBe('repaired');
+    const repairs = shipped.filter((r) => REPAIRED_IDS.includes(r.source_id));
+    expect(repairs).toHaveLength(8);
+    for (const r of repairs) {
+      expect(r.ingestion_source_root).toBe('repaired');
+      expect(isSafeRelativePath(r.ingestion_source_path)).toBe(true);
+      expect(SHA256_PATTERN.test(r.ingestion_source_sha256)).toBe(true);
+    }
     // No convention-guessing: each names one file, and no two share it.
     const artifacts = repairs.map((r) => r.ingestion_source_path);
-    expect(new Set(artifacts).size).toBe(7);
-    expect(new Set(repairs.map((r) => r.ingestion_source_sha256)).size).toBe(7);
+    expect(new Set(artifacts).size).toBe(8);
+    expect(new Set(repairs.map((r) => r.ingestion_source_sha256)).size).toBe(8);
   });
 });
 

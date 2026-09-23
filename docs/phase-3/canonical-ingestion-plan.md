@@ -1,6 +1,7 @@
 # Phase 3 — Canonical Ingestion Plan
 
-**Status: Phase 3A is ACTIVE.** State refreshed live on 2026-09-23.
+**Status: Phase 3A is ACTIVE; manifesto repairs are complete.** State refreshed
+live on 2026-09-23 after the seven remaining promotions.
 
 The staging migration `20260814170000` **is applied** — recorded exactly once in
 `supabase_migrations.schema_migrations`. An earlier revision of this document
@@ -16,30 +17,34 @@ What is done:
   `d68d605d-e718-4363-9570-fae18e64f186`. Its nine chunks are embedded and
   searchable, indexes 0..8. On 2026-09-23 I verified the approved PDF hash,
   normalised-text hash and all nine chunk hashes against production. Preserve
-  this completed repair; the remaining work is seven documents, not eight. The
-  register records it as `present_healthy` / `leave_unchanged`.
+  this completed repair. The register records it as `present_healthy` /
+  `leave_unchanged`.
+- the other seven manifestos were promoted on 2026-09-23: Al Jama-ah 18 chunks,
+  MK Party 19, IFP 20, ANC 27, Patriotic Alliance 34, FF Plus 35 and EFF 140.
+  Production holds 880 chunks across 21 documents, eight promoted runs and
+  no staged rows. All eight repaired documents have contiguous indexes, stored
+  text matching its hash labels, embeddings and search vectors. Their approved
+  file bindings match the promoted runs. The register records all eight as
+  `present_healthy` / `leave_unchanged`, retaining the bindings and run provenance.
 
 What is NOT done, and keeps Phase 3A open:
 
-- **seven manifesto repairs remain** — `knowledge_ingestion_runs` holds one
-  promoted run, `knowledge_chunk_staging` holds 0 rows, and `knowledge_chunks`
-  holds 614 rows across 21 documents. The newest chunks are GOOD's, dated
-  2026-09-01. The earlier 609-row, zero-promotion status was stale.
-- the remaining seven documents currently hold 27 chunks and produce 293
-  replacement chunks in the dry run. With all other documents preserved and
-  no concurrent corpus change, their repair would bring the total to 880.
 - live retrieval verification of the repaired corpus is outstanding
 - approved new-document ingestion (`new_ingest`, 27 rows) is outstanding
 
-The current bounded milestone prepares those seven repairs and the offline
-retrieval gate. The 27 new-ingest rows remain blocked; completing this milestone
-does not itself complete all canonical ingestion or authorise broader ingestion.
+The repair lane is complete. The 27 new-ingest rows remain blocked; completing
+the repairs does not complete all canonical ingestion or authorise broader
+ingestion. The repair phase now selects no documents, and explicit requests to
+republish any of the eight repaired manifestos are refused before credentials load.
 
-### Prepared on 2026-09-23 — local candidate, not yet in production
+### Implementation and execution state on 2026-09-23
 
-- **Register.** `KB-023` now reads `present_healthy` / `leave_unchanged`, with
-  its run id in the notes and its approved source binding unchanged. The repair
-  phase selects exactly the seven remaining documents; GOOD is refused by id.
+- **Code.** The reviewed implementation is committed locally as `2f780ab` and
+  has not been pushed. The database repairs are live; this does not claim an
+  application deployment or live validation of the optional class filter.
+- **Register.** All eight repaired manifestos read `present_healthy` /
+  `leave_unchanged`, with run ids in their notes and approved source bindings
+  unchanged. Completed repairs are excluded from further ingestion.
 - **Single-document execution.** `--execute` takes exactly one `--source-id`. The
   document is prepared locally (hash, parse, quality gate, limits) before any
   credential loads. A read-only preflight then refuses a live run, a fresh run of
@@ -71,11 +76,12 @@ does not itself complete all canonical ingestion or authorise broader ingestion.
   POPIA and the GNU statement. Support counts only when the delivered content
   holds the expected evidence. Vectors are supplied rather than learned, so the
   gate proves plumbing and filtering, not semantic embedding quality.
-- **Production plan.** Seven single-document runs, smallest first (Al Jama-ah
-  first, EFF last), 614 → 880 rows: 9 logical embedding batches and about 213k
-  input tokens when nothing fails. The existing SDK and outer retries allow up
-  to 12 HTTP attempts per batch, so the ceiling is 108 attempts; the wrapper
-  stops at the first failed document. It awaits approval.
+- **Production execution.** The seven single-document runs completed, with
+  Al Jama-ah checked separately as the canary and EFF last: 614 → 880 rows.
+  Each runner verified the target and compared every other row before and after.
+  The execution plan estimated 9 logical embedding batches and about 213k input
+  tokens, with a conservative 108-attempt retry envelope and no dollar cap.
+  The completed runs are not approval to repeat publication.
 
 `lib/knowledge/embed.ts` remains a live production dependency of
 `/api/knowledge/upload`, so changes under this phase are not documentation-only.
@@ -104,16 +110,13 @@ does not itself complete all canonical ingestion or authorise broader ingestion.
 
 ## Why this exists
 
-The canonical knowledge corpus is smaller and more damaged than the roadmap records.
-Production now holds 614 chunks across 21 documents; the local library holds 80 PDFs.
-Eight party manifestos were identified as truncated; GOOD is now repaired and
-seven remain — the ANC manifesto is
-represented by four chunks and the EFF by five, against a 260-page source. Pulse
-answers policy questions about the governing party from roughly 2% of its manifesto
-and cannot tell that its evidence is thin.
+Eight party manifestos were identified as truncated. Before the September repairs,
+the ANC manifesto held four chunks and the EFF five, against a 260-page source.
+They now hold 27 and 140 chunks respectively. The repaired corpus has 880 chunks
+across 21 documents, while the local library holds 80 PDFs.
 
-This plan covers repairing that, and doing so without repeating the failure at
-larger scale.
+This plan records those repairs and the gates for extending the corpus without
+repeating the extraction failure at larger scale.
 
 ## What the dry run established
 
@@ -181,9 +184,9 @@ limits and are not to be raised; those documents are split by volume instead.
 | --- | ---: | --- | --- | ---: |
 | new_ingest | 27 | | canonical_chunks | 36 |
 | structured_defer | 16 | | structured_defer | 16 |
-| leave_unchanged | 12 | | pending | 15 |
+| leave_unchanged | 19 | | pending | 15 |
 | quarantine_ocr | 11 | | structured_companion | 10 |
-| repair_replace | 7 | | retain_until_migration | 2 |
+| repair_replace | 0 | | retain_until_migration | 2 |
 | split_required | 4 | | discovery_only | 2 |
 | retain_until_migration | 2 | | | |
 | discovery_only | 2 | | | |
@@ -394,10 +397,10 @@ parser change helps it. Adoption follows benchmark evidence, not preference.
 - Resolved: the chunker comparison ran inside the repository and confirmed
   `chunkText` against production — ActionSA 148 generated vs 148 stored, DA 42 vs
   42, expansion ratios 1.282 and 1.280 against the predicted 1.286.
-- The eight repairs produce 302 chunks under `chunk_text_v1` (EFF 140, FF Plus 35,
+- Resolved: the eight repairs now hold 302 chunks under `chunk_text_v1` (EFF 140, FF Plus 35,
   Patriotic Alliance 34, ANC 27, IFP 20, MK Party 19, Al Jama-ah 18, GOOD 9),
   every one inside the 500-chunk ceiling. EFF at 140 sits alongside ActionSA's
-  148, which is the consistency signal worth watching at repair time.
+  148, retaining the same chunking convention as the healthy corpus.
 - Publication dates, source URLs and official index URLs in the register are unpopulated.
 - Parliament currently seats more parties than the 14 assumed here and in the party
   statements schema; that gap is unresolved.

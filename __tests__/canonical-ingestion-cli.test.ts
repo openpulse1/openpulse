@@ -37,7 +37,7 @@ import {
 const REGISTER_PATH = path.join(process.cwd(), 'docs/phase-3/canonical-source-register.csv');
 const shippedText = () => readFileSync(REGISTER_PATH, 'utf8');
 const shipped = () => parseRegisterCsv(shippedText());
-const SEVEN = ['KB-016', 'KB-018', 'KB-021', 'KB-022', 'KB-024', 'KB-025', 'KB-026'];
+const COMPLETED_REPAIRS = ['KB-016', 'KB-018', 'KB-021', 'KB-022', 'KB-023', 'KB-024', 'KB-025', 'KB-026'];
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -84,13 +84,13 @@ describe('parseCliArgs refuses anything ambiguous', () => {
 });
 
 describe('resolveTargets against the shipped register', () => {
-  it('the repair phase is exactly the seven remaining manifestos', () => {
-    expect(resolveTargets(shipped(), 'repair', []).map((r) => r.source_id)).toEqual(SEVEN);
+  it('the repair phase is empty after all eight repairs have completed', () => {
+    expect(resolveTargets(shipped(), 'repair', [])).toEqual([]);
   });
 
-  it('GOOD is refused: its repair is complete', () => {
-    expect(() => resolveTargets(shipped(), 'repair', ['KB-023'])).toThrow(
-      /--source-id=KB-023 is not eligible: disposition=leave_unchanged is not repair_replace/
+  it.each(COMPLETED_REPAIRS)('%s is refused because its repair is complete', (id) => {
+    expect(() => resolveTargets(shipped(), 'repair', [id])).toThrow(
+      `--source-id=${id} is not eligible: disposition=leave_unchanged is not repair_replace`
     );
   });
 
@@ -110,8 +110,10 @@ describe('resolveTargets against the shipped register', () => {
     expect(() => resolveTargets(shipped(), 'repair', ['KB-999'])).toThrow(/KB-999 is not in the register/);
   });
 
-  it('returns register order, not argument order', () => {
-    expect(resolveTargets(shipped(), 'repair', ['KB-026', 'KB-016']).map((r) => r.source_id)).toEqual(['KB-016', 'KB-026']);
+  it('returns register order for controlled pending repairs', () => {
+    const pending = shipped().map((r) => ['KB-016', 'KB-026'].includes(r.source_id)
+      ? { ...r, current_production_state: 'damaged', ingestion_disposition: 'repair_replace' } : r);
+    expect(resolveTargets(pending, 'repair', ['KB-026', 'KB-016']).map((r) => r.source_id)).toEqual(['KB-016', 'KB-026']);
   });
 });
 
@@ -159,6 +161,10 @@ function registerWithTestRow(fileHash = sha(PDF)): string {
   anc[cell('local_path')] = '03_Party_Manifestos/test.pdf';
   anc[cell('ingestion_source_path')] = 'test.pdf';
   anc[cell('ingestion_source_sha256')] = fileHash;
+  // Execution tests use a pending fixture, independently of completed live repairs.
+  anc[cell('current_production_state')] = 'damaged';
+  anc[cell('ingestion_disposition')] = 'repair_replace';
+  anc[cell('notes')] = 'Offline pending repair fixture';
   return `${text}\n${anc.join(',')}\n`;
 }
 
@@ -366,10 +372,21 @@ describe('every refusal happens before credentials load', () => {
   it.each([
     ['invalid flags', ['--phase=repair', '--execute']],
     ['two targets', ['--phase=repair', '--execute', '--source-id=KB-016', '--source-id=KB-018']],
-    ['the completed GOOD repair', ['--phase=repair', '--execute', '--source-id=KB-023']],
     ['an unknown id', ['--phase=repair', '--execute', '--source-id=KB-999']],
   ])('%s', async (_label, argv) => {
     expect(await run(argv)).toEqual({ code: 1, loaderCalls: 0 });
+  });
+
+  it.each(COMPLETED_REPAIRS)('completed repair %s never loads credentials', async (id) => {
+    expect(await run(['--phase=repair', '--execute', `--source-id=${id}`], shippedText()))
+      .toEqual({ code: 1, loaderCalls: 0 });
+    expect(vi.mocked(console.error).mock.calls.flat().join('\n')).toContain(
+      `--source-id=${id} is not eligible: disposition=leave_unchanged is not repair_replace`
+    );
+  });
+
+  it('a whole-phase dry run with no pending repairs never loads credentials', async () => {
+    expect(await run(['--phase=repair', '--dry-run'], shippedText())).toEqual({ code: 0, loaderCalls: 0 });
   });
 
   it('a blocked new-ingest source', async () => {
