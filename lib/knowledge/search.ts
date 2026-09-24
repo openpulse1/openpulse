@@ -797,17 +797,174 @@ function knowledgeChunksQuery(documentTypes: KnowledgeDocumentType[] | null) {
   return documentTypes ? query.in('document_type', documentTypes) : query;
 }
 
-async function fetchKnowledgeCandidates(documentTypes: KnowledgeDocumentType[] | null): Promise<KnowledgeRow[]> {
-  const { data, error } = await knowledgeChunksQuery(documentTypes)
+/** Rows per candidate query. Well below the API's response ceiling (1,000 by
+ *  default), so a ceiling can never silently shorten a query's answer. */
+const CANDIDATE_QUERY_LIMIT = 150;
+/** Hard bound on candidate queries per question. */
+const CANDIDATE_QUERY_BUDGET = 24;
+/** Content lookups in the first round, one per term in priority order. */
+const CANDIDATE_FIRST_ROUND_CONTENT = 16;
+/** Queries held back from the first round for the second. */
+const CANDIDATE_SECOND_ROUND_RESERVE = 4;
+/** Longer terms are sentences, not something stored verbatim. */
+const CANDIDATE_MAX_TERM_WORDS = 5;
+
+/** The fields the keyword and source-title scores read. A row matching none of
+ *  them scores zero and is discarded, so only matching rows need fetching. */
+const CANDIDATE_MATCH_COLUMNS = ['content', 'source_title', 'title'] as const;
+
+/**
+ * The terms worth looking up, in priority order. An unsplit multi-word
+ * question is never one of them: it is a scoring term, not text stored
+ * verbatim. A one-word question is different - it IS a lexical token (VAT,
+ * housing), and is kept.
+ * Word length says nothing about which word carries the topic, so priority
+ * comes from the retrieval keywords (supplied by the caller or extracted for
+ * the hybrid search), then expanded document phrases, then the remaining
+ * question words in the order the question uses them.
+ */
+function candidateSearchTerms(query: string, terms: string[], keywords: string | null): string[] {
+  const wholeQuestion = normalizeText(query);
+  const unsplitQuestion = wholeQuestion.includes(' ') ? wholeQuestion : null;
+  const usable = uniqueStrings(terms).filter((term) =>
+    term !== unsplitQuestion &&
+    term.length >= 3 &&
+    term.split(' ').length <= CANDIDATE_MAX_TERM_WORDS
+  );
+  const keywordText = ` ${normalizeText(keywords ?? '')} `;
+  const inKeywords = (term: string) => keywordText.includes(` ${term} `);
+  const keywordOrder = (term: string) => keywordText.indexOf(` ${term} `);
+  const rank = (term: string) => {
+    if (inKeywords(term)) return 0;
+    return term.includes(' ') ? 1 : 2;
+  };
+  return usable
+    .map((term, position) => ({ term, position }))
+    .sort((a, b) =>
+      rank(a.term) - rank(b.term) ||
+      (rank(a.term) === 0 ? keywordOrder(a.term) - keywordOrder(b.term) : 0) ||
+      a.position - b.position)
+    .map((entry) => entry.term);
+}
+
+/** Terms are normalised (letters, digits, single spaces), so they contain no
+ *  LIKE metacharacters. Joining words with % lets "self determination" match
+ *  "self-determination", as the scorer's own normalisation would. */
+function candidateLikePattern(term: string): string {
+  return `%${term.split(' ').join('%')}%`;
+}
+
+function newestFirst(a: KnowledgeRow, b: KnowledgeRow): number {
+  const at = a.created_at ?? '';
+  const bt = b.created_at ?? '';
+  if (at !== bt) return at < bt ? 1 : -1;
+  return String(a.id ?? '').localeCompare(String(b.id ?? ''));
+}
+
+async function runCandidateQuery(
+  documentTypes: KnowledgeDocumentType[] | null,
+  filters: Array<{ column: string; pattern: string }>
+): Promise<KnowledgeRow[]> {
+  let query = knowledgeChunksQuery(documentTypes);
+  for (const filter of filters) query = query.ilike(filter.column, filter.pattern);
+  const { data, error } = await query
     .order('created_at', { ascending: false })
-    .limit(CANDIDATE_LIMIT);
+    .order('id', { ascending: true })
+    .limit(CANDIDATE_QUERY_LIMIT);
 
   if (error) {
     console.error('[knowledge/search] candidate fetch error:', error.message);
     return [];
   }
-
   return (data ?? []) as KnowledgeRow[];
+}
+
+/**
+ * Pairs of terms worth a combined lookup. A row containing two terms can only
+ * be missing from the candidates if BOTH single-term lookups were cut off at
+ * the row limit - otherwise the smaller lookup already returned every row that
+ * has it. So only saturated terms are paired, with each other, highest
+ * priority first. A term with few or no content matches (a framing word, say)
+ * can never become a partner, whatever order the keywords arrived in.
+ */
+function combinedLookupPairs(searchTerms: string[], contentRows: KnowledgeRow[][]): Array<[string, string]> {
+  const saturated = searchTerms.filter((_, index) => contentRows[index].length >= CANDIDATE_QUERY_LIMIT);
+  const pairs: Array<[string, string]> = [];
+  for (let i = 0; i < saturated.length; i++) {
+    for (let j = i + 1; j < saturated.length; j++) pairs.push([saturated[i], saturated[j]]);
+  }
+  return pairs;
+}
+
+/**
+ * Candidates for the keyword and source-title fallbacks, drawn from the whole
+ * corpus by relevance rather than recency, in two rounds within
+ * CANDIDATE_QUERY_BUDGET (24) queries of CANDIDATE_QUERY_LIMIT rows, each
+ * carrying the document-type filter.
+ *
+ * First round (the budget less CANDIDATE_SECOND_ROUND_RESERVE): a content
+ * lookup for every term up to CANDIDATE_FIRST_ROUND_CONTENT, then title
+ * lookups - source_title and title, independently - for as many terms as fit,
+ * in priority order. A question of up to six terms gets every lookup here.
+ * Second round, with whatever budget remains: combined lookups for pairs of
+ * saturated terms (combinedLookupPairs), then content lookups for terms beyond
+ * the first round, then the title lookups the first round could not fit.
+ * These compete: on a long question with many common terms, later content
+ * terms, further pairs and later title lookups are dropped in that order.
+ * The union is returned newest first, ties by id, so scoring ties resolve
+ * exactly as they did when candidates were the newest rows.
+ */
+async function fetchKnowledgeCandidates(
+  query: string,
+  terms: string[],
+  keywords: string | null,
+  documentTypes: KnowledgeDocumentType[] | null
+): Promise<KnowledgeRow[]> {
+  const allTerms = candidateSearchTerms(query, terms, keywords);
+  if (allTerms.length === 0) return [];
+  const titleColumns = CANDIDATE_MATCH_COLUMNS.filter((column) => column !== 'content');
+  const lookup = (column: string, term: string) =>
+    runCandidateQuery(documentTypes, [{ column, pattern: candidateLikePattern(term) }]);
+
+  const firstRoundBudget = CANDIDATE_QUERY_BUDGET - CANDIDATE_SECOND_ROUND_RESERVE;
+  const firstContent = allTerms.slice(0, Math.min(CANDIDATE_FIRST_ROUND_CONTENT, firstRoundBudget));
+  const titleTermsFitting = Math.floor((firstRoundBudget - firstContent.length) / titleColumns.length);
+  const firstTitleTerms = allTerms.slice(0, titleTermsFitting);
+  const firstTitles = firstTitleTerms.flatMap((term) => titleColumns.map((column) => ({ column, term })));
+
+  const [contentRows, titleRows] = await Promise.all([
+    Promise.all(firstContent.map((term) => lookup('content', term))),
+    Promise.all(firstTitles.map(({ column, term }) => lookup(column, term))),
+  ]);
+
+  // Second round, in order of claim on the remaining budget: combined lookups
+  // for saturated pairs, content for later terms, then remaining title lookups.
+  let remaining = CANDIDATE_QUERY_BUDGET - firstContent.length - firstTitles.length;
+  const pairs = combinedLookupPairs(firstContent, contentRows).slice(0, Math.max(0, remaining));
+  remaining -= pairs.length;
+  const laterContent = allTerms.slice(firstContent.length, firstContent.length + Math.max(0, remaining));
+  remaining -= laterContent.length;
+  const laterTitles = allTerms.slice(firstTitleTerms.length)
+    .flatMap((term) => titleColumns.map((column) => ({ column, term })))
+    .slice(0, Math.max(0, remaining));
+  const [combined, laterRows, laterTitleRows] = await Promise.all([
+    Promise.all(pairs.map(([first, second]) =>
+      runCandidateQuery(documentTypes, [
+        { column: 'content', pattern: candidateLikePattern(first) },
+        { column: 'content', pattern: candidateLikePattern(second) },
+      ]))),
+    Promise.all(laterContent.map((term) => lookup('content', term))),
+    Promise.all(laterTitles.map(({ column, term }) => lookup(column, term))),
+  ]);
+
+  const byId = new Map<string, KnowledgeRow>();
+  for (const rows of [...contentRows, ...titleRows, ...combined, ...laterRows, ...laterTitleRows]) {
+    for (const row of rows) {
+      const key = row.id ?? `${rowSource(row)}:${row.chunk_index ?? 'unknown'}`;
+      if (!byId.has(key)) byId.set(key, row);
+    }
+  }
+  return [...byId.values()].sort(newestFirst);
 }
 
 async function fetchConstitutionChapter9Candidates(
@@ -986,6 +1143,8 @@ interface VectorLeg {
   results: RankedResult[];
   /** The filtered RPC was requested and failed; nothing was substituted. */
   filteredRpcFailed: boolean;
+  /** The keywords the hybrid search used (supplied or extracted). */
+  keywords: string;
 }
 
 async function searchByVector(
@@ -1027,7 +1186,7 @@ async function searchByVector(
       documentTypes ? '[knowledge/search] filtered RPC error:' : '[knowledge/search] RPC error:',
       error.message
     );
-    return { results: [], filteredRpcFailed: documentTypes !== null };
+    return { results: [], filteredRpcFailed: documentTypes !== null, keywords: queryKeywords };
   }
 
   const results = ((data ?? []) as MatchRow[])
@@ -1039,7 +1198,7 @@ async function searchByVector(
       ranked.matched_by = row.matched_by ?? undefined;
       return ranked;
     });
-  return { results, filteredRpcFailed: false };
+  return { results, filteredRpcFailed: false, keywords: queryKeywords };
 }
 
 /**
@@ -1087,6 +1246,9 @@ export async function searchKnowledgeBaseHybrid(
   let keywordFallbackUsed = false;
   let sourceTitleFallbackUsed = false;
   let vectorFilterUnavailable = false;
+  // The fallback's lookup priority; replaced by extracted keywords when the
+  // hybrid search had to extract them.
+  let retrievalKeywords: string | null = preExtractedKeywords ?? null;
 
   if (!trimmedQuery || terms.length === 0) {
     return {
@@ -1106,6 +1268,7 @@ export async function searchKnowledgeBaseHybrid(
     const vectorLeg = await searchByVector(trimmedQuery, effectiveLimit, terms, preExtractedKeywords, documentTypes);
     rankedResults.push(...vectorLeg.results);
     vectorFilterUnavailable = vectorLeg.filteredRpcFailed;
+    retrievalKeywords = vectorLeg.keywords;
   } catch (err) {
     console.error('[knowledge/search] vector search error:', err instanceof Error ? err.message : String(err));
   }
@@ -1131,7 +1294,7 @@ export async function searchKnowledgeBaseHybrid(
 
   const shouldUseFallbacks = documentQuery || rankedResults.length < effectiveLimit;
   if (shouldUseFallbacks) {
-    const candidates = await fetchKnowledgeCandidates(documentTypes);
+    const candidates = await fetchKnowledgeCandidates(trimmedQuery, terms, retrievalKeywords, documentTypes);
 
     const keywordMatches = candidates
       .map((row) => ({ row, score: scoreKeywordMatch(row, terms) }))

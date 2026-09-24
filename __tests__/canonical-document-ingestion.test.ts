@@ -73,8 +73,8 @@ afterEach(() => vi.restoreAllMocks());
 
 const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
 const REPAIRED_IDS = ['KB-016', 'KB-018', 'KB-021', 'KB-022', 'KB-023', 'KB-024', 'KB-025', 'KB-026'];
-// The first new-document batch is closed: nothing remains cleared.
-const FIRST_NEW_BATCH: string[] = [];
+// The first new-document batch is closed; the second batch is cleared for ingestion.
+const CLEARED_NEW = ['KB-014', 'KB-041'];
 const COMPLETED_NEW: string[] = ['KB-032', 'KB-048'];
 
 describe('chunk_text_v1 canonical behaviour', () => {
@@ -312,7 +312,7 @@ describe('canonical source register integrity', () => {
 
   it('blocks retrieval for anything not already healthy, being repaired or explicitly cleared', () => {
     for (const r of rows) {
-      if (r.retrieval_eligibility === 'eligible' && !FIRST_NEW_BATCH.includes(r.source_id)) {
+      if (r.retrieval_eligibility === 'eligible' && !CLEARED_NEW.includes(r.source_id)) {
         expect(['leave_unchanged', 'repair_replace']).toContain(r.ingestion_disposition);
       }
     }
@@ -444,7 +444,7 @@ describe('only canonical dispositions are selectable', () => {
   it('selects no completed repair and only the cleared new documents from the shipped register', () => {
     const shipped = parseRegisterCsv(readFileSync(path.join(process.cwd(), 'docs/phase-3/canonical-source-register.csv'), 'utf8'));
     expect(selectCanonicalWork(shipped, 'repair')).toEqual([]);
-    expect(selectCanonicalWork(shipped, 'new').map((r) => r.source_id)).toEqual(FIRST_NEW_BATCH);
+    expect(selectCanonicalWork(shipped, 'new').map((r) => r.source_id)).toEqual(CLEARED_NEW);
   });
 });
 
@@ -463,14 +463,14 @@ describe('retrieval eligibility gates executable selection', () => {
   it('selects exactly the first approved new-document batch from the shipped register', () => {
     // Only the cleared rows are selectable; without the eligibility gate the
     // disposition alone would select every new_ingest row.
-    expect(selectCanonicalWork(shipped(), 'new').map((r) => r.source_id)).toEqual(FIRST_NEW_BATCH);
+    expect(selectCanonicalWork(shipped(), 'new').map((r) => r.source_id)).toEqual(CLEARED_NEW);
   });
 
   it('keeps every other new_ingest row blocked', () => {
     const newIngest = shipped().filter((r) => r.ingestion_disposition === 'new_ingest');
     expect(newIngest).toHaveLength(27 - COMPLETED_NEW.length);
     for (const r of newIngest) {
-      expect(r.retrieval_eligibility).toBe(FIRST_NEW_BATCH.includes(r.source_id) ? 'eligible' : 'blocked');
+      expect(r.retrieval_eligibility).toBe(CLEARED_NEW.includes(r.source_id) ? 'eligible' : 'blocked');
     }
   });
 
@@ -481,6 +481,19 @@ describe('retrieval eligibility gates executable selection', () => {
       expect(r.ingestion_disposition).toBe('leave_unchanged');
       expect(r.retrieval_eligibility).toBe('eligible');
       expect(r.notes).toMatch(/Ingested \d{4}-\d{2}-\d{2} as run [a-f0-9-]{36} \(\d+ chunks at chunk_text_v1\)/);
+    }
+  });
+
+  it('attributes the party-funding analysis to My Vote Counts, not the IEC', () => {
+    const analysis = shipped().find((r) => r.source_id === 'KB-014')!;
+    expect(analysis.source_title).toMatch(/^My Vote Counts Analysis/);
+    expect(analysis.publisher).toBe('civil_society');
+    expect(analysis.source_authority).toBe('independent_analysis');
+  });
+
+  it('keeps documents with damaged numeric tables blocked under full-document ingestion', () => {
+    for (const id of ['KB-045', 'KB-058', 'KB-056', 'KB-057', 'KB-059', 'KB-061']) {
+      expect(shipped().find((r) => r.source_id === id)!.retrieval_eligibility).toBe('blocked');
     }
   });
 

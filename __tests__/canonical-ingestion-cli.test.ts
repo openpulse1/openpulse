@@ -100,12 +100,12 @@ describe('resolveTargets against the shipped register', () => {
     expect(() => resolveTargets(shipped(), 'new', [blocked.source_id])).toThrow(/retrieval_eligibility=blocked/);
   });
 
-  it('the new phase selects nothing after the first batch closed', () => {
+  it('the new phase selects only the second batch; the other 23 stay blocked', () => {
     const rows = shipped();
     const remaining = rows.filter((r) => r.ingestion_disposition === 'new_ingest');
     expect(remaining).toHaveLength(25);
-    expect(resolveTargets(rows, 'new', [])).toEqual([]);
-    for (const r of remaining) expect(r.retrieval_eligibility).toBe('blocked');
+    expect(resolveTargets(rows, 'new', []).map((r) => r.source_id)).toEqual(['KB-014', 'KB-041']);
+    expect(remaining.filter((r) => r.retrieval_eligibility === 'blocked')).toHaveLength(23);
   });
 
   it('an unknown id is reported as unknown, not as blocked', () => {
