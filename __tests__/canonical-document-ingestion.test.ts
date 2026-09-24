@@ -73,7 +73,9 @@ afterEach(() => vi.restoreAllMocks());
 
 const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
 const REPAIRED_IDS = ['KB-016', 'KB-018', 'KB-021', 'KB-022', 'KB-023', 'KB-024', 'KB-025', 'KB-026'];
-const FIRST_NEW_BATCH = ['KB-032', 'KB-048'];
+// The first new-document batch is closed: nothing remains cleared.
+const FIRST_NEW_BATCH: string[] = [];
+const COMPLETED_NEW: string[] = ['KB-032', 'KB-048'];
 
 describe('chunk_text_v1 canonical behaviour', () => {
   it('emits a 400-word first chunk and 450-word chunks thereafter', () => {
@@ -466,9 +468,19 @@ describe('retrieval eligibility gates executable selection', () => {
 
   it('keeps every other new_ingest row blocked', () => {
     const newIngest = shipped().filter((r) => r.ingestion_disposition === 'new_ingest');
-    expect(newIngest).toHaveLength(27);
+    expect(newIngest).toHaveLength(27 - COMPLETED_NEW.length);
     for (const r of newIngest) {
       expect(r.retrieval_eligibility).toBe(FIRST_NEW_BATCH.includes(r.source_id) ? 'eligible' : 'blocked');
+    }
+  });
+
+  it('records each completed new document as healthy with its run', () => {
+    for (const id of COMPLETED_NEW) {
+      const r = shipped().find((row) => row.source_id === id)!;
+      expect(r.current_production_state).toBe('present_healthy');
+      expect(r.ingestion_disposition).toBe('leave_unchanged');
+      expect(r.retrieval_eligibility).toBe('eligible');
+      expect(r.notes).toMatch(/Ingested \d{4}-\d{2}-\d{2} as run [a-f0-9-]{36} \(\d+ chunks at chunk_text_v1\)/);
     }
   });
 
