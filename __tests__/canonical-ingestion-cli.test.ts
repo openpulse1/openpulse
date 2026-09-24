@@ -95,15 +95,16 @@ describe('resolveTargets against the shipped register', () => {
   });
 
   it('a new-ingest row is refused in the repair phase and blocked in the new phase', () => {
-    const blocked = shipped().find((r) => r.ingestion_disposition === 'new_ingest')!;
+    const blocked = shipped().find((r) => r.ingestion_disposition === 'new_ingest' && r.retrieval_eligibility === 'blocked')!;
     expect(() => resolveTargets(shipped(), 'repair', [blocked.source_id])).toThrow(/disposition=new_ingest/);
     expect(() => resolveTargets(shipped(), 'new', [blocked.source_id])).toThrow(/retrieval_eligibility=blocked/);
   });
 
-  it('the new phase selects nothing: all 27 new-ingest rows stay blocked', () => {
+  it('the new phase selects only the two cleared documents; the other 25 stay blocked', () => {
     const rows = shipped();
     expect(rows.filter((r) => r.ingestion_disposition === 'new_ingest')).toHaveLength(27);
-    expect(resolveTargets(rows, 'new', [])).toEqual([]);
+    expect(resolveTargets(rows, 'new', []).map((r) => r.source_id)).toEqual(['KB-032', 'KB-048']);
+    expect(rows.filter((r) => r.ingestion_disposition === 'new_ingest' && r.retrieval_eligibility === 'blocked')).toHaveLength(25);
   });
 
   it('an unknown id is reported as unknown, not as blocked', () => {
@@ -390,7 +391,7 @@ describe('every refusal happens before credentials load', () => {
   });
 
   it('a blocked new-ingest source', async () => {
-    const blocked = shipped().find((r) => r.ingestion_disposition === 'new_ingest')!;
+    const blocked = shipped().find((r) => r.ingestion_disposition === 'new_ingest' && r.retrieval_eligibility === 'blocked')!;
     expect(await run(['--phase=new', '--execute', `--source-id=${blocked.source_id}`])).toEqual({ code: 1, loaderCalls: 0 });
   });
 

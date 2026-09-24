@@ -73,6 +73,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
 const REPAIRED_IDS = ['KB-016', 'KB-018', 'KB-021', 'KB-022', 'KB-023', 'KB-024', 'KB-025', 'KB-026'];
+const FIRST_NEW_BATCH = ['KB-032', 'KB-048'];
 
 describe('chunk_text_v1 canonical behaviour', () => {
   it('emits a 400-word first chunk and 450-word chunks thereafter', () => {
@@ -307,9 +308,9 @@ describe('canonical source register integrity', () => {
     }
   });
 
-  it('blocks retrieval for anything not already healthy or being repaired', () => {
+  it('blocks retrieval for anything not already healthy, being repaired or explicitly cleared', () => {
     for (const r of rows) {
-      if (r.retrieval_eligibility === 'eligible') {
+      if (r.retrieval_eligibility === 'eligible' && !FIRST_NEW_BATCH.includes(r.source_id)) {
         expect(['leave_unchanged', 'repair_replace']).toContain(r.ingestion_disposition);
       }
     }
@@ -438,11 +439,10 @@ describe('only canonical dispositions are selectable', () => {
     }
   });
 
-  it('selects no completed repair or blocked new document from the shipped register', () => {
+  it('selects no completed repair and only the cleared new documents from the shipped register', () => {
     const shipped = parseRegisterCsv(readFileSync(path.join(process.cwd(), 'docs/phase-3/canonical-source-register.csv'), 'utf8'));
-    for (const phase of ['repair', 'new'] as const) {
-      expect(selectCanonicalWork(shipped, phase)).toEqual([]);
-    }
+    expect(selectCanonicalWork(shipped, 'repair')).toEqual([]);
+    expect(selectCanonicalWork(shipped, 'new').map((r) => r.source_id)).toEqual(FIRST_NEW_BATCH);
   });
 });
 
@@ -458,16 +458,24 @@ describe('retrieval eligibility gates executable selection', () => {
     expect(selectCanonicalWork(rows, 'repair')).toEqual([]);
   });
 
-  it('selects zero new-ingest rows from the shipped register', () => {
-    // Every new_ingest row is blocked for retrieval today. Without the
-    // eligibility gate the disposition alone would select 26 of them.
-    expect(selectCanonicalWork(shipped(), 'new')).toEqual([]);
+  it('selects exactly the first approved new-document batch from the shipped register', () => {
+    // Only the cleared rows are selectable; without the eligibility gate the
+    // disposition alone would select every new_ingest row.
+    expect(selectCanonicalWork(shipped(), 'new').map((r) => r.source_id)).toEqual(FIRST_NEW_BATCH);
   });
 
-  it('confirms the shipped register still blocks every new_ingest row', () => {
+  it('keeps every other new_ingest row blocked', () => {
     const newIngest = shipped().filter((r) => r.ingestion_disposition === 'new_ingest');
-    expect(newIngest.length).toBeGreaterThan(0);
-    for (const r of newIngest) expect(r.retrieval_eligibility).toBe('blocked');
+    expect(newIngest).toHaveLength(27);
+    for (const r of newIngest) {
+      expect(r.retrieval_eligibility).toBe(FIRST_NEW_BATCH.includes(r.source_id) ? 'eligible' : 'blocked');
+    }
+  });
+
+  it('records the implementation progress report as a dated account', () => {
+    const report = shipped().find((r) => r.source_id === 'KB-048')!;
+    expect(report.version).toBe('final_july_2025');
+    expect(report.notes).toMatch(/as at 31 March 2025/);
   });
 
   it('never selects a new_ingest row marked blocked', () => {
