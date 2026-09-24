@@ -202,6 +202,32 @@ const MANIFESTO_CHUNK_TERMS = [
   'governance',
 ];
 
+/** Words that frame a question about a manifesto rather than name its topic. */
+const MANIFESTO_QUESTION_FRAME_TERMS = new Set([
+  'say',
+  'manifestos',
+  'position',
+  'positions',
+  'stance',
+  'view',
+  'views',
+  'propose',
+  'proposes',
+  'proposal',
+  'proposals',
+  'promise',
+  'promises',
+  'party',
+]);
+
+/** A passage that states the question's topic must outrank passages that only
+ *  carry generic manifesto vocabulary, length or an early position. Together
+ *  those can add about 215 points (every MANIFESTO_CHUNK_TERMS entry, both
+ *  length bonuses and the position bonus), so one topic word outweighs them
+ *  all, and a passage stating the whole topic phrase leads. */
+const MANIFESTO_TOPIC_TOKEN_WEIGHT = 240;
+const MANIFESTO_TOPIC_PHRASE_WEIGHT = 120;
+
 const MANIFESTO_SOURCE_ALIASES: Array<{ sourceTitle: string; aliases: string[] }> = [
   { sourceTitle: 'DA 2024 Election Manifesto', aliases: ['DA', 'Democratic Alliance'] },
   { sourceTitle: 'ANC 2024 Election Manifesto', aliases: ['ANC', 'African National Congress'] },
@@ -540,7 +566,50 @@ function isLowValueManifestoChunk(row: KnowledgeRow): boolean {
   );
 }
 
-function scoreManifestoRow(row: KnowledgeRow, terms: string[], sourceTitle: string): number {
+/**
+ * The question's own topic: its words once every named party (titles and
+ * aliases), the manifesto and comparison framing and generic question words
+ * are removed. "What does the Al Jama-ah manifesto say about Muslim
+ * marriages?" yields ['muslim', 'marriages']; a question with no topic yields [].
+ */
+function manifestoTopicTerms(query: string, namedSourceTitles: string[]): string[] {
+  const partyTokens = new Set(
+    MANIFESTO_SOURCE_ALIASES
+      .filter((entry) => namedSourceTitles.includes(entry.sourceTitle))
+      .flatMap((entry) => [entry.sourceTitle, ...entry.aliases])
+      .flatMap((name) => normalizeText(name).split(' '))
+  );
+  const tokens = normalizeText(query)
+    .split(' ')
+    .filter((token) =>
+      token.length >= 3 &&
+      !STOPWORDS.has(token) &&
+      !partyTokens.has(token) &&
+      !MANIFESTO_QUERY_CONTEXT_TERMS.includes(token) &&
+      !MANIFESTO_COMPARISON_TERMS.includes(token) &&
+      !MANIFESTO_QUESTION_FRAME_TERMS.has(token)
+    );
+  return [...new Set(tokens)];
+}
+
+/** Whole words only: a dominant bonus must not reward "vat" inside "private"
+ *  or "land tax" inside "mainland taxation". `content` is already normalised
+ *  to single-space-separated words. */
+function manifestoTopicScore(content: string, topicTerms: string[]): number {
+  if (topicTerms.length === 0) return 0;
+  let score = topicTerms.filter((term) => hasNormalizedPhrase(content, term)).length * MANIFESTO_TOPIC_TOKEN_WEIGHT;
+  if (topicTerms.length > 1 && hasNormalizedPhrase(content, topicTerms.join(' '))) {
+    score += MANIFESTO_TOPIC_PHRASE_WEIGHT;
+  }
+  return score;
+}
+
+function scoreManifestoRow(
+  row: KnowledgeRow,
+  terms: string[],
+  sourceTitle: string,
+  topicTerms: string[] = []
+): number {
   const source = normalizeText(rowSource(row));
   const documentName = normalizeText(row.title ?? row.document_name ?? '');
   const target = normalizeText(sourceTitle);
@@ -560,6 +629,7 @@ function scoreManifestoRow(row: KnowledgeRow, terms: string[], sourceTitle: stri
   if (wordCount >= 250) score += 30;
   if (typeof row.chunk_index === 'number' && row.chunk_index > 0 && row.chunk_index <= 10) score += 20;
   if (isLowValueManifestoChunk(row)) score -= 220;
+  score += manifestoTopicScore(content, topicTerms);
 
   return score;
 }
@@ -846,17 +916,19 @@ async function searchConstitutionChapter9(
 }
 
 async function searchManifestoSources(
+  query: string,
   sourceTitles: string[],
   limit: number,
   terms: string[],
   documentTypes: KnowledgeDocumentType[] | null
 ): Promise<RankedResult[]> {
   const perSourceResults: Array<{ sourceTitle: string; results: RankedResult[] }> = [];
+  const topicTerms = manifestoTopicTerms(query, sourceTitles);
 
   for (const sourceTitle of sourceTitles) {
     const candidates = await fetchManifestoSourceCandidates(sourceTitle, documentTypes);
     const results = candidates
-      .map((row) => ({ row, score: scoreManifestoRow(row, terms, sourceTitle) }))
+      .map((row) => ({ row, score: scoreManifestoRow(row, terms, sourceTitle, topicTerms) }))
       .filter((item) => item.score > 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, Math.max(limit, 6))
@@ -1051,7 +1123,9 @@ export async function searchKnowledgeBaseHybrid(
   }
 
   if (manifestoSourceTitles.length > 0) {
-    manifestoPriorityResults = await searchManifestoSources(manifestoSourceTitles, effectiveLimit, terms, documentTypes);
+    manifestoPriorityResults = await searchManifestoSources(
+      trimmedQuery, manifestoSourceTitles, effectiveLimit, terms, documentTypes
+    );
     sourceTitleFallbackUsed = sourceTitleFallbackUsed || manifestoPriorityResults.length > 0;
   }
 
