@@ -1,0 +1,159 @@
+{
+  "case": {
+    "kind": "v2",
+    "id": "E5",
+    "question": "How much did Eskom pay Trillian for the Corporate Plan work, according to the Zondo Commission?",
+    "keywords": "Zondo Commission Trillian Corporate Plan payment Eskom",
+    "acceptable": [
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 120,
+        "literal": "The R30.6 million payment by Eskom in respect of the Corporate Plan followed Mr Salim Essa to Trillian"
+      },
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 182,
+        "literal": "The R30.6 million payment by Eskom in respect of the Corporate Plan followed Mr Salim Essa to Trillian"
+      },
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 92,
+        "literal": "The R30.6 million paid to Trillian was apparently not just for the Funding Plan work, but for the overall Corporate Plan work"
+      },
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 93,
+        "literal": "McKinsey was paid R78.6 million and Trillian (not Regiments) paid R30.6 million"
+      },
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 97,
+        "literal": "On or about 14 April 2016 Trillian was paid R30.6 million"
+      },
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 98,
+        "literal": "On or about 14 April 2016 Trillian was paid R30.6 million"
+      },
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 87,
+        "literal": "benefited Mr Salim Essa\u2019s company, Trillian Capital, with a R30.6 million payment"
+      },
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 88,
+        "literal": "benefited Mr Salim Essa\u2019s company, Trillian Capital, with a R30.6 million payment"
+      },
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 120,
+        "literal": "approved Trillian\u2019s R30.6 million invoice for payment directly to Trillian"
+      },
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 121,
+        "literal": "approved Trillian\u2019s R30.6 million invoice for payment directly to Trillian"
+      },
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 182,
+        "literal": "approved Trillian\u2019s R30.6 million invoice for payment directly to Trillian"
+      },
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 123,
+        "literal": "allowed payment of the R30.6 million invoice directly to Trillian"
+      },
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 184,
+        "literal": "allowed payment of the R30.6 million invoice directly to Trillian"
+      },
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 149,
+        "literal": "In respect of Trillian\u2019s specific invoice of R30.6 million"
+      }
+    ],
+    "co": [],
+    "distractors": [
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 123,
+        "literal": "related payments to Trillian account for R595.2 million from these two contracts"
+      },
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 124,
+        "literal": "related payments to Trillian account for R595.2 million from these two contracts"
+      },
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 185,
+        "literal": "related payments to Trillian account for R595.2 million from these two contracts"
+      },
+      {
+        "title": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+        "chunk": 93,
+        "literal": "McKinsey was paid R78.6 million"
+      }
+    ]
+  },
+  "returned": [
+    {
+      "rank": 1,
+      "source": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+      "chunk_index": 185,
+      "method": "vector",
+      "content_sha256": "ebe66ec11bef0bc4c9a5ce0eccb70a39aef399980028921088c4159020fcf3dc",
+      "placeholder": false,
+      "content": "as Trillian did not conduct work for Eskom and did not have a contract with Eskom or McKinsey. Further considerations 2574. Another disturbing factor is the fraudulent nature of the invoice sent by Trillian to justify their R595 million share of the settlement. According to Ms Mothepu, the calculations involved grossly inflated time that Trillian employees spent at Eskom, such as allocating 180 days to her, which was not physically possible as she was only with Trillian Financial Advisory for four months and did not even spend all of her working hours on Eskom. 2575. In total, R14.7 billion of Eskom\u2019s contracts are calculated to have been afflicted by State Capture according to the Flow of Funds\u2019 investigation and, of this, McKinsey\u2019s MSA and Corporate Plan contracts account for R1.1 billion, and related payments to Trillian account for R595.2 million from these two contracts. 2576. All of the above-mentioned individuals colluded together to ensure that at least two large contracts were irregularly awarded to McKinsey and their development supplier, which was intended at first to be Regiments and then Trillian. Substantive payments were made unlawfully and irregularly to these parties, who benefitted unduly at the expense of Eskom. Exposure of irregularities 2577. Despite these events and other allegations of corruption becoming public knowledge, the 2014 Eskom Board and senior executives repeatedly denied wrongdoing and even actively intervened or stopped Eskom from taking the necessary legal steps to have 1063 these contracts reviewed and set aside by a Court and to recover associated payments. The corporate governance failures inherent in these events triggered, amongst other things, a qualified audit report, a backlash from Eskom\u2019s creditors, severe liquidity problems that threatened Eskom\u2019s ability to generate electricity to South Africa and downgrades of Eskom\u2019s credit rating. 2578. Things only changed when a new leadership took over at Eskom from 2018. This included a new Board appointed in January 2018, with Mr Jabu Mabuza appointed as Chair, and an Acting Group CEO, Mr Hadebe. As with Transnet, the afore-mentioned contracts were found to be highly irregular and suspicious in many respects, and became the subject of investigations and legal proceedings to have them set aside by a court of law and monies recovered. To that end, in March 2018 Eskom went to court to have the two contracts and resultant payments of around R1.6 billion to McKinsey and Trillian set aside. The High Court in Gauteng concluded that both the MSA and the 2015 contract had not been validly concluded, and that there was no legal basis for the payments to McKinsey and Trillian, which had to be returned. McKinsey had already decided to repay the monies \u2013 around R1 billion, whilst Trillian refused,"
+    },
+    {
+      "rank": 2,
+      "source": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+      "chunk_index": 180,
+      "method": "source_title",
+      "content_sha256": "fd344feba11e85fb0e9a49e5ea690843a9bd2ed8967859f489b9de9ceb664def",
+      "placeholder": false,
+      "content": "did little more than arrange some meetings. For all this, Trillian charged R100 million. Moreover, it is not clear why these E-Gateway personnel were even on site, where Eskom had said they already had sufficiently qualified and experienced engineers and technical personnel on site. 2544.4. Indeed, Ms Goodson confirmed that Trillian did not have the capacity to do the work and made use of sub-contractors on the Turnaround Programme (MSA). 1056 2545. Trillian did not participate in the remaining two work streams, \u201cPrimary Energy\u201d and \u201cClaims\u201d. Nonetheless, Regiments did work on the \u201cClaims\u201d work stream, and there is particular mention of the online vending initiative and insurance claims. However, according to Ms Mothepu, Eskom already had sufficient in-house expertise to manage these, and Eskom officials were already working on all these initiatives, some of which were near completion, whilst Regiments were not necessarily knowledgeable in these areas and apparently had to be briefed and guided by Eskom officials. 2546. The only area where Trillian appears to have had expertise was in financial transactions, such as loan negotiations. However, here again, Eskom\u2019s large Treasury division was capable of doing the work itself. Eskom provides settlement payments to McKinsey and Trillian that are unlawful 2547. Eskom then set about compensating not just McKinsey, but also Trillian, for the time spent on the Turnaround Programme, as well as compensation for the early cancellation. Between August 2016 and February 2017, Eskom made total payments of just under R1.6 billion to McKinsey and Trillian for a purported MSA contract that was backdated after \u201ctermination\u201d. 2548. The R1.1 billion that McKinsey received between the MSA settlement and 2015 contract payments was nearly ten times what it had earned from Eskom in previous years. 2549. Regiments were not paid for the work they had done under the Corporate Plan. Payment went to Trillian. All the payments to Trillian were approved and effected despite the fact that: 2549.1. Eskom did not have a contractual relationship with Trillian; 1057 2549.2. McKinsey had, with Eskom\u2019s knowledge, terminated any consideration of Trillian becoming its subcontractor or BBBEE partner under the MSA; and 2549.3. Eskom policies and procedures did not provide for direct payment to subcontractors. Eskom and McKinsey-Regiments - Trillian MSA 2550. Messrs Singh, Molefe and Koko were all central to the origin and furtherance of a scheme at Eskom, designed to exploit Eskom and benefit Mr Salim Essa\u2019s company, Trillian. The so-called \u201conboarding\u201d meetings McKinsey and Regiments had with Messrs Singh and Molefe, from May 2015, just shortly after Mr Brian Molefe\u2019s arrival at Eskom but not long before Mr Anoj Singh could be seconded to Eskom, presented key moments at which the scheme was conceived and hatched, based on"
+    },
+    {
+      "rank": 3,
+      "source": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+      "chunk_index": 96,
+      "method": "vector",
+      "content_sha256": "5d5850b98b1911e56d77394e7eeb65d58d20962bd05318f97b9483301c149405",
+      "placeholder": false,
+      "content": "and authorize, Trillian to invoice, and be paid directly by, Eskom for any services performed by it in pursuance of our obligations under the Agreement.\u201d 2260. This letter has been denounced by McKinsey as containing inaccuracies and, therefore, misleading. 1856 McKinsey has especially rejected the statement that Trillian was its sub- contractor on the Corporate Plan and tendered evidence that, after it had conducted some investigation, it emerged that the letter was prepared at the request of both Eskom and Trillian, 1857 and that it initiated a disciplinary action against Mr Sagar and dismissed him. He lodged an internal appeal against his dismissal, but resigned before the appeal could be dealt with. 1858 2261. In any event, the said letter had laid down conditions that had to be met before payment could be made, such as McKinsey confirming in writing that it was satisfied with the relevant services performed by Trillian and satisfied that the amount of the invoice was correct before Eskom was to pay Trillian. On both Eskom and McKinsey\u2019s versions, these conditions were never met. 1859 1856 EB14 (c), Mr Yeboah-Amankwah\u2019s affidavit p702.221/21.2 to p702.224/21.7. 1857 Id p702.221/21.3 & p702.222/21.5. 1858 Mr Jean-Christophe Mieszala, Transcript: 10 December 2020, pp.120-122. 1859 EB14 (c), Mr Yeboah-Amankwah\u2019s affidavit supra p702.221 para 21.1 to p702.224 para 21.6. 959 2262. Mr Anoj Singh sought to contend that Eskom had a policy allowing direct payment to sub-contractors in certain circumstances to ensure sub-contractors got paid their due. 1860 However, he never produced a copy of such policy, and he made reference to some \u201cvendor payment practices\u201d in his subsequent affidavit to the Commission. 1861 2263. Ms Jainthree Sankar, Senior Manager in Contracts Management at Eskom, confirmed in an affidavit to the Commission that Eskom\u2019s current (and previous versions of) procurement and supply chain management policies contained no clause for direct payment to sub-contractors. 1862 Ms Sankar further stated that she was not aware of any practice where payment could be made directly to subcontractors, as was done with Trillian. 1863 2264. For his part, Mr Koko was adamant that no such policy as alleged by Mr Anoj Singh existed and that he had refused to approve the payment of the R30.6million invoice, because Trillian had no contract with Eskom, and that it was McKinsey which had to arrange payment to Trillian based on whatever relationship there was between them. 1864 2265. Mr Anoj Singh, as the GCFO, received the invoice and forwarded it for payment, when he ought to have known that Trillian was not an SDL partner to McKinsey. Mr Anoj Singh also appears to have had no evidence of Trillian (as opposed to Regiments) doing work on the Funding or Corporate"
+    },
+    {
+      "rank": 4,
+      "source": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+      "chunk_index": 95,
+      "method": "vector",
+      "content_sha256": "42e376364b4c10243d2ba19df874f37a7de7e066b4844de0fc8572e0298f3b9b",
+      "placeholder": false,
+      "content": "to grow and any un-necessary delays in receiving payment for work done and resources committed will negatively impact the business\u2019s ability to operate effectively including the company\u2019s ability to hire appropriate resources as and when they are needed. We have the support of McKinsey in this matter, and thus we request that Eskom allow for both Trillian and McKinsey to invoice separately for fees due and payable under any contract between Eskom and McKinsey where Trillian is the appointed Supplier Development partner. In anticipation of your favourable response, please find attached a copy of our Trillian invoice for Trillian's pro rata share of the Corporate Plan deliverable. Kind Regards Ms Bianca Goodson CEO: Trillian Management Consulting (Pty) Ltd\u201d 2258. The truth is that Trillian was never appointed a Supplier Development Partner to McKinsey and never rendered any services under the Corporate Plan. Therefore, there could not be and there was not, any legal basis upon which Trillian could invoice Eskom or could require Eskom to pay it for any services. Eskom had no legal obligations towards Trillian with which it had no contract. 9 February 2016 letter from Mr Vikas Sagar \u2013 McKinsey 2259. The matter was apparently complicated further by a letter written by McKinsey\u2019s Senior Partner, Mr Vikas Sagar (Mr Sagar), on 9 February 2016, to Mr Prish Govender of Eskom. The letter read: 1855 1855 EB14 (c), p877.25. 958 \u201cAuthorisation to pay Subcontractor Directly We refer to the Professional Services Contract for the provision of consulting services for 6 months entered into between Eskom SOC Ltd (Eskom) and McKinsey and Company Africa Proprietary Limited (\u201cMcKinsey\u201d), dated 29 September 2015 (the Agreement). As you know, McKinsey has subcontracted a portion of the services to be performed under the Agreement to [Trillian Proprietary Limited] (Trillian). Subject to: (i) the terms of the Agreement relating to any payments to be made by Eskom to us; and (ii) us issuing a written confirmation of our satisfaction with the relevant services to be performed by Trillian to McKinsey and; (iii) the correctness of the amount to be invoiced, we hereby agree for, and authorize, Trillian to invoice, and be paid directly by, Eskom for any services performed by it in pursuance of our obligations under the Agreement.\u201d 2260. This letter has been denounced by McKinsey as containing inaccuracies and, therefore, misleading. 1856 McKinsey has especially rejected the statement that Trillian was its sub- contractor on the Corporate Plan and tendered evidence that, after it had conducted some investigation, it emerged that the letter was prepared at the request of both Eskom and Trillian, 1857 and that it initiated a disciplinary action against Mr Sagar and dismissed him. He lodged an internal appeal"
+    },
+    {
+      "rank": 5,
+      "source": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+      "chunk_index": 184,
+      "method": "vector",
+      "content_sha256": "c1e01667ec5b0db4d888e583b2f66597b10d36ff36403e6d0f9c3a7a87b913c0",
+      "placeholder": false,
+      "content": "grounds even before it could be concluded and before the Board Tender Committee could approve a decision to terminate it. They offered payment to McKinsey and its \u201cBBBEE partner\u201d, Trillian, prior to a Board Tender Committee decision on the matter, whilst knowing that McKinsey did not have a BBBEE partner, and that Trillian was not McKinsey\u2019s BBBEE partner. The MSA (like the 2015 contact) was a charade designed to siphon money out of Eskom to third parties, particularly Trillian. Eskom\u2019s 1061 money was expended on a contract that never existed. The expenditure was blatantly wasteful and the irregularities pertaining thereto gross. Corporate Plan 2567. Similarly, in regard to the Corporate Plan, the Eskom executives committed gross irregularities and breach of the law. 2568. Messrs Koko and Singh championed negotiations with McKinsey, even before Mr Anoj Singh was seconded to Eskom, and ultimately prepared a submission to the Board motivating for an appointment of McKinsey under the guise that there was \u2018urgent finance and strategy work\u2019 to be done and only McKinsey had the \u201cknow-how\u201d to render the service, when according to Eskom\u2019s Internal Consulting Unit, this was not the case. 2569. Messrs Koko and Singh pursued a sole-sourcing contract without obtaining permission from National Treasury for a deviation and where there appeared to be no justifiable case for the work to be done under the contract. 2570. Messrs Mabelane and Govender acquiesced in the conduct of Messrs Koko and Singh in the pursuit of McKinsey\u2019s appointment and were thus complicit in the furtherance of a scheme calculated to exploit Eskom financially. 2571. Mr Koko signed the Acceptance Letter with McKinsey for the contract, and Mr Mabelane purported to sign the contract well after its end date and, in any event, failed to append his signature on the right place, such that the contract never came into effect. 2572. Mr Anoj Singh engaged Regiments to conduct work for Eskom when Eskom had no contract with Regiments. 1062 2573. Mr Anoj Singh, as the Eskom Group Chief Financial Officer, allowed payment of the R30.6 million invoice directly to Trillian that was unwarranted, as Trillian did not conduct work for Eskom and did not have a contract with Eskom or McKinsey. Further considerations 2574. Another disturbing factor is the fraudulent nature of the invoice sent by Trillian to justify their R595 million share of the settlement. According to Ms Mothepu, the calculations involved grossly inflated time that Trillian employees spent at Eskom, such as allocating 180 days to her, which was not physically possible as she was only with Trillian Financial Advisory for four months and did not even spend all of her working hours on Eskom. 2575. In total, R14.7 billion of"
+    },
+    {
+      "rank": 6,
+      "source": "Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)",
+      "chunk_index": 86,
+      "method": "source_title",
+      "content_sha256": "eb344dbf2dbf83a81a26b37f99a5457e847478f7ec01975a5ecb92e6f4e34493",
+      "placeholder": false,
+      "content": "9 February 2016 SteerCo meeting. 1813 This contract is referred to variously as the \u2018Design to Cost (DTC) Contract\u2019, \u2018The Professional Services Contract\u2019, the \u20182015 contract\u2019 and the \u2018Corporate Plan\u2019 contract. 1814 EB14 (c) p812. 1815 EB14 (c) p713. 947 The proposal document itself was dated 1 August 2015 and was addressed specifically to Mr Koko. 1816 Its introductory paragraph read: \u201cAs discussed with you and Anoj over the past couple of days, please find enclosed our proposal how to support Eskom on the emerging work around financial and strategic topics that do not fit under the currently negotiated performance based MSA. This document outlines our understanding of the scope, a suggested approach and required professional fees. We are looking forward to discussing this proposal with you\u201d 1817 2232. The statement that these parties had discussions \u201cover the past couple of days\u201d goes to showing, once again, Mr Anoj Singh\u2019s involvement in the affairs of Eskom even before his effective date of secondment to Eskom. He would have acted in concert with Mr Koko to set up the stage for Mr Salim Essa\u2019s company, Trillian, to benefit unjustly at the expense of Eskom. The financial work for which McKinsey was to be appointed related ultimately to Eskom\u2019s Corporate Plan, as apparent from Dr Weiss\u2019 evidence. Dr Weiss said: \u201cThe concept developed during Mr Singh\u2019s onboarding was later developed in further detail and incorporated into the annual Corporate Plan that Eskom was required to submit to South Africa\u2019s Department of Public Enterprises by March 2016.\u201d 1818 2233. In pursuance of McKinsey\u2019s appointment for this work, the Eskom executives prepared a submission to the Board. The submission titled \u201cMandate to Negotiate \u2013 No Prior Tendering/Sole Source\u201d, was prepared by Mr Koko and Mr Anoj Singh, addressed to the Chairman of the Board 1819 and signed by Mr Prish Govender, Mr Mandla Gobingca and Mr Charles Kalima on 8 September 2015. 1820 The submission asked for a mandate to negotiate and conclude a contract with McKinsey for professional strategic consulting 1816 EB14 (c) p714. 1817 Id. 1818 EB14 (c) p687/15. 1819 EB14 (c) p714. 1820 EB14 (c) p813. 948 services for ad-hoc support on urgent finance and strategy work, for a period of 8 months, to commence on 15 September 2015. It recommended that \u201cMr Koko: Group Executive Commercial & Technology, be authorised, with the power to delegate further, to take all the necessary steps to give effect to the above, including the signing of any agreements, consents other documentation necessary or related thereto\u201d. 2234. The submission stated that the need for McKinsey\u2019s appointment originated from Group Commercial and Technology, which was Mr Koko\u2019s division, and that it arose as a result of"
+    }
+  ]
+}

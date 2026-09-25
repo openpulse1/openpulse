@@ -98,9 +98,8 @@ const MAX_DOCUMENT_NAME_CHARS = 200;
 const boundDocumentName = (name: string): string =>
   name.length > MAX_DOCUMENT_NAME_CHARS ? `${name.slice(0, MAX_DOCUMENT_NAME_CHARS)}…` : name;
 
-/** For a question that is NOT document-grounded, knowledge and parliamentary
- *  records are background. They are capped before article evidence is touched,
- *  because retrieval returning them is not evidence that they answer anything. */
+/** Unmatched knowledge and parliamentary background yield before article
+ * evidence. Query-matched knowledge has a separate bounded allowance. */
 const SUPPORTING_KNOWLEDGE_CAP = 3;
 const SUPPORTING_PMG_CAP = 2;
 /** Question-matched articles protected from the article trim. Bounded, so
@@ -653,7 +652,7 @@ function wantsDetailedEvidence(query?: string | null): boolean {
 }
 
 function formatKnowledgeBaseChunks(
-  chunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string }>,
+  chunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string; question_relevant?: boolean }>,
   maxLength = 1000
 ): string {
   return chunks.map((chunk, index) => {
@@ -669,7 +668,9 @@ function formatKnowledgeBaseChunks(
  * text. Article passages are already recorded this way (excerpt selection);
  * document claims could not be checked at all, because nothing said which
  * chunk text reached the model. A verifier reads the stored chunks for the
- * named documents, applies the same cut, and matches the hash. No text is
+ * named documents, reproduces the query-dependent excerpt with the same
+ * retrieval query, code revision and character budget, then applies the
+ * formatting here and matches the hash. No text is
  * logged.
  */
 function knowledgeSelectionLog(delivered: Array<{ document_name: string; text: string }>) {
@@ -683,7 +684,7 @@ function knowledgeSelectionLog(delivered: Array<{ document_name: string; text: s
 
 function buildDocumentGroundedPrompt(
   context: AgentContext,
-  chunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string }>,
+  chunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string; question_relevant?: boolean }>,
   maxWords: number,
   options: BuildSystemPromptOptions = {}
 ): string {
@@ -816,7 +817,7 @@ function renderProxyCandidate(
 
 export function buildSystemPrompt(
   context: AgentContext,
-  knowledgeChunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string }>,
+  knowledgeChunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string; question_relevant?: boolean }>,
   requestType: 'query' | 'morning_brief' | 'weekly_summary',
   /** Characters of memory, conversation history and question the caller will
    *  send alongside this prompt. Lets the trim ladder target the FINAL
@@ -1330,35 +1331,34 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
   const overBudget = (p: string): boolean =>
     estimateTokens(p) > SYSTEM_PROMPT_TOKEN_TARGET || overFinalBudget(p);
 
-  // FIRST trim: supporting material. For a question that is not
-  // document-grounded, knowledge chunks and parliamentary records are
-  // background. Retrieval returning ten of them is not evidence that any of
-  // them answers the question, and they must not consume the budget that
-  // article evidence needs. Document-grounded questions never reach here —
-  // they returned from buildDocumentGroundedPrompt above.
+  // FIRST trim: supporting material. Unmatched background yields to evidence
+  // from either domain. Document-grounded questions returned above.
+  // Query-matched knowledge can answer a general question too. Protect up
+  // to two excerpts from the knowledge trim, alongside article evidence. This
+  // lexical signal is not an assertion that any claim is established.
+  const protectedKnowledge = new Set(requestType === 'query'
+    ? mergedChunks.filter((c) => c.question_relevant).slice(0, 2) : []);
+  const beforeSupporting = mergedChunks.length + pmgRecords.length;
   if (overBudget(prompt) && !context.is_document_grounded_query) {
-    const before = mergedChunks.length + pmgRecords.length;
-    if (mergedChunks.length > SUPPORTING_KNOWLEDGE_CAP) {
-      mergedChunks = mergedChunks.slice(0, SUPPORTING_KNOWLEDGE_CAP);
-    }
-    if (pmgRecords.length > SUPPORTING_PMG_CAP) {
-      pmgRecords = pmgRecords.slice(0, SUPPORTING_PMG_CAP);
-    }
-    if (before !== mergedChunks.length + pmgRecords.length) prompt = assemble();
-
-    // The caps are a first cut, not the whole trim. Capping once and stopping
-    // left three long knowledge chunks standing while every article passage was
-    // shed beneath them — background outliving the evidence the question turns
-    // on, which is the opposite of what this trim is for. So background keeps
-    // yielding, one item at a time, until the request fits or none is left.
-    // Article evidence is not touched until it does.
-    while (overBudget(prompt) && (mergedChunks.length > 0 || pmgRecords.length > 0)) {
-      if (mergedChunks.length >= pmgRecords.length) mergedChunks = mergedChunks.slice(0, -1);
-      else pmgRecords = pmgRecords.slice(0, -1);
+    const background = mergedChunks.filter((c) => !protectedKnowledge.has(c));
+    const keptBackground = new Set(background.slice(0, SUPPORTING_KNOWLEDGE_CAP));
+    mergedChunks = mergedChunks.filter((c) => protectedKnowledge.has(c) || keptBackground.has(c));
+    pmgRecords = pmgRecords.slice(0, SUPPORTING_PMG_CAP);
+    prompt = assemble();
+    while (overBudget(prompt)) {
+      const lastBackground = mergedChunks.findLastIndex((c) => !protectedKnowledge.has(c));
+      if (lastBackground >= 0) mergedChunks.splice(lastBackground, 1);
+      else if (pmgRecords.length > 0) pmgRecords = pmgRecords.slice(0, -1);
+      else break;
       prompt = assemble();
     }
-    supportingRemovedForBudget = before - (mergedChunks.length + pmgRecords.length);
+    // The hard ceiling can still cost matched knowledge, in retrieval order.
+    while (overFinalBudget(prompt) && mergedChunks.length > 0) {
+      mergedChunks = mergedChunks.slice(0, -1);
+      prompt = assemble();
+    }
   }
+  supportingRemovedForBudget = beforeSupporting - (mergedChunks.length + pmgRecords.length);
 
   // SECOND trim sheds the context this step ADDED, not evidence items. Excerpts
   // are supplementary; an article line carries the source, date and URL a claim
@@ -1370,7 +1370,7 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
     const shed = shedExcerptsToFit(
       excerptStates, [...articlesList, ...historicalArticles], assemble, overBudget,
       false, MIN_RENDERED_PASSAGES);
-    softTargetConceded = shed.floored;
+    softTargetConceded = softTargetConceded || shed.floored;
     if (shed.changed) {
       excerptsDroppedForBudget = true;
       prompt = shed.prompt;
@@ -1493,8 +1493,8 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
   if (supportingRemovedForBudget > 0) {
     budgetNotes.push(
       `${supportingRemovedForBudget} supporting knowledge or parliamentary record${supportingRemovedForBudget === 1 ? '' : 's'} ` +
-      `${supportingRemovedForBudget === 1 ? 'was' : 'were'} removed to keep article evidence in this request. ` +
-      `They were background for this question, not the evidence it turns on.`
+      `${supportingRemovedForBudget === 1 ? 'was' : 'were'} removed to fit the request budget. ` +
+      `Removed material cannot support claims in this answer.`
     );
   }
   if (accounting.articlesRemovedForBudget > 0) {

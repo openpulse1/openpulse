@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
-import { getManifestoSourceTitlesForQuery, isDocumentKnowledgeQuery, normalizeKnowledgeSourceTitle, searchKnowledgeBaseHybrid, searchPmgContent } from '@/lib/knowledge/search';
+import { getManifestoSourceTitlesForQuery, hasKnowledgeQueryMatch, isDocumentKnowledgeQuery, normalizeKnowledgeSourceTitle, searchKnowledgeBaseHybrid, searchPmgContent, selectKnowledgeResultExcerpt } from '@/lib/knowledge/search';
 import { extractKeywords } from '@/lib/knowledge/extract-keywords';
 import { createBudgetSignal, withAbortSignal } from '@/lib/ingestion/rss-run';
 import { tagProvinces } from '@/lib/geo/tagger';
@@ -3479,12 +3479,16 @@ export async function buildAgentContext(
             : 1000
           : 1200;
         const kbResponse = await searchKnowledgeBaseHybrid(retrievalQuery, kbLimit, retrievalKeywords);
-        const chunks = kbResponse.results.map((r) => ({
-          document_name: r.source ? normalizeKnowledgeSourceTitle(r.source) : 'Knowledge base',
-          source_type: r.source_type,
-          section: r.section,
-          chunk_text: r.content.slice(0, kbChunkLength),
-        }));
+        const chunks = kbResponse.results.map((r) => {
+          const excerpt = selectKnowledgeResultExcerpt(r, retrievalQuery, kbChunkLength);
+          return {
+            document_name: r.source ? normalizeKnowledgeSourceTitle(r.source) : 'Knowledge base',
+            source_type: r.source_type,
+            section: r.section,
+            chunk_text: excerpt,
+            question_relevant: hasKnowledgeQueryMatch(excerpt, retrievalQuery),
+          };
+        });
         console.log('[agent/context] knowledge retrieval', {
           isDocumentGroundedQuery,
           hasKnowledgeBaseEvidence: chunks.length > 0,

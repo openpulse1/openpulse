@@ -1,0 +1,176 @@
+import { createHash } from 'node:crypto';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+import { installNetworkTrap, makeSupabase, networkAttempts, type SynthArticle } from './agent-eval/harness';
+import { createFakeKnowledgeClient, type KnowledgeRowFixture } from './document-retrieval-harness';
+import general from './fixtures/knowledge-general-delivery.json';
+import e3 from './fixtures/knowledge-passage-ranking.json';
+import payment from './fixtures/knowledge-payment-delivery.json';
+import excerpts from './fixtures/knowledge-excerpt-regressions.json';
+
+const h = vi.hoisted(() => ({
+  client: null as unknown, kb: null as ReturnType<typeof createFakeKnowledgeClient> | null,
+  rpc: [] as KnowledgeRowFixture[], keywords: '', history: [] as Array<{role: string; content: string}>,
+  captured: [] as Array<{system: string; user: string}>,
+}));
+vi.mock('@/lib/supabase/server', () => ({ createServiceClient: () => h.client }));
+vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({
+  from: (table: string) => h.kb!.client.from(table),
+  rpc: async (name: string) => ({data: name === 'match_pmg_content' ? [] : h.rpc.map((r,i) => ({
+    id:r.id, content:r.content, source_title:r.source_title, document_type:r.document_type,
+    chunk_index:r.chunk_index, vector_rank:i+1, rrf_score:0.03, matched_by:'vector',
+  })), error:null}),
+}) }));
+vi.mock('@/lib/knowledge/embed', () => ({embedText:async()=>[0.1]}));
+vi.mock('@/lib/ai/qwen', () => ({callQwen:async()=>({text:h.keywords})}));
+vi.mock('@/lib/auth/get-client', () => ({
+  getCurrentClientOrThrow:async()=>({id:'client-1',userId:'user-1',plan:'tier2'}),
+  handleAuthError:()=>new Response('Unauthorized',{status:401}),
+}));
+vi.mock('@/lib/redis/paid-usage-guard', () => ({
+  acquirePaidUsage:async()=>({ok:true,token:'offline'}),releasePaidUsage:async()=>{},
+}));
+vi.mock('@/lib/ai/agent-context', async (original) => ({
+  ...await original<typeof import('@/lib/ai/agent-context')>(),
+  appendAgentSession:async()=>({ok:true,duplicate:false}), updateClientPreferences:async()=>{},
+}));
+vi.mock('@/lib/ai/agent-data-lifecycle',()=>({persistGroundedMemories:async()=>{}}));
+vi.mock('@/lib/ai/pulse-provider',()=>({generatePulseAnswer:async(system:string,user:string)=>{
+  h.captured.push({system,user});return {text:'Offline response.',model:'offline',tokensUsed:1};
+}}));
+import { POST } from '@/app/api/agent/chat/route';
+import { buildAgentContext } from '@/lib/ai/agent-context';
+import { FINAL_INPUT_TOKEN_BUDGET, buildSystemPrompt } from '@/lib/ai/agent-prompt';
+
+function row(content:string,source:string,index:number,type='research_document'):KnowledgeRowFixture {
+  return {id:`${source}:${index}`,passage_id:`${source}:${index}`,content,source_title:source,title:source,
+    document_type:type,chunk_index:index,created_at:'2026-09-24T00:00:00Z',topic_tags:[],embedding:[0.1],classification_status:'test'};
+}
+const articles:SynthArticle[]=Array.from({length:8},(_,i)=>({
+  ev:`news-${i}`,id:`news-${i}`,title:`National transport update ${i}`,source_name:'Example News',
+  content:'Transport officials announced revised commuter timetables. '+ 'Rail repairs continue. '.repeat(30),
+  published_at:'2026-09-24T10:00:00Z',created_at:'2026-09-24T10:00:00Z',platform:'rss',url:`https://example.test/${i}`,
+}));
+function database(rows:KnowledgeRowFixture[],rpc=rows,news=articles) {
+  h.kb=createFakeKnowledgeClient(rows);h.rpc=rpc;
+  const {client}=makeSupabase({articles:news,clientId:'client-1'});
+  h.client={...client,from(table:string){
+    if(table==='agent_sessions') {
+      const q={select:()=>q,eq:()=>q,abortSignal:()=>q,maybeSingle:async()=>({data:{messages:h.history},error:null})};return q;
+    }
+    return client.from(table);
+  }};
+}
+async function ask(question:string,browserHistory=false,storedHistory=false) {
+  h.captured=[];
+  const extra=browserHistory?{conversation_history:[{role:'user',content:'Earlier unrelated question.'},{role:'assistant',content:'Previous discussion. '.repeat(80)}]}:{};
+  const response=await POST(new NextRequest('https://example.test/api/agent/chat',{
+    method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({message:question,...extra,...(storedHistory?{session_id:'test-session'}:{})}),
+  }));
+  const body = await response.text();expect(response.status, body).toBe(200);expect(h.captured).toHaveLength(1);
+  const input=h.captured[0];expect(Math.ceil(input.system.length/4)+Math.ceil(input.user.length/4)).toBeLessThanOrEqual(FINAL_INPUT_TOKEN_BUDGET);
+  expect(input.user).toContain(question);return input;
+}
+beforeEach(()=>{
+  installNetworkTrap();vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-09-24T12:00:00Z'));
+  h.history=[];h.keywords='';h.captured=[];
+  for(const method of ['log','error','warn','info'] as const)vi.spyOn(console,method).mockImplementation(()=>{});
+});
+afterEach(()=>{expect(networkAttempts()).toEqual([]);vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks();});
+
+it.each(general)('$case.id: captured funding evidence reaches the actual provider request with competing news and history',async (capture)=>{
+  for(const p of capture.returned)expect(createHash('sha256').update(p.content).digest('hex')).toBe(p.sha256);
+  const rows=capture.returned.map((p)=>row(p.content,p.source,p.chunk_index));
+  database(rows);h.keywords=capture.case.keywords;
+  for(const history of ['none','browser','stored']) {
+    h.history=history==='stored'?[{role:'user',content:'Earlier unrelated topic.'},{role:'assistant',content:'Prior discussion. '.repeat(80)}]:[];
+    const {system}=await ask(capture.case.question,history==='browser',history==='stored');
+    expect(capture.case.evidence.some((e)=>system.includes(e.literal))).toBe(true);
+    if(capture.case.co_evidence_any.length)expect(capture.case.co_evidence_any.some((e)=>system.includes(e.literal))).toBe(true);
+    expect(system).toContain('My Vote Counts');expect(system).toContain('2023/24');
+    expect(system).toContain('Transport officials announced revised commuter timetables.');
+  }
+});
+
+it('E3: lexical evidence survives competing RPC passages through the real route',async()=>{
+  const rows=e3.rows.map((p)=>row(p.content,p.source_title,p.chunk_index,p.document_type));
+  database(rows,e3.live_returned_indexes.map((i)=>rows.find((r)=>r.chunk_index===i)!));h.keywords=e3.keywords;
+  const {system}=await ask(e3.question,true);
+  expect(system).toContain(e3.evidence[0].literal);expect(system).toContain('It is recommended');expect(system).toContain('should consider');
+});
+
+it('two named manifestos use 850-character excerpts and keep each party position',async()=>{
+  const positions=['The party proposes zero rating VAT on essential foods.','The party opposes increasing VAT on essential foods.'];
+  const rows=['ANC','DA'].map((party,i)=>row('Foreword. '+ 'Historical background. '.repeat(80)+positions[i]+' Future plans. '.repeat(30),`${party} 2024 Election Manifesto`,i,'manifesto'));
+  database(rows,[]);h.keywords='ANC DA manifesto VAT';
+  const question='Compare the ANC and DA manifestos on VAT.';
+  const ctx=await buildAgentContext('client-1',question,h.client as never);
+  expect(ctx.manifesto_source_titles).toHaveLength(2);expect(ctx.knowledge_chunks).toHaveLength(2);
+  for(const c of ctx.knowledge_chunks!)expect(c.chunk_text.length).toBeLessThanOrEqual(850);
+  const {system}=await ask(question,true);
+  for(const position of positions)expect(system).toContain(position);
+});
+
+it('unrelated knowledge remains expendable before article passages',async()=>{
+  database(Array.from({length:10},(_,i)=>row('Unrelated historical background. '.repeat(90),'Old encyclopedia',i)));
+  const {system}=await ask('What are the transport updates?');
+  expect(system).toContain('Transport officials announced revised commuter timetables.');
+  expect(system).not.toContain('Unrelated historical background.');
+});
+
+it('matched knowledge still yields at the hard ceiling',async()=>{
+  const capture=general[1];database(capture.returned.map((p)=>row(p.content,p.source,p.chunk_index)));h.keywords=capture.case.keywords;
+  const ctx=await buildAgentContext('client-1',capture.case.question,h.client as never);
+  const system=buildSystemPrompt(ctx,[],'query',42000);
+  expect(Math.ceil(system.length/4)+10500).toBeGreaterThan(FINAL_INPUT_TOKEN_BUDGET);
+  // The irreducible fixed instructions can require the route refusal backstop;
+  // no protected knowledge is allowed to survive that ceiling on its own.
+  expect(system).not.toContain(capture.case.evidence[0].literal);
+});
+
+it('keeps a payment amount beyond an earlier window that only names the work',async()=>{
+  database(payment.returned.map(p=>row(p.content,p.source,p.chunk_index,'report')));h.keywords=payment.case.keywords;
+  const {system}=await ask(payment.case.question);
+  expect(payment.case.acceptable.some(e=>system.includes(e.literal))).toBe(true);
+});
+
+
+it('keeps PA death-penalty evidence through the 850-character comparison route', async () => {
+  const names = ['Patriotic Alliance', 'IFP'];
+  const rows = names.map((name, i) => {
+    const title = `${name} 2024 Election Manifesto`; const index = i === 0 ? 5 : 2;
+    const p = excerpts.passages[`${title}#${index}` as keyof typeof excerpts.passages];
+    expect(createHash('sha256').update(p.content).digest('hex')).toBe(p.sha256);
+    return row(p.content, title, index, 'manifesto');
+  });
+  database(rows, rows, []); h.keywords = 'Patriotic Alliance IFP death penalty';
+  const {system} = await ask('Compare the Patriotic Alliance and IFP manifestos on the death penalty.');
+  expect(system).toContain('reintroduce the death penalty in severe cases of murder');
+  expect(system).toContain('Patriotic Alliance 2024 Election Manifesto');
+});
+
+it('continues ordinary budget trimming when incidental knowledge matches a general news question', async () => {
+  const title = 'EFF 2024 Election Manifesto';
+  const rows = [3, 4, 7, 10, 13, 14].map((index) => row(excerpts.passages[`${title}#${index}` as keyof typeof excerpts.passages].content, title, index, 'manifesto'));
+  const news = articles.map((a) => ({...a, title:'Load shedding update', content: 'Eskom announced stage 4 load shedding from 16:00 today after multiple generating units tripped at Kusile and Medupi. '.repeat(12)}));
+  const question = 'What is the latest on load shedding stages today?';
+  database([], [], news);
+  const {system: withoutKnowledge} = await ask(question, true);
+  database(rows, rows, news);
+  const {system} = await ask(question, true);
+  // Compare the entire returned system string, including diagnostics. Some
+  // retained background may add cost; it must not bypass normal article trims.
+  expect(Math.ceil(system.length / 4)).toBeLessThanOrEqual(Math.ceil(withoutKnowledge.length / 4) + 650);
+  expect(system).toContain('Eskom announced stage 4 load shedding');
+  expect(system).toContain('excerpt: omitted for budget');
+});
+
+
+it.each(general)('$case.id: adding a document reference preserves funding evidence and co-evidence', async (capture) => {
+  database(capture.returned.map((p) => row(p.content, p.source, p.chunk_index)));
+  h.keywords = capture.case.keywords;
+  const {system} = await ask(capture.case.question.replace('?', ' according to the report?'), true);
+  expect(capture.case.evidence.some((e) => system.includes(e.literal))).toBe(true);
+  if (capture.case.co_evidence_any.length) expect(capture.case.co_evidence_any.some((e) => system.includes(e.literal))).toBe(true);
+});

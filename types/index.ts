@@ -714,6 +714,9 @@ export interface AgentContext {
     chunk_text: string;
     source_type?: string;
     section?: string;
+    /** Two query subject terms co-occur in the delivered excerpt. A bounded
+     * retention signal, not evidence sufficiency or source authority. */
+    question_relevant?: boolean;
   }>;
   pmg_records?: Array<{
     document_name: string;

@@ -335,6 +335,7 @@ type RankedResult = SearchResult & {
   keywordScore: number;
   sourceScore: number;
   vectorRank: number;
+  rpcOrder?: number;
 };
 
 function normalizeText(value: string): string {
@@ -529,6 +530,255 @@ function scoreKeywordMatch(row: KnowledgeRow, terms: string[]): number {
   );
 }
 
+// Question framing is not passage subject matter. Keep this separate from
+// STOPWORDS so candidate lookup and the established lexical weights stay put.
+const PASSAGE_QUESTION_WORDS = new Set([
+  'did', 'such', 'can', 'could', 'would', 'should', 'was', 'were', 'are',
+  'has', 'had', 'how', 'why', 'who', 'whom', 'say', 'tell', 'give',
+  'and', 'for', 'but', 'not', 'nor', 'its', 'our', 'out', 'will', 'would',
+  'been', 'being', 'than', 'then', 'there', 'these', 'those', 'they', 'them',
+  'you', 'your', 'also', 'any', 'all', 'each', 'both', 'other', 'some',
+  'compare', 'comparison', 'compared', 'versus',
+  'manifesto', 'manifestos', 'report', 'reports', 'document', 'documents',
+  'position', 'positions',
+]);
+const PASSAGE_WINDOW_WORDS = 32;
+const PASSAGE_PAIR_WEIGHT = 16;
+
+/** Compile conservative whole-word inflections once per query. Short names
+ * and acronyms match exactly; VAT must never match private. The matcher is
+ * independent of each row's title, so identical passages get identical scores. */
+function singularPassageTerm(term: string): string {
+  if (term.length < 5) return term;
+  if (term.endsWith('ies')) return `${term.slice(0, -3)}y`;
+  if (/(?:ches|shes|xes|zes|sses)$/.test(term)) return term.slice(0, -2);
+  if (term.endsWith('s') && !/(?:ss|us|is)$/.test(term)) return term.slice(0, -1);
+  return term;
+}
+
+function passageTermForms(term: string): string[] {
+  if (term.length < 5) return [term];
+  const singular = singularPassageTerm(term);
+  let plural = `${singular}s`;
+  if (/[^aeiou]y$/.test(singular)) plural = `${singular.slice(0, -1)}ies`;
+  else if (/(?:ch|sh|x|z|ss)$/.test(singular)) plural = `${singular}es`;
+  return [term, singular, plural, term.endsWith('e') ? `${term}d` : `${term}ed`,
+    `${term.endsWith('e') ? term.slice(0, -1) : term}ing`];
+}
+
+function passageMatcher(terms: string[]): Map<string, number[]> {
+  const matcher = new Map<string, number[]>();
+  const focus = [...new Set(terms.filter((term) => !term.includes(' ') && !STOPWORDS.has(term)
+    && !PASSAGE_QUESTION_WORDS.has(term)))];
+  focus.forEach((term, index) => {
+    const forms = passageTermForms(term);
+    // Inflections of the same word are one subject, even when the question
+    // supplies more than one form. A token must not manufacture two matches.
+    const shared = new Set(forms.flatMap((form) => matcher.get(form) ?? []));
+    const group = shared.size > 0 ? Math.min(...shared) : index;
+    if (shared.size > 1) {
+      for (const [form, groups] of matcher) {
+        if (groups.some((id) => shared.has(id))) matcher.set(form, [group]);
+      }
+    }
+    for (const form of new Set(forms)) matcher.set(form, [group]);
+  });
+  return matcher;
+}
+
+type PassageWindow = { matches: number; start: number; end: number };
+
+function updatePassageCounts(counts: Map<number, number>, hits: number[], delta: number): void {
+  for (const hit of hits) {
+    const count = (counts.get(hit) ?? 0) + delta;
+    if (count === 0) counts.delete(hit);
+    else counts.set(hit, count);
+  }
+}
+
+function passageTermFrequencies(content: string, matcher: Map<string, number[]>): Map<number, number> {
+  const frequencies = new Map<number, number>();
+  for (const word of content.matchAll(/[a-z0-9]+/gi)) {
+    for (const id of matcher.get(word[0].toLowerCase()) ?? []) {
+      frequencies.set(id, (frequencies.get(id) ?? 0) + 1);
+    }
+  }
+  return frequencies;
+}
+
+/** Retain actual matches, not preceding filler that could consume the
+ * excerpt allowance before the selected words arrive. */
+function matchedWindowStart(ring: Array<{ start: number; hits: number[] }>, amounts: number[], start: number, end: number): number {
+  const firstMatch = Math.min(...ring.filter((entry) => entry.hits.length > 0).map((entry) => entry.start));
+  return Math.min(firstMatch, ...amounts.filter((at) => at >= start && at < end));
+}
+
+function passageWindowScore(counts: Map<number, number>, frequencies: Map<number, number>, preferSpecific: boolean): number {
+  if (!preferSpecific) return counts.size;
+  return [...counts.keys()].reduce((sum, id) => sum + 1 / Math.sqrt(frequencies.get(id) ?? 1), 0);
+}
+
+/** One streaming word scan with a 32-word ring. No word-by-term cross product,
+ * no per-word flatMap, and no array holding the whole tokenised document. */
+function findPassageWindow(content: string, matcher: Map<string, number[]>, preferAmounts = false, preferSpecific = false): PassageWindow {
+  let best = { matches: 0, start: 0, end: 0 };
+  if (matcher.size === 0) return best;
+  // Amount questions need a quantity-bearing window, not only the words
+  // naming the work or institution. Dates and footnote numbers alone do not
+  // qualify. This selects evidence to read; it does not validate the amount.
+  const amounts = preferAmounts
+    ? [...content.matchAll(/\bR\s?\d|[$€£]\s?\d|\b\d[\d.,]*\s*(?:million|billion|trillion|percent)\b/gi)].map((m) => m.index!)
+    : [];
+  // Inverse square-root frequency rewards distinct, less-repeated query
+  // terms within this chunk. Only excerpt selection enables this weighting;
+  // candidate ranking still uses the established distinct-match count.
+  const frequencies = preferSpecific ? passageTermFrequencies(content, matcher) : new Map<number, number>();
+  let bestScore = 0;
+  const counts = new Map<number, number>();
+  const ring: Array<{ start: number; hits: number[] }> = [];
+  let i = 0;
+  for (const word of content.matchAll(/[a-z0-9]+/gi)) {
+    const slot = i % PASSAGE_WINDOW_WORDS;
+    const previous = ring[slot];
+    updatePassageCounts(counts, previous?.hits ?? [], -1);
+    const hits = matcher.get(word[0].toLowerCase()) ?? [];
+    ring[slot] = { start: word.index!, hits };
+    updatePassageCounts(counts, hits, 1);
+    const first = i < PASSAGE_WINDOW_WORDS ? 0 : (slot + 1) % PASSAGE_WINDOW_WORDS;
+    const start = ring[first].start;
+    const end = word.index! + word[0].length;
+    const containsAmount = counts.size >= 2 && amounts.some((at) => at >= start && at < end);
+    const matchedScore = passageWindowScore(counts, frequencies, preferSpecific);
+    const score = matchedScore + (containsAmount ? matcher.size : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = { matches: counts.size, start: matchedWindowStart(ring, containsAmount ? amounts : [], start, end), end };
+    }
+    i += 1;
+  }
+  return best;
+}
+
+function scoreDocumentKeywordMatch(row: KnowledgeRow, terms: string[], matcher?: Map<string, number[]>): number {
+  const matches = matcher ? findPassageWindow(rowContent(row), matcher).matches : 0;
+  return scoreKeywordMatch(row, terms) + (matches * (matches - 1) / 2) * PASSAGE_PAIR_WEIGHT;
+}
+
+/** Rerank a bounded shortlist, after the inexpensive whole-chunk scores.
+ * This keeps proximity work from growing to every fetched row (up to 3,600).
+ * Candidates below this window still retain their base lexical/title scores;
+ * RPC hits are scored separately and never depend on this shortlist. */
+const PROXIMITY_RERANK_LIMIT = 256;
+function scoreKnowledgeCandidates(rows: KnowledgeRow[], terms: string[], matcher?: Map<string, number[]>) {
+  const scored = rows.map((row) => ({ row,
+    keywordScore: scoreKeywordMatch(row, terms), sourceScore: scoreSourceTitleMatch(row, terms),
+  }));
+  if (matcher) {
+    const shortlist = [...scored].sort((a, b) =>
+      (b.keywordScore + b.sourceScore) - (a.keywordScore + a.sourceScore)).slice(0, PROXIMITY_RERANK_LIMIT);
+    for (const item of shortlist) {
+      const matches = findPassageWindow(rowContent(item.row), matcher).matches;
+      item.keywordScore += (matches * (matches - 1) / 2) * PASSAGE_PAIR_WEIGHT;
+    }
+  }
+  return scored;
+}
+
+/** Conservative sentence boundaries for source excerpts. Decimal points,
+ * paragraph numbers and common abbreviated titles are not sentence endings.
+ * This is extraction, not rewriting: every delivered span remains verbatim. */
+function passageSentenceEnds(content: string): number[] {
+  const ends: number[] = [];
+  for (const match of content.matchAll(/[.!?]["'”’)\]]*(?=\s|$)/g)) {
+    const at = match.index!;
+    if (content[at] === '.') {
+      const token = content.slice(Math.max(0, at - 12), at).match(/[a-z0-9]{1,12}$/i)?.[0] ?? '';
+      if (/^\d+$/.test(token) || /^(?:mr|mrs|ms|dr|prof|adv|sr|jr|no|vol|[a-z])$/i.test(token)) continue;
+    }
+    ends.push(at + match[0].length);
+  }
+  return ends;
+}
+
+/** Keep complete opening sentences and a verbatim later passage. Prefer
+ * sentence boundaries around the selected window. If a source sentence is
+ * longer than the allowance, mark the partial span explicitly. The opening
+ * never ends on a dangling clause or negation before the omission marker. */
+export function selectKnowledgeResultExcerpt(result: SearchResult, query: string, maxChars: number): string {
+  const content = result.content;
+  const limit = Math.max(0, Math.floor(maxChars));
+  if (content.length <= limit) return content;
+  const namedManifestos = findManifestoSourceTitles(query);
+  const topic = manifestoTopicTerms(query, namedManifestos);
+  const excerptTerms = namedManifestos.length > 0 && topic.length > 0 ? topic : getQueryTerms(query);
+  const matcher = passageMatcher(excerptTerms);
+  const preferAmounts = /\bhow (much|many)\b|\bamount\b|\bpercentage\b/i.test(query);
+  // Repeated names/headings should not outweigh a more specific query word
+  // when choosing an excerpt. This changes no retrieval or relevance score.
+  let window = findPassageWindow(content, matcher, preferAmounts, true);
+  if (window.matches === 0 || limit < 8) return content.slice(0, limit);
+
+  const sentenceEnds = passageSentenceEnds(content);
+  let openingEnd = sentenceEnds.findLast((end) => end <= Math.floor(limit / 3)) ?? 0;
+  if (window.end <= limit) {
+    // Without an explicit manifesto topic, preserving the original prefix is
+    // safer than trading it for a second window that may only share framing.
+    if (namedManifestos.length === 0) return content.slice(0, limit);
+    // A complete short opening may already answer the question. Keep it,
+    // but use the remaining allowance for another matching passage rather
+    // than cutting through an unrelated intervening sentence.
+    const firstEnd = sentenceEnds.find((end) => end >= window.end && end <= Math.floor(limit / 2));
+    if (!firstEnd) return content.slice(0, limit);
+    // The rest of the existing prefix may contain the substantive commitment.
+    // Search from the kept opening so it is not skipped in favour of later text.
+    let later = findPassageWindow(content.slice(firstEnd), matcher, preferAmounts, true);
+    if (later.matches < 2) return content.slice(0, limit);
+    openingEnd = firstEnd;
+    const continuationEnd = sentenceEnds.find((end) => end >= later.end + firstEnd && end <= Math.floor(limit * 2 / 3));
+    if (continuationEnd) {
+      // Keep an answering sentence already inside the prefix, while leaving
+      // room for a further passage instead of replacing one with the other.
+      openingEnd = continuationEnd;
+      later = findPassageWindow(content.slice(openingEnd), matcher, preferAmounts, true);
+    }
+    if (later.matches < 2) return content.slice(0, limit);
+    window = {...later, start: later.start + openingEnd, end: later.end + openingEnd};
+  }
+  return renderPassageExcerpt(content, window, limit, sentenceEnds, openingEnd);
+}
+
+function renderPassageExcerpt(content: string, window: PassageWindow, limit: number, sentenceEnds: number[], openingEnd: number): string {
+  const separator = '\n[…]\n';
+  const opening = content.slice(0, openingEnd).trimEnd();
+  // Reserve both partial-span markers before choosing boundaries.
+  const available = limit - opening.length - separator.length - 4;
+  if (available <= 0) return content.slice(0, limit);
+  const sentenceStarts = [0, ...sentenceEnds].map((end) => {
+    while (end < content.length && /\s/.test(content[end])) end += 1;
+    return end;
+  });
+  const desired = Math.max(0, Math.min(window.start - Math.floor(available / 4), content.length - available));
+  const fittingStarts = sentenceStarts.filter((at) => at > openingEnd && at <= window.start && window.end - at <= available);
+  let start = fittingStarts.find((at) => at >= desired) ?? fittingStarts.at(-1) ?? desired;
+  while (start > 0 && start < window.start && !/\s/.test(content[start - 1])) start += 1;
+  if (start <= opening.length) return content.slice(0, limit);
+  let end = Math.min(content.length, start + available);
+  end = sentenceEnds.findLast((at) => at <= end && at >= window.end) ?? end;
+  while (end > window.end && end < content.length && !/\s/.test(content[end])) end -= 1;
+  const prefix = sentenceStarts.includes(start) ? '' : '… ';
+  const suffix = end < content.length ? ' …' : '';
+  return `${opening}${separator}${prefix}${content.slice(start, end).trim()}${suffix}`;
+}
+
+/** A lexical relevance signal over delivered text, never proof of an answer.
+ * Two distinct non-framing query words must occur within the same window.
+ * Expanded discovery terms and document titles cannot confer this protection. */
+export function hasKnowledgeQueryMatch(text: string, query: string): boolean {
+  const terms = uniqueStrings(normalizeText(query).split(' '))
+    .filter((term) => term.length >= 3 && term !== 'report' && term !== 'document');
+  return findPassageWindow(text, passageMatcher(terms)).matches >= 2;
+}
+
 function scoreSourceTitleMatch(row: KnowledgeRow, terms: string[]): number {
   return (
     fieldScore(rowSource(row), terms, 18, 8) +
@@ -692,7 +942,8 @@ function toRankedResult(
   similarity: number,
   terms: string[],
   vectorRank = Number.MAX_SAFE_INTEGER,
-  matchedTerms: string[] = []
+  matchedTerms: string[] = [],
+  matcher?: Map<string, number[]>
 ): RankedResult {
   return {
     id: row.id ?? undefined,
@@ -704,7 +955,7 @@ function toRankedResult(
     similarity,
     retrieval_method: retrievalMethod,
     matched_terms: matchedTerms,
-    keywordScore: scoreKeywordMatch(row, terms),
+    keywordScore: scoreDocumentKeywordMatch(row, terms, matcher),
     sourceScore: scoreSourceTitleMatch(row, terms),
     vectorRank,
   };
@@ -752,6 +1003,7 @@ function mergeRankedResults(results: RankedResult[]): RankedResult[] {
       keywordScore: Math.max(existing.keywordScore, result.keywordScore),
       sourceScore: Math.max(existing.sourceScore, result.sourceScore),
       vectorRank: Math.min(existing.vectorRank, result.vectorRank),
+      rpcOrder: existing.rpcOrder ?? result.rpcOrder,
       retrieval_method: existing.retrieval_method === 'vector' ? existing.retrieval_method : result.retrieval_method,
     });
   }
@@ -775,11 +1027,29 @@ function prependPriorityResults(priority: RankedResult[], general: RankedResult[
 
 function sortResults(results: RankedResult[], documentQuery: boolean): RankedResult[] {
   if (documentQuery) {
-    return results.sort((a, b) => {
-      const aScore = a.keywordScore + a.sourceScore + a.similarity * 10 - a.vectorRank * 0.01;
-      const bScore = b.keywordScore + b.sourceScore + b.similarity * 10 - b.vectorRank * 0.01;
-      return bScore - aScore;
-    });
+    // RPC scores are reciprocal ranks, whereas lexical scores are term counts.
+    // Adding them makes one leg disappear. Alternate the two ranked lists,
+    // skipping duplicates before spending a slot. The hybrid RPC retains its
+    // own vector/FTS order. With six slots each leg can deliver its best three;
+    // an empty leg gives all slots to the other. Dedicated document fallbacks
+    // are still prepended by the caller.
+    const rpc = results.filter((r) => r.rpcOrder !== undefined)
+      .sort((a, b) => a.rpcOrder! - b.rpcOrder!);
+    const lexical = [...results].filter((r) => r.keywordScore + r.sourceScore > 0)
+      .sort((a, b) => (b.keywordScore + b.sourceScore) - (a.keywordScore + a.sourceScore));
+    const seen = new Set<string>();
+    const merged: RankedResult[] = [];
+    const positions = [0, 0];
+    while (positions[0] < rpc.length || positions[1] < lexical.length) {
+      for (const [leg, rows] of [rpc, lexical].entries()) {
+        while (positions[leg] < rows.length && seen.has(rowKey(rows[positions[leg]]))) positions[leg] += 1;
+        const row = rows[positions[leg]++];
+        if (!row) continue;
+        seen.add(rowKey(row));
+        merged.push(row);
+      }
+    }
+    return merged;
   }
 
   return results.sort((a, b) => {
@@ -1152,7 +1422,8 @@ async function searchByVector(
   limit: number,
   terms: string[],
   preExtractedKeywords: string | undefined,
-  documentTypes: KnowledgeDocumentType[] | null
+  documentTypes: KnowledgeDocumentType[] | null,
+  matcher?: Map<string, number[]>
 ): Promise<VectorLeg> {
   // match_knowledge_chunks runs a vector leg and an FTS leg fused with RRF.
   // The FTS leg needs pre-extracted keywords — raw questions return no FTS hits.
@@ -1193,7 +1464,8 @@ async function searchByVector(
     .map((row, index) => {
       const rrfScore = Number(row.rrf_score ?? 0);
       const vectorRank = typeof row.vector_rank === 'number' ? row.vector_rank : index;
-      const ranked = toRankedResult(row, 'vector', rrfScore, terms, vectorRank);
+      const ranked = toRankedResult(row, 'vector', rrfScore, terms, vectorRank, [], matcher);
+      ranked.rpcOrder = index;
       ranked.rrf_score = rrfScore;
       ranked.matched_by = row.matched_by ?? undefined;
       return ranked;
@@ -1237,6 +1509,7 @@ export async function searchKnowledgeBaseHybrid(
   const effectiveLimit = Math.max(1, limit);
   const terms = getQueryTerms(trimmedQuery);
   const documentQuery = isDocumentKnowledgeQuery(trimmedQuery);
+  const matcher = documentQuery ? passageMatcher(terms) : undefined;
   const constitutionChapter9Query = isConstitutionChapter9Query(trimmedQuery);
   const manifestoSourceTitles = findManifestoSourceTitles(trimmedQuery);
   const rankedResults: RankedResult[] = [];
@@ -1265,7 +1538,7 @@ export async function searchKnowledgeBaseHybrid(
 
   try {
     vectorAttempted = true;
-    const vectorLeg = await searchByVector(trimmedQuery, effectiveLimit, terms, preExtractedKeywords, documentTypes);
+    const vectorLeg = await searchByVector(trimmedQuery, effectiveLimit, terms, preExtractedKeywords, documentTypes, matcher);
     rankedResults.push(...vectorLeg.results);
     vectorFilterUnavailable = vectorLeg.filteredRpcFailed;
     retrievalKeywords = vectorLeg.keywords;
@@ -1295,28 +1568,28 @@ export async function searchKnowledgeBaseHybrid(
   const shouldUseFallbacks = documentQuery || rankedResults.length < effectiveLimit;
   if (shouldUseFallbacks) {
     const candidates = await fetchKnowledgeCandidates(trimmedQuery, terms, retrievalKeywords, documentTypes);
+    const scoredCandidates = scoreKnowledgeCandidates(candidates, terms, matcher);
 
-    const keywordMatches = candidates
-      .map((row) => ({ row, score: scoreKeywordMatch(row, terms) }))
+    const keywordMatches = scoredCandidates
+      .map((item) => ({ row: item.row, score: item.keywordScore }))
       .filter((item) => item.score > 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, effectiveLimit * 3)
-      .map((item) => toRankedResult(item.row, 'keyword', 0.45, terms));
+      .map((item) => toRankedResult(item.row, 'keyword', 0.45, terms, Number.MAX_SAFE_INTEGER, [], matcher));
 
     if (keywordMatches.length > 0) {
       keywordFallbackUsed = true;
       rankedResults.push(...keywordMatches);
     }
 
-    const sourceMatches = candidates
-      .map((row) => ({ row, score: scoreSourceTitleMatch(row, terms) }))
-      .filter((item) => item.score > 0)
+    const sourceMatches = scoredCandidates
+      .filter((item) => item.sourceScore > 0)
       .sort((a, b) => {
-        if (b.score !== a.score) return b.score - a.score;
-        return scoreKeywordMatch(b.row, terms) - scoreKeywordMatch(a.row, terms);
+        if (b.sourceScore !== a.sourceScore) return b.sourceScore - a.sourceScore;
+        return b.keywordScore - a.keywordScore;
       })
       .slice(0, effectiveLimit * 3)
-      .map((item) => toRankedResult(item.row, 'source_title', 0.35, terms));
+      .map((item) => toRankedResult(item.row, 'source_title', 0.35, terms, Number.MAX_SAFE_INTEGER, [], matcher));
 
     if (sourceMatches.length > 0) {
       sourceTitleFallbackUsed = true;
