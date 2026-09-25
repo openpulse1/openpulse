@@ -73,9 +73,9 @@ afterEach(() => vi.restoreAllMocks());
 
 const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
 const REPAIRED_IDS = ['KB-016', 'KB-018', 'KB-021', 'KB-022', 'KB-023', 'KB-024', 'KB-025', 'KB-026'];
-// The first new-document batch is closed; the second batch is cleared for ingestion.
-const CLEARED_NEW = ['KB-014', 'KB-041'];
-const COMPLETED_NEW: string[] = ['KB-032', 'KB-048'];
+// The first and second new-document batches are closed: nothing remains cleared.
+const CLEARED_NEW: string[] = [];
+const COMPLETED_NEW: string[] = ['KB-032', 'KB-048', 'KB-014', 'KB-041'];
 
 describe('chunk_text_v1 canonical behaviour', () => {
   it('emits a 400-word first chunk and 450-word chunks thereafter', () => {
