@@ -9,13 +9,13 @@ vi.mock('openai', () => ({
 }));
 vi.mock('@/lib/ai/gemini', () => ({ GEMINI_MODEL: 'gemini-test', callGemini: h.gemini }));
 
-import { callQwen, MAX_REQUEST_CHARS, QWEN_BASE_URL, QWEN_MODEL } from '@/lib/ai/qwen';
+import { callDeepSeek, MAX_REQUEST_CHARS, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL } from '@/lib/ai/deepseek';
 import { generatePulseAnswer } from '@/lib/ai/pulse-provider';
 import { extractKeywords } from '@/lib/knowledge/extract-keywords';
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.stubEnv('QWEN_API_KEY', 'fixture-key');
+  vi.stubEnv('AZURE_OPENAI_API_KEY', 'fixture-key');
   h.create.mockResolvedValue({
     choices: [{ message: { content: 'Answer' }, finish_reason: 'stop' }],
     usage: { prompt_tokens: 20, completion_tokens: 5, total_tokens: 25 },
@@ -27,18 +27,18 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
-describe('bounded Qwen requests', () => {
-  it('uses Singapore, thinking off, no SDK retry and bounded answer output', async () => {
-    expect(await generatePulseAnswer('Evidence', 'Question')).toEqual({ text: 'Answer', model: QWEN_MODEL, tokensUsed: 25 });
-    expect(h.options).toHaveBeenCalledWith({ apiKey: 'fixture-key', baseURL: QWEN_BASE_URL, maxRetries: 0, timeout: 30000 });
-    expect(h.create).toHaveBeenCalledWith(expect.objectContaining({ model: QWEN_MODEL, enable_thinking: false, max_tokens: 2048, stream: false }));
+describe('bounded DeepSeek requests', () => {
+  it('uses the Foundry deployment, no SDK retry and bounded answer output', async () => {
+    expect(await generatePulseAnswer('Evidence', 'Question')).toEqual({ text: 'Answer', model: DEEPSEEK_MODEL, tokensUsed: 25 });
+    expect(h.options).toHaveBeenCalledWith({ apiKey: 'fixture-key', baseURL: DEEPSEEK_BASE_URL, maxRetries: 0, timeout: 30000 });
+    expect(h.create).toHaveBeenCalledWith(expect.objectContaining({ model: DEEPSEEK_MODEL, max_tokens: 2048, stream: false }));
     expect(h.gemini).not.toHaveBeenCalled();
   });
   it('bounds keyword extraction separately and normalizes its output', async () => {
     h.create.mockResolvedValue({ choices: [{ message: { content: '"ANC"\ncoalitions' }, finish_reason: 'stop' }] });
     expect(await extractKeywords('What about ANC coalitions?')).toBe('ANC coalitions');
     expect(h.options).toHaveBeenCalledWith(expect.objectContaining({ timeout: 8000 }));
-    expect(h.create).toHaveBeenCalledWith(expect.objectContaining({ max_tokens: 128, enable_thinking: false }));
+    expect(h.create).toHaveBeenCalledWith(expect.objectContaining({ max_tokens: 128 }));
   });
   it('makes no keyword call for empty input', async () => {
     expect(await extractKeywords('  ')).toBe('');
@@ -75,11 +75,26 @@ describe('bounded Qwen requests', () => {
   });
   it('does not present truncated output as a complete answer', async () => {
     h.create.mockResolvedValue({ choices: [{ message: { content: 'Partial' }, finish_reason: 'length' }] });
-    await expect(callQwen('Evidence', 'Question')).rejects.toThrow('MODEL_OUTPUT_TRUNCATED');
+    await expect(callDeepSeek('Evidence', 'Question')).rejects.toThrow('MODEL_OUTPUT_TRUNCATED');
   });
   it('rejects empty responses', async () => {
     h.create.mockResolvedValue({ choices: [{ message: { content: ' ' } }] });
-    await expect(callQwen('Evidence', 'Question')).rejects.toThrow('MODEL_EMPTY_RESPONSE');
+    await expect(callDeepSeek('Evidence', 'Question')).rejects.toThrow('MODEL_EMPTY_RESPONSE');
+  });
+  it('returns only final content, never reasoning text', async () => {
+    h.create.mockResolvedValue({ choices: [{
+      message: { content: 'Supported answer.', reasoning_content: 'Private intermediate text.' },
+      finish_reason: 'stop',
+    }] });
+    expect(await callDeepSeek('Evidence', 'Question')).toMatchObject({ text: 'Supported answer.' });
+    expect(JSON.stringify(vi.mocked(console.info).mock.calls)).not.toContain('Private intermediate text.');
+  });
+  it('never treats reasoning-only output as an answer or extracted keywords', async () => {
+    h.create.mockResolvedValue({ choices: [{
+      message: { content: '', reasoning_content: 'Speculative keywords' }, finish_reason: 'stop',
+    }] });
+    await expect(callDeepSeek('Evidence', 'Question')).rejects.toThrow('MODEL_EMPTY_RESPONSE');
+    expect(await extractKeywords('ANC coalitions?')).toBe('anc coalitions');
   });
   it('does not route a content-filtered response to another provider', async () => {
     h.create.mockResolvedValue({ choices: [{ message: { content: '' }, finish_reason: 'content_filter' }] });
@@ -87,8 +102,8 @@ describe('bounded Qwen requests', () => {
     expect(h.gemini).not.toHaveBeenCalled();
   });
   it('requires the dedicated key without making a request', async () => {
-    vi.stubEnv('QWEN_API_KEY', '');
-    await expect(callQwen('Evidence', 'Question')).rejects.toThrow('QWEN_API_KEY_MISSING');
+    vi.stubEnv('AZURE_OPENAI_API_KEY', '');
+    await expect(callDeepSeek('Evidence', 'Question')).rejects.toThrow('AZURE_OPENAI_API_KEY_MISSING');
     expect(h.create).not.toHaveBeenCalled();
   });
 });

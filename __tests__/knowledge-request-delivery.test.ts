@@ -22,7 +22,7 @@ vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({
   })), error:null}),
 }) }));
 vi.mock('@/lib/knowledge/embed', () => ({embedText:async()=>[0.1]}));
-vi.mock('@/lib/ai/qwen', () => ({callQwen:async()=>({text:h.keywords})}));
+vi.mock('@/lib/ai/deepseek', () => ({callDeepSeek:async()=>({text:h.keywords})}));
 vi.mock('@/lib/auth/get-client', () => ({
   getCurrentClientOrThrow:async()=>({id:'client-1',userId:'user-1',plan:'tier2'}),
   handleAuthError:()=>new Response('Unauthorized',{status:401}),
@@ -41,6 +41,7 @@ vi.mock('@/lib/ai/pulse-provider',()=>({generatePulseAnswer:async(system:string,
 import { POST } from '@/app/api/agent/chat/route';
 import { buildAgentContext } from '@/lib/ai/agent-context';
 import { FINAL_INPUT_TOKEN_BUDGET, buildSystemPrompt } from '@/lib/ai/agent-prompt';
+import { MAX_FULL_KNOWLEDGE_CHUNK_CHARS } from '@/lib/knowledge/delivery-limits';
 
 function row(content:string,source:string,index:number,type='research_document'):KnowledgeRowFixture {
   return {id:`${source}:${index}`,passage_id:`${source}:${index}`,content,source_title:source,title:source,
@@ -98,6 +99,53 @@ it('E3: lexical evidence survives competing RPC passages through the real route'
   database(rows,e3.live_returned_indexes.map((i)=>rows.find((r)=>r.chunk_index===i)!));h.keywords=e3.keywords;
   const {system}=await ask(e3.question,true);
   expect(system).toContain(e3.evidence[0].literal);expect(system).toContain('It is recommended');expect(system).toContain('should consider');
+});
+
+it.each([false, true])('E4: delivers the unpaid qualification with the later recommendation (maximum stored history=%s)', async (withHistory) => {
+  const title = 'Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)';
+  const p = excerpts.passages[`${title}#56` as keyof typeof excerpts.passages];
+  expect(createHash('sha256').update(p.content).digest('hex')).toBe(p.sha256);
+  expect(p.content).toContain('never paid');
+  expect(p.content.length).toBeLessThanOrEqual(MAX_FULL_KNOWLEDGE_CHUNK_CHARS);
+  database([row(p.content, title, 56, 'report')]);
+  h.keywords = 'AnoJ Singh HEA transaction Eskom';
+  if (withHistory) h.history = Array.from({length: 20}, (_, i) => ({
+    role: i % 2 ? 'assistant' : 'user', content: 'Earlier unrelated discussion. '.repeat(50).slice(0, 1200),
+  }));
+  const {system} = await ask('What did the Zondo Commission recommend regarding Anoj Singh and the HEA transaction at Eskom?', false, withHistory);
+  // Assert the complete stored passage, not just the rule asking for care.
+  expect(system).toContain(p.content.trim());
+  expect(system).toContain('never paid');
+  expect(system).toContain('no direct loss');
+  expect(system).toContain('with a view to a possible prosecution of Mr Anoj Singh and Mr Maritz');
+});
+
+it.each([5999, 6000, 6001])('bounds full document passages at %i characters without losing the answering excerpt', async (size) => {
+  const answer = 'The dam repair cost was R12 million; this was an estimate, not a payment.';
+  const content = ('Administrative history. '.repeat(280)).slice(0, size - answer.length - 1) + ' ' + answer;
+  database([row(content, 'Dam Repair Report', 0, 'report')]); h.keywords = 'dam repair cost';
+  const ctx = await buildAgentContext('client-1', 'What does the report say about the dam repair cost?', h.client as never);
+  const delivered = ctx.knowledge_chunks![0].chunk_text;
+  expect(delivered).toContain(answer);
+  if (size <= MAX_FULL_KNOWLEDGE_CHUNK_CHARS) expect(delivered).toBe(content);
+  else expect(delivered.length).toBeLessThanOrEqual(1000);
+  const {system} = await ask('What does the report say about the dam repair cost?');
+  expect(system).toContain(delivered);
+});
+
+it('keeps full text only for the first two document results, leaving later recommendation excerpts available', async () => {
+  const rows = Array.from({length:6}, (_, i) => row(
+    'Report opening. ' + 'Administrative history. '.repeat(80)
+      + `The report recommends dam repair option ${i}; it has not been approved.`, 'Dam Repair Report', i, 'report'));
+  database(rows); h.keywords = 'dam repair report';
+  const ctx = await buildAgentContext('client-1', 'What does the report recommend for dam repair?', h.client as never);
+  expect(ctx.knowledge_chunks).toHaveLength(6);
+  for (const [index, chunk] of ctx.knowledge_chunks!.entries()) {
+    expect(chunk.chunk_text.length).toBeLessThanOrEqual(index < 2 ? MAX_FULL_KNOWLEDGE_CHUNK_CHARS : 1000);
+    if (index < 2) expect(rows.some(r => r.content === chunk.chunk_text)).toBe(true);
+  }
+  const {system} = await ask('What does the report recommend for dam repair?');
+  for (const chunk of ctx.knowledge_chunks!) expect(system).toContain(chunk.chunk_text);
 });
 
 it('two named manifestos use 850-character excerpts and keep each party position',async()=>{

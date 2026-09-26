@@ -179,12 +179,12 @@ vi.mock('@/lib/ai/agent-prompt', async (io) => {
   return { ...actual, buildSystemPrompt: () => 'SYSTEM FIXTURE' };
 });
 vi.mock('@/lib/ai/agent-data-lifecycle', () => ({ persistGroundedMemories: async () => undefined }));
-vi.mock('@/lib/ai/qwen', async (io) => ({
-  ...await io<typeof import('@/lib/ai/qwen')>(),
-  callQwen: async (_s: string, user: string) => {
-    h.providerCalls.push('qwen');
+vi.mock('@/lib/ai/deepseek', async (io) => ({
+  ...await io<typeof import('@/lib/ai/deepseek')>(),
+  callDeepSeek: async (_s: string, user: string) => {
+    h.providerCalls.push('deepseek');
     h.providerInputs.push(user);
-    return { text: `answered:${user.slice(-24)}`, model: 'qwen-test', tokensUsed: 5 };
+    return { text: `answered:${user.slice(-24)}`, model: 'deepseek-test', tokensUsed: 5 };
   },
 }));
 vi.mock('@/lib/ai/gemini', () => ({
@@ -410,7 +410,7 @@ describe('bounded persistence under stalls', () => {
     const res = await pending;
 
     expect(res.status).toBe(200);
-    expect(h.providerCalls).toContain('qwen');       // the answer was generated
+    expect(h.providerCalls).toContain('deepseek');       // the answer was generated
     expect(h.released).toEqual(['lease-1']);
     release();
     vi.useRealTimers();

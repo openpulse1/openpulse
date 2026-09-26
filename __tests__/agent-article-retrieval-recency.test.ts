@@ -37,11 +37,11 @@ vi.mock('@/lib/knowledge/search', async (io) => {
 // Identity extractor: the real one is a provider call. Using the question text
 // verbatim is the WORST case for term selection, so passing here is meaningful.
 vi.mock('@/lib/knowledge/extract-keywords', () => ({ extractKeywords: async (q: string) => q }));
-vi.mock('@/lib/ai/qwen', async (original) => ({
-  ...await original<typeof import('@/lib/ai/qwen')>(),
-  callQwen: async (system: string, user: string) => {
+vi.mock('@/lib/ai/deepseek', async (original) => ({
+  ...await original<typeof import('@/lib/ai/deepseek')>(),
+  callDeepSeek: async (system: string, user: string) => {
     h.captured.push({ system, user });
-    return { text: 'stub', model: 'qwen-test', tokensUsed: 1 };
+    return { text: 'stub', model: 'deepseek-test', tokensUsed: 1 };
   },
 }));
 

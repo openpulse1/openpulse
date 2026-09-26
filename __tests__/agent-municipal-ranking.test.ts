@@ -18,8 +18,8 @@ import { installNetworkTrap, makeSupabase, networkAttempts, type SynthArticle } 
 // ---------------------------------------------------------------------------
 
 const providerCalls = vi.hoisted(() => ({ count: 0 }));
-vi.mock('@/lib/ai/qwen', () => ({
-  callQwen: async () => { providerCalls.count += 1; throw new Error('PROVIDER_CALL_IN_PIPELINE_TEST'); },
+vi.mock('@/lib/ai/deepseek', () => ({
+  callDeepSeek: async () => { providerCalls.count += 1; throw new Error('PROVIDER_CALL_IN_PIPELINE_TEST'); },
 }));
 vi.mock('@/lib/knowledge/search', async (io) => ({
   ...await io<typeof import('@/lib/knowledge/search')>(),

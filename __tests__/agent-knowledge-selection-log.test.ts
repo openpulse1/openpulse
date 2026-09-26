@@ -38,6 +38,18 @@ afterEach(() => { vi.restoreAllMocks(); });
 const selection = () => logs.filter(([m]) => m === '[agent-prompt] knowledge selection').map(([, v]) => v);
 
 describe('knowledge selection diagnostics', () => {
+  it('hashes the complete leading ordinary-document passages actually delivered', () => {
+    const text = 'The invoice was never paid. '.repeat(100).trim();
+    const prompt = buildSystemPrompt(context({
+      user_query: 'What did the report say about payment?', is_document_grounded_query: true,
+      knowledge_chunks: [{document_name: 'Payment Report', chunk_text: text, source_type: 'report'}],
+    }), [], 'query');
+    expect(prompt).toContain(text);
+    expect(selection()[0].chunks).toEqual([{
+      index: 0, document_name: 'Payment Report', delivered_chars: text.length, sha256_12: sha12(text),
+    }]);
+    expect(JSON.stringify(selection())).not.toContain('never paid');
+  });
   it('records each delivered chunk on the document path, hashed over the delivered (cut) text', () => {
     const prompt = buildSystemPrompt(context({
       user_query: 'What does the DA manifesto say about housing?',

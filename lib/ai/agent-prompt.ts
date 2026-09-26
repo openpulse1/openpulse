@@ -1,7 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { AgentContext, AgentWatchlistEntity } from '@/types';
+import { FULL_KNOWLEDGE_CHUNK_COUNT, MAX_FULL_KNOWLEDGE_CHUNK_CHARS } from '@/lib/knowledge/delivery-limits';
 
 const UNTRUSTED_CONTEXT_PREFIX = 'OPENPULSE_UNTRUSTED_CONTEXT';
+
+const FACTUAL_GROUNDING_RULES = `- State only details supported by the delivered passages. Do not expand an acronym or assign a person's job title unless the evidence states it.
+- Preserve the source's hedges and legal status: possible contraventions, potential prejudice, investigation, consideration of prosecution and conviction are different claims.
+- Attribute a witness's account to that witness. Do not present it as a finding by the Commission or court; retain any stated doubts about it.
+- Keep an amount with its stated recipient, purpose and payment status. An invoice or proposed fee is not a payment; preserve qualifications such as never paid or no direct loss.
+- Answer the question directly. Omit additional background claims when the delivered evidence does not establish them.`;
 
 function createUntrustedContextBoundary(label: string): { start: string; end: string } {
   const nonce = randomUUID();
@@ -653,13 +660,20 @@ function wantsDetailedEvidence(query?: string | null): boolean {
 
 function formatKnowledgeBaseChunks(
   chunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string; question_relevant?: boolean }>,
-  maxLength = 1000
+  maxLength = 1000,
+  keepLeadingWhole = false,
 ): string {
   return chunks.map((chunk, index) => {
     const meta = [boundDocumentName(chunk.document_name ?? ''), chunk.source_type, chunk.section]
       .filter(Boolean).join(' / ');
-    return `${index + 1}. [${meta}]\n${truncateKnowledgeChunk(chunk.chunk_text, maxLength)}`;
+    return `${index + 1}. [${meta}]\n${deliveredKnowledgeText(chunk.chunk_text, index, keepLeadingWhole && chunk.source_type !== 'manifesto', maxLength)}`;
   }).join('\n\n');
+}
+
+function deliveredKnowledgeText(text: string, index: number, keepLeadingWhole: boolean, maxLength = 1000): string {
+  const keepWhole = keepLeadingWhole && index < FULL_KNOWLEDGE_CHUNK_COUNT
+    && text.length <= MAX_FULL_KNOWLEDGE_CHUNK_CHARS;
+  return truncateKnowledgeChunk(text, keepWhole ? MAX_FULL_KNOWLEDGE_CHUNK_CHARS : maxLength);
 }
 
 /**
@@ -692,11 +706,12 @@ function buildDocumentGroundedPrompt(
     .join(', ') || 'Knowledge base';
   const evidenceDetailRequested = wantsDetailedEvidence(context.user_query);
   const pmgRecords = context.pmg_records ?? [];
+  const keepLeadingWhole = (context.manifesto_source_titles?.length ?? 0) === 0;
   const evidenceBlock = wrapUntrustedContext('DOCUMENT_EVIDENCE', `Sources retrieved:
 ${sources}
 
 KNOWLEDGE BASE EVIDENCE:
-${formatKnowledgeBaseChunks(chunks, 1000)}
+${formatKnowledgeBaseChunks(chunks, 1000, keepLeadingWhole)}
 
 PARLIAMENTARY RECORD (PMG):
 ${pmgRecords.length > 0
@@ -720,6 +735,7 @@ Rules:
 - Do not use live-news coverage language, 24-hour/48-hour limitations, or "coverage is thin" for this static document question.
 - Do not use general political knowledge outside the retrieved document evidence.
 - Preserve source attribution using the document/source names.
+${FACTUAL_GROUNDING_RULES}
 - PARLIAMENTARY RECORD (PMG) items are official parliamentary monitoring records (committee meetings, hansard, bills, questions to ministers), distinct from news articles; use them for parliament, committee, legislation, and oversight questions
 - Whenever your answer uses PARLIAMENTARY RECORD (PMG) content, credit it to Parliamentary Monitoring Group (pmg.org.za) in the visible answer — this attribution is a licensing requirement and is never optional
 - Use clean plain-text formatting: no markdown ### headings, no **bold**, and no asterisk bullets.
@@ -742,7 +758,7 @@ ${evidenceBlock}`;
     });
     console.log('[agent-prompt] knowledge selection', {
       path: 'document',
-      chunks: knowledgeSelectionLog(chunks.map((c) => ({ document_name: boundDocumentName(c.document_name ?? ''), text: truncateKnowledgeChunk(c.chunk_text, 1000) }))),
+      chunks: knowledgeSelectionLog(chunks.map((c, index) => ({ document_name: boundDocumentName(c.document_name ?? ''), text: deliveredKnowledgeText(c.chunk_text, index, keepLeadingWhole && c.source_type !== 'manifesto') }))),
     });
   }
   // Not trimmed for conversation: the document evidence is fixed by retrieval,

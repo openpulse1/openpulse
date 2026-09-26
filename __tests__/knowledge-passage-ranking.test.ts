@@ -15,7 +15,7 @@ vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({
   rpc: (name: string, args: Record<string, unknown>) => h.client!.rpc(name, args),
 }) }));
 vi.mock('@/lib/knowledge/embed', () => ({ embedText: async () => [0.1] }));
-vi.mock('@/lib/ai/qwen', () => ({ callQwen: async () => ({ text: h.keywords }) }));
+vi.mock('@/lib/ai/deepseek', () => ({ callDeepSeek: async () => ({ text: h.keywords }) }));
 
 import { searchKnowledgeBaseHybrid, selectKnowledgeResultExcerpt, hasKnowledgeQueryMatch, type SearchResult } from '@/lib/knowledge/search';
 import { buildAgentContext } from '@/lib/ai/agent-context';
@@ -172,7 +172,7 @@ describe('the answering passage survives context and final request assembly', ()
     const services = makeSupabase({ articles: [], clientId: 'test-client' });
     const context = await buildAgentContext('test-client', fixture.question, services.client as unknown as SupabaseClient);
     const delivered = context.knowledge_chunks![0];
-    expect(delivered.chunk_text.length).toBeLessThanOrEqual(1000);
+    expect(delivered.chunk_text).toBe(found(index).content.trim());
     expect(delivered.chunk_text).toContain(evidence);
     expect(delivered.chunk_text).toContain(index === 43 ? '2081. It is recommended' : '2532. It is recommended');
     expect(delivered.chunk_text).toContain('should consider');

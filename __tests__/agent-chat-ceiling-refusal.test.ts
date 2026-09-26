@@ -54,9 +54,9 @@ vi.mock('@/lib/ai/agent-prompt', () => ({
   FINAL_INPUT_TOKEN_BUDGET: 14_000,
 }));
 vi.mock('@/lib/ai/agent-data-lifecycle', () => ({ persistGroundedMemories: async () => undefined }));
-vi.mock('@/lib/ai/qwen', async (original) => ({
-  ...await original<typeof import('@/lib/ai/qwen')>(),
-  callQwen: async () => { h.providerCalls.push('qwen'); return { text: 'x', model: 'q', tokensUsed: 1 }; },
+vi.mock('@/lib/ai/deepseek', async (original) => ({
+  ...await original<typeof import('@/lib/ai/deepseek')>(),
+  callDeepSeek: async () => { h.providerCalls.push('deepseek'); return { text: 'x', model: 'q', tokensUsed: 1 }; },
 }));
 vi.mock('@/lib/ai/gemini', () => ({
   GEMINI_MODEL: 'gemini-test',
@@ -128,7 +128,7 @@ describe('final-ceiling refusal', () => {
     await drain(res);
 
     expect(res.status).toBe(200);
-    expect(h.providerCalls).toEqual(['qwen']);
+    expect(h.providerCalls).toEqual(['deepseek']);
     expect(h.released).toEqual(['lease-1']);
   });
 

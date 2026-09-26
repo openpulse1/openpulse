@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
 import { getManifestoSourceTitlesForQuery, hasKnowledgeQueryMatch, isDocumentKnowledgeQuery, normalizeKnowledgeSourceTitle, searchKnowledgeBaseHybrid, searchPmgContent, selectKnowledgeResultExcerpt } from '@/lib/knowledge/search';
 import { extractKeywords } from '@/lib/knowledge/extract-keywords';
+import { FULL_KNOWLEDGE_CHUNK_COUNT, MAX_FULL_KNOWLEDGE_CHUNK_CHARS } from '@/lib/knowledge/delivery-limits';
 import { createBudgetSignal, withAbortSignal } from '@/lib/ingestion/rss-run';
 import { tagProvinces } from '@/lib/geo/tagger';
 import { blankLeadingDateline } from '@/lib/geo/dateline';
@@ -3479,8 +3480,13 @@ export async function buildAgentContext(
             : 1000
           : 1200;
         const kbResponse = await searchKnowledgeBaseHybrid(retrievalQuery, kbLimit, retrievalKeywords);
-        const chunks = kbResponse.results.map((r) => {
-          const excerpt = selectKnowledgeResultExcerpt(r, retrievalQuery, kbChunkLength);
+        const chunks = kbResponse.results.map((r, index) => {
+          // A recommendation and its qualifications can occupy different parts
+          // of one stored chunk. Keep the leading ordinary-document chunks
+          // intact; manifesto comparisons retain their shared excerpt budget.
+          const keepWhole = isDocumentGroundedQuery && manifestoSourceTitles.length === 0 && r.source_type !== 'manifesto'
+            && index < FULL_KNOWLEDGE_CHUNK_COUNT && r.content.length <= MAX_FULL_KNOWLEDGE_CHUNK_CHARS;
+          const excerpt = keepWhole ? r.content.trim() : selectKnowledgeResultExcerpt(r, retrievalQuery, kbChunkLength);
           return {
             document_name: r.source ? normalizeKnowledgeSourceTitle(r.source) : 'Knowledge base',
             source_type: r.source_type,

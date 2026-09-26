@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { callQwen } from '@/lib/ai/qwen';
+import { callDeepSeek } from '@/lib/ai/deepseek';
 import { callGemini } from '@/lib/ai/gemini';
 import { embedText } from '@/lib/knowledge/embed';
 
 beforeEach(() => {
-  vi.stubEnv('QWEN_API_KEY', 'fixture-qwen-key');
+  vi.stubEnv('AZURE_OPENAI_API_KEY', 'fixture-deepseek-key');
   vi.stubEnv('GEMINI_API_KEY', 'fixture-gemini-key');
   vi.stubEnv('OPENAI_API_KEY', 'fixture-embedding-key');
   vi.spyOn(console, 'info').mockImplementation(() => {});
@@ -19,22 +19,27 @@ describe('provider SDK transport contracts', () => {
     await expect(embedText('Question')).rejects.toMatchObject({ status: 503 });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
-  it('serializes thinking off and output limits through the real compatible SDK', async () => {
+  it('serializes the deployment and output limits through the real compatible SDK', async () => {
     const fetch = vi.fn(async () => new Response(JSON.stringify({
       choices: [{ message: { content: 'Answer' }, finish_reason: 'stop' }],
       usage: { prompt_tokens: 30, completion_tokens: 1, total_tokens: 31 },
     }), { headers: { 'Content-Type': 'application/json' } }));
     vi.stubGlobal('fetch', fetch);
-    expect(await callQwen('Evidence', 'Question')).toMatchObject({ text: 'Answer', tokensUsed: 31 });
+    expect(await callDeepSeek('Evidence', 'Question')).toMatchObject({ text: 'Answer', tokensUsed: 31 });
     expect(fetch).toHaveBeenCalledTimes(1);
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(String(url)).toBe('https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions');
-    expect(JSON.parse(init.body as string)).toMatchObject({ enable_thinking: false, max_tokens: 2048, stream: false });
+    expect(String(url)).toBe('https://openpulse1-2-resource.services.ai.azure.com/openai/v1/chat/completions');
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer fixture-deepseek-key');
+    expect(JSON.parse(init.body as string)).toEqual({
+      model: 'DeepSeek-V4.1-Flash',
+      messages: [{ role: 'system', content: 'Evidence' }, { role: 'user', content: 'Question' }],
+      max_tokens: 2048, stream: false,
+    });
   });
-  it('does not automatically retry a retryable Qwen response', async () => {
+  it('does not automatically retry a retryable DeepSeek response', async () => {
     const fetch = vi.fn(async () => new Response(JSON.stringify({ error: { message: 'unavailable' } }), { status: 503 }));
     vi.stubGlobal('fetch', fetch);
-    await expect(callQwen('Evidence', 'Question')).rejects.toMatchObject({ status: 503 });
+    await expect(callDeepSeek('Evidence', 'Question')).rejects.toMatchObject({ status: 503 });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
   it('sends bounded, non-thinking Gemini fallback and reports actual usage', async () => {

@@ -33,8 +33,8 @@ const h = vi.hoisted(() => {
     knowledgeTitlesThrow: false,
 
     geminiCalls: 0,
-    qwenCalls: 0,
-    qwenThrows: null as Error | null,
+    deepseekCalls: 0,
+    deepseekThrows: null as Error | null,
     groqCalls: 0,
     openRouterCalls: 0,
     insertedRows: [] as Array<{ table: string; row: unknown }>,
@@ -115,13 +115,13 @@ vi.mock('@/lib/ai/gemini', () => ({
     return 'Gemini answer about coalition shifts.';
   },
 }));
-vi.mock('@/lib/ai/qwen', async (original) => ({
-  ...await original<typeof import('@/lib/ai/qwen')>(),
-  callQwen: async () => {
-    h.state.events.push('provider:qwen');
-    h.state.qwenCalls += 1;
-    if (h.state.qwenThrows) throw h.state.qwenThrows;
-    return { text: 'Qwen answer about coalition shifts.', model: 'qwen-test', tokensUsed: 42 };
+vi.mock('@/lib/ai/deepseek', async (original) => ({
+  ...await original<typeof import('@/lib/ai/deepseek')>(),
+  callDeepSeek: async () => {
+    h.state.events.push('provider:deepseek');
+    h.state.deepseekCalls += 1;
+    if (h.state.deepseekThrows) throw h.state.deepseekThrows;
+    return { text: 'DeepSeek answer about coalition shifts.', model: 'deepseek-test', tokensUsed: 42 };
   },
 }));
 
@@ -191,7 +191,7 @@ function sseText(body: string): string {
 }
 
 function providerCallCount(): number {
-  return h.state.qwenCalls + h.state.geminiCalls + h.state.groqCalls + h.state.openRouterCalls;
+  return h.state.deepseekCalls + h.state.geminiCalls + h.state.groqCalls + h.state.openRouterCalls;
 }
 
 function contextWasBuilt(): boolean {
@@ -221,8 +221,8 @@ beforeEach(() => {
   h.state.openRouterThrows = null;
   h.state.knowledgeTitlesThrow = false;
   h.state.geminiCalls = 0;
-  h.state.qwenCalls = 0;
-  h.state.qwenThrows = null;
+  h.state.deepseekCalls = 0;
+  h.state.deepseekThrows = null;
   h.state.groqCalls = 0;
   h.state.openRouterCalls = 0;
   h.state.insertedRows = [];
@@ -436,7 +436,7 @@ describe('agent/chat — lease release', () => {
   });
 
   it('releases on total provider failure', async () => {
-    h.state.qwenThrows = new Error('qwen down');
+    h.state.deepseekThrows = new Error('deepseek down');
     h.state.geminiThrows = new Error('gemini down');
     h.state.groqThrows = new Error('groq down');
 
@@ -452,7 +452,7 @@ describe('agent/chat — lease release', () => {
     const res = await chatPost(chatRequest(VALID_QUERY));
 
     expect(res.status).toBe(200);
-    expect(h.state.qwenCalls).toBe(1);
+    expect(h.state.deepseekCalls).toBe(1);
     expect(h.state.releaseCalls).toHaveLength(1);
     expect(h.state.releaseCalls[0].token).toBe('lease-token-1');
   });
@@ -461,7 +461,7 @@ describe('agent/chat — lease release', () => {
     await chatPost(chatRequest(VALID_QUERY));
 
     expect(h.state.releaseCalls).toHaveLength(1);
-    expect(h.state.events.indexOf('release')).toBeGreaterThan(h.state.events.indexOf('provider:qwen'));
+    expect(h.state.events.indexOf('release')).toBeGreaterThan(h.state.events.indexOf('provider:deepseek'));
   });
 
   it('acquires before context construction and any provider call', async () => {
@@ -470,7 +470,7 @@ describe('agent/chat — lease release', () => {
     const acquire = h.state.events.indexOf('acquire');
     expect(acquire).toBeGreaterThan(-1);
     expect(acquire).toBeLessThan(h.state.events.indexOf('context'));
-    expect(acquire).toBeLessThan(h.state.events.indexOf('provider:qwen'));
+    expect(acquire).toBeLessThan(h.state.events.indexOf('provider:deepseek'));
   });
 
   it('releases the token it acquired, not a request-supplied one', async () => {
@@ -498,17 +498,17 @@ describe('agent/chat — successful behaviour preserved', () => {
     const body = await readBody(res);
     expect(body).toContain('data: {"type":"text"');
     expect(body.trimEnd().endsWith('data: {"type":"done","tokens_used":42}')).toBe(true);
-    expect(sseText(body)).toBe('Qwen answer about coalition shifts.');
+    expect(sseText(body)).toBe('DeepSeek answer about coalition shifts.');
   });
 
-  it('uses Qwen then Gemini without reaching Groq', async () => {
-    h.state.qwenThrows = new Error('qwen down');
+  it('uses DeepSeek then Gemini without reaching Groq', async () => {
+    h.state.deepseekThrows = new Error('deepseek down');
 
     const res = await chatPost(chatRequest(VALID_QUERY));
     const body = await readBody(res);
 
     expect(h.state.events.filter((e) => e.startsWith('provider:'))).toEqual([
-      'provider:qwen',
+      'provider:deepseek',
       'provider:gemini',
     ]);
     expect(sseText(body)).toBe('Gemini answer about coalition shifts.');
@@ -610,7 +610,7 @@ describe('agent/morning-brief', () => {
   });
 
   it('releases the lease when every provider fails', async () => {
-    h.state.qwenThrows = new Error('qwen down');
+    h.state.deepseekThrows = new Error('deepseek down');
     h.state.geminiThrows = new Error('gemini down');
     h.state.groqThrows = new Error('groq down');
     h.state.openRouterThrows = new Error('openrouter down');
@@ -621,14 +621,14 @@ describe('agent/morning-brief', () => {
     expect(h.state.releaseCalls).toHaveLength(1);
   });
 
-  it('uses Qwen then Gemini and preserves SSE format', async () => {
-    h.state.qwenThrows = new Error('qwen down');
+  it('uses DeepSeek then Gemini and preserves SSE format', async () => {
+    h.state.deepseekThrows = new Error('deepseek down');
 
     const res = await morningBriefPost();
     const body = await readBody(res);
 
     expect(h.state.events.filter((e) => e.startsWith('provider:'))).toEqual([
-      'provider:qwen',
+      'provider:deepseek',
       'provider:gemini',
     ]);
     expect(res.headers.get('Content-Type')).toBe('text/event-stream');

@@ -37,8 +37,8 @@ vi.mock('@supabase/supabase-js', () => ({
 vi.mock('@/lib/knowledge/embed', () => ({ embedText: async () => [0.1, 0.2, 0.3] }));
 // The real extractKeywords runs; only the model call beneath it is replaced.
 // On a provider failure or empty output it returns the simplified question.
-vi.mock('@/lib/ai/qwen', () => ({
-  callQwen: async () => {
+vi.mock('@/lib/ai/deepseek', () => ({
+  callDeepSeek: async () => {
     if (h.model === 'throw') throw new Error('simulated provider failure');
     return { text: h.model };
   },

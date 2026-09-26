@@ -1,4 +1,4 @@
-import { callQwen } from '@/lib/ai/qwen';
+import { callDeepSeek } from '@/lib/ai/deepseek';
 
 const KEYWORD_SYSTEM_PROMPT =
   'Extract 3-6 search keywords from this question. Return only the keywords as a space-separated string. Focus on proper nouns, party names, politician names, policy topics. No explanation.';
@@ -28,7 +28,7 @@ export async function extractKeywords(question: string): Promise<string> {
   if (!trimmed) return '';
 
   try {
-    const { text: raw } = await callQwen(KEYWORD_SYSTEM_PROMPT, trimmed, 'keywords');
+    const { text: raw } = await callDeepSeek(KEYWORD_SYSTEM_PROMPT, trimmed, 'keywords');
     const keywords = raw
       .replace(/[\r\n]+/g, ' ')
       .replace(/["'`]/g, ' ')

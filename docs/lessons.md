@@ -83,3 +83,5 @@ acting without approval or expanding task scope.
 - 2026-09-21: I replaced the required handoff boundary markers with package-specific labels. Rule: use the required markers verbatim, provide one bounded task, and keep all external coordination through the founder.
 
 - 2026-09-23: I generated a plan document through an unquoted shell heredoc, so the shell executed command names written in backticks inside my own text, including a database push that reached production and was refused only by its own migration-order check. Rule: write documents with structured file writes or a patch; where a heredoc is unavoidable, quote its delimiter and pass paths and values as arguments or environment, never as shell-expanded text.
+
+- 2026-09-26: I initially treated a complete provider replacement as an answer-only switch. Rule: trace every active use, including keyword extraction and fallback tests, and remove the old provider from all authorized runtime paths before reporting the replacement complete.
