@@ -2,8 +2,6 @@
 name: Narrative Detection
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '0 */2 * * *'
 
 concurrency:
   group: openpulse-pipeline-narrative
