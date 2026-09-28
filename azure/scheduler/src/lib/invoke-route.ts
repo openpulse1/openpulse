@@ -171,6 +171,9 @@ export const TELEMETRY_AGGREGATE_FIELDS = [
   // A run that could not resolve which articles it already had spent its
   // ceiling on duplicates. Numeric so it can be summed and alerted on.
   'dedupe_lookup_failures',
+  'entities_total', 'entities_checked', 'entities_previously_completed',
+  'entities_failed', 'entities_remaining', 'work_items', 'shifts_detected',
+  'snapshots_created', 'alerts_triggered',
 ] as const;
 
 export function extractAggregates(body: unknown): Record<string, number> {
@@ -240,6 +243,9 @@ async function classifyResponse(res: Response, nowMs: number, requireHealth: boo
   if (res.status === 200) {
     const body = await readJson(res);
     if (body?.skipped === true) {
+      if (body.reason !== 'already_succeeded' && body.reason !== 'lease_held') {
+        return { retry: false, outcome: 'upstream_failed' };
+      }
       // Never retried: a duplicate is a correct, terminal answer.
       return {
         retry: false,

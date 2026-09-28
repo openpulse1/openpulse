@@ -91,17 +91,19 @@ export async function updateBaseline(
   const db = supabase ?? createServiceClient();
 
   for (const days of BASELINE_WINDOWS) {
-    const result = await getWeightedSentiment(entityId, days);
+    const result = await getWeightedSentiment(entityId, days, db);
 
     if (result.sample_count === 0) continue;
 
     // Calculate stddev from daily sentiment_scores
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-    const { data: scores } = await db
+    const { data: scores, error: scoresError } = await db
       .from('sentiment_scores')
       .select('avg_sentiment')
       .eq('entity_id', entityId)
       .gte('period_start', since);
+
+    if (scoresError) throw scoresError;
 
     const values = (scores ?? []).map((s) => Number(s.avg_sentiment));
     const mean = values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : 0;
@@ -111,16 +113,18 @@ export async function updateBaseline(
     const stddev = Math.sqrt(variance);
 
     // Upsert baseline
-    const { data: existing } = await db
+    const { data: existing, error: lookupError } = await db
       .from('temporal_baselines')
       .select('id')
       .eq('entity_id', entityId)
       .eq('baseline_window_days', days)
       .eq('source', 'rss')
-      .single();
+      .maybeSingle();
+
+    if (lookupError) throw lookupError;
 
     if (existing) {
-      await db.from('temporal_baselines').update({
+      const { error: writeError } = await db.from('temporal_baselines').update({
         avg_sentiment: result.weighted_score,
         std_sentiment: stddev,
         avg_volume: result.sample_count / days,
@@ -128,8 +132,9 @@ export async function updateBaseline(
         stddev_score: stddev,
         computed_at: new Date().toISOString(),
       }).eq('id', existing.id);
+      if (writeError) throw writeError;
     } else {
-      await db.from('temporal_baselines').insert({
+      const { error: writeError } = await db.from('temporal_baselines').insert({
         entity_id: entityId,
         source: 'rss',
         baseline_window_days: days,
@@ -140,6 +145,7 @@ export async function updateBaseline(
         stddev_score: stddev,
         shift_threshold: DEFAULT_SHIFT_THRESHOLD,
       });
+      if (writeError) throw writeError;
     }
   }
 }
@@ -148,19 +154,8 @@ export async function updateBaseline(
 // Function 2: detectShifts
 // ============================================================
 
-export async function detectShifts(
-  entityId: string,
-  supabase?: SupabaseClient
-): Promise<NarrativeShift[]> {
-  const db = supabase ?? createServiceClient();
-  const detectedShifts: NarrativeShift[] = [];
-
-  const now = Date.now();
-  const currentStart = new Date(now - WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const previousStart = new Date(now - WINDOW_DAYS * 2 * 24 * 60 * 60 * 1000).toISOString();
-  const currentStartMs = Date.parse(currentStart);
-  const previousStartMs = Date.parse(previousStart);
-
+export async function loadNarrativeArticles(db: SupabaseClient, now = Date.now()): Promise<NarrativeArticleRow[]> {
+  const previousStart = new Date(now - WINDOW_DAYS * 2 * 86400_000).toISOString();
   const { data: articleRows, error } = await db
     .from('articles')
     .select('id, title, source_name, published_at, created_at, entity_mentions, platform')
@@ -170,6 +165,25 @@ export async function detectShifts(
     .limit(500);
 
   if (error) throw error;
+
+  return (articleRows ?? []) as NarrativeArticleRow[];
+}
+
+export async function detectShifts(
+  entityId: string,
+  supabase?: SupabaseClient,
+  snapshot?: { rows: NarrativeArticleRow[]; now: number }
+): Promise<NarrativeShift[]> {
+  const db = supabase ?? createServiceClient();
+  const detectedShifts: NarrativeShift[] = [];
+
+  const now = snapshot?.now ?? Date.now();
+  const currentStart = new Date(now - WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const previousStart = new Date(now - WINDOW_DAYS * 2 * 24 * 60 * 60 * 1000).toISOString();
+  const currentStartMs = Date.parse(currentStart);
+  const previousStartMs = Date.parse(previousStart);
+
+  const articleRows = snapshot?.rows ?? await loadNarrativeArticles(db, now);
 
   const entityArticles = ((articleRows ?? []) as NarrativeArticleRow[])
     .filter((article) => articleMentionsEntity(article, entityId))
@@ -228,16 +242,17 @@ export async function detectShifts(
     sourceRatio,
   });
 
-  const { data: activeShift } = await db
+  const { data: activeShift, error: activeError } = await db
     .from('narrative_shifts')
     .select('id')
     .eq('entity_id', entityId)
     .eq('is_active', true)
-    .single();
+    .maybeSingle();
 
+  if (activeError) throw activeError;
   if (activeShift) return [];
 
-  const { data: inserted } = await db
+  const { data: inserted, error: insertError } = await db
     .from('narrative_shifts')
     .insert({
       entity_id: entityId,
@@ -252,6 +267,7 @@ export async function detectShifts(
     .select()
     .single();
 
+  if (insertError) throw insertError;
   if (inserted) {
     detectedShifts.push(inserted as NarrativeShift);
   }
@@ -332,7 +348,7 @@ async function resolveActiveShifts(
   entityId: string,
   db: SupabaseClient
 ): Promise<number> {
-  const { data } = await db
+  const { data, error } = await db
     .from('narrative_shifts')
     .update({
       is_active: false,
@@ -342,6 +358,7 @@ async function resolveActiveShifts(
     .eq('is_active', true)
     .select('id');
 
+  if (error) throw error;
   return data?.length ?? 0;
 }
 

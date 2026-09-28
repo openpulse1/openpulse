@@ -5,6 +5,13 @@
     "AzureWebJobsStorage__blobServiceUri": "https://stopenpulseschedprod.blob.core.windows.net",
     "APP_BASE_URL": "https://app.openpulse.co.za",
     "CRON_SECRET": "<local only — never commit a real value>",
-    "AzureWebJobs.rssCanary.Disabled": "true"
+    "AzureWebJobs.rssCanary.Disabled": "true",
+    "NARRATIVE_TIMER_ENABLED": "false",
+    "ALERTS_TIMER_ENABLED": "false",
+    "SNAPSHOTS_TIMER_ENABLED": "false",
+    "DOCUMENT_WORKER_ENABLED": "false",
+    "DocumentServiceBus__fullyQualifiedNamespace": "sb-openpulse-work-prod.servicebus.windows.net",
+    "DOCUMENT_STORAGE_URL": "https://stopenpulseschedprod.blob.core.windows.net",
+    "DOCUMENT_INTELLIGENCE_ENDPOINT": "https://di-openpulse-documents-prod.cognitiveservices.azure.com"
   }
 }

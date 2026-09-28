@@ -47,6 +47,12 @@ vi.mock('@/lib/supabase/server', () => ({
       rpc: async (name: string, params?: Record<string, unknown>) => {
         h.events.push(`rpc:${name}`);
         h.rpcCalls.push({ name, params });
+        if (name === 'acquire_cron_execution') {
+          const seconds = Number(params?.p_window_seconds ?? 86400);
+          return { data: [{ out_outcome: 'acquired', out_execution_id: 'test',
+            out_window: new Date(Math.floor(Date.now() / (seconds * 1000)) * seconds * 1000).toISOString(), out_attempt: 1 }], error: null };
+        }
+        if (name === 'complete_cron_execution') return { data: true, error: null };
         if (name === 'delete_client_agent_data') {
           return { data: null, error: h.deleteRpcError };
         }
@@ -63,7 +69,7 @@ vi.mock('@/lib/supabase/server', () => ({
           selected = columns;
           return builder;
         };
-        for (const method of ['eq', 'gte', 'lte', 'update', 'upsert']) {
+        for (const method of ['eq', 'gte', 'lte', 'lt', 'order', 'range', 'update', 'upsert']) {
           builder[method] = () => builder;
         }
         builder.maybeSingle = async () => {
@@ -308,9 +314,10 @@ describe('daily agent-data retention ordering', () => {
   it('reports a null retention result when the flag is unset', async () => {
     const response = await runDailySnapshots(cronRequest());
 
-    await expect(response.json()).resolves.toEqual({
-      message: 'No active entities',
-      snapshots: 0,
+    await expect(response.json()).resolves.toMatchObject({
+      entities_total: 0,
+      snapshots_created: 0,
+      health: 'healthy',
       retention: null,
     });
   });
@@ -344,9 +351,10 @@ describe('daily agent-data retention ordering', () => {
 
     const response = await runDailySnapshots(cronRequest());
 
-    await expect(response.json()).resolves.toEqual({
-      message: 'No active entities',
-      snapshots: 0,
+    await expect(response.json()).resolves.toMatchObject({
+      entities_total: 0,
+      snapshots_created: 0,
+      health: 'healthy',
       retention: { agent_queries: 2 },
     });
     expect(h.rpcCalls.filter((call) => call.name === 'purge_expired_agent_data')).toHaveLength(1);
@@ -360,7 +368,7 @@ describe('daily agent-data retention ordering', () => {
     const body = await response.text();
 
     expect(response.status).toBe(500);
-    expect(body).toBe('{"error":"Retention failed"}');
+    expect(JSON.parse(body)).toMatchObject({ error: 'JOB_RUN_FAILED' });
     expect(body).not.toContain('private function detail');
     expect(h.events).not.toContain('from:entities');
   });

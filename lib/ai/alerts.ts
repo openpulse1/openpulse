@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
 import { getWeightedSentiment } from '@/lib/ai/sentiment';
+import { acquireCronExecution, completeCronExecution } from '@/lib/cron/execution';
 import type {
   Alert,
   AlertEvent,
@@ -17,63 +18,95 @@ import type {
 
 export async function evaluateAlerts(
   entityId: string,
-  supabase?: SupabaseClient
+  supabase?: SupabaseClient,
+  scheduled?: { ledger: SupabaseClient; window: string; deadline?: number }
 ): Promise<AlertResult[]> {
   const db = supabase ?? createServiceClient();
   const results: AlertResult[] = [];
+  let failures = 0;
+  const deadline = scheduled?.deadline ?? Date.now() + 220_000;
+  const ledger = scheduled?.ledger ?? db;
 
   // Load all active alerts for this entity
-  const { data: alerts } = await db
-    .from('alerts')
-    .select('*')
-    .eq('entity_id', entityId)
-    .eq('is_active', true);
+  const alerts: Alert[] = [];
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await db.from('alerts').select('*').eq('entity_id', entityId)
+      .eq('is_active', true).order('id').range(offset, offset + 499);
+    if (error) throw error;
+    alerts.push(...(data ?? []) as Alert[]);
+    if (!data || data.length < 500) break;
+  }
 
-  if (!alerts || alerts.length === 0) return [];
+  if (alerts.length === 0) return [];
 
   for (const alert of alerts) {
+    if (Date.now() >= deadline) { failures++; break; }
+    let handle;
     try {
+      {
+        const claim = await acquireCronExecution(ledger, `alert:${alert.id}`, {
+          windowSeconds: 7200, leaseTtl: '6 minutes', maxAttempts: 1, callerTag: 'alert-evaluation',
+        });
+        if (!claim.proceed) {
+          if (claim.skip.reason !== 'already_succeeded') failures++;
+          continue;
+        }
+        handle = claim.handle;
+        if (scheduled && handle.scheduledWindow !== scheduled.window) throw new Error('WINDOW_CHANGED');
+      }
       const result = await evaluateSingleAlert(alert as Alert, entityId, db);
       results.push(result);
 
       if (result.triggered && result.event_id) {
         // Deliver the alert
-        const { data: event } = await db
+        const { data: event, error: queryError2 } = await db
           .from('alert_events')
           .select('*')
           .eq('id', result.event_id)
           .single();
+        if (queryError2) throw queryError2;
 
-        const { data: entity } = await db
+        const { data: entity, error: queryError3 } = await db
           .from('entities')
           .select('*')
           .eq('id', entityId)
           .single();
+        if (queryError3) throw queryError3;
 
         let client: Client | null = null;
         if (alert.client_id) {
-          const { data: c } = await db
+          const { data: c, error: queryError4 } = await db
             .from('clients')
             .select('*')
             .eq('id', alert.client_id)
-            .single();
+            .maybeSingle();
+          if (queryError4) throw queryError4;
           client = c as Client | null;
         }
 
+        if (!event || !entity) throw new Error('DELIVERY_CONTEXT_MISSING');
         if (event && entity) {
-          await deliverAlert(
+          const delivery = await deliverAlert(
             event as AlertEvent,
             alert as Alert,
             entity as Entity,
-            client
+            client,
+            db
           );
+          if (delivery === 'failed' || delivery === 'pending') throw new Error('DELIVERY_FAILED');
         }
       }
-    } catch (err) {
-      console.error(`[alerts] Error evaluating alert ${alert.id}:`, err instanceof Error ? err.message : err);
+      if (handle) {
+        const completion = await completeCronExecution(ledger, handle, true);
+        if (!completion.confirmed) throw new Error('COMPLETION_UNCONFIRMED');
+      }
+    } catch {
+      failures++;
+      if (handle) await completeCronExecution(ledger, handle, false, 'ALERT_FAILED');
     }
   }
 
+  if (failures) throw new Error('ALERT_EVALUATION_INCOMPLETE');
   return results;
 }
 
@@ -106,14 +139,14 @@ async function evaluateSingleAlert(
 
   switch (alert.condition_type) {
     case 'sentiment_below': {
-      const sentiment = await getWeightedSentiment(entityId, windowDays);
+      const sentiment = await getWeightedSentiment(entityId, windowDays, db);
       actualValue = sentiment.weighted_score;
       triggered = actualValue < Number(alert.threshold_value ?? 0);
       break;
     }
 
     case 'sentiment_above': {
-      const sentiment = await getWeightedSentiment(entityId, windowDays);
+      const sentiment = await getWeightedSentiment(entityId, windowDays, db);
       actualValue = sentiment.weighted_score;
       triggered = actualValue > Number(alert.threshold_value ?? 0);
       break;
@@ -122,20 +155,22 @@ async function evaluateSingleAlert(
     case 'volume_spike': {
       const since = new Date(Date.now() - (alert.window_hours ?? 24) * 60 * 60 * 1000).toISOString();
       // Filter articles by entity via JSONB entity_mentions containment
-      const { count: currentCount } = await db
+      const { count: currentCount, error: queryError5 } = await db
         .from('articles')
         .select('id', { count: 'exact', head: true })
         .gte('created_at', since)
         .neq('platform', 'bluesky')
         .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entityId }]));
+      if (queryError5) throw queryError5;
 
       // Get 7-day average volume for this entity
       const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-      const { data: scores } = await db
+      const { data: scores, error: queryError6 } = await db
         .from('sentiment_scores')
         .select('sample_count')
         .eq('entity_id', entityId)
         .gte('period_start', sevenDaysAgo);
+      if (queryError6) throw queryError6;
 
       const totalSamples = (scores ?? []).reduce((sum, s) => sum + Number(s.sample_count), 0);
       const avgDailyVolume = totalSamples / 7;
@@ -149,19 +184,21 @@ async function evaluateSingleAlert(
     case 'volume_drop': {
       const since = new Date(Date.now() - (alert.window_hours ?? 24) * 60 * 60 * 1000).toISOString();
       // Filter articles by entity via JSONB entity_mentions containment
-      const { count: currentCount } = await db
+      const { count: currentCount, error: queryError7 } = await db
         .from('articles')
         .select('id', { count: 'exact', head: true })
         .gte('created_at', since)
         .neq('platform', 'bluesky')
         .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entityId }]));
+      if (queryError7) throw queryError7;
 
       const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-      const { data: scores } = await db
+      const { data: scores, error: queryError8 } = await db
         .from('sentiment_scores')
         .select('sample_count')
         .eq('entity_id', entityId)
         .gte('period_start', sevenDaysAgo);
+      if (queryError8) throw queryError8;
 
       const totalSamples = (scores ?? []).reduce((sum, s) => sum + Number(s.sample_count), 0);
       const avgDailyVolume = totalSamples / 7;
@@ -174,12 +211,13 @@ async function evaluateSingleAlert(
 
     case 'narrative_shift': {
       const lastCheck = alert.last_triggered_at ?? new Date(0).toISOString();
-      const { data: shifts } = await db
+      const { data: shifts, error: queryError9 } = await db
         .from('narrative_shifts')
         .select('id')
         .eq('entity_id', entityId)
         .eq('is_active', true)
         .gt('detected_at', lastCheck);
+      if (queryError9) throw queryError9;
 
       actualValue = (shifts ?? []).length;
       triggered = actualValue > 0;
@@ -188,17 +226,19 @@ async function evaluateSingleAlert(
 
     case 'new_cooccurrence': {
       const lastCheck = alert.last_triggered_at ?? new Date(0).toISOString();
-      const { data: asEntityA } = await db
+      const { data: asEntityA, error: queryError10 } = await db
         .from('entity_cooccurrences')
         .select('id')
         .eq('entity_a_id', entityId)
         .gt('detected_at', lastCheck);
+      if (queryError10) throw queryError10;
 
-      const { data: asEntityB } = await db
+      const { data: asEntityB, error: queryError11 } = await db
         .from('entity_cooccurrences')
         .select('id')
         .eq('entity_b_id', entityId)
         .gt('detected_at', lastCheck);
+      if (queryError11) throw queryError11;
 
       actualValue = (asEntityA ?? []).length + (asEntityB ?? []).length;
       triggered = actualValue >= Number(alert.threshold_value ?? 1);
@@ -207,19 +247,21 @@ async function evaluateSingleAlert(
 
     case 'source_credibility_drop': {
       const since = new Date(Date.now() - (alert.window_hours ?? 24) * 60 * 60 * 1000).toISOString();
-      const { data: articles } = await db
+      const { data: articles, error: queryError12 } = await db
         .from('articles')
         .select('source_feed_id')
         .gte('created_at', since)
         .neq('platform', 'bluesky')
         .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entityId }]));
+      if (queryError12) throw queryError12;
 
       const feedIds = [...new Set((articles ?? []).map((a) => a.source_feed_id).filter(Boolean))];
       if (feedIds.length > 0) {
-        const { data: feeds } = await db
+        const { data: feeds, error: queryError13 } = await db
           .from('rss_feeds')
           .select('credibility_tier')
           .in('id', feedIds);
+        if (queryError13) throw queryError13;
 
         const tiers = (feeds ?? []).map((f) => Number(f.credibility_tier));
         actualValue = tiers.length > 0 ? tiers.reduce((a, b) => a + b, 0) / tiers.length : 0;
@@ -235,14 +277,15 @@ async function evaluateSingleAlert(
 
   // Get article count for context (entity-scoped)
   const recentSince = new Date(Date.now() - (alert.window_hours ?? 24) * 60 * 60 * 1000).toISOString();
-  const { count: articleCount } = await db
+  const { count: articleCount, error: queryError14 } = await db
     .from('articles')
     .select('id', { count: 'exact', head: true })
     .gte('created_at', recentSince)
     .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entityId }]));
+  if (queryError14) throw queryError14;
 
   // Insert alert event
-  const { data: event } = await db
+  const { data: event, error: queryError15 } = await db
     .from('alert_events')
     .insert({
       alert_id: alert.id,
@@ -255,15 +298,18 @@ async function evaluateSingleAlert(
     })
     .select('id')
     .single();
+  if (queryError15) throw queryError15;
+  if (!event) throw new Error('EVENT_INSERT_UNCONFIRMED');
 
   // Update alert metadata
-  await db
+  const { error: metadataError } = await db
     .from('alerts')
     .update({
       last_triggered_at: new Date().toISOString(),
       trigger_count: (alert.trigger_count ?? 0) + 1,
     })
     .eq('id', alert.id);
+  if (metadataError) throw metadataError;
 
   return {
     ...base,
@@ -283,16 +329,18 @@ export async function deliverAlert(
   entity: Entity,
   client: Client | null,
   supabase?: SupabaseClient
-): Promise<void> {
+): Promise<DeliveryStatus> {
   const db = supabase ?? createServiceClient();
   let status: DeliveryStatus = 'pending';
   let error: string | null = null;
+  let deliveryFailed = false;
 
   // Email delivery via Resend
   if (alert.delivery_email && process.env.RESEND_API_KEY) {
     try {
       const response = await fetch('https://api.resend.com/emails', {
         method: 'POST',
+        signal: AbortSignal.timeout(15_000),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
@@ -308,15 +356,18 @@ export async function deliverAlert(
       if (response.ok) {
         status = 'sent';
       } else {
-        const body = await response.text();
         status = 'failed';
-        error = `Resend API error: ${response.status} ${body}`;
+        deliveryFailed = true;
+        error = `Email provider status: ${response.status}`;
       }
-    } catch (err) {
+    } catch {
       status = 'failed';
-      error = `Email delivery error: ${err instanceof Error ? err.message : String(err)}`;
+      deliveryFailed = true;
+      error = 'EMAIL_DELIVERY_FAILED';
     }
   }
+
+  if (alert.delivery_email && !process.env.RESEND_API_KEY) { deliveryFailed = true; error = 'EMAIL_NOT_CONFIGURED'; }
 
   // Webhook delivery
   if (alert.delivery_webhook) {
@@ -332,6 +383,7 @@ export async function deliverAlert(
 
       const response = await fetch(alert.delivery_webhook, {
         method: 'POST',
+        signal: AbortSignal.timeout(15_000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -340,11 +392,13 @@ export async function deliverAlert(
         status = 'sent';
       } else {
         status = 'failed';
+        deliveryFailed = true;
         error = `Webhook error: ${response.status}`;
       }
-    } catch (err) {
+    } catch {
       status = 'failed';
-      error = `Webhook delivery error: ${err instanceof Error ? err.message : String(err)}`;
+      deliveryFailed = true;
+      error = 'WEBHOOK_DELIVERY_FAILED';
     }
   }
 
@@ -353,14 +407,18 @@ export async function deliverAlert(
     status = 'suppressed';
   }
 
+  if (deliveryFailed) status = 'failed';
+
   // Update event status
-  await db
+  const { error: statusError } = await db
     .from('alert_events')
     .update({
       delivery_status: status,
       delivery_error: error,
     })
     .eq('id', alertEvent.id);
+  if (statusError) throw statusError;
+  return status;
 }
 
 function buildAlertEmailBody(

@@ -121,7 +121,7 @@ function createChainableMock(resolveValue: unknown = { data: null, error: null, 
   const chain: Record<string, unknown> = {};
   const methods = [
     'from', 'select', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte',
-    'in', 'not', 'or', 'is', 'filter', 'order', 'limit', 'single', 'maybeSingle', 'update',
+    'in', 'not', 'or', 'is', 'filter', 'order', 'range', 'limit', 'single', 'maybeSingle', 'update',
     'insert', 'upsert', 'delete', 'head', 'contains', 'textSearch',
   ];
 
@@ -155,6 +155,9 @@ function createMockSupabaseClient() {
     _setFromResult(table: string, result: unknown) {
       implementations.set(table, () => result);
     },
+    rpc: async (name: string) => name === 'acquire_cron_execution'
+      ? { data: [{ out_outcome: 'acquired', out_execution_id: 'test', out_window: new Date().toISOString(), out_attempt: 1 }], error: null }
+      : { data: true, error: null },
     _clearAll() {
       implementations.clear();
     },
@@ -692,7 +695,7 @@ describe('updateBaseline', () => {
     // Mock temporal_baselines (no existing row)
     mockSupabaseClient._setFromResult('temporal_baselines', {
       data: null,
-      error: { code: 'PGRST116', message: 'not found' },
+      error: null,
       count: 0,
     });
 
@@ -982,7 +985,7 @@ describe('evaluateAlerts', () => {
       data: { id: 'entity-anc', name: 'ANC', type: 'political_party' }, error: null,
     });
     mockSupabaseClient._setFromResult('clients', {
-      data: null, error: { code: 'PGRST116', message: 'not found' },
+      data: null, error: null,
     });
 
     const results = await evaluateAlerts(

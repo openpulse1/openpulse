@@ -1,4 +1,5 @@
 import Sentiment from 'sentiment';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
 import type { EntityContext, SentimentResult, NarrativeShift } from '@/types';
 
@@ -153,9 +154,10 @@ export interface WeightedSentimentResult {
 
 export async function getWeightedSentiment(
   entityId: string,
-  days: number
+  days: number,
+  client?: SupabaseClient
 ): Promise<WeightedSentimentResult> {
-  const supabase = createServiceClient();
+  const supabase = client ?? createServiceClient();
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 
   const { data, error } = await supabase

@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
-import { updateBaseline, detectShifts } from '@/lib/ai/narrative-shift';
+import { updateBaseline, detectShifts, loadNarrativeArticles } from '@/lib/ai/narrative-shift';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { publicErrorResponse } from '@/lib/http/public-error';
+import { acquireCronExecution, completeCronExecution, CRON_JOB_KEYS } from '@/lib/cron/execution';
+import { boundedFetch } from '@/lib/cron/bounded-fetch';
+import { runResumableEntities } from '@/lib/cron/resumable-entities';
 
 export const maxDuration = 300;
 
@@ -10,52 +13,50 @@ export async function GET(request: NextRequest) {
   if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-
-  const supabase = createServiceClient();
-
-  const { data: entities, error } = await supabase
-    .from('entities')
-    .select('id')
-    .eq('active', true);
-
-  if (error) {
-    return publicErrorResponse({
-      scope: 'narrative/detect',
-      code: 'ENTITY_LOOKUP_FAILED',
-      cause: error,
+  const started = Date.now();
+  const ledger = createServiceClient(boundedFetch(started + 280_000));
+  try {
+    const acquired = await acquireCronExecution(ledger, CRON_JOB_KEYS.narrative, {
+      windowSeconds: 7200, leaseTtl: '6 minutes', callerTag: 'narrative-route',
     });
-  }
-
-  let entitiesChecked = 0;
-  let shiftsDetected = 0;
-  let shiftsResolved = 0;
-
-  for (const entity of entities ?? []) {
-    try {
-      await updateBaseline(entity.id, supabase);
-      const shifts = await detectShifts(entity.id, supabase);
-      shiftsDetected += shifts.length;
-      entitiesChecked++;
-    } catch (err) {
-      console.error(`[narrative/detect] Error for entity ${entity.id}:`, err instanceof Error ? err.message : err);
+    if (!acquired.proceed) {
+      const exhausted = acquired.skip.reason === 'retry_exhausted';
+      return NextResponse.json(exhausted ? { error: 'EXECUTION_RETRY_EXHAUSTED' } : acquired.skip,
+        { status: exhausted ? 503 : 200 });
     }
+    try {
+      const windowEnd = Date.parse(acquired.handle.scheduledWindow) + 7_200_000;
+      const db = createServiceClient(boundedFetch(Math.min(started + 240_000, windowEnd - 5_000)));
+      const entities: { id: string }[] = [];
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await db.from('entities').select('id').eq('active', true)
+          .order('id').range(offset, offset + 499);
+        if (error) throw error;
+        entities.push(...(data ?? []));
+        if (!data || data.length < 500) break;
+      }
+      const snapshot = { rows: await loadNarrativeArticles(db, started), now: started };
+      const summary = await runResumableEntities({
+        entities, ledger, deadline: started + 220_000, window: acquired.handle.scheduledWindow,
+        work: async (id) => {
+          await updateBaseline(id, db);
+          return (await detectShifts(id, db, snapshot)).length;
+        },
+      });
+      const success = summary.entities_remaining === 0;
+      const completion = await completeCronExecution(ledger, acquired.handle, success, 'INCOMPLETE');
+      const healthy = success && completion.confirmed;
+      const result = { ...summary, shifts_detected: summary.work_items,
+        health: healthy ? 'healthy' : 'degraded', duration_ms: Date.now() - started };
+      console.log(JSON.stringify({ event: 'narrative_run', ...result }));
+      return NextResponse.json(result, { status: healthy ? 200 : 503 });
+    } catch (error) {
+      await completeCronExecution(ledger, acquired.handle, false, 'NARRATIVE_FAILED');
+      throw error;
+    }
+  } catch (error) {
+    return publicErrorResponse({ scope: 'narrative/detect', code: 'NARRATIVE_RUN_FAILED', cause: error });
   }
-
-  // Count resolved shifts (those resolved in this run)
-  const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-  const { data: resolved } = await supabase
-    .from('narrative_shifts')
-    .select('id')
-    .eq('is_active', false)
-    .gte('resolved_at', fiveMinutesAgo);
-
-  shiftsResolved = resolved?.length ?? 0;
-
-  return NextResponse.json({
-    entities_checked: entitiesChecked,
-    shifts_detected: shiftsDetected,
-    shifts_resolved: shiftsResolved,
-  });
 }
 
 export const POST = GET;

@@ -7,6 +7,7 @@ import { detectCooccurrences } from '@/lib/ai/cooccurrence';
 import { evaluateAlerts } from '@/lib/ai/alerts';
 import { checkRateLimit, getClientIp } from '@/lib/redis/rate-limit';
 import { verifyCronSecret } from '@/lib/auth/cron';
+import { acquireCronExecution, completeCronExecution } from '@/lib/cron/execution';
 
 export const maxDuration = 300;
 
@@ -93,6 +94,10 @@ export async function GET(request: NextRequest) {
 
   let shiftsDetected = 0;
   for (const entityId of affectedEntityIds) {
+    const claim = await acquireCronExecution(supabase, `narrative:${entityId}`, {
+      windowSeconds: 7200, leaseTtl: '6 minutes', callerTag: 'sentiment',
+    });
+    if (!claim.proceed) continue;
     try {
       await updateBaseline(entityId, supabase);
       const shifts = await detectShifts(entityId, supabase);
@@ -100,7 +105,10 @@ export async function GET(request: NextRequest) {
       for (const shift of shifts) {
         console.log(`[narrative] Shift detected: entity=${entityId} type=${shift.shift_type} tag="${shift.narrative_tag}" magnitude=${shift.magnitude}`);
       }
+      const completion = await completeCronExecution(supabase, claim.handle, true);
+      if (!completion.confirmed) throw new Error('NARRATIVE_COMPLETION_UNCONFIRMED');
     } catch (err) {
+      await completeCronExecution(supabase, claim.handle, false, 'NARRATIVE_FAILED');
       console.error(`[narrative] Baseline/shift error for entity ${entityId}:`, err instanceof Error ? err.message : err);
     }
   }

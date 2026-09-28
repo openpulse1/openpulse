@@ -15,5 +15,12 @@
     "id": "Microsoft.Azure.Functions.ExtensionBundle",
     "version": "[4.*, 5.0.0)"
   },
+  "extensions": {
+    "serviceBus": {
+      "maxConcurrentCalls": 1,
+      "prefetchCount": 0,
+      "maxAutoLockRenewalDuration": "00:05:00"
+    }
+  },
   "functionTimeout": "00:09:00"
 }

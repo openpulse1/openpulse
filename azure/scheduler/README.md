@@ -1,9 +1,9 @@
 # OpenPulse scheduler (Azure)
 
-Orchestration plane only. It calls existing OpenPulse HTTP routes; it performs
-no ingestion, parsing, classification or embedding. Heavy workloads belong in
-their own resources with independently reviewed budgets — the conservative
-instance ceiling here is not a cap on OpenPulse's capacity.
+Scheduled jobs call existing OpenPulse HTTP routes. An independently opt-in
+document worker consumes reviewed extraction jobs from Service Bus and retains
+OCR results in private Blob Storage. It does not ingest knowledge chunks or
+produce embeddings. See [the service rollout](../README.md) for activation gates.
 
 ## Function
 

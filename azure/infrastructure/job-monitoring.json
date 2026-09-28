@@ -1,0 +1,410 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "southafricanorth"
+    },
+    "workspace": {
+      "type": "string",
+      "defaultValue": "log-openpulse-scheduler-prod"
+    },
+    "actionGroup": {
+      "type": "string",
+      "defaultValue": "ag-openpulse-cost-alerts"
+    },
+    "narrativeEnabled": {
+      "type": "bool",
+      "defaultValue": false
+    },
+    "alertsEnabled": {
+      "type": "bool",
+      "defaultValue": false
+    },
+    "snapshotsEnabled": {
+      "type": "bool",
+      "defaultValue": false
+    },
+    "documentWorkerEnabled": {
+      "type": "bool",
+      "defaultValue": false
+    },
+    "serviceBusName": {
+      "type": "string",
+      "defaultValue": "sb-openpulse-work-prod"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Insights/scheduledQueryRules",
+      "apiVersion": "2023-12-01",
+      "name": "alert-scheduler-repeated-failure",
+      "location": "[parameters('location')]",
+      "properties": {
+        "displayName": "alert-scheduler-repeated-failure",
+        "enabled": true,
+        "severity": 1,
+        "evaluationFrequency": "PT30M",
+        "windowSize": "PT2H",
+        "scopes": [
+          "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]"
+        ],
+        "autoMitigate": true,
+        "actions": {
+          "actionGroups": [
+            "[resourceId('Microsoft.Insights/actionGroups', parameters('actionGroup'))]"
+          ]
+        },
+        "criteria": {
+          "allOf": [
+            {
+              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/rss\"\n| where tostring(d.outcome) !in (\"success\", \"skipped_lease\", \"skipped_completed\")",
+              "timeAggregation": "Count",
+              "operator": "GreaterThan",
+              "threshold": 1,
+              "failingPeriods": {
+                "numberOfEvaluationPeriods": 1,
+                "minFailingPeriodsToAlert": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/scheduledQueryRules",
+      "apiVersion": "2023-12-01",
+      "name": "alert-scheduler-no-heartbeat",
+      "location": "[parameters('location')]",
+      "properties": {
+        "displayName": "alert-scheduler-no-heartbeat",
+        "enabled": true,
+        "severity": 1,
+        "evaluationFrequency": "PT30M",
+        "windowSize": "PT2H",
+        "scopes": [
+          "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]"
+        ],
+        "autoMitigate": true,
+        "actions": {
+          "actionGroups": [
+            "[resourceId('Microsoft.Insights/actionGroups', parameters('actionGroup'))]"
+          ]
+        },
+        "criteria": {
+          "allOf": [
+            {
+              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/rss\"\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
+              "timeAggregation": "Count",
+              "operator": "LessThan",
+              "threshold": 1,
+              "failingPeriods": {
+                "numberOfEvaluationPeriods": 1,
+                "minFailingPeriodsToAlert": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/scheduledQueryRules",
+      "apiVersion": "2023-12-01",
+      "name": "alert-narrative-failure",
+      "location": "[parameters('location')]",
+      "properties": {
+        "displayName": "alert-narrative-failure",
+        "enabled": "[parameters('narrativeEnabled')]",
+        "severity": 1,
+        "evaluationFrequency": "PT30M",
+        "windowSize": "PT4H",
+        "scopes": [
+          "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]"
+        ],
+        "autoMitigate": true,
+        "actions": {
+          "actionGroups": [
+            "[resourceId('Microsoft.Insights/actionGroups', parameters('actionGroup'))]"
+          ]
+        },
+        "criteria": {
+          "allOf": [
+            {
+              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/narrative/detect\"\n| where tostring(d.outcome) !in (\"success\", \"skipped_lease\", \"skipped_completed\")",
+              "timeAggregation": "Count",
+              "operator": "GreaterThan",
+              "threshold": 0,
+              "failingPeriods": {
+                "numberOfEvaluationPeriods": 1,
+                "minFailingPeriodsToAlert": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/scheduledQueryRules",
+      "apiVersion": "2023-12-01",
+      "name": "alert-narrative-heartbeat",
+      "location": "[parameters('location')]",
+      "properties": {
+        "displayName": "alert-narrative-heartbeat",
+        "enabled": "[parameters('narrativeEnabled')]",
+        "severity": 1,
+        "evaluationFrequency": "PT30M",
+        "windowSize": "PT4H",
+        "scopes": [
+          "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]"
+        ],
+        "autoMitigate": true,
+        "actions": {
+          "actionGroups": [
+            "[resourceId('Microsoft.Insights/actionGroups', parameters('actionGroup'))]"
+          ]
+        },
+        "criteria": {
+          "allOf": [
+            {
+              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/narrative/detect\"\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
+              "timeAggregation": "Count",
+              "operator": "LessThan",
+              "threshold": 1,
+              "failingPeriods": {
+                "numberOfEvaluationPeriods": 1,
+                "minFailingPeriodsToAlert": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/scheduledQueryRules",
+      "apiVersion": "2023-12-01",
+      "name": "alert-alerts-failure",
+      "location": "[parameters('location')]",
+      "properties": {
+        "displayName": "alert-alerts-failure",
+        "enabled": "[parameters('alertsEnabled')]",
+        "severity": 1,
+        "evaluationFrequency": "PT30M",
+        "windowSize": "PT4H",
+        "scopes": [
+          "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]"
+        ],
+        "autoMitigate": true,
+        "actions": {
+          "actionGroups": [
+            "[resourceId('Microsoft.Insights/actionGroups', parameters('actionGroup'))]"
+          ]
+        },
+        "criteria": {
+          "allOf": [
+            {
+              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/alerts/evaluate\"\n| where tostring(d.outcome) !in (\"success\", \"skipped_lease\", \"skipped_completed\")",
+              "timeAggregation": "Count",
+              "operator": "GreaterThan",
+              "threshold": 0,
+              "failingPeriods": {
+                "numberOfEvaluationPeriods": 1,
+                "minFailingPeriodsToAlert": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/scheduledQueryRules",
+      "apiVersion": "2023-12-01",
+      "name": "alert-alerts-heartbeat",
+      "location": "[parameters('location')]",
+      "properties": {
+        "displayName": "alert-alerts-heartbeat",
+        "enabled": "[parameters('alertsEnabled')]",
+        "severity": 1,
+        "evaluationFrequency": "PT30M",
+        "windowSize": "PT4H",
+        "scopes": [
+          "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]"
+        ],
+        "autoMitigate": true,
+        "actions": {
+          "actionGroups": [
+            "[resourceId('Microsoft.Insights/actionGroups', parameters('actionGroup'))]"
+          ]
+        },
+        "criteria": {
+          "allOf": [
+            {
+              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/alerts/evaluate\"\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
+              "timeAggregation": "Count",
+              "operator": "LessThan",
+              "threshold": 1,
+              "failingPeriods": {
+                "numberOfEvaluationPeriods": 1,
+                "minFailingPeriodsToAlert": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/scheduledQueryRules",
+      "apiVersion": "2023-12-01",
+      "name": "alert-snapshots-failure",
+      "location": "[parameters('location')]",
+      "properties": {
+        "displayName": "alert-snapshots-failure",
+        "enabled": "[parameters('snapshotsEnabled')]",
+        "severity": 1,
+        "evaluationFrequency": "PT30M",
+        "windowSize": "P2D",
+        "scopes": [
+          "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]"
+        ],
+        "autoMitigate": true,
+        "actions": {
+          "actionGroups": [
+            "[resourceId('Microsoft.Insights/actionGroups', parameters('actionGroup'))]"
+          ]
+        },
+        "criteria": {
+          "allOf": [
+            {
+              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/cron/daily-snapshots\"\n| where TimeGenerated > ago(26h)\n| where tostring(d.outcome) !in (\"success\", \"skipped_lease\", \"skipped_completed\")",
+              "timeAggregation": "Count",
+              "operator": "GreaterThan",
+              "threshold": 0,
+              "failingPeriods": {
+                "numberOfEvaluationPeriods": 1,
+                "minFailingPeriodsToAlert": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/scheduledQueryRules",
+      "apiVersion": "2023-12-01",
+      "name": "alert-snapshots-heartbeat",
+      "location": "[parameters('location')]",
+      "properties": {
+        "displayName": "alert-snapshots-heartbeat",
+        "enabled": "[parameters('snapshotsEnabled')]",
+        "severity": 1,
+        "evaluationFrequency": "PT30M",
+        "windowSize": "P2D",
+        "scopes": [
+          "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]"
+        ],
+        "autoMitigate": true,
+        "actions": {
+          "actionGroups": [
+            "[resourceId('Microsoft.Insights/actionGroups', parameters('actionGroup'))]"
+          ]
+        },
+        "criteria": {
+          "allOf": [
+            {
+              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/cron/daily-snapshots\"\n| where TimeGenerated > ago(26h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
+              "timeAggregation": "Count",
+              "operator": "LessThan",
+              "threshold": 1,
+              "failingPeriods": {
+                "numberOfEvaluationPeriods": 1,
+                "minFailingPeriodsToAlert": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/metricAlerts",
+      "apiVersion": "2018-03-01",
+      "name": "alert-document-dead-letters",
+      "location": "global",
+      "properties": {
+        "description": "Reviewed document jobs exhausted their delivery budget. Reconcile state before replay.",
+        "severity": 1,
+        "enabled": "[parameters('documentWorkerEnabled')]",
+        "scopes": [
+          "[resourceId('Microsoft.ServiceBus/namespaces', parameters('serviceBusName'))]"
+        ],
+        "evaluationFrequency": "PT5M",
+        "windowSize": "PT15M",
+        "autoMitigate": true,
+        "criteria": {
+          "odata.type": "Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria",
+          "allOf": [
+            {
+              "name": "DeadLetteredDocuments",
+              "metricName": "DeadletteredMessages",
+              "metricNamespace": "Microsoft.ServiceBus/namespaces",
+              "operator": "GreaterThan",
+              "threshold": 0,
+              "timeAggregation": "Maximum",
+              "criterionType": "StaticThresholdCriterion",
+              "skipMetricValidation": true,
+              "dimensions": [
+                {
+                  "name": "EntityName",
+                  "operator": "Include",
+                  "values": [
+                    "document-extraction"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "actions": [
+          {
+            "actionGroupId": "[resourceId('Microsoft.Insights/actionGroups', parameters('actionGroup'))]"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Insights/scheduledQueryRules",
+      "apiVersion": "2023-12-01",
+      "name": "alert-document-extraction-failure",
+      "location": "[parameters('location')]",
+      "properties": {
+        "displayName": "alert-document-extraction-failure",
+        "enabled": "[parameters('documentWorkerEnabled')]",
+        "severity": 1,
+        "evaluationFrequency": "PT30M",
+        "windowSize": "PT1H",
+        "scopes": [
+          "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]"
+        ],
+        "autoMitigate": true,
+        "actions": {
+          "actionGroups": [
+            "[resourceId('Microsoft.Insights/actionGroups', parameters('actionGroup'))]"
+          ]
+        },
+        "criteria": {
+          "allOf": [
+            {
+              "query": "AppTraces\n| where Message has \"document_extraction\"\n| extend d = parse_json(Message)\n| where tostring(d.event) == \"document_extraction\" and tostring(d.outcome) == \"failed\"",
+              "timeAggregation": "Count",
+              "operator": "GreaterThan",
+              "threshold": 0,
+              "failingPeriods": {
+                "numberOfEvaluationPeriods": 1,
+                "minFailingPeriodsToAlert": 1
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
