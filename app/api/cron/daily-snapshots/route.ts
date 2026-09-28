@@ -33,7 +33,7 @@ const run = entityJobRoute({
         .eq('entity_id', id).gte('period_start', start).lt('period_end', end);
       if (scoreError) throw scoreError;
       const average = scores?.length ? scores.reduce((sum, row) => sum + Number(row.avg_sentiment), 0) / scores.length : null;
-      const { data: shifts, error: shiftError } = await db.from('narrative_shifts').select('entity_id, narrative_tag, magnitude')
+      const { data: shifts, error: shiftError } = await db.from('narrative_shifts').select('entity_id, narrative_tag')
         .eq('entity_id', id).eq('is_active', true);
       if (shiftError) throw shiftError;
       const { error: snapshotError } = await db.from('entity_daily_snapshots').upsert({
@@ -43,11 +43,16 @@ const run = entityJobRoute({
       if (snapshotError) throw snapshotError;
       for (const shift of shifts ?? []) {
         if (!shift.narrative_tag) continue;
-        const { error } = await db.from('narrative_history').upsert({
-          entity_id: id, narrative_tag: shift.narrative_tag, last_seen: new Date().toISOString(),
-          total_mentions: 1, peak_magnitude: shift.magnitude,
-        }, { onConflict: 'entity_id,narrative_tag' });
-        if (error) throw error;
+        const observedAt = new Date().toISOString();
+        // Seed new history without resetting an existing first observation or counters.
+        const { error: insertError } = await db.from('narrative_history').upsert({
+          entity_id: id, narrative_tag: shift.narrative_tag,
+          first_seen: observedAt, last_seen: observedAt, total_mentions: 1,
+        }, { onConflict: 'entity_id,narrative_tag', ignoreDuplicates: true });
+        if (insertError) throw insertError;
+        const { error: updateError } = await db.from('narrative_history')
+          .update({ last_seen: observedAt }).eq('entity_id', id).eq('narrative_tag', shift.narrative_tag);
+        if (updateError) throw updateError;
       }
       return 1;
     } };

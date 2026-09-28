@@ -95,7 +95,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/rss\"\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
+              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.event) == \"scheduler_run\" and tostring(d.route) == \"/api/ingest/rss\"\n| where isnotempty(tostring(d.outcome))",
               "timeAggregation": "Count",
               "operator": "LessThan",
               "threshold": 1,
@@ -105,7 +105,8 @@
               }
             }
           ]
-        }
+        },
+        "description": "No RSS scheduler execution telemetry observed. Workload degradation is covered by the separate repeated-failure rule."
       }
     },
     {

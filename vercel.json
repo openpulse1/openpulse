@@ -5,7 +5,6 @@
     { "path": "/api/sentiment/process", "schedule": "0 8 * * *" },
     { "path": "/api/ingest/bluesky", "schedule": "0 9 * * *" },
     { "path": "/api/ingest/scrapers", "schedule": "0 10 * * *" },
-    { "path": "/api/alerts/evaluate", "schedule": "0 12 * * *" },
     { "path": "/api/ingest/youtube", "schedule": "0 13 * * *" },
     { "path": "/api/ingest/pmg", "schedule": "0 14 * * *" },
     { "path": "/api/briefs/generate-all", "schedule": "0 21 * * 0" },
