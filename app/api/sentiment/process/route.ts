@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServiceClient } from '@/lib/supabase/server';
+import { scheduledWork } from '@/lib/cron/scheduled-work';
 import { loadEntities } from '@/lib/ai/keyword-classifier';
 import { getKeywordClassifiedArticles, processArticle } from '@/lib/ai/llm-processor';
 import { updateBaseline, detectShifts } from '@/lib/ai/narrative-shift';
@@ -7,7 +7,7 @@ import { detectCooccurrences } from '@/lib/ai/cooccurrence';
 import { evaluateAlerts } from '@/lib/ai/alerts';
 import { checkRateLimit, getClientIp } from '@/lib/redis/rate-limit';
 import { verifyCronSecret } from '@/lib/auth/cron';
-import { acquireCronExecution, completeCronExecution } from '@/lib/cron/execution';
+import { acquireCronExecution, completeCronExecution, CRON_JOB_KEYS } from '@/lib/cron/execution';
 
 export const maxDuration = 300;
 
@@ -28,14 +28,14 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const supabase = createServiceClient();
+  return scheduledWork(CRON_JOB_KEYS.sentiment, 3600, async (supabase, deadline) => {
 
   const entities = await loadEntities(supabase);
   if (entities.length === 0) {
     return NextResponse.json({ error: 'No active entities found' }, { status: 500 });
   }
 
-  const articles = await getKeywordClassifiedArticles(supabase);
+  const articles = await getKeywordClassifiedArticles(supabase, 25);
 
   let processed = 0;
   let succeeded = 0;
@@ -43,6 +43,7 @@ export async function GET(request: NextRequest) {
   const errors: Array<{ article_id: string; error: string }> = [];
 
   for (const article of articles) {
+    if (Date.now() >= deadline - 30_000) break;
     const result = await processArticle(article, entities, supabase);
     processed++;
 
@@ -56,6 +57,7 @@ export async function GET(request: NextRequest) {
 
   // Post-processing: detect co-occurrences for multi-entity articles
   // Re-fetch LLM-processed entity_mentions from DB (in-memory objects have pre-LLM data)
+  let postErrors = 0;
   let cooccurrencesDetected = 0;
   const processedIds = articles.filter((_, i) => i < processed).map((a) => a.id);
   const { data: processedArticles } = processedIds.length > 0
@@ -67,6 +69,7 @@ export async function GET(request: NextRequest) {
     : { data: [] };
 
   for (const article of processedArticles ?? []) {
+    if (Date.now() >= deadline) break;
     const mentions = article.entity_mentions as Array<{ entity_id: string; sentiment_score: number; confidence: number }>;
     if (mentions.length >= 2) {
       try {
@@ -79,6 +82,7 @@ export async function GET(request: NextRequest) {
         );
         cooccurrencesDetected += cooccurrences.length;
       } catch (err) {
+        postErrors++;
         console.error(`[cooccurrence] Error for article ${article.id}:`, err instanceof Error ? err.message : err);
       }
     }
@@ -94,6 +98,7 @@ export async function GET(request: NextRequest) {
 
   let shiftsDetected = 0;
   for (const entityId of affectedEntityIds) {
+    if (Date.now() >= deadline) break;
     const claim = await acquireCronExecution(supabase, `narrative:${entityId}`, {
       windowSeconds: 7200, leaseTtl: '6 minutes', callerTag: 'sentiment',
     });
@@ -108,6 +113,7 @@ export async function GET(request: NextRequest) {
       const completion = await completeCronExecution(supabase, claim.handle, true);
       if (!completion.confirmed) throw new Error('NARRATIVE_COMPLETION_UNCONFIRMED');
     } catch (err) {
+      postErrors++;
       await completeCronExecution(supabase, claim.handle, false, 'NARRATIVE_FAILED');
       console.error(`[narrative] Baseline/shift error for entity ${entityId}:`, err instanceof Error ? err.message : err);
     }
@@ -116,15 +122,19 @@ export async function GET(request: NextRequest) {
   // Post-processing: evaluate alerts for affected entities
   let alertsTriggered = 0;
   for (const entityId of affectedEntityIds) {
+    if (Date.now() >= deadline) break;
     try {
       const alertResults = await evaluateAlerts(entityId, supabase);
       alertsTriggered += alertResults.filter((r) => r.triggered).length;
     } catch (err) {
+      postErrors++;
       console.error(`[alerts] Error evaluating alerts for entity ${entityId}:`, err instanceof Error ? err.message : err);
     }
   }
 
   return NextResponse.json({
+    health: failed > 0 || postErrors > 0 || processed < articles.length || Date.now() >= deadline ? 'degraded' : 'healthy',
+    post_processing_errors: postErrors,
     timestamp: new Date().toISOString(),
     articles_found: articles.length,
     articles_processed: processed,
@@ -135,6 +145,7 @@ export async function GET(request: NextRequest) {
     alerts_triggered: alertsTriggered,
     entities_analysed: affectedEntityIds.size,
     errors,
+  });
   });
 }
 

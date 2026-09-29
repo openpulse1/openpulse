@@ -1,5 +1,6 @@
+import { CRON_JOB_KEYS } from '@/lib/cron/execution';
 import { NextRequest, NextResponse } from 'next/server';
-import { createServiceClient } from '@/lib/supabase/server';
+import { scheduledWork } from '@/lib/cron/scheduled-work';
 import { checkRateLimit, getClientIp } from '@/lib/redis/rate-limit';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { PMG_CONTENT_TYPES, ingestPmgContentType } from '@/lib/ingestion/pmg';
@@ -24,14 +25,14 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const supabase = createServiceClient();
+  return scheduledWork(CRON_JOB_KEYS.pmg, 86400, async (supabase, deadline) => {
 
   const results: PmgIngestResult[] = [];
   const errors: Array<{ content_type: string; error: string }> = [];
 
   for (const contentType of PMG_CONTENT_TYPES) {
     try {
-      const result = await ingestPmgContentType(contentType, supabase);
+      const result = await ingestPmgContentType(contentType, supabase, 3, deadline);
       results.push(result);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
@@ -41,6 +42,7 @@ export async function GET(request: NextRequest) {
   }
 
   const summary = {
+    health: errors.length > 0 ? 'degraded' : 'healthy',
     timestamp: new Date().toISOString(),
     content_types_processed: results.length,
     content_types_errored: errors.length,
@@ -55,6 +57,7 @@ export async function GET(request: NextRequest) {
   const status = results.length === 0 && errors.length > 0 ? 500 : 200;
 
   return NextResponse.json(summary, { status });
+  });
 }
 
 export const POST = GET;

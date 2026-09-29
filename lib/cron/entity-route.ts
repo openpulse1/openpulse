@@ -20,7 +20,8 @@ export function entityJobRoute(options: {
     }
     const started = Date.now();
     const windowSeconds = options.job === 'snapshots' ? 86400 : 7200;
-    const ledger = createServiceClient(boundedFetch(started + 280_000));
+    const azure = process.env.OPENPULSE_AZURE_BACKEND === 'true';
+    const ledger = createServiceClient(boundedFetch(started + (azure ? 225_000 : 280_000)));
     try {
       const acquired = await acquireCronExecution(ledger, CRON_JOB_KEYS[options.job], {
         windowSeconds, leaseTtl: '6 minutes', callerTag: options.job,
@@ -32,8 +33,8 @@ export function entityJobRoute(options: {
       }
       try {
         const windowEnd = Date.parse(acquired.handle.scheduledWindow) + windowSeconds * 1000;
-        const db = createServiceClient(boundedFetch(Math.min(started + 240_000, windowEnd - 5000)));
-        const deadline = Math.min(started + 220_000, windowEnd - 30_000);
+        const db = createServiceClient(boundedFetch(Math.min(started + (azure ? 210_000 : 240_000), windowEnd - 5000)));
+        const deadline = Math.min(started + (azure ? 200_000 : 220_000), windowEnd - 30_000);
         const prepared = await options.prepare(db, ledger, acquired.handle.scheduledWindow, deadline);
         const entities: { id: string }[] = [];
         for (let offset = 0; ; offset += 500) {
@@ -42,7 +43,7 @@ export function entityJobRoute(options: {
           entities.push(...(data ?? []));
           if (!data || data.length < 500) break;
         }
-        const result = await runResumableEntities({ entities, ledger, deadline: started + 220_000,
+        const result = await runResumableEntities({ entities, ledger, deadline: started + (azure ? 200_000 : 220_000),
           window: acquired.handle.scheduledWindow, work: prepared.work, job: options.job, windowSeconds });
         const completion = await completeCronExecution(ledger, acquired.handle, result.entities_remaining === 0, 'INCOMPLETE');
         const success = result.entities_remaining === 0 && completion.confirmed;

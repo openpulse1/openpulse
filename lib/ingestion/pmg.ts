@@ -220,11 +220,13 @@ export interface PmgIngestResult {
 
 export async function fetchPmgPage(
   contentType: PmgContentType,
-  page: number
+  page: number,
+  deadline = Date.now() + FETCH_TIMEOUT_MS
 ): Promise<PmgListResponse> {
   const url = `${PMG_API_BASE}/${contentType}/?page=${page}&per_page=${RESULTS_PER_PAGE}`;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  if (Date.now() >= deadline) throw new Error('PMG_DEADLINE');
+  const timeout = setTimeout(() => controller.abort(), Math.min(FETCH_TIMEOUT_MS, deadline - Date.now()));
 
   try {
     const response = await fetch(url, {
@@ -380,7 +382,8 @@ async function upsertPmgRows(
 export async function ingestPmgContentType(
   contentType: PmgContentType,
   supabase: SupabaseClient,
-  maxPages: number = 3
+  maxPages: number = 3,
+  deadline = Date.now() + 200_000
 ): Promise<PmgIngestResult> {
   const result: PmgIngestResult = {
     content_type: contentType,
@@ -392,7 +395,7 @@ export async function ingestPmgContentType(
   };
 
   for (let page = 0; page < maxPages; page++) {
-    const response = await fetchPmgPage(contentType, page);
+    const response = await fetchPmgPage(contentType, page, deadline);
     result.pages_fetched++;
     result.items_fetched += response.results.length;
 

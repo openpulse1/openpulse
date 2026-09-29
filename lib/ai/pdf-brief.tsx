@@ -8,6 +8,7 @@ import {
   renderToBuffer,
 } from '@react-pdf/renderer';
 import { getISOWeek } from 'date-fns';
+import { callDeepSeek } from '@/lib/ai/deepseek';
 import { createServiceClient } from '@/lib/supabase/server';
 import { getWeightedSentiment, getSentimentTrajectory } from '@/lib/ai/sentiment';
 import { getEntityRelationships } from '@/lib/ai/cooccurrence';
@@ -664,13 +665,15 @@ export async function generateClientBrief(
   const { data: buckets } = await db.storage.listBuckets();
   const bucketExists = (buckets ?? []).some((b) => b.name === 'briefs');
   if (!bucketExists) {
-    await db.storage.createBucket('briefs', { public: false });
+    const { error } = await db.storage.createBucket('briefs', { public: false });
+    if (error) throw new Error('BRIEF_BUCKET_CREATE_FAILED');
   }
 
-  await db.storage.from('briefs').upload(storagePath, buffer, {
+  const { error: uploadError } = await db.storage.from('briefs').upload(storagePath, buffer, {
     contentType: 'application/pdf',
     upsert: true,
   });
+  if (uploadError) throw new Error('BRIEF_UPLOAD_FAILED');
 
   return buffer;
 }
@@ -777,8 +780,8 @@ async function generateExecutiveSummary(
   client: Client,
   entityData: EntityBriefData[]
 ): Promise<string> {
-  // Try Claude Sonnet 4.6
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  // The same bounded production provider serves the weekly summary.
+  const apiKey = process.env.AZURE_OPENAI_API_KEY;
   if (apiKey) {
     try {
       const entitySummaries = entityData.map((ed) => ({
@@ -795,35 +798,15 @@ async function generateExecutiveSummary(
         return `${entity.name} (score: ${entity.score}, ${entity.samples} samples, ${entity.alertCount} alerts${narratives})`;
       }).join('; ');
 
-      const prompt = `You are writing the executive summary for a weekly intelligence brief for a South African political/business client.
+      const instructionText = `You are writing the executive summary for a weekly intelligence brief for a South African political/business client.
 
 Client: ${client.name}
 Entities monitored: ${formattedEntitySummaries}
 
 Write a 3-4 sentence executive summary. Be factual, concise, and suitable for a senior decision-maker. Mention the most notable movements, any active narrative shifts, and the overall alert picture. Do not use bullet points. Do not add greetings or sign-offs.`;
 
-      const response = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-        },
-        body: JSON.stringify({
-          model: 'claude-sonnet-4-6',
-          max_tokens: 300,
-          temperature: 0.3,
-          messages: [{ role: 'user', content: prompt }],
-        }),
-      });
-
-      if (response.ok) {
-        const data = await response.json() as {
-          content?: Array<{ type: string; text?: string }>;
-        };
-        const text = data.content?.[0]?.text?.trim();
-        if (text) return text;
-      }
+      const response = await callDeepSeek('Write a factual weekly intelligence summary from the supplied observations.', instructionText);
+      if (response.text) return response.text;
     } catch {
       // Fall through to template
     }

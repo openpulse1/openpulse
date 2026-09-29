@@ -44,6 +44,8 @@ describe('error classification', () => {
     ['RSS_HTTP_429', 'HTTP_429_THROTTLED'],
     ['RSS_HTTP_503', 'HTTP_5XX_SERVER'],
     ['RSS_HTTP_418', 'HTTP_4XX_CLIENT'],
+    ['RSS_ACCESS_CHALLENGE', 'SOURCE_ACCESS_CHALLENGE'],
+    ['RSS_NON_FEED_RESPONSE', 'NON_FEED_RESPONSE'],
     ['Unexpected close tag', 'XML_PARSE_FAILURE'],
     ['EMPTY_FEED', 'EMPTY_FEED'],
     ['REMOTE_RESPONSE_TOO_LARGE', 'RESPONSE_TOO_LARGE'],
@@ -219,13 +221,14 @@ describe('source-local error classes', () => {
       'HOST_UNREACHABLE', 'REDIRECT_INVALID', 'REDIRECT_LIMIT', 'ENCODING_REJECTED',
       'SOURCE_URL_INVALID', 'HTTP_403_FORBIDDEN', 'HTTP_404_GONE', 'HTTP_429_THROTTLED',
       'HTTP_4XX_CLIENT', 'HTTP_5XX_SERVER', 'XML_PARSE_FAILURE', 'EMPTY_FEED',
+      'SOURCE_ACCESS_CHALLENGE', 'NON_FEED_RESPONSE',
       'RESPONSE_TOO_LARGE', 'SSRF_REJECTED', 'LOOKUP_CONTRACT_ERROR', 'INTERNAL_ERROR',
     ];
     for (const cls of all) {
       const action = breakerActionFor(failure(cls), { applyBreakerTransitions: true });
       expect(['none', 'increment', 'quarantine']).toContain(action);
     }
-    expect(all).toHaveLength(21);
+    expect(all).toHaveLength(23);
   });
 });
 

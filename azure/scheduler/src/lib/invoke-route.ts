@@ -174,6 +174,11 @@ export const TELEMETRY_AGGREGATE_FIELDS = [
   'entities_total', 'entities_checked', 'entities_previously_completed',
   'entities_failed', 'entities_remaining', 'work_items', 'shifts_detected',
   'snapshots_created', 'alerts_triggered',
+  'sources_configured', 'sources_succeeded', 'sources_failed',
+  'articles_processed', 'articles_matched', 'articles_no_match', 'articles_succeeded', 'articles_failed',
+  'post_processing_errors', 'generated', 'failed', 'saved', 'collected', 'matched',
+  'content_types_processed', 'content_types_errored', 'total_items_upserted',
+  'channels_attempted', 'channels_processed', 'channels_failed', 'videos_saved', 'insert_failed', 'quota_used_estimate',
 ] as const;
 
 export function extractAggregates(body: unknown): Record<string, number> {

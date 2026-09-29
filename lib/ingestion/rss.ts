@@ -59,7 +59,15 @@ export async function fetchFeed(feed: RssFeed): Promise<RssItem[]> {
     // generic RSS_FETCH_FAILED made every HTTP class unreachable.
     throw new Error(`RSS_HTTP_${response.status}`);
   }
-  const parsed = await parser.parseString(response.body.toString('utf8'));
+  const xml = response.body.toString('utf8');
+  // Some publishers return HTTP 200 for access challenges or HTML homepages.
+  // Inspect the document root, not article text inside a valid RSS/Atom feed.
+  const prefix = xml.slice(0, 8192);
+  if (/^\s*(?:<!doctype\s+html[^>]*>\s*)?<html(?:\s|>)/i.test(prefix)) {
+    throw new Error(prefix.includes('/_Incapsula_Resource')
+      ? 'RSS_ACCESS_CHALLENGE' : 'RSS_NON_FEED_RESPONSE');
+  }
+  const parsed = await parser.parseString(xml);
 
   // Field selection and cleaning live in feed-text.ts. The old expression here
   // was `item.contentSnippet ?? item.content`, and both of those come from the

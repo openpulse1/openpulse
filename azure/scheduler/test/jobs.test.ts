@@ -21,3 +21,17 @@ test('an unknown skip cannot hide failed work or inject telemetry text', async (
   assert.equal(result.outcome, 'upstream_failed');
   assert.equal(JSON.stringify(result).includes('private backend message'), false);
 });
+
+test('scrapers remain opt-in and propagate partial-source failure', async () => {
+  const [job] = enabledJobs({ SCRAPERS_TIMER_ENABLED: 'true' });
+  assert.ok(job);
+  assert.equal(job.route, '/api/ingest/scrapers');
+  assert.equal(job.schedule, '0 20 */6 * * *');
+  const result = await invokeRoute({ baseUrl: 'https://example.test', cronSecret: 'fixture',
+    invocationId: 'test', route: job.route, requireHealth: true,
+    fetchImpl: async () => Response.json({ health: 'degraded', sources_failed: 1, sources_succeeded: 4 }),
+  });
+  assert.equal(result.outcome, 'degraded');
+  assert.equal(result.attempts, 1);
+  assert.equal(result.aggregates?.sources_failed, 1);
+});

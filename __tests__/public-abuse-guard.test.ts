@@ -71,6 +71,17 @@ describe('trusted public client address', () => {
   });
 });
 
+describe('Azure frontend proxy address trust', () => {
+  it('ignores spoofed platform and client IP headers on a direct Azure request', () => {
+    process.env.OPENPULSE_AZURE_BACKEND = 'true'; process.env.OPENPULSE_PROXY_SECRET = 'fixture';
+    expect(getTrustedClientIp(headers({ 'x-vercel-forwarded-for': '203.0.113.7', 'x-openpulse-client-ip': '203.0.113.8', 'x-openpulse-proxy-secret': 'forged' }))).toBe('unknown');
+  });
+  it('accepts the frontend address only with the private proxy credential', () => {
+    process.env.OPENPULSE_AZURE_BACKEND = 'true'; process.env.OPENPULSE_PROXY_SECRET = 'fixture';
+    expect(getTrustedClientIp(headers({ 'x-openpulse-client-ip': '203.0.113.8', 'x-openpulse-proxy-secret': 'fixture' }))).toBe('203.0.113.8');
+  });
+});
+
 describe('public abuse limits', () => {
   it('checks IP and normalized email atomically without putting either in Redis keys', async () => {
     const result = await checkAccessRequestAbuse({

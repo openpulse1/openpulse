@@ -133,6 +133,27 @@ describe('fetchFeed turns HTTP status into a classifiable error', () => {
   });
 });
 
+describe('HTTP 200 non-feed responses', () => {
+  it('identifies the publisher challenge without exposing its body', async () => {
+    ok('<html><head><script src="/_Incapsula_Resource?private-token"></script></head><body></body></html>');
+    const error = await fetchFeed(feed).catch((e) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe('RSS_ACCESS_CHALLENGE');
+    expect(classifyFetchError(error)).toBe('SOURCE_ACCESS_CHALLENGE');
+  });
+
+  it('rejects an ordinary HTML landing page as non-feed content', async () => {
+    ok('<!DOCTYPE html><html><body>News homepage</body></html>');
+    const error = await fetchFeed(feed).catch((e) => e);
+    expect(classifyFetchError(error)).toBe('NON_FEED_RESPONSE');
+  });
+
+  it('does not confuse feed article text about Incapsula with a challenge', async () => {
+    ok(FEED_XML.replace('The ANC responded.', 'The ANC discussed /_Incapsula_Resource and access problems.'));
+    await expect(fetchFeed(feed)).resolves.toHaveLength(1);
+  });
+});
+
 describe('persistArticlesBulk batch behaviour', () => {
   const article = (n: number): RssItem => ({
     title: `Parliament debate ${n}`,

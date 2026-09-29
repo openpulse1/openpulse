@@ -3,6 +3,7 @@ import type { Redis } from '@upstash/redis';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { youtubeGet, resolveHandle } from '@/lib/youtube/client';
 import { classifyArticle } from '@/lib/ai/keyword-classifier';
+import { matchEntityNames } from '@/lib/ai/entity-name-matcher';
 import { classifyWithLLM } from '@/lib/ai/classifier';
 import { decodeHtmlEntities } from '@/lib/utils/html';
 import type { Entity } from '@/types';
@@ -108,17 +109,10 @@ async function matchEntitiesToIds(
 
   const { data: entities } = await db
     .from('entities')
-    .select('id, name, keywords')
+    .select('*')
     .eq('active', true);
 
-  return entityNames.flatMap((name) => {
-    const match = (entities ?? []).find((e) =>
-      e.name.toLowerCase().includes(name.toLowerCase()) ||
-      name.toLowerCase().includes(e.name.toLowerCase().split(' ')[0])
-    );
-    if (match) return [{ entity_id: match.id, sentiment_score: 0, confidence: 0.8 }];
-    return [];
-  });
+  return matchEntityNames(entityNames, entities ?? []);
 }
 
 export async function processChannel(
@@ -127,8 +121,10 @@ export async function processChannel(
   redis: Redis,
   db: SupabaseClient,
   quota: { used: number },
-  result: IngestResult
+  result: IngestResult,
+  options: { deadline?: number; inlineClassification?: boolean } = {}
 ): Promise<ChannelIngestResult> {
+  const deadline = options.deadline ?? Date.now() + 200_000;
   const channelResult: ChannelIngestResult = {
     channel_handle: channel.handle,
     channel_name: channel.name,
@@ -144,7 +140,7 @@ export async function processChannel(
 
   let channelId: string | null;
   try {
-    channelId = await resolveHandle(channel.handle);
+    channelId = await resolveHandle(channel.handle, deadline);
   } catch (err) {
     const reason = safeErrorReason(err);
     channelResult.failed_reason = reason;
@@ -181,7 +177,7 @@ export async function processChannel(
       order: 'date',
       maxResults: '25',
       type: 'video',
-    }) as typeof searchData;
+    }, deadline) as typeof searchData;
     quota.used += 100;
   } catch (err) {
     if (err instanceof Error && err.message === 'QUOTA_EXCEEDED') {
@@ -210,6 +206,7 @@ export async function processChannel(
   let savedCount = 0;
 
   for (const video of videos) {
+    if (Date.now() >= deadline) { channelResult.failed_reason = 'JOB_DEADLINE'; break; }
     const videoId = video.id.videoId;
     if (!videoId) continue;
 
@@ -284,7 +281,7 @@ export async function processChannel(
         channelTier: channel.tier,
         thumbnail,
       },
-    }, { onConflict: 'url_hash' });
+    }, { onConflict: 'url_hash', ignoreDuplicates: true });
 
     if (insertErr) {
       const reason = safeErrorReason(insertErr);
@@ -307,6 +304,7 @@ export async function processChannel(
 
     if (classified) {
       try {
+        if (options.inlineClassification !== false) {
         const llmResult = await classifyWithLLM(cleanTitle, description.slice(0, 1500), videoId);
         if (llmResult.entities.length > 0) {
           const llmMentions = await matchEntitiesToIds(llmResult.entities, db);
@@ -322,6 +320,7 @@ export async function processChannel(
               m.sentiment_score = llmResult.sentiment;
             }
           }
+        }
         }
       } catch (llmErr) {
         console.error(`[youtube] LLM classification failed for ${videoId}:`, llmErr instanceof Error ? llmErr.message : llmErr);
@@ -349,7 +348,7 @@ export async function processChannel(
       const detailData = await youtubeGet('videos', {
         part: 'snippet,statistics',
         id: videoId,
-      }) as { items?: Array<{ statistics?: VideoStats }> };
+      }, deadline) as { items?: Array<{ statistics?: VideoStats }> };
       quota.used += 1;
       stats = detailData?.items?.[0]?.statistics ?? {};
 
@@ -388,7 +387,7 @@ export async function processChannel(
         videoId,
         order: 'relevance',
         maxResults: '20',
-      }) as {
+      }, deadline) as {
         items?: Array<{
           snippet: {
             topLevelComment: {
@@ -420,7 +419,7 @@ export async function processChannel(
         const commentMentions = classifyArticle(null, null, commentText, entities);
         if (commentMentions.length === 0) continue;
 
-        await db.from('social_posts').upsert({
+        const { error: commentError } = await db.from('social_posts').upsert({
           platform: 'youtube',
           platform_id: commentId,
           url,
@@ -446,7 +445,8 @@ export async function processChannel(
             channelName: channel.name,
             likeCount: comment.snippet.likeCount,
           },
-        }, { onConflict: 'platform_id' });
+        }, { onConflict: 'platform,platform_id', ignoreDuplicates: true });
+        if (commentError) { channelResult.failed_reason = 'COMMENT_WRITE_FAILED'; continue; }
 
         try { await redis.set(commentDedupKey, '1', { ex: DEDUP_TTL }); } catch { /* non-fatal */ }
         result.comments_saved++;

@@ -1,13 +1,11 @@
+import { withCronExecution, CRON_JOB_KEYS } from '@/lib/cron/execution';
 import { NextRequest, NextResponse } from 'next/server';
 import { generateClientBrief } from '@/lib/ai/pdf-brief';
-import { createServiceClient } from '@/lib/supabase/server';
+import { scheduledWork } from '@/lib/cron/scheduled-work';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { publicErrorResponse } from '@/lib/http/public-error';
 
-// Cron schedule: 0 23 * * 0 (Sunday at 23:00 SAST)
-// Add to vercel.json when Vercel Pro is active:
-// { "path": "/api/briefs/generate-all", "schedule": "0 21 * * 0" }
-// (21:00 UTC = 23:00 SAST)
+// Weekly Azure timer: Sunday at 23:00 SAST (21:00 UTC).
 
 export const maxDuration = 300;
 
@@ -16,7 +14,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const supabase = createServiceClient();
+  return scheduledWork(CRON_JOB_KEYS.briefs, 604800, async (supabase, deadline) => {
   const weekEnding = new Date();
 
   // Load all active clients
@@ -38,8 +36,14 @@ export async function GET(request: NextRequest) {
   const results: Array<{ client_id: string; client_name: string; success: boolean; error?: string }> = [];
 
   for (const client of clients ?? []) {
+    if (Date.now() >= deadline) break;
     try {
-      await generateClientBrief(client.id, weekEnding, supabase);
+      const entry = await withCronExecution(supabase, `brief:${client.id}`, {
+        windowSeconds: 604800, leaseTtl: '4 minutes', callerTag: 'weekly-brief',
+      }, () => generateClientBrief(client.id, weekEnding, supabase));
+      if ((!entry.ran && entry.skip.reason !== 'already_succeeded') || (entry.ran && !entry.completion.confirmed)) {
+        throw new Error('BRIEF_COMPLETION_UNCONFIRMED');
+      }
       generated++;
       results.push({ client_id: client.id, client_name: client.name, success: true });
     } catch {
@@ -53,7 +57,9 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ generated, failed, results });
+  const complete = failed === 0 && results.length === (clients?.length ?? 0);
+  return NextResponse.json({ health: complete ? 'healthy' : 'degraded', generated, failed, results }, { status: complete ? 200 : 503 });
+  });
 }
 
 export const POST = GET;

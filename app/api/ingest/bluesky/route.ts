@@ -1,7 +1,8 @@
+import { CRON_JOB_KEYS } from '@/lib/cron/execution';
 import { NextRequest, NextResponse } from 'next/server';
 import { createHash } from 'node:crypto';
 import { WebSocket } from 'ws';
-import { createServiceClient } from '@/lib/supabase/server';
+import { scheduledWork } from '@/lib/cron/scheduled-work';
 import { loadEntities, classifyArticle } from '@/lib/ai/keyword-classifier';
 import { checkRateLimit, getClientIp } from '@/lib/redis/rate-limit';
 import { verifyCronSecret } from '@/lib/auth/cron';
@@ -38,6 +39,7 @@ interface CollectionResult {
   posts: SocialPostInsert[];
   collected: number;
   matched: number;
+  streamHealthy: boolean;
 }
 
 export async function GET(request: NextRequest) {
@@ -57,7 +59,7 @@ export async function GET(request: NextRequest) {
   const startTime = Date.now();
 
   try {
-    const supabase = createServiceClient();
+    return scheduledWork(CRON_JOB_KEYS.bluesky, 86400, async (supabase, deadline) => {
     const entities = await loadEntities(supabase);
     if (entities.length === 0) {
       return NextResponse.json({ error: 'No active entities found' }, { status: 500 });
@@ -99,9 +101,10 @@ export async function GET(request: NextRequest) {
     // Also save matched posts as articles for the intelligence feed
     let articlesSaved = 0;
     for (const post of gatedPosts.slice(0, 50)) {
+      if (Date.now() >= deadline) { errors.push('JOB_DEADLINE'); break; }
       try {
         const urlHash = createHash('sha256').update(post.url ?? '').digest('hex');
-        const { error: articleErr } = await supabase
+        const { data: inserted, error: articleErr } = await supabase
           .from('articles')
           .upsert({
             url: post.url ?? '',
@@ -120,22 +123,25 @@ export async function GET(request: NextRequest) {
             issue_categories: [],
             processing_error: null,
             retry_count: 0,
-          }, { onConflict: 'url_hash' });
-        if (!articleErr) articlesSaved++;
+          }, { onConflict: 'url_hash', ignoreDuplicates: true }).select('id');
+        if (!articleErr) articlesSaved += inserted?.length ?? 0;
+        else errors.push('ARTICLE_UPSERT_FAILED');
       } catch {
-        // skip individual failures
+        errors.push('ARTICLE_UPSERT_FAILED');
       }
     }
     console.log(`[bluesky] Articles saved: ${articlesSaved}`);
 
     return NextResponse.json({
-      success: true,
+      success: errors.length === 0 && result.streamHealthy,
+      health: errors.length === 0 && result.streamHealthy ? 'healthy' : 'degraded',
       collected: result.collected,
       matched: result.matched,
       saved,
       articles_saved: articlesSaved,
       errors: errors.length > 0 ? errors : undefined,
       duration_ms: Date.now() - startTime,
+    });
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
@@ -154,19 +160,23 @@ function collectPosts(entities: Awaited<ReturnType<typeof loadEntities>>): Promi
     let collected = 0;
     let matched = 0;
     let ws: WebSocket | null = null;
+    let opened = false;
+    let completed = false;
 
     // Hard cutoff: forcibly close and return after COLLECTION_DURATION_MS
     const timer = setTimeout(() => {
+      completed = true;
       if (ws) {
-        try { ws.close(); } catch { /* ignore */ }
+        try { ws.terminate(); } catch { /* ignore */ }
       }
-      resolve({ posts, collected, matched });
+      resolve({ posts, collected, matched, streamHealthy: opened && completed });
     }, COLLECTION_DURATION_MS);
 
     try {
       ws = new WebSocket(JETSTREAM_URL);
 
       ws.on('open', () => {
+        opened = true;
         console.log('[bluesky] Connected to Jetstream, collecting for 60s');
       });
 
@@ -236,19 +246,19 @@ function collectPosts(entities: Awaited<ReturnType<typeof loadEntities>>): Promi
       ws.on('error', (err: Error) => {
         console.error('[bluesky] WebSocket error:', err.message);
         clearTimeout(timer);
-        if (ws) { try { ws.close(); } catch { /* ignore */ } }
-        resolve({ posts, collected, matched });
+        if (ws) { try { ws.terminate(); } catch { /* ignore */ } }
+        resolve({ posts, collected, matched, streamHealthy: opened && completed });
       });
 
       ws.on('close', () => {
         // If close fires before timer (server-side disconnect), resolve with what we have
         clearTimeout(timer);
-        resolve({ posts, collected, matched });
+        resolve({ posts, collected, matched, streamHealthy: opened && completed });
       });
     } catch (err) {
       clearTimeout(timer);
       console.error('[bluesky] Connection failed:', err instanceof Error ? err.message : err);
-      resolve({ posts, collected, matched });
+      resolve({ posts, collected, matched, streamHealthy: opened && completed });
     }
   });
 }

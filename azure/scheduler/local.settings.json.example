@@ -4,7 +4,7 @@
     "FUNCTIONS_WORKER_RUNTIME": "node",
     "AzureWebJobsStorage__blobServiceUri": "https://stopenpulseschedprod.blob.core.windows.net",
     "APP_BASE_URL": "https://app.openpulse.co.za",
-    "CRON_SECRET": "<local only — never commit a real value>",
+    "CRON_SECRET": "<local only \u2014 never commit a real value>",
     "AzureWebJobs.rssCanary.Disabled": "true",
     "NARRATIVE_TIMER_ENABLED": "false",
     "ALERTS_TIMER_ENABLED": "false",
@@ -12,6 +12,13 @@
     "DOCUMENT_WORKER_ENABLED": "false",
     "DocumentServiceBus__fullyQualifiedNamespace": "sb-openpulse-work-prod.servicebus.windows.net",
     "DOCUMENT_STORAGE_URL": "https://stopenpulseschedprod.blob.core.windows.net",
-    "DOCUMENT_INTELLIGENCE_ENDPOINT": "https://di-openpulse-documents-prod.cognitiveservices.azure.com"
+    "DOCUMENT_INTELLIGENCE_ENDPOINT": "https://di-openpulse-documents-prod.cognitiveservices.azure.com",
+    "SCRAPERS_TIMER_ENABLED": "false",
+    "KEYWORD_TIMER_ENABLED": "false",
+    "SENTIMENT_TIMER_ENABLED": "false",
+    "BLUESKY_TIMER_ENABLED": "false",
+    "PMG_TIMER_ENABLED": "false",
+    "BRIEFS_TIMER_ENABLED": "false",
+    "YOUTUBE_TIMER_ENABLED": "false"
   }
 }

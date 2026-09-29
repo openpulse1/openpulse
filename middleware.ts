@@ -1,3 +1,5 @@
+import { NextResponse } from 'next/server';
+import { frontendProxyHeaders } from '@/lib/http/frontend-proxy';
 import { clerkMiddleware } from '@clerk/nextjs/server';
 import { requiresClerkProtection } from '@/lib/auth/route-access';
 
@@ -13,6 +15,10 @@ export default clerkMiddleware(async (auth, request) => {
   if (requiresClerkProtection(request.nextUrl.pathname)) {
     await auth.protect();
   }
+  if (process.env.OPENPULSE_BACKEND_URL && request.nextUrl.pathname.startsWith('/api/')) {
+    return NextResponse.next({ request: { headers: frontendProxyHeaders(request.headers, process.env.OPENPULSE_PROXY_SECRET ?? '') } });
+  }
+  return NextResponse.next();
 }, {
   contentSecurityPolicy: {
     strict: true,

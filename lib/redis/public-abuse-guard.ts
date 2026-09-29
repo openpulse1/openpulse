@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Redis } from '@upstash/redis';
 
 type HeaderReader = {
@@ -57,6 +57,15 @@ function firstHeaderAddress(value: string | null): string | null {
  * accepted only outside Vercel and are never used as an authorization signal.
  */
 export function getTrustedClientIp(headers: HeaderReader): string {
+  if (process.env.OPENPULSE_AZURE_BACKEND === 'true') {
+    const expected = process.env.OPENPULSE_PROXY_SECRET;
+    const received = headers.get('x-openpulse-proxy-secret');
+    if (!expected || !received || received.length > 256 || received.length !== expected.length) return 'unknown';
+    const actualBytes = Buffer.from(received);
+    const expectedBytes = Buffer.from(expected);
+    if (actualBytes.length !== expectedBytes.length || !timingSafeEqual(actualBytes, expectedBytes)) return 'unknown';
+    return firstHeaderAddress(headers.get('x-openpulse-client-ip')) ?? 'unknown';
+  }
   const vercelIp = firstHeaderAddress(headers.get('x-vercel-forwarded-for'));
   if (vercelIp) return vercelIp;
 
@@ -85,7 +94,7 @@ function createRedis(): Redis {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('Public abuse guard storage is not configured');
-  return new Redis({ url, token });
+  return new Redis({ url, token, retry: { retries: 0 }, signal: () => AbortSignal.timeout(3000) });
 }
 
 function secondsToBoundary(nowMs: number, windowMs: number): number {

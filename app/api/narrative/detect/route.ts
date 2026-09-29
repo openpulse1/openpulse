@@ -14,7 +14,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const started = Date.now();
-  const ledger = createServiceClient(boundedFetch(started + 280_000));
+  const azure = process.env.OPENPULSE_AZURE_BACKEND === 'true';
+  const ledger = createServiceClient(boundedFetch(started + (azure ? 225_000 : 280_000)));
   try {
     const acquired = await acquireCronExecution(ledger, CRON_JOB_KEYS.narrative, {
       windowSeconds: 7200, leaseTtl: '6 minutes', callerTag: 'narrative-route',
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest) {
     }
     try {
       const windowEnd = Date.parse(acquired.handle.scheduledWindow) + 7_200_000;
-      const db = createServiceClient(boundedFetch(Math.min(started + 240_000, windowEnd - 5_000)));
+      const db = createServiceClient(boundedFetch(Math.min(started + (azure ? 210_000 : 240_000), windowEnd - 5_000)));
       const entities: { id: string }[] = [];
       for (let offset = 0; ; offset += 500) {
         const { data, error } = await db.from('entities').select('id').eq('active', true)
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
       }
       const snapshot = { rows: await loadNarrativeArticles(db, started), now: started };
       const summary = await runResumableEntities({
-        entities, ledger, deadline: started + 220_000, window: acquired.handle.scheduledWindow,
+        entities, ledger, deadline: started + (azure ? 200_000 : 220_000), window: acquired.handle.scheduledWindow,
         work: async (id) => {
           await updateBaseline(id, db);
           return (await detectShifts(id, db, snapshot)).length;

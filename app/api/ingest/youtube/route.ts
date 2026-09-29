@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Redis } from '@upstash/redis';
 import { verifyCronSecret } from '@/lib/auth/cron';
-import { createServiceClient } from '@/lib/supabase/server';
+import { scheduledWork } from '@/lib/cron/scheduled-work';
 import { YOUTUBE_CHANNELS } from '@/lib/youtube/channels';
 import { loadEntities } from '@/lib/ai/keyword-classifier';
 import { processChannel, type ChannelIngestResult, type IngestResult } from '@/lib/youtube/process-channel';
@@ -56,10 +56,12 @@ export async function GET(request: NextRequest) {
     }, { status: 500 });
   }
 
-  const db = createServiceClient();
+  return scheduledWork(`youtube:${shards}:${shard}`, 86400, async (db, deadline) => {
   const redis = new Redis({
     url: process.env.UPSTASH_REDIS_REST_URL!,
     token: process.env.UPSTASH_REDIS_REST_TOKEN!,
+    retry: { retries: 0 },
+    signal: () => AbortSignal.timeout(Math.max(0, Math.min(3000, deadline - Date.now()))),
   });
 
   const entities = await loadEntities(db);
@@ -71,7 +73,7 @@ export async function GET(request: NextRequest) {
     shards,
     channels_total: YOUTUBE_CHANNELS.length,
     channels_selected: selectedChannels.length,
-    channels_attempted: selectedChannels.length,
+    channels_attempted: 0,
     channels_processed: 0,
     channels_failed: 0,
     channels_resolved: 0,
@@ -94,11 +96,11 @@ export async function GET(request: NextRequest) {
   // Process channels in parallel batches of 5 to cut wall-clock time.
   const BATCH_SIZE = 5;
   for (let i = 0; i < selectedChannels.length; i += BATCH_SIZE) {
-    if (result.quota_exceeded) break;
+    if (result.quota_exceeded || Date.now() >= deadline) break;
     const batch = selectedChannels.slice(i, i + BATCH_SIZE);
     const channelResults = await Promise.all(
       batch.map((channel) =>
-        processChannel(channel, entities, redis, db, quota, result).catch((err) => {
+        processChannel(channel, entities, redis, db, quota, result, { deadline, inlineClassification: false }).catch((err) => {
           console.error(`[youtube] Channel ${channel.name} failed:`, err instanceof Error ? err.message : err);
           return {
             channel_handle: channel.handle,
@@ -116,6 +118,7 @@ export async function GET(request: NextRequest) {
       )
     );
 
+    result.channels_attempted += batch.length;
     for (const channelResult of channelResults) {
       result.channel_results.push(channelResult);
       if (channelResult.failed_reason) {
@@ -136,8 +139,9 @@ export async function GET(request: NextRequest) {
     !(result.videos_saved === 0 && result.insert_failed > 0)
   );
 
-  const status = result.quota_exceeded ? 429 : 200;
-  return NextResponse.json(result, { status });
+  const health = result.channels_failed > 0 || result.quota_exceeded || result.insert_failed > 0 || result.channels_attempted < result.channels_selected ? 'degraded' : 'healthy';
+  return NextResponse.json({ ...result, success: health === 'healthy', health });
+  });
 }
 
 export const POST = GET;

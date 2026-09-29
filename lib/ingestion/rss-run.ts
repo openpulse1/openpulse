@@ -16,7 +16,8 @@
 export const FEED_CONCURRENCY = 4;
 /** Below maxDuration = 300s, leaving room to persist health and close the
  *  ledger. Also well inside the 360s lease. */
-export const RUN_DEADLINE_MS = 240_000;
+// Native Azure HTTP execution must close before the 230-second front-end limit.
+export const RUN_DEADLINE_MS = process.env.OPENPULSE_AZURE_BACKEND === 'true' ? 210_000 : 240_000;
 /** Reserved after the pool stops, for health persistence + ledger completion. */
 export const RUN_RESERVE_MS = 20_000;
 /** Reserved inside RUN_RESERVE_MS for closing the execution ledger, after the

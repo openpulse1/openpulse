@@ -1,0 +1,155 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "southafricanorth"
+    },
+    "planName": {
+      "type": "string",
+      "defaultValue": "plan-openpulse-backend-prod"
+    },
+    "siteName": {
+      "type": "string",
+      "defaultValue": "app-openpulse-backend-prod"
+    },
+    "workspace": {
+      "type": "string",
+      "defaultValue": "log-openpulse-scheduler-prod"
+    },
+    "actionGroup": {
+      "type": "string",
+      "defaultValue": "ag-openpulse-cost-alerts"
+    },
+    "vaultName": {
+      "type": "string",
+      "defaultValue": "kv-openpulse-scheduler"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Web/serverfarms",
+      "apiVersion": "2023-12-01",
+      "name": "[parameters('planName')]",
+      "location": "[parameters('location')]",
+      "kind": "linux",
+      "sku": {
+        "name": "B2",
+        "tier": "Basic",
+        "capacity": 1
+      },
+      "properties": {
+        "reserved": true
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites",
+      "apiVersion": "2023-12-01",
+      "name": "[parameters('siteName')]",
+      "location": "[parameters('location')]",
+      "kind": "app,linux",
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/serverfarms',parameters('planName'))]"
+      ],
+      "properties": {
+        "serverFarmId": "[resourceId('Microsoft.Web/serverfarms',parameters('planName'))]",
+        "httpsOnly": true,
+        "siteConfig": {
+          "linuxFxVersion": "NODE|22-lts",
+          "alwaysOn": true,
+          "appCommandLine": "node server.js",
+          "ftpsState": "Disabled",
+          "minTlsVersion": "1.2",
+          "http20Enabled": true
+        }
+      },
+      "identity": {
+        "type": "SystemAssigned"
+      }
+    },
+    {
+      "type": "Microsoft.Insights/metricAlerts",
+      "apiVersion": "2018-03-01",
+      "name": "alert-backend-http-failure",
+      "location": "global",
+      "properties": {
+        "description": "Repeated server errors on the native backend. Inspect console logs before rollback.",
+        "enabled": true,
+        "severity": 1,
+        "scopes": [
+          "[resourceId('Microsoft.Web/sites',parameters('siteName'))]"
+        ],
+        "evaluationFrequency": "PT5M",
+        "windowSize": "PT15M",
+        "autoMitigate": true,
+        "criteria": {
+          "odata.type": "Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria",
+          "allOf": [
+            {
+              "name": "ServerErrors",
+              "metricNamespace": "Microsoft.Web/sites",
+              "metricName": "Http5xx",
+              "operator": "GreaterThan",
+              "threshold": 5,
+              "timeAggregation": "Total",
+              "criterionType": "StaticThresholdCriterion"
+            }
+          ]
+        },
+        "actions": [
+          {
+            "actionGroupId": "[resourceId('Microsoft.Insights/actionGroups',parameters('actionGroup'))]"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites/providers/diagnosticSettings",
+      "apiVersion": "2021-05-01-preview",
+      "name": "[concat(parameters('siteName'),'/Microsoft.Insights/native-backend-logs')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/sites',parameters('siteName'))]"
+      ],
+      "properties": {
+        "workspaceId": "[resourceId('Microsoft.OperationalInsights/workspaces',parameters('workspace'))]",
+        "logs": [
+          {
+            "category": "AppServiceConsoleLogs",
+            "enabled": true
+          },
+          {
+            "category": "AppServicePlatformLogs",
+            "enabled": true
+          }
+        ],
+        "metrics": [
+          {
+            "category": "AllMetrics",
+            "enabled": true
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "name": "[guid(resourceId('Microsoft.Web/sites',parameters('siteName')),concat(resourceId('Microsoft.KeyVault/vaults',parameters('vaultName')),'/secrets/CRON-SECRET'),'cron-secret-reader')]",
+      "scope": "[concat(resourceId('Microsoft.KeyVault/vaults',parameters('vaultName')),'/secrets/CRON-SECRET')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/sites',parameters('siteName'))]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions','4633458b-17de-408a-b874-0445c86b69e6')]",
+        "principalId": "[reference(resourceId('Microsoft.Web/sites',parameters('siteName')),'2023-12-01','Full').identity.principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    }
+  ],
+  "outputs": {
+    "backendOrigin": {
+      "type": "string",
+      "value": "[concat('https://',parameters('siteName'),'.azurewebsites.net')]"
+    }
+  }
+}

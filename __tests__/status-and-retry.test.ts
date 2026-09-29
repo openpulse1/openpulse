@@ -13,6 +13,13 @@ vi.mock('@/lib/supabase/server', () => ({
   createServiceClient: () => mockSupabaseClient,
 }));
 
+vi.mock('@/lib/scrapers/publisher-fetch', () => ({
+  fetchPublisher: async (url: string) => {
+    const response = await fetch(url);
+    return { body: Buffer.from(await response.text()), status: response.status, cookies: [], contentType: 'text/html' };
+  },
+}));
+
 // Mock cron auth to always pass in tests
 vi.mock('@/lib/auth/cron', () => ({
   verifyCronSecret: () => true,
@@ -1172,6 +1179,8 @@ describe('government scraper', () => {
     vi.restoreAllMocks();
     const mod = await import('@/lib/scrapers/base-scraper');
     scrapeSource = mod.scrapeSource;
+    const { loadEntities } = await import('@/lib/ai/keyword-classifier');
+    vi.mocked(loadEntities).mockResolvedValue([makeEntity()]);
   }, 15000);
 
   it('returns error result not throw on fetch failure', async () => {
@@ -1224,10 +1233,10 @@ describe('government scraper', () => {
     // Redis mock already returns non-null (simulating "seen")
     const redisMod = await import('@upstash/redis');
     const mockGet = vi.fn().mockResolvedValue('1');
-    vi.spyOn(redisMod, 'Redis').mockImplementation(() => ({
+    vi.spyOn(redisMod, 'Redis').mockImplementation(function () { return ({
       get: mockGet,
       set: vi.fn().mockResolvedValue('OK'),
-    }) as unknown as UpstashRedis);
+    }) as unknown as UpstashRedis; });
 
     const result = await scrapeSource({
       name: 'TestDedup',

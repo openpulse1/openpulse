@@ -1,5 +1,6 @@
+import { CRON_JOB_KEYS } from '@/lib/cron/execution';
 import { NextRequest, NextResponse } from 'next/server';
-import { createServiceClient } from '@/lib/supabase/server';
+import { scheduledWork } from '@/lib/cron/scheduled-work';
 import {
   loadEntities,
   classifyArticle,
@@ -43,7 +44,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const supabase = createServiceClient();
+  return scheduledWork(CRON_JOB_KEYS.keyword, 3600, async (supabase, deadline) => {
 
   const entities = await loadEntities(supabase);
   if (entities.length === 0) {
@@ -56,13 +57,17 @@ export async function GET(request: NextRequest) {
   let totalErrors = 0;
 
   // Process in batches until no unprocessed articles remain
-  while (true) {
+  const seen = new Set<string>();
+  for (let batch = 0; batch < 10 && Date.now() < deadline; batch++) {
     const articles = await getUnprocessedArticles(supabase);
     if (articles.length === 0) {
       break;
     }
 
+    let advanced = 0;
     for (const article of articles) {
+      if (seen.has(article.id) || Date.now() >= deadline) continue;
+      seen.add(article.id); advanced++;
       try {
         const mentions = classifyArticle(
           article.title,
@@ -89,18 +94,20 @@ export async function GET(request: NextRequest) {
     }
 
     // If we got fewer than 50, there are no more
-    if (articles.length < 50) {
+    if (articles.length < 50 || advanced === 0) {
       break;
     }
   }
 
   return NextResponse.json({
+    health: totalErrors > 0 || Date.now() >= deadline ? 'degraded' : 'healthy',
     timestamp: new Date().toISOString(),
     entities_loaded: entities.length,
     articles_processed: totalProcessed,
     articles_matched: totalMatched,
     articles_no_match: totalNoMatch,
     errors: totalErrors,
+  });
   });
 }
 

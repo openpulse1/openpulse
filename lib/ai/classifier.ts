@@ -1,16 +1,11 @@
 import OpenAI from 'openai';
 
-let openrouter: OpenAI | null = null;
+import { DEEPSEEK_BASE_URL, DEEPSEEK_MODEL } from './deepseek';
 
-function getOpenRouterClient(): OpenAI {
-  if (!openrouter) {
-    openrouter = new OpenAI({
-      apiKey: process.env.OPENROUTER_API_KEY,
-      baseURL: 'https://openrouter.ai/api/v1/',
-    });
-  }
-
-  return openrouter;
+function getClassificationClient(): OpenAI {
+  const apiKey = process.env.AZURE_OPENAI_API_KEY;
+  if (!apiKey) throw new Error('CLASSIFIER_CONFIGURATION_MISSING');
+  return new OpenAI({ apiKey, baseURL: DEEPSEEK_BASE_URL, maxRetries: 0, timeout: 15_000 });
 }
 
 const SYSTEM_PROMPT = `You are a South African political intelligence classifier.
@@ -61,8 +56,8 @@ export async function classifyWithLLM(
   const text = `Title: ${title}\n\n${content?.slice(0, 1500) || ''}`;
 
   try {
-    const response = await getOpenRouterClient().chat.completions.create({
-      model: 'google/gemma-4-31b-it:free',
+    const response = await getClassificationClient().chat.completions.create({
+      model: DEEPSEEK_MODEL,
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
         { role: 'user', content: text },
@@ -70,6 +65,7 @@ export async function classifyWithLLM(
       max_tokens: 300,
       temperature: 0.1,
     });
+    if (response.choices[0]?.finish_reason === 'length') throw new Error('CLASSIFIER_OUTPUT_TRUNCATED');
     const raw = response.choices[0]?.message?.content || '{}';
     const parsed = JSON.parse(raw.replace(/```json|```/g, '').trim()) as {
       entities: string[];
@@ -77,6 +73,12 @@ export async function classifyWithLLM(
       topics: string[];
       isRelevant: boolean;
     };
+    if (!Array.isArray(parsed.entities) || parsed.entities.some(e => typeof e !== 'string') ||
+        !Array.isArray(parsed.topics) || parsed.topics.some(t => typeof t !== 'string') ||
+        typeof parsed.isRelevant !== 'boolean' || typeof parsed.sentiment !== 'number' ||
+        !Number.isFinite(parsed.sentiment) || parsed.sentiment < -1 || parsed.sentiment > 1) {
+      throw new Error('CLASSIFIER_OUTPUT_INVALID');
+    }
     console.log('[classifier] result:', {
       stage: 'llm',
       isRelevant: parsed.isRelevant,
@@ -87,7 +89,7 @@ export async function classifyWithLLM(
     return parsed;
   } catch (err) {
     const e = err as Error & { status?: number };
-    console.error('[classifier][openrouter] error:', e?.message || JSON.stringify(e));
+    console.error('[classifier] provider failure', { status: e.status ?? null, name: e.name });
     console.error('[classifier] Failed for article:', articleId ?? '(unknown)');
     throw err;
   }

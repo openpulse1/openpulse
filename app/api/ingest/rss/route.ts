@@ -9,6 +9,7 @@ import {
 } from '@/lib/ai/keyword-classifier';
 import { checkRateLimit, getClientIp } from '@/lib/redis/rate-limit';
 import { verifyCronSecret } from '@/lib/auth/cron';
+import { boundedFetch } from '@/lib/cron/bounded-fetch';
 import type { Entity, RssFeed, RssItem } from '@/types';
 import { publicErrorResponse } from '@/lib/http/public-error';
 import {
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest) {
   //
   // The per-IP rate limit below cannot do this job — it is failureMode 'open'
   // and sees Vercel, GitHub and Azure as three unrelated callers.
-  const supabase = createServiceClient();
+  const supabase = createServiceClient(boundedFetch(runStartedAt + RUN_DEADLINE_MS + 15_000));
 
   let execution;
   try {

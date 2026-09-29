@@ -24,13 +24,19 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 /** Job keys are compile-time constants owned by the route, never request input. */
 export const CRON_JOB_KEYS = {
   ingestRss: 'ingest-rss',
+  ingestScrapers: 'ingest-scrapers',
+  keyword: 'classify-keyword',
+  sentiment: 'sentiment-process',
+  bluesky: 'ingest-bluesky',
+  pmg: 'ingest-pmg',
+  briefs: 'weekly-briefs',
   narrative: 'narrative-detect',
   alerts: 'alerts-evaluate',
   snapshots: 'daily-snapshots',
 } as const;
 
 export type CronJobKey = (typeof CRON_JOB_KEYS)[keyof typeof CRON_JOB_KEYS]
-  | `narrative:${string}` | `alerts:${string}` | `snapshots:${string}` | `alert:${string}`;
+  | `youtube:${number}:${number}` | `brief:${string}` | `narrative:${string}` | `alerts:${string}` | `snapshots:${string}` | `alert:${string}`;
 
 export type AcquireOutcome =
   | 'acquired'

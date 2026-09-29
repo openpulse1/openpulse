@@ -25,6 +25,8 @@ export type FeedErrorClass =
   | 'HTTP_429_THROTTLED'
   | 'HTTP_4XX_CLIENT'
   | 'HTTP_5XX_SERVER'
+  | 'SOURCE_ACCESS_CHALLENGE'
+  | 'NON_FEED_RESPONSE'
   | 'XML_PARSE_FAILURE'
   | 'EMPTY_FEED'
   | 'RESPONSE_TOO_LARGE'
@@ -102,6 +104,8 @@ export function classifyFetchError(err: unknown): FeedErrorClass {
   if (/RSS_HTTP_429/.test(m)) return 'HTTP_429_THROTTLED';
   if (/RSS_HTTP_5\d\d/.test(m)) return 'HTTP_5XX_SERVER';
   if (/RSS_HTTP_4\d\d/.test(m)) return 'HTTP_4XX_CLIENT';
+  if (/RSS_ACCESS_CHALLENGE/.test(m)) return 'SOURCE_ACCESS_CHALLENGE';
+  if (/RSS_NON_FEED_RESPONSE/.test(m)) return 'NON_FEED_RESPONSE';
   if (/XML|parse|Unexpected close tag|Non-whitespace before first tag/i.test(m)) return 'XML_PARSE_FAILURE';
   if (/EMPTY_FEED/.test(m)) return 'EMPTY_FEED';
   return 'INTERNAL_ERROR';
