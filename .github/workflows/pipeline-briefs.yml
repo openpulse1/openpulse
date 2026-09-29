@@ -2,8 +2,6 @@
 name: Weekly PDF Briefs
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '0 21 * * 0'
 
 concurrency:
   group: openpulse-pipeline-briefs

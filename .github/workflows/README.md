@@ -1,30 +1,36 @@
 # OpenPulse Pipeline — GitHub Actions
 
-GitHub Actions is now the frequent scheduler for OpenPulse after the Vercel Hobby downgrade. Vercel cron remains backup/daily only.
+All pipeline workflows are manual recovery tools. They have no automatic schedules.
+This configuration takes effect when released to the default branch.
 
-## Required GitHub Secrets
+## Scheduler ownership
 
-Go to: Settings → Secrets and variables → Actions → New repository secret
+| Workload | Automatic scheduler | Schedule (SAST) |
+|---|---|---|
+| RSS | Azure; Vercel daily backup retained | Azure every 30 minutes |
+| Narrative detection | Azure | Every two hours at :10 |
+| Alert evaluation | Azure | Every two hours at :40 |
+| Daily snapshots | Azure | Daily at 23:55 |
+| Document extraction | Azure Service Bus trigger | Reviewed queued jobs only |
+| Government scrapers | Vercel | Daily at 12:00 |
+| YouTube ingest | Vercel | Daily at 15:00 |
+| Keyword classification | Vercel | Daily at 09:00 |
+| Sentiment processing | Vercel | Daily at 10:00 |
+| Bluesky ingest | Vercel | Daily at 11:00 |
+| Parliamentary ingest | Vercel | Daily at 16:00 |
+| Weekly PDF briefs | Vercel | Sunday at 23:00 |
 
-| Secret | Value |
-|---|---|
-| CRON_SECRET | Your CRON_SECRET from .env.local |
-| APP_BASE_URL | Your deployed app URL, for example https://app.openpulse.co.za |
+Retiring the GitHub scrapers and YouTube schedules reduces those workloads from
+four runs per day to the existing daily Vercel schedules. Moving that frequency
+to Azure remains follow-up work; those workloads are not yet Azure-owned.
+The GitHub scrape/YouTube chains also ran classification and sentiment after
+ingestion. Their independent daily Vercel schedules remain.
 
-## Schedule
+## Manual recovery
 
-| Workflow | Schedule |
-|---|---|
-| RSS Ingest | Every 30 minutes |
-| YouTube Ingest | Every 6 hours |
-| Government Scrapers | Every 6 hours, offset from YouTube |
-| Narrative Detection | Every 2 hours |
-| Alert Evaluation | Every 2 hours, offset after narrative detection |
-| Weekly PDF Briefs | Sunday at 23:00 SAST |
-| Daily Snapshots | Daily at 23:55 SAST |
-| Bluesky Ingest | Manual-only for now |
+Every workflow retains workflow_dispatch. In the Actions tab, select the workflow
+and choose Run workflow. Do not dispatch a duplicate production job without
+checking its current execution state.
 
-## Manual Trigger
-
-Every workflow has workflow_dispatch enabled.
-Go to Actions tab → select workflow → Run workflow.
+Required repository secrets: CRON_SECRET and APP_BASE_URL (the deployed app URL).
+Never include secret values in workflow files or logs.

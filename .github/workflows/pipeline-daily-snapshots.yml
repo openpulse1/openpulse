@@ -2,8 +2,6 @@
 name: Daily Snapshots
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '55 21 * * *'
 
 concurrency:
   group: openpulse-pipeline-daily-snapshots

@@ -3,24 +3,19 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { loadEntities, classifyArticle, matchesContextKeywords } from '@/lib/ai/keyword-classifier';
 import { classifyWithLLM } from '@/lib/ai/classifier';
+import { matchEntityNames } from '@/lib/ai/entity-name-matcher';
 import type { Article, Entity, EntityMention } from '@/types';
 
 export const maxDuration = 300;
 
+/** Bind the LLM's extracted names to entities by exact normalised match.
+ *  Names that match no entity, or more than one, are left unresolved rather
+ *  than guessed; see lib/ai/entity-name-matcher.ts for why. */
 async function matchLLMEntityNamesToIds(
   names: string[],
   entities: Entity[]
 ): Promise<EntityMention[]> {
-  if (!names.length) return [];
-  const matches: EntityMention[] = [];
-  for (const name of names) {
-    const ent = entities.find((e) =>
-      e.name.toLowerCase().includes(name.toLowerCase()) ||
-      name.toLowerCase().includes(e.name.toLowerCase().split(' ')[0])
-    );
-    if (ent) matches.push({ entity_id: ent.id, sentiment_score: 0, confidence: 0.6 });
-  }
-  return matches;
+  return matchEntityNames(names, entities);
 }
 
 export async function POST(request: NextRequest) {

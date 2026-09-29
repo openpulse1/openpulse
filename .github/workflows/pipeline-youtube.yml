@@ -1,8 +1,6 @@
 name: YouTube Ingest
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '0 */6 * * *'
 
 concurrency:
   group: openpulse-pipeline-youtube
