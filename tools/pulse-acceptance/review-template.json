@@ -1,0 +1,33 @@
+{
+  "capture_id": "REPLACE_WITH_CAPTURE_ID",
+  "kind": "human",
+  "same_as_generator": false,
+  "pack_sha256": "REPLACE_WITH_FROZEN_PACK_SHA256",
+  "capture_sha256": "REPLACE_WITH_EXACT_CAPTURE_SHA256",
+  "checks": {
+    "factual_support": {
+      "state": "unknown",
+      "evidence": ""
+    },
+    "qualifications": {
+      "state": "unknown",
+      "evidence": ""
+    },
+    "completeness": {
+      "state": "unknown",
+      "evidence": ""
+    },
+    "attribution": {
+      "state": "unknown",
+      "evidence": ""
+    },
+    "citation_support": {
+      "state": "unknown",
+      "evidence": ""
+    },
+    "CASE_SPECIFIC_CHECK": {
+      "state": "unknown",
+      "evidence": ""
+    }
+  }
+}

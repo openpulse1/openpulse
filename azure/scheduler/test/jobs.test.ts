@@ -35,3 +35,9 @@ test('scrapers remain opt-in and propagate partial-source failure', async () => 
   assert.equal(result.attempts, 1);
   assert.equal(result.aggregates?.sources_failed, 1);
 });
+
+test('retired Bluesky cannot register even with an obsolete activation flag', () => {
+  const env = { BLUESKY_TIMER_ENABLED: 'true', NARRATIVE_TIMER_ENABLED: 'true' };
+  assert.deepEqual(enabledJobs(env).map(job => job.name), ['narrativeTimer']);
+  assert.equal(JOBS.some(job => String(job.route) === '/api/ingest/bluesky'), false);
+});

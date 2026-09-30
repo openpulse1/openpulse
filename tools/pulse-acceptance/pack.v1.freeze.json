@@ -1,0 +1,9 @@
+{
+  "pack_sha256": "6f5ac3215c84d03141bef78d1ecd3978faad24918b2673bc73a76833eed189b6",
+  "cases": 84,
+  "request_count": 108,
+  "source_count": 34,
+  "scorer_sha256": "fc04a3d4e5fb9caa7ace250438b01429e33ff02fede4f8befbf26d277ab518b3",
+  "frozen_at_sast": "2026-09-30 14:19:30 SAST",
+  "live_run": false
+}

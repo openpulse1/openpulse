@@ -1,0 +1,37 @@
+{
+  "verified_at_sast": "2026-09-30T13:59:31.925139+02:00",
+  "roadmap": "docs/roadmap-v2.4/OpenPulse-Roadmap-v2.4.txt:371",
+  "reason": "Approved retirement due to insufficient SA political presence; Social is curated Twitter/X",
+  "live_settings": {
+    "BLUESKY_TIMER_ENABLED": "false",
+    "AzureWebJobs.blueskyTimer.Disabled": "true"
+  },
+  "live_alerts": {
+    "alert-bluesky-heartbeat": false,
+    "alert-bluesky-failure": false
+  },
+  "historical_data_preserved": true,
+  "source_guard": "Bluesky removed from JOBS; obsolete true activation flag cannot register it",
+  "source_guard_state": "published; active successful scheduler deployment",
+  "registered_metadata": "14 functions registered; retired blueskyTimer absent; active workloads and four video shards retained",
+  "scheduler_deployment_id": "b941900d-6137-417a-a454-a3ea8187105a",
+  "scheduler_deployment_status": 4,
+  "scheduler_package_sha256": "ec5e810ddd15c62557e42e3feb73b810c487baa4b0ffb8a28ea3ca42a9c6f430",
+  "registered_functions": [
+    "alertsTimer",
+    "briefsTimer",
+    "documentExtraction",
+    "keywordTimer",
+    "narrativeTimer",
+    "pmgTimer",
+    "rssCanary",
+    "scrapersTimer",
+    "sentimentTimer",
+    "snapshotsTimer",
+    "youtubeTimer0",
+    "youtubeTimer1",
+    "youtubeTimer2",
+    "youtubeTimer3"
+  ],
+  "backend_origin": "https://app-openpulse-backend-prod.azurewebsites.net"
+}

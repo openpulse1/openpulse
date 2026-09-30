@@ -1,0 +1,176 @@
+{
+  "source_migration_date": "2026-09-30",
+  "publisher_announcement": "https://theherald.co.za/news/2026-09-30-the-herald-enters-a-new-digital-chapter-with-new-website-and-subscription-platform/",
+  "old_endpoints_verified_404": true,
+  "publisher_homepage_links": {
+    "checked_at_sast": "2026-09-30T17:54:52.904995+02:00",
+    "results": [
+      {
+        "source": "The Herald",
+        "landing_url": "https://www.theherald.co.za/",
+        "final_url": "https://theherald.co.za/",
+        "status": 200,
+        "advertised_feed_links": [
+          {
+            "rel": "alternate",
+            "type": "application/atom+xml",
+            "href": "https://theherald.co.za/atom/",
+            "title": "The Herald - The Voice of Nelson Mandela Bay"
+          },
+          {
+            "rel": "alternate",
+            "type": "application/rss+xml",
+            "href": "https://theherald.co.za/rss/",
+            "title": "The Herald - The Voice of Nelson Mandela Bay"
+          }
+        ]
+      },
+      {
+        "source": "Daily Dispatch",
+        "landing_url": "https://www.dailydispatch.co.za/",
+        "final_url": "https://dailydispatch.co.za/",
+        "status": 200,
+        "advertised_feed_links": [
+          {
+            "rel": "alternate",
+            "type": "application/atom+xml",
+            "href": "https://dispatch.co.za/atom/",
+            "title": "Daily Dispatch - The biggest stories from the Eastern Cape"
+          },
+          {
+            "rel": "alternate",
+            "type": "application/rss+xml",
+            "href": "https://dispatch.co.za/rss/",
+            "title": "Daily Dispatch - The biggest stories from the Eastern Cape"
+          }
+        ]
+      }
+    ]
+  },
+  "real_parser_checks": {
+    "checked_at_sast": "2026/09/30, 17:56:03 SAST",
+    "scheduled_fetch": false,
+    "database_writes": 0,
+    "results": [
+      {
+        "name": "The Herald",
+        "url": "https://theherald.co.za/rss/",
+        "ok": true,
+        "items": 50,
+        "recent_items": 50,
+        "future_items": 0,
+        "dated_items": 50,
+        "elapsed_ms": 1022,
+        "article_hosts": [
+          "theherald.co.za"
+        ]
+      },
+      {
+        "name": "Daily Dispatch",
+        "url": "https://dispatch.co.za/rss/",
+        "ok": true,
+        "items": 50,
+        "recent_items": 50,
+        "future_items": 0,
+        "dated_items": 50,
+        "elapsed_ms": 1432,
+        "article_hosts": [
+          "dailydispatch.co.za"
+        ]
+      }
+    ]
+  },
+  "existing_active_rows_updated": 2,
+  "historical_rows_preserved": true,
+  "health_counters_manually_reset": false,
+  "native_first_attempt": {
+    "at_sast": "2026-09-30 18:01:24 SAST",
+    "status": 200,
+    "runtime": "azure",
+    "health": "degraded",
+    "feeds_succeeded": 22,
+    "feeds_attempted": 24,
+    "error": "DNS_FAILURE",
+    "articles_saved": 6,
+    "classified": 6
+  },
+  "release_gate": "passed: native Azure execution in the next normal eligible window; no fleet replay",
+  "redirect_diagnostic": {
+    "checked_at_sast": "2026-09-30 18:09:13 SAST",
+    "advertised_alias": "https://dispatch.co.za/rss/",
+    "redirect_target": "https://www.dailydispatch.co.za/rss/",
+    "redirect_target_dns": "ENOTFOUND",
+    "runtime_scope": "Azure deployment container; not scheduled ingestion"
+  },
+  "canonical_correction": {
+    "url": "https://dailydispatch.co.za/rss/",
+    "production_row_changed_at_sast": "2026-09-30 18:14:13 SAST",
+    "azure_http_status": 200,
+    "azure_bytes": 81252,
+    "azure_sha256": "f2130d5a9db1e98f240307f968c982512b51bee963b4c5496fbc1641192ae532",
+    "real_parser_items": 50,
+    "real_parser_recent": 50,
+    "counter_reset": false
+  },
+  "herald_azure_http_diagnostic": {
+    "checked_at_sast": "2026-09-30 18:09:13 SAST",
+    "url": "https://theherald.co.za/rss/",
+    "status": 200,
+    "bytes": 80185,
+    "sha256": "a8024e6ca7e01516d0f1004144f7ff9fe4281f3ac7c4754929590d6d10267650",
+    "runtime_scope": "Azure deployment container; not scheduled ingestion"
+  },
+  "final_native_execution": {
+    "at_sast": "2026-09-30T18:30:56.027000+02:00",
+    "trigger": "authenticated manual native route, with normal execution-window and duplicate guards",
+    "http_status": 200,
+    "runtime": "azure",
+    "health": "healthy",
+    "code": "OK",
+    "feeds_configured": 24,
+    "feeds_eligible": 24,
+    "feeds_attempted": 24,
+    "feeds_succeeded": 24,
+    "feeds_errored": 0,
+    "feeds_blocked": 0,
+    "feeds_unattempted": 0,
+    "articles_saved": 104,
+    "classified": 104,
+    "classification_pending": 0,
+    "classification_errors": 0,
+    "health_write_failures": 0,
+    "health_writes_applied": 24,
+    "health_counters_manually_reset": false,
+    "natural_post_repair_fresh_fetch": "not yet observed; the next timer may correctly skip the completed window"
+  },
+  "final_production_health_readback": {
+    "checked_at_sast": "2026-09-30T18:41:56.749161+02:00",
+    "serving_feeds_with_nonzero_error_count": 0,
+    "repaired_and_recovered_rows": [
+      {
+        "source": "Daily Dispatch",
+        "url": "https://dailydispatch.co.za/rss/",
+        "error_count": 0,
+        "last_error": null
+      },
+      {
+        "source": "The Herald",
+        "url": "https://theherald.co.za/rss/",
+        "error_count": 0,
+        "last_error": null
+      },
+      {
+        "source": "Pretoria Rekord",
+        "url": "https://www.citizen.co.za/rekord/feed/",
+        "error_count": 0,
+        "last_error": null
+      },
+      {
+        "source": "Review / Polokwane Observer",
+        "url": "https://www.citizen.co.za/review-online/feed/",
+        "error_count": 0,
+        "last_error": null
+      }
+    ]
+  }
+}

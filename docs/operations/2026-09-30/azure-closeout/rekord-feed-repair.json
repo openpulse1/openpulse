@@ -1,0 +1,54 @@
+{
+  "checked_at_sast": "2026-09-30 14:22:25 SAST",
+  "results": [
+    {
+      "requested_url": "https://rekord.co.za/feed/",
+      "status": 200,
+      "final_url": "https://www.citizen.co.za/rekord/feed/",
+      "bytes": 14595,
+      "xml_sha256": "3d335c383a218249a4fce72a4c5d222fe35b72147c72157a7f3f9dc57a63ef37"
+    },
+    {
+      "requested_url": "https://www.citizen.co.za/rekord/feed/",
+      "status": 200,
+      "final_url": "https://www.citizen.co.za/rekord/feed/",
+      "bytes": 14595,
+      "xml_sha256": "3d335c383a218249a4fce72a4c5d222fe35b72147c72157a7f3f9dc57a63ef37"
+    }
+  ],
+  "same_final_url": true,
+  "byte_identical": true,
+  "database_url_changed_at_sast": "2026-09-30 14:23:01 SAST",
+  "previous_url": "https://rekord.co.za/feed/",
+  "canonical_url": "https://www.citizen.co.za/rekord/feed/",
+  "failure_before_change": {
+    "observed_at_sast": "2026-09-30 14:15 SAST",
+    "feed": "Pretoria Rekord",
+    "error": "TIMEOUT",
+    "fleet_succeeded": 23,
+    "fleet_attempted": 24,
+    "articles_saved": 17,
+    "classified": 17
+  },
+  "health_counter_manually_reset": false,
+  "post_change_native_ingestion": {
+    "checked_at_sast": "2026-09-30 14:33:45 SAST",
+    "status": 200,
+    "runtime": "azure",
+    "feed_succeeded": true,
+    "target_error_count_after": 0,
+    "target_last_error_after": null,
+    "fleet_health": "degraded",
+    "feeds_succeeded": 23,
+    "feeds_attempted": 24,
+    "articles_saved": 16,
+    "classified": 16,
+    "other_failed_feed": "Review / Polokwane Observer"
+  },
+  "scope": "one feed URL and audit metadata; no feed retirement, re-ingestion, credentials or code changed",
+  "subsequent_natural_fetch": {
+    "checked_at_sast": "2026-09-30 17:45 SAST",
+    "target_error_count": 0,
+    "other_failed_feed_recovered": true
+  }
+}

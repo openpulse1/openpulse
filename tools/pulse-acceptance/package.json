@@ -1,0 +1,10 @@
+{
+  "name": "openpulse-evidence-acceptance",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check harness.mjs && node --check cli.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": { "node": ">=20" }
+}

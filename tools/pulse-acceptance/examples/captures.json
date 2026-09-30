@@ -1,0 +1,60 @@
+[
+  {
+    "pack_sha256": "793a86611b818c7b2ed470757019541c08cc42077eb0b532e1ea00b31d7e2fb4",
+    "capture_id": "synthetic-example-1",
+    "case_id": "EXAMPLE",
+    "repetition": 1,
+    "messages": [
+      "What is recommended?"
+    ],
+    "mode": "synthetic",
+    "auth": "fixture",
+    "release": {
+      "verified": false
+    },
+    "transport": {
+      "status": 200,
+      "runtime": "fixture",
+      "stream_complete": true,
+      "frames": [
+        "data: {\"type\":\"text\",\"text\":\"A synthetic document recommends considering a possible action.\"}\n\ndata: {\"type\":\"done\",\"tokens_used\":0}\n\n"
+      ]
+    },
+    "provider": {
+      "called": true,
+      "mocked": true,
+      "model": "synthetic"
+    },
+    "retrieval": {
+      "chunks": [
+        {
+          "kind": "canonical",
+          "source_title": "Synthetic document",
+          "source_sha256": "e4a09098a57b57ab2dffaab4f40d92853a838d9c6580a930bef0506de6421bb6",
+          "chunk_index": 0,
+          "full_text": "A synthetic document recommends considering a possible action.",
+          "full_chunk_sha256": "7e204e79c152ff83ed4f6c3dd4221aeba1d11d58fbf6856e3cbde7cbede6f6fb",
+          "rendered_text": "A synthetic document recommends considering a possible action."
+        }
+      ]
+    },
+    "delivery": {
+      "chunks": [
+        {
+          "kind": "canonical",
+          "source_title": "Synthetic document",
+          "source_sha256": "e4a09098a57b57ab2dffaab4f40d92853a838d9c6580a930bef0506de6421bb6",
+          "chunk_index": 0,
+          "full_text": "A synthetic document recommends considering a possible action.",
+          "full_chunk_sha256": "7e204e79c152ff83ed4f6c3dd4221aeba1d11d58fbf6856e3cbde7cbede6f6fb",
+          "rendered_text": "A synthetic document recommends considering a possible action."
+        }
+      ],
+      "final_input": "A synthetic document recommends considering a possible action."
+    },
+    "answer": {
+      "text": "A synthetic document recommends considering a possible action."
+    },
+    "latency_ms": 0
+  }
+]

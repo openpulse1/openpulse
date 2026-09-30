@@ -300,11 +300,11 @@ The application origin becomes the verified native App Service URL during
 cutover; timers then bypass the frontend proxy. See
 [backend release and recovery](../backend/README.md). New timers default off:
 SCRAPERS_TIMER_ENABLED, KEYWORD_TIMER_ENABLED, SENTIMENT_TIMER_ENABLED,
-BLUESKY_TIMER_ENABLED, PMG_TIMER_ENABLED, BRIEFS_TIMER_ENABLED and
+PMG_TIMER_ENABLED, BRIEFS_TIMER_ENABLED and
 YOUTUBE_TIMER_ENABLED. Each flag must equal `true` to register its functions.
 
 Schedules remain UTC NCRONTAB. In SAST, keyword runs hourly at :05 and sentiment
-at :25; scrapers run every six hours at :20; Bluesky runs at 11:00, PMG at 16:00,
+at :25; scrapers run every six hours at :20; PMG runs at 16:00,
 weekly briefs on Sunday at 23:00. YouTube processes four disjoint shards at
 15:00, 15:12, 15:24 and 15:36 instead of repeating the whole channel set hourly.
 The shared quota counter remains daily. Every additional route requires explicit
@@ -316,3 +316,8 @@ each workload. YouTube completion requires all four distinct shard routes.
 Weekly-brief absence is checked on Monday after the scheduled Sunday run.
 Enable each rule pair alongside the verified timer and retain the former
 schedule until replacement coverage passes.
+
+Bluesky collection is retired under the approved source plan. Its timer is not
+registered even if the obsolete BLUESKY_TIMER_ENABLED flag is set. Keep the
+legacy host-disable setting true and both Bluesky monitoring rules disabled;
+historical records are preserved. The planned Social surface is curated Twitter/X.

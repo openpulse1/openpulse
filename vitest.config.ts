@@ -14,6 +14,7 @@ export default defineConfig({
     // its own tsconfig. Its specs are not vitest specs — collecting them here
     // fails outright, and dist-test/ is a build artifact that should never be
     // scanned at all.
-    exclude: [...configDefaults.exclude, 'azure/**'],
+    // These tools also use their own node:test runner and package dependencies.
+    exclude: [...configDefaults.exclude, 'azure/**', 'tools/bedrock-auth/**', 'tools/pulse-acceptance/**'],
   },
 });

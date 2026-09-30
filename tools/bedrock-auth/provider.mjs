@@ -4,23 +4,30 @@ import { getToken } from '@aws/bedrock-token-generator';
 
 const execute = promisify(execFile);
 
-async function exportLoginCredentials() {
-  const { stdout } = await execute('aws', ['configure', 'export-credentials', '--format', 'process'], {
-    timeout: 30_000, maxBuffer: 64 * 1024,
-  });
-  const value = JSON.parse(stdout);
-  return {
-    accessKeyId: value.AccessKeyId,
-    secretAccessKey: value.SecretAccessKey,
-    sessionToken: value.SessionToken,
-    expiration: new Date(value.Expiration),
+export function createCliCredentialLoader({ profile = 'openpulse-bedrock', executeFile = execute } = {}) {
+  return async () => {
+    const options = { timeout: 30_000, maxBuffer: 64 * 1024 };
+    const identityResult = await executeFile('aws', ['--profile', profile, 'sts', 'get-caller-identity', '--output', 'json'], options);
+    const identity = JSON.parse(identityResult.stdout);
+    if (!/^arn:[a-z-]+:sts::\d{12}:assumed-role\/OpenPulseBedrockRuntime\//.test(identity.Arn ?? '')) {
+      throw new Error('BEDROCK_SCOPED_RUNTIME_ROLE_REQUIRED');
+    }
+    const { stdout } = await executeFile('aws', ['--profile', profile, 'configure', 'export-credentials', '--format', 'process'], options);
+    const value = JSON.parse(stdout);
+    return {
+      accessKeyId: value.AccessKeyId,
+      secretAccessKey: value.SecretAccessKey,
+      sessionToken: value.SessionToken,
+      expiration: new Date(value.Expiration),
+    };
   };
 }
 
 /** Call before each request. The same credentials provider supports signed APIs. */
 export function createBedrockAuth({
-  region = 'eu-central-1',
-  loadCredentials = exportLoginCredentials,
+  region = process.env.BEDROCK_REGION || process.env.AWS_REGION || 'us-east-1',
+  profile = process.env.BEDROCK_AWS_PROFILE || 'openpulse-bedrock',
+  loadCredentials = createCliCredentialLoader({ profile }),
   generateToken = getToken,
   now = Date.now,
 } = {}) {
@@ -60,7 +67,7 @@ export function createBedrockAuth({
     return tokenPending;
   }
 
-  return { region, provideCredentials, provideToken, expiresAt: () => new Date(tokenExpires).toISOString() };
+  return { region, profile, provideCredentials, provideToken, expiresAt: () => new Date(tokenExpires).toISOString() };
 }
 
 export const bedrockAuth = createBedrockAuth();

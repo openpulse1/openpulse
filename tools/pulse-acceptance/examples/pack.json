@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "source_title": "Synthetic document",
+      "source_sha256": "e4a09098a57b57ab2dffaab4f40d92853a838d9c6580a930bef0506de6421bb6",
+      "chunk_hashes": {
+        "0": "7e204e79c152ff83ed4f6c3dd4221aeba1d11d58fbf6856e3cbde7cbede6f6fb"
+      }
+    }
+  ],
+  "cases": [
+    {
+      "id": "EXAMPLE",
+      "kind": "evidence",
+      "critical": true,
+      "messages": [
+        "What is recommended?"
+      ],
+      "repetitions": 1,
+      "expected_sources": [
+        "Synthetic document"
+      ],
+      "allowed_sources": [
+        "Synthetic document"
+      ],
+      "review_requirements": [
+        "preserve_qualification"
+      ]
+    }
+  ]
+}

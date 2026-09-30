@@ -1,0 +1,28 @@
+{
+  "role": "OpenPulseBedrockRuntime",
+  "cli_profile": "openpulse-bedrock",
+  "source_profile": "lunga-cli",
+  "region": "us-east-1",
+  "maximum_session_seconds": 3600,
+  "sonnet_profile": "us.anthropic.claude-sonnet-4-6",
+  "sonnet_destination_regions": [
+    "us-east-1",
+    "us-east-2",
+    "us-west-2"
+  ],
+  "cohere_model": "cohere.rerank-v3-5:0",
+  "no_long_term_credentials_created": true,
+  "no_model_routing_changed": true,
+  "root_bootstrap_trust_removed": true,
+  "root_assumption_rejected_by_aws": true,
+  "runtime_sign_in_required": "lunga-cli",
+  "model_request_validation": "pending IAM login",
+  "checked_at_sast": "2026-09-30T14:15:25.129910+02:00",
+  "source_profile_current_caller": "root",
+  "approved_runtime_trust": "IAM user lunga-cli only",
+  "root_setup_completed": true,
+  "renewable_runtime_access_verified": false,
+  "manual_key_preserved": true,
+  "root_sonnet_bootstrap_attempt": "Timed out without a successful receipt; outcome uncertain and not retried",
+  "required_action": "aws login --profile lunga-cli, signed in as the IAM user lunga-cli"
+}

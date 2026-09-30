@@ -1,0 +1,112 @@
+{
+  "checked_at_sast": "2026-09-30 14:07:46 SAST",
+  "youtube_api_calls": 4,
+  "source_writes": 0,
+  "results": [
+    {
+      "username": "GovernmentZA",
+      "ok": true,
+      "channel_id": "UCeGklnZgV21ag34t1_4G4dg",
+      "title": "GovernmentZA",
+      "handle": "@governmentza",
+      "catalogue_has_same_handle": false,
+      "catalogue_has_same_id": false,
+      "latest_public_uploads": [
+        {
+          "published_at": "2026-09-30T12:05:33Z",
+          "title": "Minister Lamola addresses the General Debate of the 81st Session of the General Assembly of the UN."
+        },
+        {
+          "published_at": "2026-09-30T12:05:04Z",
+          "title": "Minister Lamola addresses the General Debate of the 81st Session of the General Assembly of the UN."
+        },
+        {
+          "published_at": "2026-09-30T12:04:46Z",
+          "title": "Minister Lamola addresses the General Debate of the 81st Session of the General Assembly of the UN."
+        }
+      ],
+      "ownership_evidence": "https://www.gov.za/links/government-social-media-accounts",
+      "activation": "candidate only; no database or catalogue write"
+    },
+    {
+      "username": "PresidencyZA",
+      "ok": true,
+      "channel_id": "UCaVkkSIuwelBM9inQwm91FA",
+      "title": "The Presidency of the Republic of South Africa",
+      "handle": "@presidencyza",
+      "catalogue_has_same_handle": false,
+      "catalogue_has_same_id": false,
+      "latest_public_uploads": [
+        {
+          "published_at": "2026-09-30T09:34:43Z",
+          "title": "PRESIDENT CYRIL RAMAPHOSA CONVENES SUMMIT OF THE AU HIGH-LEVEL AD HOC COMMITTEE ON SOUTH SUDAN [C5+]"
+        },
+        {
+          "published_at": "2026-09-30T09:32:45Z",
+          "title": "PRESIDENT CYRIL RAMAPHOSA CONVENES SUMMIT OF THE AU HIGH-LEVEL AD HOC COMMITTEE ON SOUTH SUDAN [C5+]"
+        },
+        {
+          "published_at": "2026-09-30T09:02:13Z",
+          "title": "President Ramaphosa virtually delivers a message at the UNGA81International Panel on Inequality"
+        }
+      ],
+      "ownership_evidence": "https://www.gov.za/links/government-social-media-accounts",
+      "activation": "candidate only; no database or catalogue write"
+    },
+    {
+      "key": "sanews-news",
+      "checked_at": "2026-09-30T12:07:45.581Z",
+      "ok": true,
+      "items": 10,
+      "dated_items": 10,
+      "recent_items": 10,
+      "future_dated_items": 0,
+      "newest": "2026-09-30T11:30:18.000Z"
+    },
+    {
+      "key": "sanews-features",
+      "checked_at": "2026-09-30T12:07:46.028Z",
+      "ok": true,
+      "items": 10,
+      "dated_items": 10,
+      "recent_items": 3,
+      "future_dated_items": 0,
+      "newest": "2026-09-30T07:48:32.000Z"
+    }
+  ],
+  "status": "candidate-discovery snapshot: no new source activation; subsequent existing-row repairs recorded separately",
+  "rss_repairs": [
+    {
+      "source": "The Herald",
+      "url": "https://www.theherald.co.za/arc/outboundfeeds/rss/",
+      "items": 44,
+      "recent_items": 43
+    },
+    {
+      "source": "Daily Dispatch",
+      "url": "https://www.dailydispatch.co.za/arc/outboundfeeds/rss/",
+      "items": 50,
+      "recent_items": 49
+    },
+    {
+      "source": "Review / Polokwane Observer",
+      "url": "https://www.citizen.co.za/review-online/feed/",
+      "items": 10,
+      "recent_items": 10
+    }
+  ],
+  "rss_repair_checked_at_sast": "2026-09-30 13:48 SAST",
+  "activation_constraints": [
+    "Reconcile current feed rows and duplicate URLs before activation",
+    "Keep unavailable historical channel held and preserve history",
+    "Official institutional video sources add a different evidence class; do not relabel them as independent commentary",
+    "Use licensed official statistics downloads later rather than restoring the retired statistics feed"
+  ],
+  "later_existing_feed_repairs": {
+    "receipt": "publisher-feed-migration.json",
+    "native_acceptance_at_sast": "2026-09-30T18:30:56.027000+02:00",
+    "herald_current_url": "https://theherald.co.za/rss/",
+    "dispatch_current_url": "https://dailydispatch.co.za/rss/",
+    "note": "The earlier Arc URLs were valid at the recorded check, then retired by the publisher later that day. They are historical diagnostics, not current serving URLs."
+  }
+}
