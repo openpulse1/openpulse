@@ -142,6 +142,7 @@ const MANIFESTO_QUERY_CONTEXT_TERMS = [
   'election',
   'elections',
   '2024',
+  '2026',
 ];
 
 const MANIFESTO_COMPARISON_TERMS = [
@@ -243,6 +244,15 @@ const MANIFESTO_SOURCE_ALIASES: Array<{ sourceTitle: string; aliases: string[] }
   { sourceTitle: 'Rise Mzansi 2024 Election Manifesto', aliases: ['Rise Mzansi'] },
   { sourceTitle: 'GOOD 2024 Election Manifesto', aliases: ['GOOD'] },
   { sourceTitle: 'Al Jama-ah 2024 Election Manifesto', aliases: ['Al Jama-ah', 'Al Jamaah'] },
+  { sourceTitle: 'ANC 2026 Local Government Elections Manifesto', aliases: ['ANC', 'African National Congress'] },
+  { sourceTitle: 'DA 2026 Local Government Elections Manifesto', aliases: ['DA', 'Democratic Alliance'] },
+  { sourceTitle: 'EFF 2026 Local Government Elections Manifesto (24 July 2026 edition)', aliases: ['EFF', 'Economic Freedom Fighters'] },
+  { sourceTitle: 'IFP 2026 Local Government Elections Manifesto (V6)', aliases: ['IFP', 'Inkatha Freedom Party'] },
+  { sourceTitle: 'ACDP 2026 Local Government Elections Manifesto', aliases: ['ACDP'] },
+  { sourceTitle: 'UDM 2026 Local Government Elections Manifesto', aliases: ['UDM'] },
+  { sourceTitle: 'FF Plus 2026 Local Government Elections Manifesto', aliases: ['FF Plus', 'FF+', 'Freedom Front Plus'] },
+  { sourceTitle: 'ActionSA 2026 Local Government Elections Manifesto', aliases: ['ActionSA'] },
+  { sourceTitle: 'BOSA 2026 Local Government Elections Manifesto', aliases: ['BOSA', 'Build One South Africa'] },
 ];
 
 export const CANONICAL_KNOWLEDGE_SOURCE_TITLES = [
@@ -380,21 +390,94 @@ function hasNormalizedPhrase(text: string, phrase: string): boolean {
   return pattern.test(text);
 }
 
+/** Constraints describe source identity, not dates or places mentioned inside
+ * a passage. Unspecified cycles remain distinct sources; no latest-edition
+ * assumption is made. A requested but unavailable edition yields no substitute. */
+function manifestoIdentityConstraints(query: string) {
+  const years = [...query.matchAll(/\b(?:19|20)\d{2}\b/g)].map(m => m[0]);
+  const local = /\b(?:local government|municipal)(?: elections?)?\s+manifesto|\b(?:local government|municipal) elections?\b|\blge\b/i.test(query);
+  const national = /\b(?:national|provincial)(?: and (?:national|provincial))?(?: elections?)?\s+manifesto|\b(?:national|provincial) elections?\b/i.test(query);
+  const versions = [...query.matchAll(/\b(?:v|version\s*)(\d+)\b/gi)].map(m => `v${Number(m[1])}`);
+  const months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+  const dates = [
+    ...[...query.matchAll(/\b(\d{1,2})[./](\d{1,2})(?:[./]20\d{2})?\b/g)].map(m => `${Number(m[1])}-${Number(m[2])}`),
+    ...[...query.matchAll(/\b20\d{2}-(\d{2})-(\d{2})\b/g)].map(m => `${Number(m[2])}-${Number(m[1])}`),
+    ...[...query.matchAll(/\b(\d{1,2})\s+([a-z]+)\b/gi)]
+      .filter(m => months.includes(m[2].toLowerCase()))
+      .map(m => `${Number(m[1])}-${months.indexOf(m[2].toLowerCase()) + 1}`),
+  ];
+  const unavailableLanguage = /\b(?:setswana|afrikaans|isizulu|isixhosa|sesotho)\b/i.test(query);
+  const unknownEdition = /\bedition\b/i.test(query) && !dates.length && !versions.length
+    && !/\b(?:19|20)\d{2}\s+edition\b/i.test(query);
+  return (sourceTitle: string): boolean => {
+    const source = normalizeText(sourceTitle);
+    const year = source.match(/\b(?:19|20)\d{2}\b/)?.[0];
+    const isLocal = source.includes('local government elections');
+    if (years.length && (!year || !years.includes(year))) return false;
+    if (local && !national && !isLocal) return false;
+    if (national && !local && isLocal) return false;
+    if (versions.length && !versions.some(v => hasNormalizedPhrase(source, v))) return false;
+    if (dates.length && !(dates.includes('24-7') && source.includes('24 july 2026 edition'))) return false;
+    // Only reviewed English editions are registered in this catalogue.
+    if (unavailableLanguage || unknownEdition) return false;
+    return true;
+  };
+}
+
+type ManifestoAlias = typeof MANIFESTO_SOURCE_ALIASES[number];
+
+/** True when the (already normalised) text names this entry's party alias. */
+function entryNamedIn(entry: ManifestoAlias, normalizedText: string): boolean {
+  return entry.aliases.some(alias => hasNormalizedPhrase(normalizedText, normalizeText(alias)));
+}
+
+function explicitlyNamesManifestoParty(entry: ManifestoAlias, query: string): boolean {
+  return (entry.sourceTitle !== 'GOOD 2024 Election Manifesto' || /\bGOOD\b/.test(query))
+    && entryNamedIn(entry, normalizeText(query));
+}
+
+function manifestoEntryMatchesQuery(entry: ManifestoAlias, query: string, clauses: string[], named: ManifestoAlias[]): boolean {
+  const ownClauses = clauses.filter(clause => explicitlyNamesManifestoParty(entry, clause));
+  const separatelyNamed = clauses.some(clause => !explicitlyNamesManifestoParty(entry, clause)
+    && named.some(other => explicitlyNamesManifestoParty(other, clause)));
+  if (!separatelyNamed) return manifestoIdentityConstraints(query)(entry.sourceTitle);
+  // A separately named party owns its own cycle, type and edition qualifiers.
+  // Unnamed continuations still apply to shared subjects ("ANC 2024 and 2026").
+  const sharedClauses = clauses.filter(clause => !named.some(other => explicitlyNamesManifestoParty(other, clause)));
+  // A single election year is also shared in "ANC and DA 2024". Different
+  // explicit years stay attached to their separately named subjects.
+  const years = [...new Set(query.match(/\b(?:19|20)\d{2}\b/g) ?? [])];
+  const sharedYear = years.length === 1 ? years[0] : '';
+  return ownClauses.some(clause => manifestoIdentityConstraints([clause, ...sharedClauses, sharedYear].join(' '))(entry.sourceTitle));
+}
+
+function manifestoQuerySelection(query: string): { active: boolean; titles: string[] } {
+  if (!hasManifestoQueryContext(query)) return { active: false, titles: [] };
+  const named = MANIFESTO_SOURCE_ALIASES.filter(entry => explicitlyNamesManifestoParty(entry, query));
+  const active = named.length > 0 || /\bmanifestos?\b/i.test(query);
+  const catalogue = named.length ? named : MANIFESTO_SOURCE_ALIASES;
+  const clauses = query.split(/;|\b(?:and|versus|with)\b|\bvs\b\.?/i);
+  return { active, titles: active ? catalogue.filter(entry => manifestoEntryMatchesQuery(entry, query, clauses, named)).map(entry => entry.sourceTitle) : [] };
+}
+
 function findManifestoSourceTitles(query: string): string[] {
-  const normalized = normalizeText(query);
-  if (!hasManifestoQueryContext(normalized)) return [];
+  const selection = manifestoQuerySelection(query);
+  // Broad manifesto queries use ordinary retrieval, not a fleet of priority
+  // lookups. The final identity guard still applies their explicit constraints.
+  return selection.titles.filter(title => MANIFESTO_SOURCE_ALIASES.some(entry =>
+    entry.sourceTitle === title && explicitlyNamesManifestoParty(entry, query)));
+}
 
-  const matchedTitles: string[] = [];
-  for (const entry of MANIFESTO_SOURCE_ALIASES) {
-    if (entry.sourceTitle === 'GOOD 2024 Election Manifesto' && !/\bGOOD\b/.test(query)) {
-      continue;
-    }
-    if (entry.aliases.some((alias) => hasNormalizedPhrase(normalized, normalizeText(alias)))) {
-      matchedTitles.push(entry.sourceTitle);
-    }
-  }
-
-  return [...new Set(matchedTitles)];
+function guardManifestoIdentity(results: RankedResult[], query: string): RankedResult[] {
+  const selection = manifestoQuerySelection(query);
+  if (!selection.active) return results;
+  const allowed = new Set(selection.titles.map(normalizeText));
+  return results.filter(result => {
+    if (result.source_type !== 'manifesto' && !/\bmanifesto\b/i.test(result.source)) return true;
+    // Use the actual stored identity, never a fuzzy title-normalisation match
+    // that could turn a different edition into an accepted source.
+    return allowed.has(normalizeText(result.source));
+  });
 }
 
 export function getManifestoSourceTitlesForQuery(query: string): string[] {
@@ -728,7 +811,12 @@ export function selectKnowledgeResultExcerpt(result: SearchResult, query: string
     // but use the remaining allowance for another matching passage rather
     // than cutting through an unrelated intervening sentence.
     const firstEnd = sentenceEnds.find((end) => end >= window.end && end <= Math.floor(limit / 2));
-    if (!firstEnd) return content.slice(0, limit);
+    if (!firstEnd) {
+      // The window ends inside the prefix but its own sentence does not, so the
+      // raw prefix would cut through the matching sentence and drop the answer.
+      // Render the window so its sentence survives inside the budget.
+      return renderPassageExcerpt(content, window, limit, sentenceEnds, openingEnd);
+    }
     // The rest of the existing prefix may contain the substantive commitment.
     // Search from the kept opening so it is not skipped in favour of later text.
     let later = findPassageWindow(content.slice(firstEnd), matcher, preferAmounts, true);
@@ -834,6 +922,7 @@ function manifestoTopicTerms(query: string, namedSourceTitles: string[]): string
     .filter((token) =>
       token.length >= 3 &&
       !STOPWORDS.has(token) &&
+      !PASSAGE_QUESTION_WORDS.has(token) &&
       !partyTokens.has(token) &&
       !MANIFESTO_QUERY_CONTEXT_TERMS.includes(token) &&
       !MANIFESTO_COMPARISON_TERMS.includes(token) &&
@@ -847,11 +936,24 @@ function manifestoTopicTerms(query: string, namedSourceTitles: string[]): string
  *  to single-space-separated words. */
 function manifestoTopicScore(content: string, topicTerms: string[]): number {
   if (topicTerms.length === 0) return 0;
-  let score = topicTerms.filter((term) => hasNormalizedPhrase(content, term)).length * MANIFESTO_TOPIC_TOKEN_WEIGHT;
+  let score = topicTerms.filter((term) => passageTermForms(term).some(form => hasNormalizedPhrase(content, form))).length * MANIFESTO_TOPIC_TOKEN_WEIGHT;
   if (topicTerms.length > 1 && hasNormalizedPhrase(content, topicTerms.join(' '))) {
     score += MANIFESTO_TOPIC_PHRASE_WEIGHT;
   }
+  // A passage that states the whole topic within one window answers the question
+  // more directly than one that merely names the topic words in separate places.
+  // Reward that proximity so generic vocabulary cannot outrank it.
+  if (topicTerms.length > 1 && allTopicTermsTogether(content, topicTerms)) {
+    score += MANIFESTO_TOPIC_PHRASE_WEIGHT;
+  }
   return score;
+}
+
+function allTopicTermsTogether(content: string, topicTerms: string[]): boolean {
+  const matcher = passageMatcher(topicTerms);
+  const focus = [...new Set(topicTerms.filter((term) => !term.includes(' ') && matcher.has(term)))];
+  if (focus.length < 2) return false;
+  return findPassageWindow(content, matcher).matches >= focus.length;
 }
 
 function scoreManifestoRow(
@@ -1604,7 +1706,7 @@ export async function searchKnowledgeBaseHybrid(
     : sortedGeneralResults;
 
   const { kept: finalRankedResults, dropped: filterViolationsDropped } =
-    guardDocumentTypes(assembledResults, documentTypes);
+    guardDocumentTypes(guardManifestoIdentity(assembledResults, trimmedQuery), documentTypes);
 
   const results = finalRankedResults
     .slice(0, effectiveLimit)

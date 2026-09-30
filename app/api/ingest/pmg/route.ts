@@ -1,4 +1,4 @@
-import { CRON_JOB_KEYS } from '@/lib/cron/execution';
+import { CRON_JOB_KEYS, withCronExecution } from '@/lib/cron/execution';
 import { NextRequest, NextResponse } from 'next/server';
 import { scheduledWork } from '@/lib/cron/scheduled-work';
 import { checkRateLimit, getClientIp } from '@/lib/redis/rate-limit';
@@ -29,22 +29,36 @@ export async function GET(request: NextRequest) {
 
   const results: PmgIngestResult[] = [];
   const errors: Array<{ content_type: string; error: string }> = [];
+  let previouslyCompleted = 0;
 
-  for (const contentType of PMG_CONTENT_TYPES) {
+  async function processType(contentType: typeof PMG_CONTENT_TYPES[number]) {
     try {
-      const result = await ingestPmgContentType(contentType, supabase, 3, deadline);
-      results.push(result);
+      const entry = await withCronExecution(supabase, `pmg:${contentType}`, {
+        windowSeconds: 86400, leaseTtl: '4 minutes', callerTag: 'pmg-type',
+      }, () => ingestPmgContentType(contentType, supabase, 3, deadline));
+      if (!entry.ran) {
+        if (entry.skip.reason !== 'already_succeeded') throw new Error('PMG_TYPE_NOT_COMPLETED');
+        previouslyCompleted++;
+      } else {
+        if (!entry.completion.confirmed) throw new Error('PMG_TYPE_COMPLETION_UNCERTAIN');
+        results.push(entry.result);
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       console.error(`[pmg] Ingestion failed for ${contentType}:`, message);
       errors.push({ content_type: contentType, error: 'INGEST_FAILED' });
     }
   }
+  // Keep database load bounded while allowing independent source types to make progress.
+  for (let offset = 0; offset < PMG_CONTENT_TYPES.length; offset += 2) {
+    await Promise.all(PMG_CONTENT_TYPES.slice(offset, offset + 2).map(processType));
+  }
 
   const summary = {
     health: errors.length > 0 ? 'degraded' : 'healthy',
     timestamp: new Date().toISOString(),
     content_types_processed: results.length,
+    content_types_previously_completed: previouslyCompleted,
     content_types_errored: errors.length,
     total_items_upserted: results.reduce((sum, r) => sum + r.items_upserted, 0),
     total_items_skipped_premium: results.reduce((sum, r) => sum + r.items_skipped_premium, 0),
@@ -52,9 +66,8 @@ export async function GET(request: NextRequest) {
     errors,
   };
 
-  // Total failure (every content type errored) must surface as a failed cron
-  // run; partial success still returns 200.
-  const status = results.length === 0 && errors.length > 0 ? 500 : 200;
+  // Successful types retain their own completion. A retry runs only unfinished types.
+  const status = errors.length > 0 ? 503 : 200;
 
   return NextResponse.json(summary, { status });
   });

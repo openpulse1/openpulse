@@ -216,17 +216,19 @@ export async function getEntityRelationships(
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 
   // Query where entity is in either position
-  const { data: asA } = await db
+  const { data: asA, error: asAError } = await db
     .from('entity_relationship_summary')
     .select('entity_b_id, co_occurrence_count, avg_relationship_sentiment, dominant_relationship_type, last_seen')
     .eq('entity_a_id', entityId)
     .gte('last_seen', since);
+  if (asAError) throw asAError;
 
-  const { data: asB } = await db
+  const { data: asB, error: asBError } = await db
     .from('entity_relationship_summary')
     .select('entity_a_id, co_occurrence_count, avg_relationship_sentiment, dominant_relationship_type, last_seen')
     .eq('entity_b_id', entityId)
     .gte('last_seen', since);
+  if (asBError) throw asBError;
 
   // Merge results
   const relationMap = new Map<string, {
@@ -263,10 +265,11 @@ export async function getEntityRelationships(
   const relatedIds = [...relationMap.keys()];
   if (relatedIds.length === 0) return [];
 
-  const { data: entities } = await db
+  const { data: entities, error: entitiesError } = await db
     .from('entities')
     .select('id, name')
     .in('id', relatedIds);
+  if (entitiesError) throw entitiesError;
 
   const nameMap = new Map<string, string>();
   for (const e of entities ?? []) {

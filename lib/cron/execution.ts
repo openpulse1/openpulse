@@ -28,7 +28,7 @@ export const CRON_JOB_KEYS = {
   keyword: 'classify-keyword',
   sentiment: 'sentiment-process',
   bluesky: 'ingest-bluesky',
-  pmg: 'ingest-pmg',
+  pmg: 'ingest-pmg-v2',
   briefs: 'weekly-briefs',
   narrative: 'narrative-detect',
   alerts: 'alerts-evaluate',
@@ -36,7 +36,7 @@ export const CRON_JOB_KEYS = {
 } as const;
 
 export type CronJobKey = (typeof CRON_JOB_KEYS)[keyof typeof CRON_JOB_KEYS]
-  | `youtube:${number}:${number}` | `brief:${string}` | `narrative:${string}` | `alerts:${string}` | `snapshots:${string}` | `alert:${string}`;
+  | `youtube:${number}:${number}` | `youtube:v${number}:${number}:${number}` | `brief:${string}` | `pmg:${string}` | `narrative:${string}` | `alerts:${string}` | `snapshots:${string}` | `alert:${string}`;
 
 export type AcquireOutcome =
   | 'acquired'

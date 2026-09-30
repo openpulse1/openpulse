@@ -7,6 +7,7 @@ import general from './fixtures/knowledge-general-delivery.json';
 import e3 from './fixtures/knowledge-passage-ranking.json';
 import payment from './fixtures/knowledge-payment-delivery.json';
 import excerpts from './fixtures/knowledge-excerpt-regressions.json';
+import ifpServices from './fixtures/manifesto-ifp-service-passages.json';
 
 const h = vi.hoisted(() => ({
   client: null as unknown, kb: null as ReturnType<typeof createFakeKnowledgeClient> | null,
@@ -152,7 +153,7 @@ it('two named manifestos use 850-character excerpts and keep each party position
   const positions=['The party proposes zero rating VAT on essential foods.','The party opposes increasing VAT on essential foods.'];
   const rows=['ANC','DA'].map((party,i)=>row('Foreword. '+ 'Historical background. '.repeat(80)+positions[i]+' Future plans. '.repeat(30),`${party} 2024 Election Manifesto`,i,'manifesto'));
   database(rows,[]);h.keywords='ANC DA manifesto VAT';
-  const question='Compare the ANC and DA manifestos on VAT.';
+  const question='Compare the ANC and DA 2024 manifestos on VAT.';
   const ctx=await buildAgentContext('client-1',question,h.client as never);
   expect(ctx.manifesto_source_titles).toHaveLength(2);expect(ctx.knowledge_chunks).toHaveLength(2);
   for(const c of ctx.knowledge_chunks!)expect(c.chunk_text.length).toBeLessThanOrEqual(850);
@@ -221,4 +222,33 @@ it.each(general)('$case.id: adding a document reference preserves funding eviden
   const {system} = await ask(capture.case.question.replace('?', ' according to the report?'), true);
   expect(capture.case.evidence.some((e) => system.includes(e.literal))).toBe(true);
   if (capture.case.co_evidence_any.length) expect(capture.case.co_evidence_any.some((e) => system.includes(e.literal))).toBe(true);
+});
+
+it.each(['ANC', 'DA', 'EFF', 'IFP', 'ACDP', 'UDM', 'FF Plus', 'ActionSA', 'BOSA'])('%s: cycle-qualified passages reach the real request without rival cycles', async party => {
+  const titles = [`${party} 2024 Election Manifesto`, `${party} 2026 Local Government Elections Manifesto${party === 'EFF' ? ' (24 July 2026 edition)' : party === 'IFP' ? ' (V6)' : ''}`];
+  const rows = titles.map((title, i) => row(`The party proposes water repair programme CYCLE_${i}. ` + 'Residents requested reliable water infrastructure. '.repeat(30), title, 0, 'manifesto'));
+  for (const [i, year] of [2024, 2026].entries()) {
+    database(rows); h.keywords = `${party} water`;
+    const { system } = await ask(`What does the ${party} ${year} manifesto propose about water?`, true);
+    expect(system).toContain(titles[i]);
+    expect(system).toContain(`CYCLE_${i}`);
+    expect(system).not.toContain(titles[1 - i]);
+    expect(system).not.toContain(`CYCLE_${1 - i}`);
+  }
+});
+
+it('an unspecified cycle delivers both labelled sources without renaming either one', async () => {
+  const titles = ['ANC 2024 Election Manifesto', 'ANC 2026 Local Government Elections Manifesto'];
+  database(titles.map((title, i) => row('The party proposes water repairs. '.repeat(30), title, i, 'manifesto')));
+  h.keywords = 'ANC water';
+  const { system } = await ask('What does the ANC manifesto propose about water?');
+  for (const title of titles) expect(system).toContain(title);
+});
+
+
+it('IFP services: the prioritised basic-services sentence survives ranking and excerpt selection', async () => {
+  database(ifpServices.map(p => row(p.content, p.source_title, p.chunk_index, p.document_type)), []);
+  h.keywords = 'IFP local government services priorities';
+  const { system } = await ask('What services does the IFP 2026 local government manifesto prioritise?');
+  expect(system).toContain('refuse collection will be prioritised');
 });

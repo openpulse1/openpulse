@@ -1,0 +1,29 @@
+{
+  "parent": "9aaf719",
+  "built_at_utc": "2026-09-30T05:33:54.327167+00:00",
+  "candidate_sha256": {
+    "lib/knowledge/search.ts": "d1808c33d6ba26d9e3c60db7d19eeee723cb7f23636e7bc787866f455ee7766b",
+    "__tests__/manifesto-cycle-selection.test.ts": "af118ee27d524c12a5a17b28f33b4ba1af5d5d3baafef349868b775eb269f2f7",
+    "__tests__/manifesto-live-acceptance.test.ts": "55715ac6cd1a379a19ed710713e063cf06dd3fea9c20426b14c27574230ce652",
+    "__tests__/knowledge-request-delivery.test.ts": "7636fce5260ec0ea4bb3746e0fbcd9621a85cba6e08bfef45eddaa48c2410b04",
+    "__tests__/fixtures/manifesto-ifp-service-passages.json": "c95fe622c245fe50ccdc3f084c18d334ee992b7adf076a89c77799913cec3bdb",
+    "lib/ingestion/pmg.ts": "51859d9a129f6aad62ff167b2a36758e31182aa982c6120b648b35c97bb61ee2",
+    "lib/cron/execution.ts": "6bd371e854049666b9b138786ce1a21885dc2abe3cb72323d0f70b7e065d1668",
+    "app/api/ingest/pmg/route.ts": "b53766b56c267005d1281dd0ce4800a058df5fb6f0d0fe8e305b270f3f4e936a",
+    "app/api/briefs/generate-all/route.ts": "84cb3d9b5b4de0cdce17b17ab585a791fe07c5bf6054d8efa0c94b29d36906d0",
+    "lib/ai/pdf-brief.tsx": "9467517dc1eca78d1f21e2bd5e26ccb9a3bc49905217a725ffe5867804077cd0",
+    "lib/youtube/process-channel.ts": "666e345ec36d4b034a32f5ce9f6ddf7c629e12bc92d24654c4b6f1826eb83b42",
+    "app/api/ingest/youtube/route.ts": "11baa9a0296aa8e00f3b4631fffb0c5c436e644dfe19b612c9f754561f282fdf",
+    "azure/scheduler/src/lib/invoke-route.ts": "0756bc6eb60352addcd8e76ba26e9e3a10dbf84814b90ce96b842b459e25c965",
+    "supabase/migrations/20260930002933_extend_cron_window_for_weekly_briefs.sql": "ddb55c7a76f539a8ec58642bb62bb8ee73e92dd1b804c35508ec1ce1968e2e0a",
+    "supabase/migrations/20260930004347_bounded_pmg_chunk_upsert.sql": "8023977ddcea6c40771a55d551e4ca9f4e6cabebf802d2da1d6404eae7de703c",
+    "__tests__/azure-briefs-closeout.test.ts": "a3c55fcd606b12589f49f273f1933cb15c7fd219433d80ebae8f102f67bd1f2a",
+    "__tests__/pmg-retry.test.ts": "6099a025d9c0d46d737eaa12fdd2f8f334281e85cba3fd26b54f47a27998bba0",
+    "lib/youtube/channels.ts": "142b60b372ad91912ee59cfb0e2446c0ac8d152d3942ce8057f1e208bc5f4117",
+    "lib/ai/sentiment.ts": "032e9044ad42cb3ba6d4a215876d5feacd8c2ffdcd46bc00eb17cc609e38359c",
+    "lib/ai/cooccurrence.ts": "e0810070859233785d6b716b1ebeb42bbd8ecbce70d56d729c29b6403bbf659c",
+    "lib/ai/deepseek.ts": "15759928030bbc7c73cf1a1ae8e7907d07a6bc8556fa387b83c6a9a4e5324fa2",
+    "__tests__/azure-brief-data.test.ts": "5dc2fc503b0ddbbbbee44442c24e0b39da5b1baa06bc04f663a1a5c975aeddae",
+    "__tests__/azure-youtube-closeout.test.ts": "0e5419741be3eb04a3386120262fa254719d25fb19f63dafc588ce645f646deb"
+  }
+}

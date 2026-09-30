@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Redis } from '@upstash/redis';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { scheduledWork } from '@/lib/cron/scheduled-work';
-import { YOUTUBE_CHANNELS } from '@/lib/youtube/channels';
+import { YOUTUBE_CHANNELS, YOUTUBE_CATALOG_VERSION, channelsForShard } from '@/lib/youtube/channels';
 import { loadEntities } from '@/lib/ai/keyword-classifier';
 import { processChannel, type ChannelIngestResult, type IngestResult } from '@/lib/youtube/process-channel';
 
@@ -34,7 +34,8 @@ export async function GET(request: NextRequest) {
     }, { status: 400 });
   }
 
-  const selectedChannels = YOUTUBE_CHANNELS.filter((_, index) => index % shards === shard);
+  const selectedChannels = channelsForShard(shard, shards);
+  const heldChannels = YOUTUBE_CHANNELS.filter(channel => channel.held);
 
   if (!process.env.YOUTUBE_API_KEY) {
     return NextResponse.json({
@@ -43,6 +44,8 @@ export async function GET(request: NextRequest) {
       shard,
       shards,
       channels_total: YOUTUBE_CHANNELS.length,
+      channels_active: YOUTUBE_CHANNELS.length - heldChannels.length,
+      channels_held: heldChannels.length,
       channels_selected: selectedChannels.length,
       channels_processed: 0,
       channels_failed: 0,
@@ -56,7 +59,7 @@ export async function GET(request: NextRequest) {
     }, { status: 500 });
   }
 
-  return scheduledWork(`youtube:${shards}:${shard}`, 86400, async (db, deadline) => {
+  return scheduledWork(`youtube:v${YOUTUBE_CATALOG_VERSION}:${shards}:${shard}`, 86400, async (db, deadline) => {
   const redis = new Redis({
     url: process.env.UPSTASH_REDIS_REST_URL!,
     token: process.env.UPSTASH_REDIS_REST_TOKEN!,
@@ -72,6 +75,9 @@ export async function GET(request: NextRequest) {
     shard,
     shards,
     channels_total: YOUTUBE_CHANNELS.length,
+    channels_active: YOUTUBE_CHANNELS.length - heldChannels.length,
+    channels_held: heldChannels.length,
+    held_channels: heldChannels.map(channel => ({ handle: channel.handle, reason: channel.holdReason, verified_at: channel.verifiedAt })),
     channels_selected: selectedChannels.length,
     channels_attempted: 0,
     channels_processed: 0,
@@ -84,6 +90,7 @@ export async function GET(request: NextRequest) {
     videos_saved: 0,
     videos_classified: 0,
     videos_classification_failed: 0,
+    videos_classification_pending: 0,
     duplicates_skipped: 0,
     insert_failed: 0,
     comments_saved: 0,

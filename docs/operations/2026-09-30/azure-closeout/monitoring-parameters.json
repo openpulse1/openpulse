@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "narrativeEnabled": {
+      "value": true
+    },
+    "alertsEnabled": {
+      "value": true
+    },
+    "snapshotsEnabled": {
+      "value": true
+    },
+    "documentWorkerEnabled": {
+      "value": true
+    },
+    "keywordEnabled": {
+      "value": true
+    },
+    "sentimentEnabled": {
+      "value": true
+    },
+    "scrapersEnabled": {
+      "value": true
+    },
+    "blueskyEnabled": {
+      "value": true
+    },
+    "pmgEnabled": {
+      "value": true
+    },
+    "youtubeEnabled": {
+      "value": true
+    },
+    "briefsEnabled": {
+      "value": true
+    },
+    "workloadsActivatedAt": {
+      "value": "2026-09-30T05:57:01Z"
+    }
+  }
+}

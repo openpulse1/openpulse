@@ -216,17 +216,19 @@ export interface SentimentTrajectory {
 
 export async function getSentimentTrajectory(
   entityId: string,
-  days: number
+  days: number,
+  client?: SupabaseClient
 ): Promise<SentimentTrajectory> {
-  const supabase = createServiceClient();
+  const supabase = client ?? createServiceClient();
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 
-  const { data: scores } = await supabase
+  const { data: scores, error: scoresError } = await supabase
     .from('sentiment_scores')
     .select('period_start, avg_sentiment, weight')
     .eq('entity_id', entityId)
     .gte('period_start', since)
     .order('period_start', { ascending: true });
+  if (scoresError) throw scoresError;
 
   const dates: string[] = [];
   const weightedScores: number[] = [];
@@ -239,20 +241,22 @@ export async function getSentimentTrajectory(
     weightedScores.push(Number(row.avg_sentiment) * w);
   }
 
-  const { data: baseline } = await supabase
+  const { data: baseline, error: baselineError } = await supabase
     .from('temporal_baselines')
     .select('avg_sentiment, stddev_score, std_sentiment')
     .eq('entity_id', entityId)
     .eq('baseline_window_days', 7)
     .eq('source', 'rss')
-    .single();
+    .maybeSingle();
+  if (baselineError) throw baselineError;
 
-  const { data: shifts } = await supabase
+  const { data: shifts, error: shiftsError } = await supabase
     .from('narrative_shifts')
     .select('*')
     .eq('entity_id', entityId)
     .eq('is_active', true)
     .order('detected_at', { ascending: false });
+  if (shiftsError) throw shiftsError;
 
   return {
     dates,

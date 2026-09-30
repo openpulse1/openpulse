@@ -61,6 +61,13 @@
     "briefsEnabled": {
       "type": "bool",
       "defaultValue": false
+    },
+    "workloadsActivatedAt": {
+      "type": "string",
+      "defaultValue": "1970-01-01T00:00:00Z",
+      "metadata": {
+        "description": "Initial activation of replacement workloads. Persist this timestamp on redeployments; heartbeat alerts wait for their first cadence window."
+      }
     }
   },
   "resources": [
@@ -638,17 +645,18 @@
         "criteria": {
           "allOf": [
             {
-              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/scrapers\"\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
+              "query": "[concat('AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/scrapers\"\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")\n| summarize covered=count()\n| where now() > datetime(', parameters('workloadsActivatedAt'), ') + 8h and covered < 1')]",
               "timeAggregation": "Count",
-              "operator": "LessThan",
-              "threshold": 1,
+              "operator": "GreaterThan",
+              "threshold": 0,
               "failingPeriods": {
                 "numberOfEvaluationPeriods": 1,
                 "minFailingPeriodsToAlert": 1
               }
             }
           ]
-        }
+        },
+        "description": "Missing completed scheduler coverage after the initial activation cadence. Failure alerts remain active immediately."
       }
     },
     {
@@ -710,17 +718,18 @@
         "criteria": {
           "allOf": [
             {
-              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/bluesky\"\n| where TimeGenerated > ago(26h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
+              "query": "[concat('AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/bluesky\"\n| where TimeGenerated > ago(26h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")\n| summarize covered=count()\n| where now() > datetime(', parameters('workloadsActivatedAt'), ') + 26h and covered < 1')]",
               "timeAggregation": "Count",
-              "operator": "LessThan",
-              "threshold": 1,
+              "operator": "GreaterThan",
+              "threshold": 0,
               "failingPeriods": {
                 "numberOfEvaluationPeriods": 1,
                 "minFailingPeriodsToAlert": 1
               }
             }
           ]
-        }
+        },
+        "description": "Missing completed scheduler coverage after the initial activation cadence. Failure alerts remain active immediately."
       }
     },
     {
@@ -782,17 +791,18 @@
         "criteria": {
           "allOf": [
             {
-              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/pmg\"\n| where TimeGenerated > ago(26h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
+              "query": "[concat('AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/pmg\"\n| where TimeGenerated > ago(26h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")\n| summarize covered=count()\n| where now() > datetime(', parameters('workloadsActivatedAt'), ') + 26h and covered < 1')]",
               "timeAggregation": "Count",
-              "operator": "LessThan",
-              "threshold": 1,
+              "operator": "GreaterThan",
+              "threshold": 0,
               "failingPeriods": {
                 "numberOfEvaluationPeriods": 1,
                 "minFailingPeriodsToAlert": 1
               }
             }
           ]
-        }
+        },
+        "description": "Missing completed scheduler coverage after the initial activation cadence. Failure alerts remain active immediately."
       }
     },
     {
@@ -854,18 +864,18 @@
         "criteria": {
           "allOf": [
             {
-              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) startswith \"/api/ingest/youtube?shards=4&shard=\"\n| where TimeGenerated > ago(26h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")\n| summarize covered=count_distinct(tostring(d.route))",
-              "timeAggregation": "Maximum",
-              "operator": "LessThan",
-              "threshold": 4,
+              "query": "[concat('AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) startswith \"/api/ingest/youtube?shards=4&shard=\"\n| where TimeGenerated > ago(26h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")\n| summarize covered=count_distinct(tostring(d.route))\n| where now() > datetime(', parameters('workloadsActivatedAt'), ') + 26h and covered < 4')]",
+              "timeAggregation": "Count",
+              "operator": "GreaterThan",
+              "threshold": 0,
               "failingPeriods": {
                 "numberOfEvaluationPeriods": 1,
                 "minFailingPeriodsToAlert": 1
-              },
-              "metricMeasureColumn": "covered"
+              }
             }
           ]
-        }
+        },
+        "description": "Missing completed scheduler coverage after the initial activation cadence. Failure alerts remain active immediately."
       }
     },
     {

@@ -33,14 +33,27 @@ export async function GET(request: NextRequest) {
 
   let generated = 0;
   let failed = 0;
+  let skippedNoWatchlist = 0;
+  const clientIds = (clients ?? []).map(client => client.id);
+  const { data: watchlist, error: watchlistError } = clientIds.length
+    ? await supabase.from('client_watchlist').select('client_id').in('client_id', clientIds)
+    : { data: [], error: null };
+  if (watchlistError) {
+    return publicErrorResponse({ scope: 'briefs/generate-all', code: 'WATCHLIST_LOOKUP_FAILED', cause: watchlistError });
+  }
+  const eligible = new Set((watchlist ?? []).map(row => row.client_id));
   const results: Array<{ client_id: string; client_name: string; success: boolean; error?: string }> = [];
 
   for (const client of clients ?? []) {
     if (Date.now() >= deadline) break;
+    if (!eligible.has(client.id)) {
+      skippedNoWatchlist++;
+      continue;
+    }
     try {
       const entry = await withCronExecution(supabase, `brief:${client.id}`, {
         windowSeconds: 604800, leaseTtl: '4 minutes', callerTag: 'weekly-brief',
-      }, () => generateClientBrief(client.id, weekEnding, supabase));
+      }, () => generateClientBrief(client.id, weekEnding, supabase, deadline));
       if ((!entry.ran && entry.skip.reason !== 'already_succeeded') || (entry.ran && !entry.completion.confirmed)) {
         throw new Error('BRIEF_COMPLETION_UNCONFIRMED');
       }
@@ -57,8 +70,9 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const complete = failed === 0 && results.length === (clients?.length ?? 0);
-  return NextResponse.json({ health: complete ? 'healthy' : 'degraded', generated, failed, results }, { status: complete ? 200 : 503 });
+  const complete = failed === 0 && results.length + skippedNoWatchlist === (clients?.length ?? 0);
+  return NextResponse.json({ health: complete ? 'healthy' : 'degraded', generated, failed,
+    skipped_no_watchlist: skippedNoWatchlist, results }, { status: complete ? 200 : 503 });
   });
 }
 

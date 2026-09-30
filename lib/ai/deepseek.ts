@@ -20,15 +20,19 @@ export async function callDeepSeek(
   system: string,
   message: string,
   purpose: 'answer' | 'keywords' = 'answer',
+  timeoutMs?: number,
 ): Promise<GenerationResult> {
   assertRequestSize(system, message);
+  if (timeoutMs !== undefined && (!Number.isFinite(timeoutMs) || timeoutMs <= 0)) {
+    throw new Error('MODEL_DEADLINE_EXPIRED');
+  }
   const apiKey = process.env.AZURE_OPENAI_API_KEY;
   if (!apiKey) throw new Error('AZURE_OPENAI_API_KEY_MISSING');
   const client = new OpenAI({
     apiKey,
     baseURL: DEEPSEEK_BASE_URL,
     maxRetries: 0,
-    timeout: purpose === 'keywords' ? 8_000 : 30_000,
+    timeout: Math.min(purpose === 'keywords' ? 8_000 : 30_000, timeoutMs ?? Number.POSITIVE_INFINITY),
   });
   const body = {
     model: DEEPSEEK_MODEL,

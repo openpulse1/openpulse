@@ -50,6 +50,9 @@ export interface IngestResult {
   shard?: number;
   shards?: number;
   channels_total?: number;
+  channels_active?: number;
+  channels_held?: number;
+  held_channels?: Array<{ handle: string; reason?: string; verified_at?: string }>;
   channels_selected?: number;
   channels_processed?: number;
   channels_failed: number | string[];
@@ -66,6 +69,7 @@ export interface IngestResult {
   videos_saved: number;
   videos_classified: number;
   videos_classification_failed: number;
+  videos_classification_pending?: number;
   comments_saved: number;
   quota_used_estimate: number;
   quota_exceeded: boolean;
@@ -327,7 +331,7 @@ export async function processChannel(
       }
 
       result.videos_matched++;
-      await db.from('articles')
+      const { error: classificationError } = await db.from('articles')
         .update({
           entity_mentions: entityMentions,
           classifier_stage: 'keyword',
@@ -335,9 +339,14 @@ export async function processChannel(
           model_used: 'keyword-v1',
         })
         .eq('url_hash', urlHash);
-      result.videos_classified++;
+      if (classificationError) {
+        result.videos_classification_failed++;
+        channelResult.failed_reason = 'CLASSIFICATION_WRITE_FAILED';
+      } else {
+        result.videos_classified++;
+      }
     } else {
-      result.videos_classification_failed++;
+      result.videos_classification_pending = (result.videos_classification_pending ?? 0) + 1;
     }
 
     console.log(`[youtube] Classification result for ${videoId}: ${classified ? 'tagged' : 'skipped (no entity match)'}`);

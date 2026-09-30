@@ -12,7 +12,7 @@ const CHUNK_OVERLAP = 150;
 
 // Chunking multiplies rows (a 250k-char hansard yields ~250 chunks), so
 // upserts are batched to keep each PostgREST request bounded.
-const UPSERT_BATCH_ROWS = 500;
+const UPSERT_BATCH_ROWS = 100;
 
 // PMG restricts meeting reports of 13 National Assembly committees to paid
 // subscribers for content from this year onward. Pre-cutoff content from
@@ -359,17 +359,21 @@ async function upsertPmgRows(
   supabase: SupabaseClient,
   contentType: PmgContentType,
   rows: PmgContentInsert[]
-): Promise<void> {
+): Promise<number> {
+  let changedRows = 0;
   for (let offset = 0; offset < rows.length; offset += UPSERT_BATCH_ROWS) {
     const batch = rows.slice(offset, offset + UPSERT_BATCH_ROWS);
-    const { error } = await supabase
-      .from('pmg_content')
-      .upsert(batch, { onConflict: 'pmg_id,content_type,chunk_index' });
+    const { data, error } = await supabase.rpc('upsert_pmg_chunks', { p_rows: batch });
 
     if (error) {
       throw new Error(`pmg_content upsert failed for ${contentType}: ${error.message}`);
     }
+    if (!Number.isInteger(data) || data < 0 || data > batch.length) {
+      throw new Error(`pmg_content upsert returned an invalid write count for ${contentType}`);
+    }
+    changedRows += data;
   }
+  return changedRows;
 }
 
 /**
@@ -411,8 +415,7 @@ export async function ingestPmgContentType(
     }
 
     if (rows.length > 0) {
-      await upsertPmgRows(supabase, contentType, rows);
-      result.chunk_rows_upserted += rows.length;
+      result.chunk_rows_upserted += await upsertPmgRows(supabase, contentType, rows);
     }
 
     if (response.next === null) break;

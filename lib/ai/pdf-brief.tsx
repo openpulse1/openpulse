@@ -550,9 +550,11 @@ function BriefDocument({ content }: { content: BriefContent }) {
 export async function generateClientBrief(
   clientId: string,
   weekEndingDate: Date,
-  supabase?: SupabaseClient
+  supabase?: SupabaseClient,
+  deadline = Date.now() + 200_000
 ): Promise<Buffer> {
   const db = supabase ?? createServiceClient();
+  assertBriefDeadline(deadline);
 
   // Load client
   const { data: client, error: clientErr } = await db
@@ -565,64 +567,69 @@ export async function generateClientBrief(
     throw new Error(`Client not found: ${clientId}`);
   }
 
-  // Load entity watchlist — entities linked to this client's alerts
-  const { data: alerts } = await db
-    .from('alerts')
+  // Use the same explicit watchlist as the rest of the client workspace.
+  const { data: watchlist, error: watchlistError } = await db
+    .from('client_watchlist')
     .select('entity_id')
-    .eq('client_id', clientId)
-    .eq('is_active', true);
+    .eq('client_id', clientId);
+  if (watchlistError) throw new Error('BRIEF_WATCHLIST_LOOKUP_FAILED');
 
-  const entityIds = [...new Set((alerts ?? []).map((a) => a.entity_id))];
+  const entityIds = [...new Set((watchlist ?? []).map((row) => row.entity_id))];
   if (entityIds.length === 0) {
     throw new Error('Client has no active entity watchlist');
   }
 
-  const { data: entities } = await db
+  const { data: entities, error: entitiesError } = await db
     .from('entities')
     .select('*')
     .in('id', entityIds);
+  if (entitiesError || !entities || entities.length !== entityIds.length) throw new Error('BRIEF_ENTITY_LOOKUP_FAILED');
 
   // Build data for each entity
   const entityData: EntityBriefData[] = [];
   const sevenDaysAgo = new Date(weekEndingDate.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
   for (const entity of (entities ?? []) as Entity[]) {
+    assertBriefDeadline(deadline);
     // Sentiment
-    const sentiment = await getWeightedSentiment(entity.id, 7);
-    const trajectory = await getSentimentTrajectory(entity.id, 7);
+    const sentiment = await getWeightedSentiment(entity.id, 7, db);
+    const trajectory = await getSentimentTrajectory(entity.id, 7, db);
 
     // Active narrative shifts
-    const { data: shifts } = await db
+    const { data: shifts, error: shiftsError } = await db
       .from('narrative_shifts')
       .select('*')
       .eq('entity_id', entity.id)
       .eq('is_active', true)
       .order('detected_at', { ascending: false });
+    if (shiftsError) throw new Error('BRIEF_NARRATIVE_LOOKUP_FAILED');
 
     // Top 5 co-occurrences
     const topCooccurrences = await getEntityRelationships(entity.id, 7, 5, db);
 
     // Alert events from last 7 days
-    const { data: clientAlerts } = await db
+    const { data: clientAlerts, error: alertsError } = await db
       .from('alerts')
       .select('id')
       .eq('client_id', clientId)
       .eq('entity_id', entity.id);
+    if (alertsError) throw new Error('BRIEF_ALERT_LOOKUP_FAILED');
 
     const alertIds = (clientAlerts ?? []).map((a) => a.id);
     let alertEvents: AlertEvent[] = [];
     if (alertIds.length > 0) {
-      const { data: events } = await db
+      const { data: events, error: eventsError } = await db
         .from('alert_events')
         .select('*')
         .in('alert_id', alertIds)
         .gte('triggered_at', sevenDaysAgo)
         .order('triggered_at', { ascending: false });
+      if (eventsError) throw new Error('BRIEF_ALERT_EVENT_LOOKUP_FAILED');
       alertEvents = (events ?? []) as AlertEvent[];
     }
 
     // Top 5 articles by sentiment extremity (most positive + most negative)
-    const { data: recentArticles } = await db
+    const { data: recentArticles, error: articlesError } = await db
       .from('articles')
       .select('*')
       .gte('created_at', sevenDaysAgo)
@@ -631,6 +638,7 @@ export async function generateClientBrief(
       .filter('entity_mentions', 'cs', JSON.stringify([{ entity_id: entity.id }]))
       .order('created_at', { ascending: false })
       .limit(50);
+    if (articlesError) throw new Error('BRIEF_ARTICLE_LOOKUP_FAILED');
 
     const articles = (recentArticles ?? []) as Article[];
     const scored = articles.map((a) => {
@@ -652,23 +660,28 @@ export async function generateClientBrief(
   }
 
   // Build content
-  const content = await buildBriefContent(client as Client, entityData, weekEndingDate);
+  assertBriefDeadline(deadline);
+  const content = await buildBriefContent(client as Client, entityData, weekEndingDate, deadline);
 
   // Render PDF
+  assertBriefDeadline(deadline);
   const buffer = await renderPDF(content);
+  assertBriefDeadline(deadline);
 
   // Upload to Supabase Storage
   const weekLabel = getWeekLabel(weekEndingDate);
   const storagePath = `${clientId}/${weekLabel}.pdf`;
 
   // Ensure bucket exists
-  const { data: buckets } = await db.storage.listBuckets();
+  const { data: buckets, error: bucketsError } = await db.storage.listBuckets();
+  if (bucketsError) throw new Error('BRIEF_BUCKET_LOOKUP_FAILED');
   const bucketExists = (buckets ?? []).some((b) => b.name === 'briefs');
   if (!bucketExists) {
     const { error } = await db.storage.createBucket('briefs', { public: false });
     if (error) throw new Error('BRIEF_BUCKET_CREATE_FAILED');
   }
 
+  assertBriefDeadline(deadline);
   const { error: uploadError } = await db.storage.from('briefs').upload(storagePath, buffer, {
     contentType: 'application/pdf',
     upsert: true,
@@ -685,10 +698,11 @@ export async function generateClientBrief(
 export async function buildBriefContent(
   client: Client,
   entityData: EntityBriefData[],
-  weekEndingDate: Date
+  weekEndingDate: Date,
+  deadline = Date.now() + 200_000
 ): Promise<BriefContent> {
   // Generate executive summary
-  const executiveSummary = await generateExecutiveSummary(client, entityData);
+  const executiveSummary = await generateExecutiveSummary(client, entityData, deadline);
 
   // Collect all alert events across entities
   const alertSummary = entityData.flatMap((ed) => ed.alertEvents);
@@ -778,7 +792,8 @@ export async function getClientBriefs(
 
 async function generateExecutiveSummary(
   client: Client,
-  entityData: EntityBriefData[]
+  entityData: EntityBriefData[],
+  deadline: number
 ): Promise<string> {
   // The same bounded production provider serves the weekly summary.
   const apiKey = process.env.AZURE_OPENAI_API_KEY;
@@ -805,7 +820,8 @@ Entities monitored: ${formattedEntitySummaries}
 
 Write a 3-4 sentence executive summary. Be factual, concise, and suitable for a senior decision-maker. Mention the most notable movements, any active narrative shifts, and the overall alert picture. Do not use bullet points. Do not add greetings or sign-offs.`;
 
-      const response = await callDeepSeek('Write a factual weekly intelligence summary from the supplied observations.', instructionText);
+      assertBriefDeadline(deadline);
+      const response = await callDeepSeek('Write a factual weekly intelligence summary from the supplied observations.', instructionText, 'answer', deadline - Date.now());
       if (response.text) return response.text;
     } catch {
       // Fall through to template
@@ -814,6 +830,10 @@ Write a 3-4 sentence executive summary. Be factual, concise, and suitable for a 
 
   // Template fallback
   return generateTemplateSummary(entityData);
+}
+
+function assertBriefDeadline(deadline: number): void {
+  if (Date.now() >= deadline) throw new Error('BRIEF_DEADLINE_EXPIRED');
 }
 
 export function generateTemplateSummary(entityData: EntityBriefData[]): string {
