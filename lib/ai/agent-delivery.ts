@@ -29,7 +29,8 @@ VISIBLE RESPONSE STYLE:
 - Do not use markdown bold with **double stars**.
 - Do not use asterisks for bullets; use hyphen bullets only when a list helps.
 - Do not use ### markdown headings.
-- Do not show confidence labels, percentages, similarity values, retrieval methods, or scoring metadata unless the user explicitly asks for confidence or retrieval detail.
+- Do not show confidence labels, confidence percentages, similarity values, retrieval methods, or scoring metadata unless the user explicitly asks for confidence or retrieval detail.
+- Preserve source amounts and policy percentages that answer the question, with what each figure measures. For an ambiguous allocation question, distinguish funding shares from free-service entitlements; include relevant funding targets separately and never relabel a municipal funding share as a water-only allocation.
 - Do not output a separate "Evidence from OpenPulse:" section unless the user explicitly asks for sources or evidence.
 - Keep citations light and do not show split file names.
 

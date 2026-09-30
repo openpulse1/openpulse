@@ -1,0 +1,17 @@
+{
+  "sonnet": {
+    "status": 200,
+    "response": "READY.",
+    "authentication_accepted": true,
+    "exact_instruction_match": false
+  },
+  "cohere": {
+    "status": 200,
+    "results": 2,
+    "topIndex": 1
+  },
+  "storedTokenExpiry": "2026-09-30T08:06:12.866Z",
+  "identity": "AWS CLI temporary login credentials",
+  "productionRerankingEnabled": false,
+  "old_keys": "Founder will retire them; no deletion performed."
+}

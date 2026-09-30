@@ -1,0 +1,17 @@
+{
+  "name": "openpulse-bedrock-auth",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "refresh": "node refresh.mjs",
+    "test": "node --test test/*.spec.mjs",
+    "check": "node --check provider.mjs && node --check refresh.mjs && node --check cohere.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-agent-runtime": "3.1130.0",
+    "@aws/bedrock-token-generator": "1.1.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

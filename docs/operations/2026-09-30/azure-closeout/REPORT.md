@@ -3,8 +3,9 @@
 I deployed the repaired native backend and scheduler. The frontend remains on
 Vercel; API execution and all eleven scheduled workloads now have native Azure
 execution. The database remains on its existing managed PostgreSQL service.
-Frontend proxy publication and its complete answer acceptance are the remaining
-release gates at the time of this record.
+The frontend proxy is published and verified against the native backend. The
+reviewed 2026 answer cases now meet their core acceptance criteria; broader
+document testing still identifies comparison and legal-enumeration gaps.
 
 ## Deployed and verified
 
@@ -64,9 +65,31 @@ The manifesto catalogue preserves year, election type, edition, party identity
 and document restrictions across assembled retrieval results. I reproduced and
 fixed additional lowercase party-name and separately qualified edition-comparison
 regressions. The nine ingested 2026 manifestos were preserved without re-embedding.
-A signed-in native request now delivers the correct 2026 ANC source and policies;
-the complete 27-case deployed-frontend acceptance remains pending at this record.
-IEC remains paused until that gate clears.
+A signed-in native request delivers the correct 2026 ANC source and policies.
+All 27 reviewed manifesto cases were subsequently exercised through the deployed
+frontend, native backend, real provider and streamed delivery. The EFF allocation
+answer preserves the distinction between free basic services and the proposal to
+raise the municipal funding share from about 9% to at least 15%.
+
+The deployed catalogue now reads the complete shared public document inventory,
+with pagination and visible failure on an incomplete read. It lists 23 manifestos
+(14 from 2024 and nine from 2026), preserving exact years and editions, or all
+34 canonical documents. It does not infer inventory from sampled passages or
+read private client material.
+
+Named-source priority fixes the previous substitution of the 2026 infrastructure
+address with the budget speech. The 2025 address now delivers the complete
+fourteen-person tribute. Constitution questions no longer trigger Chapter 9
+priority merely because they name the Constitution.
+
+Sixty authenticated deployed requests completed with HTTP 200, Azure runtime
+headers and complete streams. Representative coverage includes every stored
+document, not every claim in every document. The wider quality gate remains open:
+an ANC comparison using both full manifesto titles loses 2024 evidence; the
+section 152 answer omits community involvement; the POPIA purpose answer omits
+the rights/remedies and regulator clauses. These are recorded as failures or
+incomplete coverage, never converted into passes by source-title checks.
+IEC remains paused while those repairs and the broader acceptance are reviewed.
 
 ## Validation
 
@@ -79,6 +102,35 @@ IEC remains paused until that gate clears.
 - Completed native artifact: eight secret values checked, zero matches.
 - Source manifest binds the deployed artifact to the reviewed candidate hashes.
 
+Final document repair: 231 focused tests passed; full suite 108 files passed and
+one opt-in file skipped, with 2,692 tests passed and one skipped. Typecheck and
+native production build exited 0. Scoped lint reported zero errors and five
+warnings. Backend deployment `fdc80404-0917-48c7-a5b4-8e9bfeafd452` is active and
+successful; final archive SHA-256 is
+`5a74cd86ed296d3f3608f734780965727e5c8b93d44e6d8ef3a28e54fab436ca`.
+The completed archive passed ZIP integrity and an eight-value secret scan with
+zero matches. `document-source-manifest.json` binds this repair; the earlier
+manifest is retained for the prior backend artifact.
+
+Frontend deployment `dpl_2PtTLCqUDFjwwuKXvNrHyuUzaGmU` is READY on commit
+`978e19c4f56bc955619a5390cbcfbd507dde7dfd`. Dashboard status returns HTTP 200
+from Azure. Unsigned chat does not deliver an answer stream; this identity
+configuration returns an HTML authentication challenge, not a claimed HTTP 401.
+
+Temporary Bedrock access was verified from the ignored local environment. Sonnet
+returned HTTP 200 and `READY.` with the saved token; Cohere returned HTTP 200,
+two results and the expected water passage first using signed temporary
+credentials from the same renewable identity. The bearer token itself does not
+authenticate Agents Runtime. Two authentication test files passed, including
+actual SDK signing across credential renewal; the locked helper audit reports
+zero known vulnerabilities. A local environment snapshot is not production
+credential rotation. The founder reports retiring old keys; none were deleted here. The generated
+local bearer/alias/expiry entries were then removed to let the newly created key
+be saved in `.env` without being shadowed by `.env.local`. All twenty-six
+original local entries remain unchanged. The refresh command now refuses to
+shadow a bearer key already saved in `.env`. The new manually created key has
+not been verified until its local value is supplied.
+
 A premature scheduler archive publication was rejected before activation. I
 retained that failed attempt, waited for archive completion, verified ZIP integrity
 and then published successfully. No unreviewed source work or original documents
@@ -86,17 +138,24 @@ were removed.
 
 ## Remaining boundaries
 
-The next frontend production release must use `OPENPULSE_BACKEND_URL` and its
-server-only proxy secret, with `OPENPULSE_AZURE_BACKEND` absent or false. Native
+Frontend production uses `OPENPULSE_BACKEND_URL` and its server-only proxy
+secret, with `OPENPULSE_AZURE_BACKEND` absent. Native
 builds must keep the native flag true and must not configure an outbound backend
 rewrite. Signed-out denials, streaming and correct source/cycle facts must pass
-through the frontend URL before IEC execution is released.
+through the frontend URL. Broader document acceptance must clear before IEC
+execution is released.
 
 The production typed vector RPC is still absent; filtered document requests retain
 the existing fail-closed keyword/source-title path. Existing parliamentary noise,
 PMG source-shortening reconciliation and the held historical video channel are
-not represented as resolved by this release. Bedrock credential renewal and
-retirement remain a separate follow-up; deep-analysis implementation is deferred.
+not represented as resolved by this release. Primary answering, classification,
+briefs and keywords use Foundry; the existing Gemini answer fallback, identity
+provider and managed PostgreSQL service are still external dependencies.
+Production Cohere reranking is not activated by the authentication helper: the
+existing implementation is a separate evaluation harness. Unattended Bedrock
+rotation requires a renewable workload identity; the helper renews local
+credentials while the AWS login remains refreshable. Deep analysis remains
+deferred.
 
 Rollback: retain the previous frontend deployment
 `dpl_BxbhdD7GKfx2V2Hsp5cfLMYwHFvA` and the active Azure deployment receipts. Do not

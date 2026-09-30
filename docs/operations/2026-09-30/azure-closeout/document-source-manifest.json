@@ -1,0 +1,14 @@
+{
+  "parent": "978e19c4f56bc955619a5390cbcfbd507dde7dfd",
+  "candidate_sha256": {
+    "lib/knowledge/catalogue.ts": "e7102525ed99f71b63c464bbb85ae65ed28c5954e641780d8e366dc6272cf6ca",
+    "lib/knowledge/search.ts": "82aa3ccbdf2eaed7d7b9e327416481b42c67deb197dd1d1982ed3e058af32d99",
+    "lib/ai/agent-delivery.ts": "d4a1c5ead776f445c163715565dde2abee8768f1ad8590f57243b68357616110",
+    "app/api/agent/chat/route.ts": "08e61358f2e62f691617a736df24f0c8100860daf54ee0f53fae227924760588",
+    "__tests__/knowledge-catalogue.test.ts": "fd623831e47744254cfccb0209182dfa5071f59753127f555b800799a4e08454",
+    "__tests__/agent-catalogue-route.test.ts": "6070b0cb912881f673c8182c59debe39aaa6436b3d8503575e4aa6d5aeda1b2b",
+    "__tests__/knowledge-excerpt-qualification.test.ts": "3b65ba7f08aa93382afd4a52a284351be8213272992a654081b7249390757aba",
+    "__tests__/constitution-topic-retrieval.test.ts": "dc62ebbbe2de5c596f6e4d89689a92b864b142fb49e4ed9244bf64a00514aecb",
+    "__tests__/named-document-retrieval.test.ts": "528e1aaa5174ced1ded96f265636e2752bd428fc70ee5c8fa292dc80425080d3"
+  }
+}

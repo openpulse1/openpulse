@@ -84,7 +84,7 @@ const DOCUMENT_TRIGGER_PATTERNS = [
 ];
 
 const CONSTITUTION_CHAPTER_9_QUERY_PATTERNS = [
-  /\bconstitution\b/i,
+  /\bstate\s+institutions\b/i,
   /\bchapter\s*9\b/i,
   /\bchapter\s+nine\b/i,
   /\bstate\s+institutions\s+supporting\s+constitutional\s+democracy\b/i,
@@ -262,6 +262,20 @@ export const CANONICAL_KNOWLEDGE_SOURCE_TITLES = [
   'GNU Statement of Intent 2024',
 ];
 
+const NAMED_KNOWLEDGE_SOURCE_TITLES = [
+  'Constitution of the Republic of South Africa, 1996',
+  'Protection of Personal Information Act 4 of 2013',
+  'GNU Statement of Intent 2024',
+  'National Budget Speech 2026',
+  'IEC 2021 Local Government Election Results',
+  'IEC 2024 National and Provincial Election Results',
+  'State Capture Implementation Progress Report (2025)',
+  'Zondo Commission (State Capture) Report Part IV Vol 4: The Capture of Eskom (2022)',
+  'My Vote Counts Analysis of IEC Party Funding Report 2023/24 (2025)',
+  'State of the Nation Address 2025',
+  'State of the Nation Address Highlights (2026)',
+];
+
 export type KnowledgeRetrievalMethod = 'vector' | 'keyword' | 'source_title';
 
 export interface SearchResult {
@@ -364,7 +378,13 @@ function uniqueStrings(values: string[]): string[] {
 
 export function isDocumentKnowledgeQuery(query: string): boolean {
   return DOCUMENT_TRIGGER_PATTERNS.some((pattern) => pattern.test(query))
-    || findManifestoSourceTitles(query).length > 0;
+    || findManifestoSourceTitles(query).length > 0
+    || explicitlyNamedKnowledgeTitles(query).length > 0;
+}
+
+function explicitlyNamedKnowledgeTitles(query: string): string[] {
+  const normalized = normalizeText(query);
+  return NAMED_KNOWLEDGE_SOURCE_TITLES.filter(title => normalized.includes(normalizeText(title)));
 }
 
 function isConstitutionChapter9Query(query: string): boolean {
@@ -503,7 +523,7 @@ function expandedDocumentTerms(query: string): string[] {
   const normalized = normalizeText(query);
   const terms: string[] = [];
 
-  if (/\bconstitution\b|\bchapter\s*9\b|\bstate institutions\b/.test(normalized)) {
+  if (isConstitutionChapter9Query(query)) {
     terms.push(
       'constitution',
       'chapter 9',
@@ -849,6 +869,15 @@ function renderPassageExcerpt(content: string, window: PassageWindow, limit: num
   const fittingStarts = sentenceStarts.filter((at) => at > openingEnd && at <= window.start && window.end - at <= available);
   let start = fittingStarts.find((at) => at >= desired) ?? fittingStarts.at(-1) ?? desired;
   while (start > 0 && start < window.start && !/\s/.test(content[start - 1])) start += 1;
+  const selectedSentenceEnd = sentenceEnds.find((at) => at > start) ?? content.length;
+  const selectedSentence = content.slice(start, selectedSentenceEnd);
+  if (/\b(?:this|that|these|those)\s+(?:allocation|amount|funding|payment|sum|figure|finding|recommendation|decision|programme|policy|contract)s?\b/i.test(selectedSentence)) {
+    // A quantity without its antecedent can acquire the wrong denominator.
+    // Preserve the preceding sentence when it fits, without inventing context
+    // or widening the excerpt allowance.
+    const previousStart = sentenceStarts.findLast((at) => at > openingEnd && at < start);
+    if (previousStart !== undefined && window.end - previousStart <= available) start = previousStart;
+  }
   if (start <= opening.length) return content.slice(0, limit);
   let end = Math.min(content.length, start + available);
   end = sentenceEnds.findLast((at) => at <= end && at >= window.end) ?? end;
@@ -1367,7 +1396,7 @@ async function fetchConstitutionChapter9Candidates(
   return [...byKey.values()];
 }
 
-async function fetchManifestoSourceCandidates(
+async function fetchKnowledgeSourceCandidates(
   sourceTitle: string,
   documentTypes: KnowledgeDocumentType[] | null
 ): Promise<KnowledgeRow[]> {
@@ -1381,13 +1410,13 @@ async function fetchManifestoSourceCandidates(
   ]);
 
   if (sourceRes.error) {
-    console.error('[knowledge/search] manifesto source lookup error:', {
+    console.error('[knowledge/search] named source lookup error:', {
       sourceTitle,
       message: sourceRes.error.message,
     });
   }
   if (documentRes.error) {
-    console.error('[knowledge/search] manifesto document lookup error:', {
+    console.error('[knowledge/search] named document lookup error:', {
       sourceTitle,
       message: documentRes.error.message,
     });
@@ -1403,6 +1432,29 @@ async function fetchManifestoSourceCandidates(
   }
 
   return [...byKey.values()];
+}
+
+async function searchNamedKnowledgeSources(
+  query: string, sourceTitles: string[], limit: number, documentTypes: KnowledgeDocumentType[] | null,
+): Promise<RankedResult[]> {
+  let topic = normalizeText(query);
+  for (const title of sourceTitles) topic = topic.replace(normalizeText(title), ' ');
+  const terms = getQueryTerms(topic);
+  const matcher = passageMatcher(terms);
+  const groups = await Promise.all(sourceTitles.map(async title => {
+    const candidates = await fetchKnowledgeSourceCandidates(title, documentTypes);
+    return candidates.filter(row => normalizeText(rowSource(row)) === normalizeText(title))
+      .map(row => ({ row, score: scoreDocumentKeywordMatch(row, terms, matcher) }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit)
+      .map(({ row }) => toRankedResult(row, 'source_title', 0.45, terms, Number.MAX_SAFE_INTEGER, [], matcher));
+  }));
+  // Comparisons must retain evidence from each explicitly named document.
+  const results: RankedResult[] = [];
+  for (let index = 0; index < limit; index += 1) {
+    for (const group of groups) if (group[index]) results.push(group[index]);
+  }
+  return results;
 }
 
 async function searchConstitutionChapter9(
@@ -1455,7 +1507,7 @@ async function searchManifestoSources(
   const topicTerms = manifestoTopicTerms(query, sourceTitles);
 
   for (const sourceTitle of sourceTitles) {
-    const candidates = await fetchManifestoSourceCandidates(sourceTitle, documentTypes);
+    const candidates = await fetchKnowledgeSourceCandidates(sourceTitle, documentTypes);
     const results = candidates
       .map((row) => ({ row, score: scoreManifestoRow(row, terms, sourceTitle, topicTerms) }))
       .filter((item) => item.score > 0)
@@ -1613,10 +1665,12 @@ export async function searchKnowledgeBaseHybrid(
   const documentQuery = isDocumentKnowledgeQuery(trimmedQuery);
   const matcher = documentQuery ? passageMatcher(terms) : undefined;
   const constitutionChapter9Query = isConstitutionChapter9Query(trimmedQuery);
+  const namedKnowledgeTitles = explicitlyNamedKnowledgeTitles(trimmedQuery);
   const manifestoSourceTitles = findManifestoSourceTitles(trimmedQuery);
   const rankedResults: RankedResult[] = [];
   let constitutionPriorityResults: RankedResult[] = [];
   let manifestoPriorityResults: RankedResult[] = [];
+  let namedKnowledgePriorityResults: RankedResult[] = [];
   let vectorAttempted = false;
   let keywordFallbackUsed = false;
   let sourceTitleFallbackUsed = false;
@@ -1666,6 +1720,10 @@ export async function searchKnowledgeBaseHybrid(
     );
     sourceTitleFallbackUsed = sourceTitleFallbackUsed || manifestoPriorityResults.length > 0;
   }
+  if (namedKnowledgeTitles.length > 0) {
+    namedKnowledgePriorityResults = await searchNamedKnowledgeSources(trimmedQuery, namedKnowledgeTitles, effectiveLimit, documentTypes);
+    sourceTitleFallbackUsed = sourceTitleFallbackUsed || namedKnowledgePriorityResults.length > 0;
+  }
 
   const shouldUseFallbacks = documentQuery || rankedResults.length < effectiveLimit;
   if (shouldUseFallbacks) {
@@ -1700,13 +1758,16 @@ export async function searchKnowledgeBaseHybrid(
   }
 
   const sortedGeneralResults = sortResults(mergeRankedResults(rankedResults), documentQuery);
-  const priorityResults = [...constitutionPriorityResults, ...manifestoPriorityResults];
+  const priorityResults = [...namedKnowledgePriorityResults, ...constitutionPriorityResults, ...manifestoPriorityResults];
   const assembledResults = priorityResults.length > 0
     ? prependPriorityResults(priorityResults, sortedGeneralResults)
     : sortedGeneralResults;
 
+  const namedTitleSet = new Set(namedKnowledgeTitles.map(normalizeText));
+  const sourceRestricted = namedTitleSet.size && !manifestoSourceTitles.length
+    ? assembledResults.filter(result => namedTitleSet.has(normalizeText(result.source))) : assembledResults;
   const { kept: finalRankedResults, dropped: filterViolationsDropped } =
-    guardDocumentTypes(guardManifestoIdentity(assembledResults, trimmedQuery), documentTypes);
+    guardDocumentTypes(guardManifestoIdentity(sourceRestricted, trimmedQuery), documentTypes);
 
   const results = finalRankedResults
     .slice(0, effectiveLimit)

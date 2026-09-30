@@ -13,6 +13,7 @@ import {
 import { generatePulseAnswer } from '@/lib/ai/pulse-provider';
 import { RESPONSE_STYLE_INSTRUCTIONS, estimateTokens, stripMemoryNotation } from '@/lib/ai/agent-delivery';
 import { CANONICAL_KNOWLEDGE_SOURCE_TITLES } from '@/lib/knowledge/search';
+import { catalogueRequest, sharedCatalogueResponse } from '@/lib/knowledge/catalogue';
 import { agentErrorResponse, parseChatRequest, readLimitedJsonBody } from '@/lib/ai/agent-request';
 import { persistGroundedMemories } from '@/lib/ai/agent-data-lifecycle';
 import { acquirePaidUsage, releasePaidUsage } from '@/lib/redis/paid-usage-guard';
@@ -476,6 +477,21 @@ export async function POST(request: NextRequest) {
       messageText || '(empty)',
       'deterministic-intent',
     );
+  }
+
+  const catalogue = !pinnedArticleId && request_type === 'query' ? catalogueRequest(messageText) : null;
+  if (catalogue) {
+    const db = openServiceClient();
+    if (!db) return agentErrorResponse(503, 'CATALOGUE_UNAVAILABLE');
+    let answer: string;
+    try {
+      answer = await sharedCatalogueResponse(db, catalogue);
+    } catch {
+      console.error('[agent/chat] catalogue unavailable');
+      return agentErrorResponse(503, 'CATALOGUE_UNAVAILABLE');
+    }
+    await persistExchange(db, messageText, answer, true);
+    return streamBufferedResponse(answer, answer, clientId, messageText, 'deterministic-catalogue');
   }
 
   // A request for one position is read before the lease; every other request
