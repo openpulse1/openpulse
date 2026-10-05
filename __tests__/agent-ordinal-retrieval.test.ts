@@ -495,7 +495,7 @@ describe('an ordinal document follow-up keeps the document-only restriction', ()
   it('searches the knowledge base with the selected commitment only', async () => {
     h.sessions.set('client-1|doc', DOC_HISTORY);
     await ask(DOC_FOLLOW_UP, { session_id: 'doc' });
-    expect(queryOf()).toBe(`second commitment is rental stock for municipalities. ${DOC_FOLLOW_UP}`);
+    expect(queryOf()).toBe(`second commitment is rental stock for municipalities. ${DOC_FOLLOW_UP} 2024`);
     expect(queryOf()).not.toContain('title deeds');
   });
 
@@ -509,11 +509,10 @@ describe('an ordinal document follow-up keeps the document-only restriction', ()
     expect(deliveredPassages(system)).toEqual([]);
   });
 
-  it('does not let an enumerating prior turn make the next question document-only', async () => {
-    // The restriction is decided from the user's own words, selection or not.
+  it('inherits document scope when the current turn refers to a listed document commitment', async () => {
     h.sessions.set('client-1|doc2', DOC_HISTORY);
     const { system } = await ask(ASK_SECOND, { session_id: 'doc2' });
-    expect(system).not.toContain('Answer only from KNOWLEDGE BASE EVIDENCE');
-    expect(system).toContain('CURRENT ARTICLES (');
+    expect(system).toContain('Answer only from KNOWLEDGE BASE EVIDENCE');
+    expect(system).not.toContain('CURRENT ARTICLES (');
   });
 });

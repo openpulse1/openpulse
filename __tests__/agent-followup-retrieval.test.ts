@@ -330,14 +330,11 @@ describe('a document follow-up keeps the document-only restriction', () => {
     expect(h.kbQueries[0]!.query).toContain('housing');
   });
 
-  it('does not let prior turns turn a general question into a document-only one', async () => {
-    // The restriction is decided from the user's own words. A manifesto
-    // conversation must not silently narrow — or widen — what the next
-    // question is allowed to be answered from.
+  it('inherits document scope for a referential follow-up in the same thread', async () => {
     h.sessions.set('client-1|doc2', DOC_HISTORY);
     const { system } = await ask(ORDINARY_FOLLOW_UP, { session_id: 'doc2' });
-    expect(system).not.toContain('Answer only from KNOWLEDGE BASE EVIDENCE');
-    expect(system).toContain('CURRENT ARTICLES (');
+    expect(system).toContain('Answer only from KNOWLEDGE BASE EVIDENCE');
+    expect(system).not.toContain('CURRENT ARTICLES (');
   });
 });
 

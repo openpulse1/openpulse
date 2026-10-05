@@ -354,7 +354,7 @@ describe('case 3 — budget pressure', () => {
 });
 
 describe('case 4 — manifesto evidence plus current reporting', () => {
-  it('BASELINE DEBT: keeps the manifesto chunk and omits current reporting entirely', async () => {
+  it('keeps manifesto evidence and explicitly requested current reporting', async () => {
     h.chunks = [{ ev: 'KB-04', source: 'ANC 2024 Election Manifesto', content: 'The ANC commits to expanding the social wage.' }];
     const news = art({
       ev: 'EV-04', title: 'ANC restates social wage pledge at rally',
@@ -374,14 +374,12 @@ describe('case 4 — manifesto evidence plus current reporting', () => {
     expect(r.retrieved).toEqual(expect.arrayContaining(['KB-04', 'EV-04']));
     // Document evidence is retained...
     expect(r.inPrompt).toContain('KB-04');
-    expect(r.sections['KB-04']).toEqual(['KNOWLEDGE BASE EVIDENCE']);
-    // ...and the current article is omitted from the request altogether.
-    expect(r.inPrompt).not.toContain('EV-04');
-    expect(r.sections['EV-04']).toEqual(['(absent)']);
-    expect(prompt).not.toMatch(/^CURRENT ARTICLES \(/m);
-    expect(r.lost).toEqual([
-      { ev: 'EV-04', stage: 'CONTEXT-ASSEMBLY', reason: expect.stringContaining('document-grounded') },
-    ]);
+    expect(r.sections['KB-04']).toEqual(['KNOWLEDGE BASE']);
+    // Both domains were explicitly requested and arrive with their own source.
+    expect(r.inPrompt).toContain('EV-04');
+    expect(r.sections['EV-04']).toEqual(['CURRENT ARTICLES']);
+    expect(prompt).toMatch(/^CURRENT ARTICLES \(/m);
+    expect(r.lost).toEqual([]);
   });
 });
 

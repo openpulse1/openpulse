@@ -1,3 +1,4 @@
+import type { AgentRequestScope } from '@/lib/ai/agent-request-scope';
 // OpenPulse Type Definitions
 
 // ============================================================
@@ -707,11 +708,15 @@ export interface AgentContext {
   context_window_date: string;
   user_query?: string | null;
   is_document_grounded_query?: boolean;
+  request_scope?: AgentRequestScope;
+  document_presence?: { status: 'complete' | 'unavailable'; matching_titles: string[] };
   manifesto_source_titles?: string[];
   has_knowledge_base_evidence?: boolean;
   knowledge_chunks?: Array<{
     document_name: string;
     chunk_text: string;
+    chunk_id?: string;
+    chunk_index?: number;
     source_type?: string;
     section?: string;
     /** Two query subject terms co-occur in the delivered excerpt. A bounded

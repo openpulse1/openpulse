@@ -31,7 +31,7 @@ describe('bounded DeepSeek requests', () => {
   it('uses the Foundry deployment, no SDK retry and bounded answer output', async () => {
     expect(await generatePulseAnswer('Evidence', 'Question')).toEqual({ text: 'Answer', model: DEEPSEEK_MODEL, tokensUsed: 25 });
     expect(h.options).toHaveBeenCalledWith({ apiKey: 'fixture-key', baseURL: DEEPSEEK_BASE_URL, maxRetries: 0, timeout: 30000 });
-    expect(h.create).toHaveBeenCalledWith(expect.objectContaining({ model: DEEPSEEK_MODEL, max_tokens: 2048, stream: false }));
+    expect(h.create).toHaveBeenCalledWith(expect.objectContaining({ model: DEEPSEEK_MODEL, max_tokens: 4096, stream: false }));
     expect(h.gemini).not.toHaveBeenCalled();
   });
   it('bounds keyword extraction separately and normalizes its output', async () => {

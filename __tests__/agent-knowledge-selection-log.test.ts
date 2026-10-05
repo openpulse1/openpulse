@@ -38,6 +38,24 @@ afterEach(() => { vi.restoreAllMocks(); });
 const selection = () => logs.filter(([m]) => m === '[agent-prompt] knowledge selection').map(([, v]) => v);
 
 describe('knowledge selection diagnostics', () => {
+  it.each([
+    ['What did the Commission recommend about prosecuting the executives?', undefined, 180],
+    ['What recommendations did the Commission make about this transaction?', undefined, 180],
+    ['What does the report say about payment?', undefined, 300],
+    ['What recommendations are in this manifesto?', ['Party 2026 Local Government Elections Manifesto'], 300],
+  ] as const)('sets the answer budget without dropping the source recommendation: %s', (query, titles, expected) => {
+    const source = 'The law enforcement agencies should undertake further investigations as may be necessary with a view to a possible prosecution.';
+    let delivered: { maxWords: number; chunks: Array<{ text: string }> } | undefined;
+    const prompt = buildSystemPrompt(context({
+      user_query: query, is_document_grounded_query: true,
+      manifesto_source_titles: titles ? [...titles] : undefined,
+      knowledge_chunks: [{ document_name: titles?.[0] ?? 'Commission Report', chunk_text: source, source_type: titles ? 'manifesto' : 'report' }],
+    }), [], 'query', 0, { onDocumentDelivery: d => { delivered = d; } });
+    expect(delivered?.maxWords).toBe(expected);
+    expect(delivered?.chunks[0].text).toBe(source);
+    expect(prompt).toContain(source);
+  });
+
   it('hashes the complete leading ordinary-document passages actually delivered', () => {
     const text = 'The invoice was never paid. '.repeat(100).trim();
     const prompt = buildSystemPrompt(context({
@@ -50,7 +68,7 @@ describe('knowledge selection diagnostics', () => {
     }]);
     expect(JSON.stringify(selection())).not.toContain('never paid');
   });
-  it('records each delivered chunk on the document path, hashed over the delivered (cut) text', () => {
+  it('records each delivered single-source passage with its complete text hash', () => {
     const prompt = buildSystemPrompt(context({
       user_query: 'What does the DA manifesto say about housing?',
       is_document_grounded_query: true, has_knowledge_base_evidence: true,
@@ -64,8 +82,8 @@ describe('knowledge selection diagnostics', () => {
     expect(line).toMatchObject({ path: 'document' });
     const chunks = line!.chunks as Array<{ index: number; document_name: string; delivered_chars: number; sha256_12: string }>;
     expect(chunks).toHaveLength(2);
-    // The first chunk is cut to 1,000 characters plus an ellipsis; the hash is over what was delivered.
-    const delivered = `${CHUNK.trim().slice(0, 1000).trim()}...`;
+    // Leading single-source passages retain their qualifications within the existing full-chunk limit.
+    const delivered = CHUNK.trim();
     expect(prompt).toContain(delivered);
     expect(chunks[0]).toEqual({ index: 0, document_name: 'DA 2024 Election Manifesto', delivered_chars: delivered.length, sha256_12: sha12(delivered) });
     expect(chunks[1]).toEqual({ index: 1, document_name: 'DA 2024 Election Manifesto', delivered_chars: 'Short section.'.length, sha256_12: sha12('Short section.') });

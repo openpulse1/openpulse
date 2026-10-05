@@ -106,3 +106,22 @@ it('a sparse source cannot be padded with other cycles, parties or unreviewed ed
   expect(result.results).toHaveLength(1);
   expect(result.sources).toEqual([title('EFF', 2026)]);
 });
+
+it('a broad 2026 comparison selects all nine reviewed parties with no 2024 contamination', async () => {
+  const query = 'compare 2026 manifestos';
+  expect(getManifestoSourceTitlesForQuery(query).sort()).toEqual(parties.map(party => title(party, 2026)).sort());
+  const result = await searchKnowledgeBaseHybrid(query, 18, 'manifestos', { documentTypes: ['manifesto'] });
+  expect(result.sources.sort()).toEqual(parties.map(party => title(party, 2026)).sort());
+  expect(result.results).toHaveLength(18);
+});
+it('separately qualified cycles of one party survive a type qualifier on one clause', async () => {
+  const query = 'Compare ANC 2024 manifesto with ANC 2026 local government manifesto';
+  const result = await searchKnowledgeBaseHybrid(query, 6, 'ANC manifesto water');
+  expect(result.sources.sort()).toEqual([title('ANC', 2024), title('ANC', 2026)].sort());
+});
+it('prior-answer search terms cannot reintroduce the wrong cycle after user scope selection', async () => {
+  const result = await searchKnowledgeBaseHybrid('ANC 2024 national manifesto earlier answer. ANC 2026 manifesto water', 10, 'water', {
+    documentTypes: ['manifesto'], manifestoIdentityQuery: 'ANC 2026 manifesto water',
+  });
+  expect(result.sources).toEqual([title('ANC', 2026)]);
+});

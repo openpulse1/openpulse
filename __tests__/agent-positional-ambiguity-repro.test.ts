@@ -511,7 +511,7 @@ describe('the decision reads only this tenant and keeps the document restriction
         + 'The second commitment is rental stock for municipalities.' },
     ]);
     const { system } = await ask(DOC_FOLLOW_UP, { session_id: 'doc' });
-    expect(queryOf()).toBe(`second commitment is rental stock for municipalities. ${DOC_FOLLOW_UP}`);
+    expect(queryOf()).toBe(`second commitment is rental stock for municipalities. ${DOC_FOLLOW_UP} 2024`);
     expect(system).toContain('Answer only from KNOWLEDGE BASE EVIDENCE');
     expect(system).toContain(CHUNK);
     expect(deliveredPassages(system)).toEqual([]);

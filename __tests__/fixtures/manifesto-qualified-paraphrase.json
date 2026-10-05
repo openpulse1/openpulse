@@ -1,0 +1,46 @@
+{
+  "case": "CROSSCYCLE-0",
+  "answer": "Water appears in both ANC manifestos, but the retrieved passages frame it differently: the 2024 election manifesto centres on national intervention and bulk water schemes, while the 2026 local government manifesto centres on municipal maintenance, capacity and financing.\n\n- ANC 2024 Election Manifesto: national and provincial government \"will be given more powers to intervene to provide clean water\" where municipalities struggle, build maintenance capacity and complete water infrastructure projects; separate water services authorities from providers; complete major dams and schemes, including uMzimvubu, uMkhomazi, Clanwilliam, Tzaneen, Loskop, Pilansberg, Mandlakazi, Giyane, Tsomo and the Olifants Management Model Water Scheme, within five years. (ANC 2024 Election Manifesto)\n\n- ANC 2026 Local Government Elections Manifesto: restore and maintain municipal infrastructure by investing at least 8% of the value of municipal assets in maintenance and renewal of water, sanitation, electricity, roads, stormwater systems and other essential infrastructure; rebuild municipal engineering, technical and yellow-fleet capacity, reduce reliance on outsourcing core municipal functions, and strengthen municipal planning and implementation. Through MISA, DBSA, Water Boards and IFISA, national government will provide technical and project support where municipalities need it. (ANC 2026 Local Government Elections Manifesto)\n\nThe 2026 passages add delivery context not present in the 2024 excerpts: municipalities carry substantial debt to Eskom and water boards, non-revenue water remains high and infrastructure maintenance spending remains below the Treasury norm, while the Water Crisis Committee, Water Action Plan and Metro Trading Services Reform are stated as responses, with the Municipal Infrastructure Grant supporting essential infrastructure investment.\n\nWhere the two cycles meet is intervention: the 2024 text proposes giving national and provincial government more powers to intervene in struggling municipalities, whereas the 2026 text sets a maintenance-investment benchmark, capacity rebuilding and support through named national institutions. The retrieved passages do not set out a 2026 household water target comparable to the 2024 dams and schemes list, and they do not state that the 2024 commitments were carried into the 2026 manifesto; that continuity is not established by these passages.\n\nSources: ANC 2024 Election Manifesto; ANC 2026 Local Government Elections Manifesto.",
+  "delivery": {
+    "chunks": [
+      {
+        "document_name": "ANC 2024 Election Manifesto",
+        "chunk_id": "07351bd7-3efa-4dc4-b34b-8dd7f6ebeecb",
+        "chunk_index": 16,
+        "text": "will be given more powers to intervene to provide clean water, where municipalities are struggling to properly provide this service, build maintenance capacity and complete water infrastructure projects. \u2022 Separate water services authorities from water service providers as part of efficiency improvements.\n[\u2026]\n\u2022 Complete in the coming five years the major dams and water schemes to ensure sustainable access to water for a growing population. These include the uMzimvubu and uMkhomazi dams, raising of the Clanwilliam and Tzaneen dam walls, the Loskop, Pilansberg, Mandlakazi, Giyane and Tsomo water schemes, and the Olifants Management Model Water Scheme. \u2022 Assist municipalities, through our public employment projects, to deal with fixing water leaks. \u2026"
+      },
+      {
+        "document_name": "ANC 2026 Local Government Elections Manifesto",
+        "chunk_id": "a3238d75-4940-4b78-82df-9c1c67edbd1e",
+        "chunk_index": 11,
+        "text": "[\u2026]\nWORKING TOGETHER, WE WILL: \u2022 Restore and maintain municipal infrastructure by investing at least 8% of the value of municipal assets in maintenance and renewal of water, sanitation, electricity, roads, stormwater systems and other essential infrastructure. We will rebuild municipal engineering, technical and yellow-fleet capacity, TOGETHER, WE WILL CONTINUE TO IMPROVE SERVICES AND ENSURE THEY ARE AFFORDABLE 22 reduce reliance on outsourcing core municipal functions, and strengthen municipalities\u2019 ability to plan, prepare and implement infrastructure projects. Through MISA, DBSA, Water Boards and IFISA, national government will provide technical and project support where municipalities need it. \u2026"
+      },
+      {
+        "document_name": "ANC 2024 Election Manifesto",
+        "chunk_id": "af7ecb88-2105-4331-ad41-b2742be1ec6b",
+        "chunk_index": 15,
+        "text": "\u2022 Ensure basic services are affordable by maintaining and expanding subsidised basic services like water, houses and electricity for the poor.\n[\u2026]\nPROVIDE CLEAN WATER FOR ALL THE ANC WILL: \u2022 National and provincial government will be given more powers to intervene to provide clean water, where municipalities are struggling to properly provide this service, build maintenance capacity and complete water infrastructure projects. \u2022 Separate water services authorities from water service providers as part of efficiency improvements. \u2022 Ensure proper planning and investment to address immediate and future sanitation needs. \u2022 Complete in the coming five years the major dams and water schemes to ensure sustainable access to water for a growing population. \u2026"
+      },
+      {
+        "document_name": "ANC 2026 Local Government Elections Manifesto",
+        "chunk_id": "d24211b4-c901-4839-8c46-5e3f0473e7c0",
+        "chunk_index": 10,
+        "text": "First Home Finance Programme, with 28,484 subsidies approved against a target of 20,000, and accelerated the transfer of title deeds.\n[\u2026]\nThe same approach is being applied to water and other essential services. The Water Crisis Com- mittee and Water Action Plan are driving a coordinated response to the country\u2019s water challenges, while the Municipal Infrastructure Grant supports investment in essential infrastructure. In our metros, the Metro Trading Services Reform is improving the performance and financial sustainability of water, sanitation, electricity and solid waste services. \u2026"
+      },
+      {
+        "document_name": "ANC 2024 Election Manifesto",
+        "chunk_id": "54e4db0b-b114-4def-83a5-6b7335f5cf0c",
+        "chunk_index": 3,
+        "text": "[\u2026]\nWe will act against price fixing. \u2022 Maintain and expand subsidised basic services like water, houses for the poor and indigent policies in municipalities. \u2022 Strengthen health services and implement the National Health Insurance (NHI) to make quality health care affordable and available to all. 9 Invest in people, by meeting the basic needs of all, investing in education, improving health outcomes and improving service delivery. OVER THE NEXT 5 YEARS, WE WILL: \u2022 Give national and provincial governments greater responsibilities to support municipalities that struggle to provide services to communities. \u2022 Give national and provincial governments more powers to intervene to provide clean water where municipalities are struggling to properly provide this service, build maintenance capacity and complete water infrastructure projects. \u2026"
+      },
+      {
+        "document_name": "ANC 2026 Local Government Elections Manifesto",
+        "chunk_id": "b57f573d-9af4-42b8-ba0e-1842e74cb109",
+        "chunk_index": 4,
+        "text": "management, regular infrastructure maintenance and meaningful community participation. \u2022 Implementation and accountability must improve.\n[\u2026]\nMunicipalities continue to carry substantial debt to Eskom and water boards, while non-revenue water remains high and infrastructure maintenance spending remains below the Treasury norm. \u2022 All spheres of government must work together to ensure that the unfinished business of a Better Life for All is achieved. The ANC introduced the district development model (DDM) \u2013 where local, provincial and national government plan, problem solve and work together \u2013 because all national and provincial plans must, in the end, find expression at the local level. These lessons provide the foundation for this Manifesto. The next stage is not to begin again. \u2026"
+      }
+    ],
+    "maxWords": 650,
+    "hasPmg": false
+  }
+}

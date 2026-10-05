@@ -1,6 +1,10 @@
+import { createHash } from 'node:crypto';
+import { captureAgentStage } from '@/lib/ai/agent-capture';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
 import { getManifestoSourceTitlesForQuery, hasKnowledgeQueryMatch, isDocumentKnowledgeQuery, normalizeKnowledgeSourceTitle, searchKnowledgeBaseHybrid, searchPmgContent, selectKnowledgeResultExcerpt } from '@/lib/knowledge/search';
+import { readDocumentPresence } from '@/lib/knowledge/catalogue';
+import { resolveAgentRequestScope } from '@/lib/ai/agent-request-scope';
 import { extractKeywords } from '@/lib/knowledge/extract-keywords';
 import { FULL_KNOWLEDGE_CHUNK_COUNT, MAX_FULL_KNOWLEDGE_CHUNK_CHARS } from '@/lib/knowledge/delivery-limits';
 import { createBudgetSignal, withAbortSignal } from '@/lib/ingestion/rss-run';
@@ -97,7 +101,7 @@ type BuildAgentContextOptions = {
   /** Earlier turns, oldest first, in the order the model receives them. Used
    *  ONLY to work out what a referential message points at so that thing can be
    *  searched for — see resolveReferenceContext. Never rendered, never
-   *  evidence, and never a source of any restriction decision. */
+   *  evidence. User turns may supply bounded document qualifiers on follow-ups. */
   conversation?: ReadonlyArray<{ role: string; content: string }>;
 };
 
@@ -3343,8 +3347,10 @@ export async function buildAgentContext(
   const oneDayAgo = new Date(now - 24 * 60 * 60 * 1000).toISOString();
   const oneEightyDaysAgo = new Date(now - 180 * 24 * 60 * 60 * 1000).toISOString();
   const queryTimeWindow = deriveQueryTimeWindow(userQuery, now);
-  const isDocumentGroundedQuery = userQuery ? isDocumentKnowledgeQuery(userQuery) : false;
-  const manifestoSourceTitles = userQuery ? getManifestoSourceTitlesForQuery(userQuery) : [];
+  const requestScope = resolveAgentRequestScope(userQuery ?? '', options.conversation);
+  const effectiveQuery = requestScope.retrievalQuery;
+  const isDocumentGroundedQuery = Boolean(requestScope.domain) || (userQuery ? isDocumentKnowledgeQuery(userQuery) : false);
+  const manifestoSourceTitles = getManifestoSourceTitlesForQuery(requestScope.identityQuery);
 
   const fallback: AgentContext = {
     client: { id: clientId, name: 'Client', plan: 'free' },
@@ -3367,6 +3373,7 @@ export async function buildAgentContext(
     context_window_date: new Date().toISOString().split('T')[0],
     context_window_date_sast: sastCalendarDate(),
     user_query: userQuery ?? null,
+    request_scope: requestScope,
     is_document_grounded_query: isDocumentGroundedQuery,
     manifesto_source_titles: manifestoSourceTitles,
     has_knowledge_base_evidence: false,
@@ -3393,17 +3400,19 @@ export async function buildAgentContext(
       stageMark = now;
     };
 
+    const documentOnly = Boolean(requestScope.domain && !requestScope.includeNews);
+    const emptyRead = { data: [], error: null, count: 0 };
     const [clientRes, watchlistRes, memoryRes, statsRes, alertRulesRes] = await Promise.allSettled([
       supabase.from('clients').select('id, name, plan').eq('id', clientId).single(),
-      supabase.from('client_watchlist').select('entity_id, entities(id, name)').eq('client_id', clientId).limit(20),
+      documentOnly ? Promise.resolve(emptyRead) : supabase.from('client_watchlist').select('entity_id, entities(id, name)').eq('client_id', clientId).limit(20),
       supabase
         .from('client_memory')
         .select('memory_key, memory_value')
         .eq('client_id', clientId)
         .order('updated_at', { ascending: false })
         .limit(50),
-      supabase.from('articles').select('id', { count: 'exact', head: true }),
-      supabase.from('alerts').select('id, entity_id, alert_name').eq('client_id', clientId),
+      documentOnly ? Promise.resolve(emptyRead) : supabase.from('articles').select('id', { count: 'exact', head: true }),
+      documentOnly ? Promise.resolve(emptyRead) : supabase.from('alerts').select('id, entity_id, alert_name').eq('client_id', clientId),
     ]);
 
     const client = clientRes.status === 'fulfilled' ? clientRes.value.data : null;
@@ -3417,7 +3426,7 @@ export async function buildAgentContext(
     // without logging anything sensitive.
     mark('initial_read_batch_ms');
 
-    const entity_registry_matches = await loadEntityRegistryMatches(supabase, userQuery);
+    const entity_registry_matches = documentOnly ? [] : await loadEntityRegistryMatches(supabase, userQuery);
     mark('entity_registry_ms');
     console.log('[agent/context] entity registry match count', { count: entity_registry_matches.length });
 
@@ -3438,8 +3447,8 @@ export async function buildAgentContext(
     // Listed subjects asked for together, each searched for on its own below.
     const referenceSubjects = reference.kind === 'positions_resolved' ? reference.subjects : [];
     const retrievalQuery = referenceContext
-      ? `${referenceContext} ${userQuery ?? ''}`.trim()
-      : userQuery ?? 'South Africa politics';
+      ? `${referenceContext} ${effectiveQuery}`.trim()
+      : effectiveQuery || 'South Africa politics';
     const retrievalKeywords = await extractKeywords(retrievalQuery);
     mark('keyword_extraction_ms');
 
@@ -3466,6 +3475,7 @@ export async function buildAgentContext(
 
     const knowledgePromise: Promise<Array<{
       document_name: string; chunk_text: string; source_type?: string; section?: string;
+      chunk_id?: string; chunk_index?: number;
     }>> = (async () => {
       const begun = performance.now();
       try {
@@ -3479,18 +3489,26 @@ export async function buildAgentContext(
             ? 850
             : 1000
           : 1200;
-        const kbResponse = await searchKnowledgeBaseHybrid(retrievalQuery, kbLimit, retrievalKeywords);
+        const kbResponse = await searchKnowledgeBaseHybrid(retrievalQuery, kbLimit, retrievalKeywords,
+          isDocumentGroundedQuery ? { documentQuery: true,
+            ...(requestScope.domain === 'manifesto' ? { documentTypes: ['manifesto'] as const, manifestoIdentityQuery: requestScope.identityQuery } : {}) } : undefined);
+        captureAgentStage('knowledge-retrieval', { query: retrievalQuery, requestScope,
+          documentTypeFilter: kbResponse.documentTypeFilter ?? null, vectorFilterUnavailable: kbResponse.vectorFilterUnavailable ?? false,
+          results: kbResponse.results.map(r => ({ id: r.id, source: r.source, source_type: r.source_type,
+            chunk_index: r.chunk_index, content: r.content, sha256: createHash('sha256').update(r.content).digest('hex') })) });
         const chunks = kbResponse.results.map((r, index) => {
           // A recommendation and its qualifications can occupy different parts
-          // of one stored chunk. Keep the leading ordinary-document chunks
-          // intact; manifesto comparisons retain their shared excerpt budget.
-          const keepWhole = isDocumentGroundedQuery && manifestoSourceTitles.length === 0 && r.source_type !== 'manifesto'
+          // of one stored chunk. Keep leading single-source chunks intact;
+          // multi-manifesto comparisons retain their shared excerpt budget.
+          const keepWhole = isDocumentGroundedQuery && manifestoSourceTitles.length <= 1
             && index < FULL_KNOWLEDGE_CHUNK_COUNT && r.content.length <= MAX_FULL_KNOWLEDGE_CHUNK_CHARS;
           const excerpt = keepWhole ? r.content.trim() : selectKnowledgeResultExcerpt(r, retrievalQuery, kbChunkLength);
+          captureAgentStage('knowledge-excerpt', { id: r.id, source: r.source, text: excerpt, keepWhole, limit: kbChunkLength });
           return {
             document_name: r.source ? normalizeKnowledgeSourceTitle(r.source) : 'Knowledge base',
             source_type: r.source_type,
             section: r.section,
+            chunk_id: r.id, chunk_index: r.chunk_index ?? undefined,
             chunk_text: excerpt,
             question_relevant: hasKnowledgeQueryMatch(excerpt, retrievalQuery),
           };
@@ -3519,6 +3537,7 @@ export async function buildAgentContext(
     const pmgPromise: Promise<NonNullable<AgentContext['pmg_records']>> = (async () => {
       const begun = performance.now();
       try {
+        if (!requestScope.includePmg) return [];
         const pmgResults = await searchPmgContent(retrievalQuery, 6, retrievalKeywords);
         return pmgResults.map((r) => ({
           document_name: (r.title || 'Untitled parliamentary record').slice(0, 200),
@@ -3538,6 +3557,14 @@ export async function buildAgentContext(
         pmgMs = elapsed(begun);
       }
     })();
+
+    if (requestScope.domain && !requestScope.includeNews) {
+      const [knowledge_chunks, pmg_records, document_presence] = await Promise.all([knowledgePromise, pmgPromise,
+        requestScope.domain === 'manifesto' ? readDocumentPresence(supabase, requestScope.identityQuery) : Promise.resolve(undefined)]);
+      return { ...fallback, client: client || fallback.client,
+        client_memory: memoryRows as AgentContext['client_memory'],
+        knowledge_chunks, pmg_records, document_presence, has_knowledge_base_evidence: knowledge_chunks.length > 0 };
+    }
 
     // content and summary are selected so the ordinary evidence sections can
     // carry a bounded excerpt. Feed bodies are often a short teaser, so what
@@ -4299,6 +4326,7 @@ export async function buildAgentContext(
       context_window_date: new Date().toISOString().split('T')[0],
       context_window_date_sast: sastCalendarDate(),
       user_query: userQuery ?? null,
+      request_scope: requestScope,
       is_document_grounded_query: isDocumentGroundedQuery,
       manifesto_source_titles: manifestoSourceTitles,
       has_knowledge_base_evidence: knowledge_chunks.length > 0,

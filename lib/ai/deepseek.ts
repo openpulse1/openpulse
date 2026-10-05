@@ -21,6 +21,7 @@ export async function callDeepSeek(
   message: string,
   purpose: 'answer' | 'keywords' = 'answer',
   timeoutMs?: number,
+  onUsage?: (tokens: number) => void,
 ): Promise<GenerationResult> {
   assertRequestSize(system, message);
   if (timeoutMs !== undefined && (!Number.isFinite(timeoutMs) || timeoutMs <= 0)) {
@@ -41,7 +42,8 @@ export async function callDeepSeek(
       { role: 'user' as const, content: message },
     ],
     stream: false as const,
-    max_tokens: purpose === 'keywords' ? 128 : 2_048,
+    ...(purpose === 'answer' ? { reasoning_effort: 'high' as const } : {}),
+    max_tokens: purpose === 'keywords' ? 128 : 4_096,
   };
   const started = Date.now();
   const result = await client.chat.completions.create(body);
@@ -51,9 +53,11 @@ export async function callDeepSeek(
     output_tokens: result.usage?.completion_tokens ?? null,
     finish_reason: result.choices[0]?.finish_reason ?? null,
   });
+  const tokensUsed = result.usage?.total_tokens ?? 0;
+  onUsage?.(tokensUsed);
   if (result.choices[0]?.finish_reason === 'content_filter') throw new Error('MODEL_CONTENT_BLOCKED');
   if (result.choices[0]?.finish_reason === 'length') throw new Error('MODEL_OUTPUT_TRUNCATED');
   const text = result.choices[0]?.message.content?.trim();
   if (!text) throw new Error('MODEL_EMPTY_RESPONSE');
-  return { text, model: DEEPSEEK_MODEL, tokensUsed: result.usage?.total_tokens ?? 0 };
+  return { text, model: DEEPSEEK_MODEL, tokensUsed };
 }

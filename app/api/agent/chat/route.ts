@@ -1,3 +1,4 @@
+import { captureAgentStage } from '@/lib/ai/agent-capture';
 import { NextRequest } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { getCurrentClientOrThrow, handleAuthError, type CurrentClient } from '@/lib/auth/get-client';
@@ -11,9 +12,11 @@ import {
   type BuildSystemPromptOptions, type PromptEvidenceAccounting,
 } from '@/lib/ai/agent-prompt';
 import { generatePulseAnswer } from '@/lib/ai/pulse-provider';
+import { contractPaymentQuote, type DocumentDelivery } from '@/lib/ai/contract-payment-quote';
+import { preserveManifestoQualifications } from '@/lib/ai/manifesto-qualification';
 import { RESPONSE_STYLE_INSTRUCTIONS, estimateTokens, stripMemoryNotation } from '@/lib/ai/agent-delivery';
 import { CANONICAL_KNOWLEDGE_SOURCE_TITLES } from '@/lib/knowledge/search';
-import { catalogueRequest, sharedCatalogueResponse } from '@/lib/knowledge/catalogue';
+import { catalogueRequest, sharedCatalogueResponse, missingDocumentEvidenceResponse } from '@/lib/knowledge/catalogue';
 import { agentErrorResponse, parseChatRequest, readLimitedJsonBody } from '@/lib/ai/agent-request';
 import { persistGroundedMemories } from '@/lib/ai/agent-data-lifecycle';
 import { acquirePaidUsage, releasePaidUsage } from '@/lib/redis/paid-usage-guard';
@@ -31,7 +34,9 @@ function normalizeKnowledgeSourceTitlesInText(text: string): string {
   let output = text;
   for (const title of CANONICAL_KNOWLEDGE_SOURCE_TITLES) {
     const titlePattern = escapeRegExp(title);
-    output = output.replace(new RegExp(`${titlePattern}\\s*\\([^\\n)]*\\)`, 'gi'), title);
+    // Only internal split labels are cosmetic. Edition, date and section
+    // qualifications are evidence identity and must survive delivery.
+    output = output.replace(new RegExp(`${titlePattern}\\s*\\((?:part|chunk|split)\\s+\\d+(?:\\s+of\\s+\\d+)?\\)`, 'gi'), title);
   }
   return output;
 }
@@ -92,7 +97,7 @@ function renderConversation(list: ConversationMessage[]): string {
     + `\n\nCURRENT REQUEST:\n${current.role}: ${current.content}`;
 }
 
-type BudgetAttempt = { system: string; user: string; evidence: PromptEvidenceAccounting | null };
+type BudgetAttempt = { system: string; user: string; evidence: PromptEvidenceAccounting | null; documentDelivery?: DocumentDelivery | null };
 
 /** True when `got` carries at least the evidence `base` does. A build that
  *  reported no accounting cannot be compared,
@@ -540,6 +545,14 @@ export async function POST(request: NextRequest) {
       throw err;
     }
 
+    if (effectiveRequestType === 'query' && context.request_scope?.domain
+      && !context.request_scope.includeNews && !context.knowledge_chunks?.length && !context.pmg_records?.length) {
+      const answer = missingDocumentEvidenceResponse(context.document_presence);
+      captureAgentStage('document-status', { presence: context.document_presence, answer, modelCalled: false });
+      await persistExchange(db, messageText, answer, true);
+      return streamBufferedResponse(answer, answer, clientId, messageText, 'deterministic-document-status');
+    }
+
     let memoryContext = '';
     try {
       if (db) memoryContext = await loadClientMemory(clientId, db);
@@ -575,8 +588,10 @@ export async function POST(request: NextRequest) {
     const attempt = (list: ConversationMessage[], quiet: boolean): BudgetAttempt => {
       const user = renderConversation(list);
       let evidence: PromptEvidenceAccounting | null = null;
-      const system = buildPromptFor(user.length, { quiet, onAccounting: (a) => { evidence = a; } });
-      return { system, user, evidence };
+      let documentDelivery: DocumentDelivery | null = null;
+      const system = buildPromptFor(user.length, { quiet, onAccounting: (a) => { evidence = a; },
+        onDocumentDelivery: (delivery) => { documentDelivery = delivery; } });
+      return { system, user, evidence, documentDelivery };
     };
     const {
       chosen, dropped: historyDroppedForBudget, reason: historyDropReason,
@@ -613,13 +628,29 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    const quotation = contractPaymentQuote(messageText, chosen.documentDelivery);
+    if (quotation) {
+      captureAgentStage('source-quotation-answer', quotation);
+      await persistExchange(db, messageText, quotation.answer, true, {
+        history_loaded: sessionHistory.length, history_unavailable: historyUnavailable,
+      });
+      return streamBufferedResponse(quotation.answer, '', clientId, messageText, 'deterministic-source-quote');
+    }
+
+    captureAgentStage('generation-input', { system: systemPrompt, user: userMessageText, finalEstimatedTokens });
     const contextReady = Date.now();
     const generation = await generatePulseAnswer(systemPrompt, userMessageText);
     const generationMs = Date.now() - contextReady;
+    captureAgentStage('generation-output', generation);
     const responseText = generation.text;
     const modelUsed = generation.model;
 
-    const fullText = formatAgentResponseForDisplay(stripMemoryNotation(responseText), messageText);
+    const displayed = formatAgentResponseForDisplay(stripMemoryNotation(responseText), messageText);
+    const qualified = preserveManifestoQualifications(displayed, chosen.documentDelivery);
+    if (qualified.repairs.length || qualified.unresolved) captureAgentStage('manifesto-qualification-rendering', qualified);
+    const fullText = qualified.unresolved
+      ? 'I could not produce a faithful answer from these passages.'
+      : qualified.answer;
 
     // Conversation persistence is ESSENTIAL and is awaited here, before the
     // response is constructed, because an immediate follow-up would otherwise
@@ -716,19 +747,25 @@ function streamBufferedResponse(
   tokensUsed = 0,
 ): Response {
   const encoder = new TextEncoder();
+  let cancelled = false;
+  // Generation and session persistence have completed. Record usage even when
+  // the reader disconnects before the paced delivery reaches its final event.
+  logQuery(clientId, queryText, fullText, rawText, tokensUsed, modelUsed);
   const readable = new ReadableStream({
+    cancel() { cancelled = true; },
     async start(controller) {
       const chunks = chunkByWords(fullText, STREAM_WORDS_PER_CHUNK);
       const delayMs = chunks.length > 1
         ? Math.min(STREAM_CHUNK_DELAY_MS, Math.floor(STREAM_MAX_PACING_MS / chunks.length))
         : 0;
       for (const chunk of chunks) {
+        if (cancelled) return;
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', text: chunk })}\n\n`));
         if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
       }
+      if (cancelled) return;
       controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', tokens_used: tokensUsed })}\n\n`));
       controller.close();
-      logQuery(clientId, queryText, fullText, rawText, tokensUsed, modelUsed);
     },
   });
 

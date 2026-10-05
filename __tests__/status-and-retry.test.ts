@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Redis as UpstashRedis } from '@upstash/redis';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -56,6 +56,11 @@ vi.mock('@/lib/ai/sentiment', async (importOriginal) => {
   };
 });
 
+// Unit tests must not activate a hosted provider when local credentials exist.
+vi.mock('@/lib/ai/deepseek', () => ({
+  callDeepSeek: vi.fn().mockRejectedValue(new Error('OFFLINE_PROVIDER_DISABLED')),
+}));
+
 // Mock the keyword-classifier's loadEntities (imported by llm-processor)
 vi.mock('@/lib/ai/keyword-classifier', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/ai/keyword-classifier')>();
@@ -107,6 +112,7 @@ import {
   processArticle,
 } from '@/lib/ai/llm-processor';
 import { analyseSentiment } from '@/lib/ai/sentiment';
+import { callDeepSeek } from '@/lib/ai/deepseek';
 import type { Article, Entity, EntityMention } from '@/types';
 
 function mockRequest(): NextRequest {
@@ -1071,6 +1077,7 @@ describe('volume_spike calculation', () => {
 // ============================================================
 
 describe('PDF brief', () => {
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
   let buildBriefContent: typeof import('@/lib/ai/pdf-brief').buildBriefContent;
   let generateTemplateSummary: typeof import('@/lib/ai/pdf-brief').generateTemplateSummary;
   let getClientBriefs: typeof import('@/lib/ai/pdf-brief').getClientBriefs;
@@ -1084,6 +1091,9 @@ describe('PDF brief', () => {
   }, 15000);
 
   it('buildBriefContent returns correct section count per entity', async () => {
+    vi.stubEnv('AZURE_OPENAI_API_KEY', 'offline-provider-key');
+    vi.mocked(callDeepSeek).mockClear();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('UNEXPECTED_NETWORK_CALL'));
     const mockClient = {
       id: 'client-1',
       name: 'Test Client',
@@ -1130,6 +1140,9 @@ describe('PDF brief', () => {
     expect(content.entitySections[0].entity.name).toBe('ANC');
     expect(content.entitySections[1].entity.name).toBe('DA');
     expect(content.client.name).toBe('Test Client');
+    expect(vi.mocked(callDeepSeek)).toHaveBeenCalledTimes(1);
+    expect(content.executiveSummary).toContain('2 monitored entities');
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('executiveSummary falls back to template when AI unavailable', () => {
@@ -1149,7 +1162,7 @@ describe('PDF brief', () => {
       },
     ];
 
-    // No ANTHROPIC_API_KEY set — template fallback should be used
+    // The deterministic template is independent of hosted provider availability
     const summary = generateTemplateSummary(mockEntityData);
 
     expect(summary).toContain('1 monitored entity');

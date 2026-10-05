@@ -1,3 +1,4 @@
+import { requestedLegalSectionStart, selectEnumeratedPassage } from '@/lib/knowledge/enumerated-passage';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { embedText } from './embed';
 import { extractKeywords } from './extract-keywords';
@@ -69,7 +70,7 @@ const DOCUMENT_TRIGGER_PATTERNS = [
   /\bact\b/i,
   /\bgnu\b/i,
   /\bstatement\s+of\s+intent\b/i,
-  /\bmanifesto\b/i,
+  /\bmanifestos?\b/i,
   /\breport\b/i,
   /\bdocument\b/i,
   /\bgovernance\b/i,
@@ -219,6 +220,7 @@ const MANIFESTO_QUESTION_FRAME_TERMS = new Set([
   'promise',
   'promises',
   'party',
+  'fighting',
 ]);
 
 /** A passage that states the question's topic must outrank passages that only
@@ -240,7 +242,7 @@ const MANIFESTO_SOURCE_ALIASES: Array<{ sourceTitle: string; aliases: string[] }
   { sourceTitle: 'UDM 2024 Election Manifesto', aliases: ['UDM'] },
   { sourceTitle: 'ACDP 2024 Election Manifesto', aliases: ['ACDP'] },
   { sourceTitle: 'BOSA 2024 Election Manifesto', aliases: ['BOSA', 'Build One South Africa'] },
-  { sourceTitle: 'ActionSA 2024 Election Manifesto', aliases: ['ActionSA'] },
+  { sourceTitle: 'ActionSA 2024 Election Manifesto', aliases: ['ActionSA', 'Action SA'] },
   { sourceTitle: 'Rise Mzansi 2024 Election Manifesto', aliases: ['Rise Mzansi'] },
   { sourceTitle: 'GOOD 2024 Election Manifesto', aliases: ['GOOD'] },
   { sourceTitle: 'Al Jama-ah 2024 Election Manifesto', aliases: ['Al Jama-ah', 'Al Jamaah'] },
@@ -251,7 +253,7 @@ const MANIFESTO_SOURCE_ALIASES: Array<{ sourceTitle: string; aliases: string[] }
   { sourceTitle: 'ACDP 2026 Local Government Elections Manifesto', aliases: ['ACDP'] },
   { sourceTitle: 'UDM 2026 Local Government Elections Manifesto', aliases: ['UDM'] },
   { sourceTitle: 'FF Plus 2026 Local Government Elections Manifesto', aliases: ['FF Plus', 'FF+', 'Freedom Front Plus'] },
-  { sourceTitle: 'ActionSA 2026 Local Government Elections Manifesto', aliases: ['ActionSA'] },
+  { sourceTitle: 'ActionSA 2026 Local Government Elections Manifesto', aliases: ['ActionSA', 'Action SA'] },
   { sourceTitle: 'BOSA 2026 Local Government Elections Manifesto', aliases: ['BOSA', 'Build One South Africa'] },
 ];
 
@@ -319,6 +321,10 @@ export interface KnowledgeSearchOptions {
    * empty filter must never be read as "no filter", which would widen it.
    */
   documentTypes?: readonly KnowledgeDocumentType[];
+  /** Effective user qualifiers, separated from prior-answer search terms. */
+  manifestoIdentityQuery?: string;
+  /** Carry the resolved request domain through retrieval, including follow-ups. */
+  documentQuery?: boolean;
 }
 
 export const FILTERED_KNOWLEDGE_RPC = 'match_knowledge_chunks_by_type';
@@ -384,7 +390,13 @@ export function isDocumentKnowledgeQuery(query: string): boolean {
 
 function explicitlyNamedKnowledgeTitles(query: string): string[] {
   const normalized = normalizeText(query);
-  return NAMED_KNOWLEDGE_SOURCE_TITLES.filter(title => normalized.includes(normalizeText(title)));
+  const titles = NAMED_KNOWLEDGE_SOURCE_TITLES.filter(title => normalized.includes(normalizeText(title)));
+  const sectionQuestion = /(?:\bsection\s+|§\s*)\d{1,3}\b/i.test(query);
+  if (sectionQuestion && /\bpopia\b/i.test(query)) titles.push('Protection of Personal Information Act 4 of 2013');
+  if (sectionQuestion && /\bconstitution\b/i.test(query)) {
+    titles.push('Constitution of the Republic of South Africa, 1996');
+  }
+  return [...new Set(titles)];
 }
 
 function isConstitutionChapter9Query(query: string): boolean {
@@ -458,8 +470,10 @@ function explicitlyNamesManifestoParty(entry: ManifestoAlias, query: string): bo
 
 function manifestoEntryMatchesQuery(entry: ManifestoAlias, query: string, clauses: string[], named: ManifestoAlias[]): boolean {
   const ownClauses = clauses.filter(clause => explicitlyNamesManifestoParty(entry, clause));
-  const separatelyNamed = clauses.some(clause => !explicitlyNamesManifestoParty(entry, clause)
+  const otherPartyClause = clauses.some(clause => !explicitlyNamesManifestoParty(entry, clause)
     && named.some(other => explicitlyNamesManifestoParty(other, clause)));
+  const hasRejectingClause = ownClauses.some(clause => !manifestoIdentityConstraints(clause)(entry.sourceTitle));
+  const separatelyNamed = otherPartyClause || hasRejectingClause;
   if (!separatelyNamed) return manifestoIdentityConstraints(query)(entry.sourceTitle);
   // A separately named party owns its own cycle, type and edition qualifiers.
   // Unnamed continuations still apply to shared subjects ("ANC 2024 and 2026").
@@ -482,10 +496,19 @@ function manifestoQuerySelection(query: string): { active: boolean; titles: stri
 
 function findManifestoSourceTitles(query: string): string[] {
   const selection = manifestoQuerySelection(query);
-  // Broad manifesto queries use ordinary retrieval, not a fleet of priority
-  // lookups. The final identity guard still applies their explicit constraints.
-  return selection.titles.filter(title => MANIFESTO_SOURCE_ALIASES.some(entry =>
-    entry.sourceTitle === title && explicitlyNamesManifestoParty(entry, query)));
+  const named = MANIFESTO_SOURCE_ALIASES.filter(entry => explicitlyNamesManifestoParty(entry, query));
+  if (named.length) return selection.titles.filter(title => named.some(entry => entry.sourceTitle === title));
+  // A document survey can name its cycle without naming parties. Definitions
+  // and ordinary uses of the word "good" must not become party comparisons.
+  const normalized = normalizeText(query);
+  const survey = MANIFESTO_COMPARISON_TERMS.some(term => hasNormalizedPhrase(normalized, term))
+    || /\b(?:available|stored|ingested|contain|hold|have)\b/i.test(query);
+  return survey && /\bmanifestos?\b/i.test(query) ? selection.titles : [];
+}
+
+export function getManifestoPartyNamesForQuery(query: string): string[] {
+  return [...new Set(MANIFESTO_SOURCE_ALIASES.filter(entry => explicitlyNamesManifestoParty(entry, query))
+    .map(entry => entry.aliases[0]))];
 }
 
 function guardManifestoIdentity(results: RankedResult[], query: string): RankedResult[] {
@@ -498,6 +521,10 @@ function guardManifestoIdentity(results: RankedResult[], query: string): RankedR
     // that could turn a different edition into an accepted source.
     return allowed.has(normalizeText(result.source));
   });
+}
+
+export function manifestoSourceMatchesQuery(title: string, query: string): boolean {
+  return manifestoQuerySelection(query).titles.includes(title);
 }
 
 export function getManifestoSourceTitlesForQuery(query: string): string[] {
@@ -660,6 +687,7 @@ function singularPassageTerm(term: string): string {
 }
 
 function passageTermForms(term: string): string[] {
+  if (term === 'pay' || term === 'paid') return ['pay', 'pays', 'paid', 'paying'];
   if (term.length < 5) return [term];
   const singular = singularPassageTerm(term);
   let plural = `${singular}s`;
@@ -723,7 +751,7 @@ function passageWindowScore(counts: Map<number, number>, frequencies: Map<number
 
 /** One streaming word scan with a 32-word ring. No word-by-term cross product,
  * no per-word flatMap, and no array holding the whole tokenised document. */
-function findPassageWindow(content: string, matcher: Map<string, number[]>, preferAmounts = false, preferSpecific = false): PassageWindow {
+function findPassageWindow(content: string, matcher: Map<string, number[]>, preferAmounts = false, preferSpecific = false, requireAmount = false, windowWords = PASSAGE_WINDOW_WORDS): PassageWindow {
   let best = { matches: 0, start: 0, end: 0 };
   if (matcher.size === 0) return best;
   // Amount questions need a quantity-bearing window, not only the words
@@ -741,19 +769,19 @@ function findPassageWindow(content: string, matcher: Map<string, number[]>, pref
   const ring: Array<{ start: number; hits: number[] }> = [];
   let i = 0;
   for (const word of content.matchAll(/[a-z0-9]+/gi)) {
-    const slot = i % PASSAGE_WINDOW_WORDS;
+    const slot = i % windowWords;
     const previous = ring[slot];
     updatePassageCounts(counts, previous?.hits ?? [], -1);
     const hits = matcher.get(word[0].toLowerCase()) ?? [];
     ring[slot] = { start: word.index!, hits };
     updatePassageCounts(counts, hits, 1);
-    const first = i < PASSAGE_WINDOW_WORDS ? 0 : (slot + 1) % PASSAGE_WINDOW_WORDS;
+    const first = i < windowWords ? 0 : (slot + 1) % windowWords;
     const start = ring[first].start;
     const end = word.index! + word[0].length;
     const containsAmount = counts.size >= 2 && amounts.some((at) => at >= start && at < end);
     const matchedScore = passageWindowScore(counts, frequencies, preferSpecific);
     const score = matchedScore + (containsAmount ? matcher.size : 0);
-    if (score > bestScore) {
+    if (score > bestScore && (!requireAmount || containsAmount)) {
       bestScore = score;
       best = { matches: counts.size, start: matchedWindowStart(ring, containsAmount ? amounts : [], start, end), end };
     }
@@ -787,12 +815,18 @@ function scoreKnowledgeCandidates(rows: KnowledgeRow[], terms: string[], matcher
   return scored;
 }
 
-/** Conservative sentence boundaries for source excerpts. Decimal points,
- * paragraph numbers and common abbreviated titles are not sentence endings.
+/** Conservative sentence and explicit bullet boundaries for source excerpts.
+ * A semicolon ends a span only before another bullet, keeping internal
+ * conditions with their action. Decimal points, paragraph numbers and common
+ * abbreviated titles are not sentence endings.
  * This is extraction, not rewriting: every delivered span remains verbatim. */
 function passageSentenceEnds(content: string): number[] {
   const ends: number[] = [];
-  for (const match of content.matchAll(/[.!?]["'”’)\]]*(?=\s|$)/g)) {
+  const boundaries = [
+    ...content.matchAll(/[.!?]["'”’)\]]*(?=\s|$)/g),
+    ...content.matchAll(/;(?=\s+(?:and\s+)?[•▪●]\s)/g),
+  ].sort((a, b) => a.index! - b.index!);
+  for (const match of boundaries) {
     const at = match.index!;
     if (content[at] === '.') {
       const token = content.slice(Math.max(0, at - 12), at).match(/[a-z0-9]{1,12}$/i)?.[0] ?? '';
@@ -801,6 +835,18 @@ function passageSentenceEnds(content: string): number[] {
     ends.push(at + match[0].length);
   }
   return ends;
+}
+
+function openingPassageExcerpt(content: string, limit: number, sentenceEnds: number[], completeOpening: boolean): string {
+  if (!completeOpening || limit < 3) return content.slice(0, limit);
+  let end = sentenceEnds.findLast(at => at <= limit - 2) ?? limit - 2;
+  while (end > 0 && !sentenceEnds.includes(end) && !/\s/.test(content[end])) end -= 1;
+  return `${content.slice(0, end).trimEnd()} …`;
+}
+
+function openingPassageStart(content: string, sentenceEnds: number[], completeOpening: boolean): number {
+  return completeOpening && /^(?:and|of|or|with|from|just)\b/.test(content.trimStart())
+    ? sentenceEnds[0] ?? 0 : 0;
 }
 
 /** Keep complete opening sentences and a verbatim later passage. Prefer
@@ -812,6 +858,7 @@ export function selectKnowledgeResultExcerpt(result: SearchResult, query: string
   const limit = Math.max(0, Math.floor(maxChars));
   if (content.length <= limit) return content;
   const namedManifestos = findManifestoSourceTitles(query);
+  const completeOpening = result.source_type === 'manifesto' && /\bmanifestos?\b/i.test(query);
   const topic = manifestoTopicTerms(query, namedManifestos);
   const excerptTerms = namedManifestos.length > 0 && topic.length > 0 ? topic : getQueryTerms(query);
   const matcher = passageMatcher(excerptTerms);
@@ -819,14 +866,18 @@ export function selectKnowledgeResultExcerpt(result: SearchResult, query: string
   // Repeated names/headings should not outweigh a more specific query word
   // when choosing an excerpt. This changes no retrieval or relevance score.
   let window = findPassageWindow(content, matcher, preferAmounts, true);
-  if (window.matches === 0 || limit < 8) return content.slice(0, limit);
-
+  const sectionStart = result.source_type === 'legislation' ? requestedLegalSectionStart(content, query) : null;
+  if (sectionStart !== null) window = { matches: Math.max(1, window.matches), start: sectionStart, end: Math.min(content.length, sectionStart + 180) };
   const sentenceEnds = passageSentenceEnds(content);
+  if (window.matches === 0 || limit < 8) return openingPassageExcerpt(content, limit, sentenceEnds, completeOpening);
+
+  const enumeration = selectEnumeratedPassage(content, query, window.start, window.end, limit);
+  if (enumeration !== null) return enumeration;
   let openingEnd = sentenceEnds.findLast((end) => end <= Math.floor(limit / 3)) ?? 0;
   if (window.end <= limit) {
     // Without an explicit manifesto topic, preserving the original prefix is
     // safer than trading it for a second window that may only share framing.
-    if (namedManifestos.length === 0) return content.slice(0, limit);
+    if (namedManifestos.length === 0) return openingPassageExcerpt(content, limit, sentenceEnds, completeOpening);
     // A complete short opening may already answer the question. Keep it,
     // but use the remaining allowance for another matching passage rather
     // than cutting through an unrelated intervening sentence.
@@ -835,12 +886,16 @@ export function selectKnowledgeResultExcerpt(result: SearchResult, query: string
       // The window ends inside the prefix but its own sentence does not, so the
       // raw prefix would cut through the matching sentence and drop the answer.
       // Render the window so its sentence survives inside the budget.
-      return renderPassageExcerpt(content, window, limit, sentenceEnds, openingEnd);
+      return renderPassageExcerpt(content, window, limit, sentenceEnds, openingEnd, completeOpening);
     }
     // The rest of the existing prefix may contain the substantive commitment.
     // Search from the kept opening so it is not skipped in favour of later text.
     let later = findPassageWindow(content.slice(firstEnd), matcher, preferAmounts, true);
-    if (later.matches < 2) return content.slice(0, limit);
+    // A one-topic request cannot produce two distinct topic matches. Retain
+    // its complete opening point and a later source sentence rather than
+    // filling the allowance with unrelated text between those points.
+    const minimumLaterMatches = topic.length === 1 ? 1 : 2;
+    if (later.matches < minimumLaterMatches) return openingPassageExcerpt(content, limit, sentenceEnds, completeOpening);
     openingEnd = firstEnd;
     const continuationEnd = sentenceEnds.find((end) => end >= later.end + firstEnd && end <= Math.floor(limit * 2 / 3));
     if (continuationEnd) {
@@ -849,18 +904,18 @@ export function selectKnowledgeResultExcerpt(result: SearchResult, query: string
       openingEnd = continuationEnd;
       later = findPassageWindow(content.slice(openingEnd), matcher, preferAmounts, true);
     }
-    if (later.matches < 2) return content.slice(0, limit);
+    if (later.matches < minimumLaterMatches) return openingPassageExcerpt(content, limit, sentenceEnds, completeOpening);
     window = {...later, start: later.start + openingEnd, end: later.end + openingEnd};
   }
-  return renderPassageExcerpt(content, window, limit, sentenceEnds, openingEnd);
+  return renderPassageExcerpt(content, window, limit, sentenceEnds, openingEnd, completeOpening);
 }
 
-function renderPassageExcerpt(content: string, window: PassageWindow, limit: number, sentenceEnds: number[], openingEnd: number): string {
+function renderPassageExcerpt(content: string, window: PassageWindow, limit: number, sentenceEnds: number[], openingEnd: number, completeOpening: boolean): string {
   const separator = '\n[…]\n';
-  const opening = content.slice(0, openingEnd).trimEnd();
+  const opening = content.slice(Math.min(openingEnd, openingPassageStart(content, sentenceEnds, completeOpening)), openingEnd).trim();
   // Reserve both partial-span markers before choosing boundaries.
   const available = limit - opening.length - separator.length - 4;
-  if (available <= 0) return content.slice(0, limit);
+  if (available <= 0) return openingPassageExcerpt(content, limit, sentenceEnds, completeOpening);
   const sentenceStarts = [0, ...sentenceEnds].map((end) => {
     while (end < content.length && /\s/.test(content[end])) end += 1;
     return end;
@@ -878,7 +933,7 @@ function renderPassageExcerpt(content: string, window: PassageWindow, limit: num
     const previousStart = sentenceStarts.findLast((at) => at > openingEnd && at < start);
     if (previousStart !== undefined && window.end - previousStart <= available) start = previousStart;
   }
-  if (start <= opening.length) return content.slice(0, limit);
+  if (start <= opening.length) return openingPassageExcerpt(content, limit, sentenceEnds, completeOpening);
   let end = Math.min(content.length, start + available);
   end = sentenceEnds.findLast((at) => at <= end && at >= window.end) ?? end;
   while (end > window.end && end < content.length && !/\s/.test(content[end])) end -= 1;
@@ -1444,7 +1499,8 @@ async function searchNamedKnowledgeSources(
   const groups = await Promise.all(sourceTitles.map(async title => {
     const candidates = await fetchKnowledgeSourceCandidates(title, documentTypes);
     return candidates.filter(row => normalizeText(rowSource(row)) === normalizeText(title))
-      .map(row => ({ row, score: scoreDocumentKeywordMatch(row, terms, matcher) }))
+      .map(row => ({ row, score: scoreDocumentKeywordMatch(row, terms, matcher)
+        + (row.document_type === 'legislation' && requestedLegalSectionStart(rowContent(row), query) !== null ? 1000 : 0) }))
       .sort((a, b) => b.score - a.score)
       .slice(0, limit)
       .map(({ row }) => toRankedResult(row, 'source_title', 0.45, terms, Number.MAX_SAFE_INTEGER, [], matcher));
@@ -1496,6 +1552,27 @@ async function searchConstitutionChapter9(
   return ranked;
 }
 
+/** A single-topic request needs its detailed section as well as the overview.
+ * Preserve the existing ordering, reserving at most two leading slots for
+ * non-cover passages with several topic occurrences. The remaining slots use
+ * the existing score; this avoids either generic theme lists or repetition
+ * displacing the whole evidence set. This is lexical recall, not a support
+ * judgement. Multi-topic requests keep their combined-topic ordering. */
+function rankManifestoCandidates(
+  candidates: KnowledgeRow[], terms: string[], sourceTitle: string, topicTerms: string[]
+): Array<{ row: KnowledgeRow; score: number }> {
+  const ranked = candidates.map(row => ({ row, score: scoreManifestoRow(row, terms, sourceTitle, topicTerms) }))
+    .filter(item => item.score > 0).sort((a, b) => b.score - a.score);
+  if (topicTerms.length !== 1) return ranked;
+  const matcher = passageMatcher(topicTerms);
+  const focused = ranked.map(item => ({ ...item, frequency: [...passageTermFrequencies(normalizeText(rowContent(item.row)), matcher).values()]
+    .reduce((total, count) => total + Math.min(12, count), 0) }))
+    .filter(item => item.frequency >= 3 && !isLowValueManifestoChunk(item.row))
+    .sort((a, b) => b.frequency - a.frequency || b.score - a.score).slice(0, 2);
+  const focusedRows = new Set(focused.map(item => item.row));
+  return [...focused, ...ranked.filter(item => !focusedRows.has(item.row))];
+}
+
 async function searchManifestoSources(
   query: string,
   sourceTitles: string[],
@@ -1508,10 +1585,7 @@ async function searchManifestoSources(
 
   for (const sourceTitle of sourceTitles) {
     const candidates = await fetchKnowledgeSourceCandidates(sourceTitle, documentTypes);
-    const results = candidates
-      .map((row) => ({ row, score: scoreManifestoRow(row, terms, sourceTitle, topicTerms) }))
-      .filter((item) => item.score > 0)
-      .sort((a, b) => b.score - a.score)
+    const results = rankManifestoCandidates(candidates, terms, sourceTitle, topicTerms)
       .slice(0, Math.max(limit, 6))
       .map((item) => {
         const result = toRankedResult(
@@ -1650,6 +1724,36 @@ function guardDocumentTypes(
   return { kept, dropped };
 }
 
+/** A contents listing identifies where evidence may be found. It cannot
+ * support a payment or policy claim. Require repeated page-number leaders
+ * dominating the chunk so a substantive passage with a short contents quote
+ * is retained. Explicit requests for the contents keep these pointers. */
+function isContentsListing(content: string): boolean {
+  const entries = [...content.matchAll(/(?<!\.)\.{5,}/g)].filter(entry =>
+    /^\s*\d{1,4}\b/.test(content.slice(entry.index! + entry[0].length)));
+  return entries.length >= 3 && entries.reduce((total, entry) => total + entry[0].length, 0) >= content.length / 4;
+}
+
+/** Reserve the leading passage for the closest quantity-bearing match on a
+ * narrow amount question. This changes ordering only; source and class guards
+ * run first, and proximity remains a selection signal, never a factual verdict. */
+function prioritizeAmountPassage(results: RankedResult[], query: string, terms: string[]): RankedResult[] {
+  if (!/\b(?:how much|what amount)\b/i.test(query) || results.some(row => row.source_type === 'manifesto')) return results;
+  const matcher = passageMatcher(terms);
+  let bestIndex = 0;
+  let bestMatches = 0;
+  // A comparison names multiple populations and figures across a paragraph.
+  // Other amount questions keep their narrower match window.
+  const windowWords = /\b(?:compared|versus|vs)\b/i.test(query) ? PASSAGE_WINDOW_WORDS * 3 : PASSAGE_WINDOW_WORDS;
+  for (const [index, row] of results.slice(0, PROXIMITY_RERANK_LIMIT).entries()) {
+    if (!/\bR\s?\d|[$€£]\s?\d|\b\d[\d.,]*\s*(?:million|billion|trillion|percent)\b/i.test(row.content)) continue;
+    const matches = findPassageWindow(row.content, matcher, true, false, true, windowWords).matches;
+    if (matches > bestMatches) { bestMatches = matches; bestIndex = index; }
+  }
+  if (bestIndex === 0 || bestMatches < 2) return results;
+  return [results[bestIndex], ...results.filter((_, index) => index !== bestIndex)];
+}
+
 export async function searchKnowledgeBaseHybrid(
   query: string,
   limit = DEFAULT_KNOWLEDGE_LIMIT,
@@ -1662,11 +1766,13 @@ export async function searchKnowledgeBaseHybrid(
   const trimmedQuery = query.trim();
   const effectiveLimit = Math.max(1, limit);
   const terms = getQueryTerms(trimmedQuery);
-  const documentQuery = isDocumentKnowledgeQuery(trimmedQuery);
+  const documentQuery = options?.documentQuery === true || isDocumentKnowledgeQuery(trimmedQuery);
   const matcher = documentQuery ? passageMatcher(terms) : undefined;
   const constitutionChapter9Query = isConstitutionChapter9Query(trimmedQuery);
   const namedKnowledgeTitles = explicitlyNamedKnowledgeTitles(trimmedQuery);
-  const manifestoSourceTitles = findManifestoSourceTitles(trimmedQuery);
+  const identityQuery = options?.manifestoIdentityQuery ?? trimmedQuery;
+  if (options?.manifestoIdentityQuery !== undefined && !identityQuery.trim()) throw new TypeError('EMPTY_MANIFESTO_IDENTITY_QUERY');
+  const manifestoSourceTitles = findManifestoSourceTitles(identityQuery);
   const rankedResults: RankedResult[] = [];
   let constitutionPriorityResults: RankedResult[] = [];
   let manifestoPriorityResults: RankedResult[] = [];
@@ -1767,9 +1873,12 @@ export async function searchKnowledgeBaseHybrid(
   const sourceRestricted = namedTitleSet.size && !manifestoSourceTitles.length
     ? assembledResults.filter(result => namedTitleSet.has(normalizeText(result.source))) : assembledResults;
   const { kept: finalRankedResults, dropped: filterViolationsDropped } =
-    guardDocumentTypes(guardManifestoIdentity(sourceRestricted, trimmedQuery), documentTypes);
+    guardDocumentTypes(guardManifestoIdentity(sourceRestricted, identityQuery), documentTypes);
 
-  const results = finalRankedResults
+  const contentsRequested = /\b(?:table of contents|contents page|chapter list)\b|\blist\b.*\b(?:chapters|sections)\b/i.test(trimmedQuery);
+  const substantiveResults = documentQuery && !contentsRequested
+    ? finalRankedResults.filter(result => !isContentsListing(result.content)) : finalRankedResults;
+  const results = (documentQuery ? prioritizeAmountPassage(substantiveResults, trimmedQuery, terms) : substantiveResults)
     .slice(0, effectiveLimit)
     .map(toSearchResult);
 

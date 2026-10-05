@@ -505,7 +505,7 @@ describe('the boundaries the reference work already had still hold', () => {
     const question = 'What more does the DA manifesto say about both of them?';
     const { system } = await ask(question, { session_id: 'doc' });
     expect(queryOf()).toBe('first commitment is title deeds for RDP homes. '
-      + `second commitment is rental stock for municipalities. ${question}`);
+      + `second commitment is rental stock for municipalities. ${question} 2024`);
     expect(system).toContain('Answer only from KNOWLEDGE BASE EVIDENCE');
     expect(system).toContain(CHUNK);
     expect(deliveredPassages(system)).toEqual([]);

@@ -81,7 +81,7 @@ beforeEach(()=>{
 });
 afterEach(()=>{expect(networkAttempts()).toEqual([]);vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks();});
 
-it.each(general)('$case.id: captured funding evidence reaches the actual provider request with competing news and history',async (capture)=>{
+it.each(general)('$case.id: funding document evidence survives history without unrelated news',async (capture)=>{
   for(const p of capture.returned)expect(createHash('sha256').update(p.content).digest('hex')).toBe(p.sha256);
   const rows=capture.returned.map((p)=>row(p.content,p.source,p.chunk_index));
   database(rows);h.keywords=capture.case.keywords;
@@ -91,7 +91,7 @@ it.each(general)('$case.id: captured funding evidence reaches the actual provide
     expect(capture.case.evidence.some((e)=>system.includes(e.literal))).toBe(true);
     if(capture.case.co_evidence_any.length)expect(capture.case.co_evidence_any.some((e)=>system.includes(e.literal))).toBe(true);
     expect(system).toContain('My Vote Counts');expect(system).toContain('2023/24');
-    expect(system).toContain('Transport officials announced revised commuter timetables.');
+    expect(system).not.toContain('Transport officials announced revised commuter timetables.');
   }
 });
 
@@ -170,7 +170,7 @@ it('unrelated knowledge remains expendable before article passages',async()=>{
 
 it('matched knowledge still yields at the hard ceiling',async()=>{
   const capture=general[1];database(capture.returned.map((p)=>row(p.content,p.source,p.chunk_index)));h.keywords=capture.case.keywords;
-  const ctx=await buildAgentContext('client-1',capture.case.question,h.client as never);
+  const ctx=await buildAgentContext('client-1',capture.case.question + ' Include the news.',h.client as never);
   const system=buildSystemPrompt(ctx,[],'query',42000);
   expect(Math.ceil(system.length/4)+10500).toBeGreaterThan(FINAL_INPUT_TOKEN_BUDGET);
   // The irreducible fixed instructions can require the route refusal backstop;
@@ -251,4 +251,12 @@ it('IFP services: the prioritised basic-services sentence survives ranking and e
   h.keywords = 'IFP local government services priorities';
   const { system } = await ask('What services does the IFP 2026 local government manifesto prioritise?');
   expect(system).toContain('refuse collection will be prioritised');
+});
+
+
+it.each(general)('$case.id: an explicit mixed-source request retains funding and news evidence', async capture => {
+  database(capture.returned.map(p => row(p.content, p.source, p.chunk_index))); h.keywords = capture.case.keywords;
+  const { system } = await ask(capture.case.question + ' Include the news.', true);
+  expect(capture.case.evidence.some(e => system.includes(e.literal))).toBe(true);
+  expect(system).toContain('Transport officials announced revised commuter timetables.');
 });
