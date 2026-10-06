@@ -13,7 +13,8 @@ import { boundedFetch } from '@/lib/cron/bounded-fetch';
 import type { Entity, RssFeed, RssItem } from '@/types';
 import { publicErrorResponse } from '@/lib/http/public-error';
 import {
-  assessFleet, classifyFetchError, breakerActionFor, capacityExhausted, type FeedOutcome,
+  assessFleet, classifyFetchError, breakerActionFor, capacityExhausted,
+  CIRCUIT_BREAKER_THRESHOLD, type FeedOutcome,
 } from '@/lib/ingestion/feed-health';
 import {
   runBoundedPool, runBoundedTail, selectEligibleItems, applyRunCeiling,
@@ -30,7 +31,6 @@ import {
   RSS_LEASE_TTL,
 } from '@/lib/cron/execution';
 
-const CIRCUIT_BREAKER_THRESHOLD = 10;
 const CIRCUIT_BREAKER_RESET_HOURS = 6;
 const MAX_RESET_CYCLES = 3;
 

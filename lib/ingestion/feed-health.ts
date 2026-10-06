@@ -7,6 +7,9 @@
  * "the fleet is healthy" separately expressible.
  */
 
+/** Shared by scheduled ingestion, operator resets and source-status reporting. */
+export const CIRCUIT_BREAKER_THRESHOLD = 10;
+
 /** Stable, sanitized error codes. Never a raw driver or publisher message:
  *  those carry URLs, hostnames and occasionally credentials. */
 export type FeedErrorClass =

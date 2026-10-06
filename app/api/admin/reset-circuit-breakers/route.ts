@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { beginFeedBreakerCycle } from '@/lib/ingestion/rss';
+import { CIRCUIT_BREAKER_THRESHOLD } from '@/lib/ingestion/feed-health';
 import { runBoundedTail, HEALTH_TAIL_CONCURRENCY } from '@/lib/ingestion/rss-run';
 import { publicErrorResponse } from '@/lib/http/public-error';
 import { SERVING_LIFECYCLE_STATES } from '@/types';
 
-const CIRCUIT_BREAKER_THRESHOLD = 10;
 /** An operator asking for a reset is asking for it NOW, so the cooldown is
  *  waived. Everything else about the transition still goes through the
  *  database: this route cannot invent a state the lifecycle would refuse. */
