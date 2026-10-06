@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import type {
   GeoJsonFeature,
@@ -12,7 +13,7 @@ import type {
 } from '../../lib/public-data/import-types';
 
 const PARSER_NAME = 'import-mdb-boundary';
-const PARSER_VERSION = '1';
+const PARSER_VERSION = '2';
 
 type SourceAuthorityRow = {
   id: string;
@@ -123,11 +124,6 @@ function createSupabaseClient() {
       persistSession: false,
     },
   });
-}
-
-async function hashFile(filePath: string): Promise<string> {
-  const buffer = await readFile(filePath);
-  return createHash('sha256').update(buffer).digest('hex');
 }
 
 function hashJson(value: unknown): string {
@@ -254,17 +250,17 @@ async function updateSourceFileStatus(
   }
 }
 
-function featureMapping(feature: GeoJsonFeature, geoType: MdbBoundaryGeoType) {
+export function featureMapping(feature: GeoJsonFeature, geoType: MdbBoundaryGeoType) {
   const properties = isRecord(feature.properties) ? feature.properties : {};
   const sourceFeatureId = getCandidate(properties, ['OBJECTID', 'OBJECTID_1', 'FID', 'ID']);
-  const provinceName = getCandidate(properties, ['PROVINCE', 'PROV_NAME', 'province_name']);
-  const districtCode = getCandidate(properties, ['DISTRICT_CODE', 'DIST_CODE', 'DC_CODE']);
+  const provinceName = getCandidate(properties, ['PROVINCE', 'PROV_NAME', 'province_name', 'ProvinceName']);
+  const districtCode = getCandidate(properties, ['DISTRICT_CODE', 'DIST_CODE', 'DC_CODE', 'DistrictMunicipalityCode']);
 
   if (geoType === 'ward') {
     const wardNumber = parseInteger(getCandidate(properties, ['WARDNO', 'WARD_NO', 'ward_number', 'WardNumber', 'ward_no']));
     const wardCode = getCandidate(properties, ['WARD_CODE', 'WARDCODE', 'ward_code', 'MDB_CODE', 'WardID', 'WardLabel']);
-    const municipalityCode = getCandidate(properties, ['MUNICODE', 'MUNI_CODE', 'municipality_code', 'CAT_B', 'MDB_MUNICODE']);
-    const municipalityName = getCandidate(properties, ['MUNINAME', 'MUNI_NAME', 'municipality_name', 'MUNICIPALITY', 'Municipali', 'MUNICNAME']);
+    const municipalityCode = getCandidate(properties, ['MUNICODE', 'MUNI_CODE', 'municipality_code', 'CAT_B', 'MDB_MUNICODE', 'LocalMunicipalityCode']);
+    const municipalityName = getCandidate(properties, ['MUNINAME', 'MUNI_NAME', 'municipality_name', 'MUNICIPALITY', 'Municipali', 'MUNICNAME', 'LocalMunicipalityName']);
 
     return {
       sourceFeatureId,
@@ -281,8 +277,9 @@ function featureMapping(feature: GeoJsonFeature, geoType: MdbBoundaryGeoType) {
     };
   }
 
-  const municipalityCode = getCandidate(properties, ['MUNICODE', 'MUNI_CODE', 'municipality_code', 'MDB_CODE', 'CAT_B']);
-  const municipalityName = getCandidate(properties, ['MUNINAME', 'MUNI_NAME', 'municipality_name', 'MUNICIPALITY', 'NAME', 'MUNICNAME', 'Municipali']);
+  const municipalityCode = getCandidate(properties, ['MUNICODE', 'MUNI_CODE', 'municipality_code', 'MDB_CODE', 'CAT_B', 'LocalMunicipalityCode']);
+  const municipalityName = getCandidate(properties, ['MUNINAME', 'MUNI_NAME', 'municipality_name', 'MUNICIPALITY', 'NAME', 'MUNICNAME', 'Municipali', 'LocalMunicipalityName']);
+  if (municipalityCode === undefined) throw new Error('MUNICIPALITY_CODE_REQUIRED');
   const slugSeed = municipalityName || municipalityCode;
 
   return {
@@ -313,12 +310,12 @@ async function main() {
   const options = parseOptions();
   const supabase = createSupabaseClient();
   const filePath = path.resolve(options.file);
-  const fileStats = await stat(filePath);
-  const fileHash = await hashFile(filePath);
+  const fileBytes = await readFile(filePath);
+  const fileHash = createHash('sha256').update(fileBytes).digest('hex');
   const format = fileFormatFor(filePath);
 
   if (format !== 'geojson' && format !== 'json') {
-    throw new Error('Only GeoJSON files are supported in v1');
+    throw new Error('Only GeoJSON files are supported');
   }
 
   const { data: authority, error: authorityError } = await supabase
@@ -359,7 +356,7 @@ async function main() {
         mime_type: mimeTypeFor(format),
         file_hash: fileHash,
         file_hash_algorithm: 'sha256',
-        file_size_bytes: fileStats.size,
+        file_size_bytes: fileBytes.length,
         dataset_name: options.datasetName,
         dataset_version: options.datasetVersion ?? null,
         dataset_year: options.datasetYear,
@@ -412,7 +409,7 @@ async function main() {
   };
 
   try {
-    const raw = JSON.parse(await readFile(filePath, 'utf8')) as unknown;
+    const raw = JSON.parse(fileBytes.toString('utf8')) as unknown;
     const collection = loadFeatureCollection(raw);
 
     if (collection.features.length === 0) {
@@ -549,6 +546,7 @@ async function main() {
         console.log(`- ${counters.warnings.length - 25} additional warnings omitted`);
       }
     }
+    process.exitCode = counters.rowsRejected > 0 ? 3 : 0;
   } catch (error) {
     const safeMessage = safeErrorMessage(error);
     await updateImportLog(supabase, importLogId, {
@@ -570,7 +568,12 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error('[mdb-import] Import failed:', safeErrorMessage(error));
-  process.exitCode = 1;
-});
+const invokedDirectly = process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (invokedDirectly) {
+  main().catch((error) => {
+    console.error('[mdb-import] Import failed:', safeErrorMessage(error));
+    process.exitCode = 1;
+  });
+}
