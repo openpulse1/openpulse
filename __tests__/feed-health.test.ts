@@ -60,6 +60,44 @@ describe('error classification', () => {
   });
 });
 
+describe('combined socket failures preserve source-local classification', () => {
+  const socketError = (code: string) => Object.assign(new Error(''), { code });
+  const cases: Array<[string[], FeedErrorClass]> = [
+    [['ENETUNREACH', 'ETIMEDOUT'], 'TIMEOUT'],
+    [['ETIMEDOUT', 'ENETUNREACH'], 'TIMEOUT'],
+    [['ENETUNREACH', 'ECONNRESET'], 'CONNECTION_RESET'],
+    [['ECONNREFUSED', 'ECONNREFUSED'], 'CONNECTION_REFUSED'],
+    [['ENETUNREACH', 'EHOSTUNREACH'], 'HOST_UNREACHABLE'],
+  ];
+  it.each(cases)('classifies %j as %s without relying on the top-level message', (codes, expected) => {
+    const error = new AggregateError(codes.map(socketError));
+    const code = classifyFetchError(error);
+    expect(code).toBe(expected);
+    expect(breakerActionFor(failure(code), { applyBreakerTransitions: true })).toBe('increment');
+  });
+
+  it('keeps TLS and SSRF rejections distinct from retryable connection failures', () => {
+    expect(classifyFetchError(new AggregateError([socketError('ECONNRESET'), new Error('CERT_HAS_EXPIRED')]))).toBe('TLS_FAILURE');
+    const code = classifyFetchError(new AggregateError([socketError('ETIMEDOUT'), new Error('REMOTE_ADDRESS_BLOCKED')]));
+    expect(code).toBe('SSRF_REJECTED');
+    expect(breakerActionFor(failure(code), { applyBreakerTransitions: false })).toBe('quarantine');
+  });
+
+  it('does not blame the source when any failure is an unknown application error', () => {
+    const code = classifyFetchError(new AggregateError([socketError('ECONNRESET'), new Error('unexpected application fault')]));
+    expect(code).toBe('INTERNAL_ERROR');
+    expect(breakerActionFor(failure(code), { applyBreakerTransitions: true })).toBe('none');
+  });
+
+  it('bounds malformed, oversized and cyclic aggregate inspection', () => {
+    const cyclic = new AggregateError([]);
+    cyclic.errors.push(cyclic);
+    for (const error of [new AggregateError([]), new AggregateError(Array.from({ length: 17 }, () => socketError('ECONNRESET'))), cyclic]) {
+      expect(classifyFetchError(error)).toBe('INTERNAL_ERROR');
+    }
+  });
+});
+
 describe('systemic thresholds — the exact boundaries', () => {
   it.each([
     [2, 3, false], [3, 3, true],

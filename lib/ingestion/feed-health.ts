@@ -77,6 +77,7 @@ export function capacityExhausted(c: CapacityShortfall): boolean {
  *  an unrecognised failure is more likely ours than the publisher's, and
  *  INTERNAL_ERROR suppresses breaker damage rather than causing it. */
 export function classifyFetchError(err: unknown): FeedErrorClass {
+  if (err instanceof AggregateError) return classifyConnectionAggregate(err);
   const raw = err instanceof Error ? err.message : String(err ?? '');
   const code = (err as { code?: string } | null)?.code ?? '';
   const m = `${code} ${raw}`;
@@ -109,6 +110,26 @@ export function classifyFetchError(err: unknown): FeedErrorClass {
   if (/XML|parse|Unexpected close tag|Non-whitespace before first tag/i.test(m)) return 'XML_PARSE_FAILURE';
   if (/EMPTY_FEED/.test(m)) return 'EMPTY_FEED';
   return 'INTERNAL_ERROR';
+}
+
+const CONNECTION_ERROR_CLASSES: readonly FeedErrorClass[] = [
+  'TIMEOUT', 'CONNECTION_RESET', 'CONNECTION_REFUSED', 'HOST_UNREACHABLE',
+];
+
+function classifyConnectionAggregate(error: AggregateError): FeedErrorClass {
+  // Dual-stack connection attempts fail as one AggregateError. An empty top
+  // level message must not turn known socket failures into an internal fault.
+  const errors: unknown = error.errors;
+  if (!Array.isArray(errors) || errors.length === 0 || errors.length > 16
+    || errors.some(item => item instanceof AggregateError)) return 'INTERNAL_ERROR';
+  const classes = errors.map(classifyFetchError);
+  if (classes.includes('SSRF_REJECTED')) return 'SSRF_REJECTED';
+  if (classes.includes('INTERNAL_ERROR') || classes.includes('LOOKUP_CONTRACT_ERROR')) return 'INTERNAL_ERROR';
+  if (classes.includes('TLS_FAILURE')) return 'TLS_FAILURE';
+  if (!classes.every(code => CONNECTION_ERROR_CLASSES.includes(code))) return 'INTERNAL_ERROR';
+  // Prefer the failed reachable attempt's timeout/reset over an unreachable
+  // address family, regardless of the resolver's address order.
+  return CONNECTION_ERROR_CLASSES.find(code => classes.includes(code)) ?? 'INTERNAL_ERROR';
 }
 
 export interface FeedOutcome {

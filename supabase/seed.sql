@@ -110,15 +110,22 @@ SELECT name, url, source_tier, true, 'active', NULL FROM (VALUES
 ('Daily Maverick', 'https://www.dailymaverick.co.za/dmrss/', 1),
 ('TimesLive', 'https://www.timeslive.co.za/arc/outboundfeeds/rss/', 1),
 ('EWN', 'https://news.google.com/rss/search?q=site:ewn.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en', 1),
-('Mail and Guardian', 'https://mg.co.za/feed/', 1),
+('Mail and Guardian', 'https://mg.co.za/rss/', 1),
 ('SABC News', 'https://www.sabcnews.com/sabcnews/feed/', 1),
 ('IOL News', 'https://news.google.com/rss/search?q=site:iol.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en', 1),
-('Business Day', 'https://news.google.com/rss/search?q=site:businessday.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en', 1),
+('Business Day', 'https://www.businessday.co.za/arc/outboundfeeds/rss/', 1),
 
 -- Tier 2: Specialist and regional
 ('GroundUp', 'https://www.groundup.org.za/sitenews/rss/', 2),
 ('The Citizen', 'https://www.citizen.co.za/feed/', 2),
 ('Sowetan', 'https://www.sowetan.co.za/arc/outboundfeeds/rss/', 2),
-('Politicsweb', 'https://news.google.com/rss/search?q=site:politicsweb.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en', 2),
-('Daily Sun', 'https://news.google.com/rss/search?q=site:dailysun.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en', 2)
+('Scrolla.Africa', 'https://scrolla.africa/feed/', 2),
+('Limpopo Chronicle', 'https://www.limpopochronicle.co.za/feed/', 2),
+('The South African Politics', 'https://www.thesouthafrican.com/news/politics/feed/', 2),
+('BizCommunity', 'https://www.bizcommunity.com/RSS.aspx?l=196&c=1', 2),
+('The Witness', 'https://witness.co.za/feed/', 2),
+('Lowvelder', 'https://www.citizen.co.za/lowvelder/feed/', 2),
+('Zululand Observer', 'https://www.citizen.co.za/zululand-observer/feed/', 2),
+('Ekurhuleni Metro', 'https://www.ekurhuleni.gov.za/feed/', 2),
+('Politicsweb', 'https://www.politicsweb.co.za/rss.xml', 2)
 ) AS seed(name, url, source_tier);

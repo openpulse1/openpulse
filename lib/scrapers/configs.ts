@@ -1,5 +1,6 @@
 import type { ScraperConfig } from '@/types';
 import { AGSA_CONFIG } from './agsa';
+import { PUBLIC_PROTECTOR_ARCHIVE_URL } from './publisher-fetch';
 
 export const SCRAPER_CONFIGS: ScraperConfig[] = [
   {
@@ -36,13 +37,13 @@ export const SCRAPER_CONFIGS: ScraperConfig[] = [
     name: 'Public Protector',
     source_type: 'pp_scrape',
     feed_name: 'Office of the Public Protector',
-    listing_url: 'https://www.pprotect.org/?q=node/2514',
+    listing_url: PUBLIC_PROTECTOR_ARCHIVE_URL,
     article_url_prefix: 'https://www.pprotect.org',
     selectors: {
-      article_links: '#qt-media_statement-ui-tabs1 a[href*="?q=content/"]',
-      title: 'h1, .page-header',
-      body: '.field-name-body',
-      date: '.date-display-single',
+      article_links: '',
+      title: '',
+      body: '',
+      date: '',
     },
     redis_prefix: 'pp',
     dedup_ttl_hours: 168,
@@ -64,4 +65,3 @@ export const SCRAPER_CONFIGS: ScraperConfig[] = [
     dedup_ttl_hours: 168,
   },
 ];
-

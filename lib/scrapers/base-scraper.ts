@@ -9,7 +9,7 @@ import { boundedFetch } from '@/lib/cron/bounded-fetch';
 import { agsaPublicationDate } from './agsa';
 import { fetchPublisher } from './publisher-fetch';
 import { discoverArticles } from './discover-articles';
-import { parsePDF } from '@/lib/knowledge/parse-pdf';
+import { discoverPublicProtectorArticles, fetchPublicProtectorArticle, type PublicProtectorArticle } from './public-protector';
 
 const BODY_TRUNCATE_LENGTH = 3000;
 
@@ -66,9 +66,26 @@ export async function scrapeSource(
   }
 
   let articleUrls: string[];
+  const protectorArticles = new Map<string, PublicProtectorArticle>();
+  const existingProtectorHashes = new Set<string>();
   try {
-    const listing = await fetchPage(config.listing_url, deadline);
-    articleUrls = await discoverArticles(config, listing.body.toString('utf8'), listing.cookies, deadline);
+    if (config.source_type === 'pp_scrape') {
+      const listing = await discoverPublicProtectorArticles(deadline);
+      for (const item of listing) protectorArticles.set(item.url, item);
+      articleUrls = [...protectorArticles.keys()];
+      // The relaunch changed canonical URLs. Check the old aliases as well so
+      // already enriched statements are preserved rather than reinserted.
+      const hashes = [...new Set(listing.flatMap(item => [item.url, ...item.legacyUrls]
+        .map(url => createHash('sha256').update(url).digest('hex'))))];
+      if (hashes.length) {
+        const { data, error } = await db.from('articles').select('url_hash').in('url_hash', hashes);
+        if (error) throw new Error('PUBLISHER_DEDUP_LOOKUP_FAILED');
+        for (const row of data ?? []) existingProtectorHashes.add(row.url_hash);
+      }
+    } else {
+      const listing = await fetchPage(config.listing_url, deadline);
+      articleUrls = await discoverArticles(config, listing.body.toString('utf8'), listing.cookies, deadline);
+    }
   } catch (err) {
     result.errors.push(`Failed to fetch listing: ${err instanceof Error ? err.message : 'unknown'}`);
     result.duration_ms = Date.now() - start;
@@ -85,6 +102,9 @@ export async function scrapeSource(
       break;
     }
     const key = dedupKey(config.redis_prefix, url);
+    const protectorArticle = protectorArticles.get(url);
+    if (protectorArticle && [url, ...protectorArticle.legacyUrls]
+      .some(alias => existingProtectorHashes.has(createHash('sha256').update(alias).digest('hex')))) continue;
 
     // Check Redis dedup
     if (redis) {
@@ -96,49 +116,36 @@ export async function scrapeSource(
       }
     }
 
-    // Fetch detail page
-    let detailHtml: string;
+    let title = '';
+    let body = '';
+    let publishedAt: string | null = null;
     try {
-      detailHtml = (await fetchPage(url, deadline)).body.toString('utf8');
+      if (protectorArticle) {
+        const detail = await fetchPublicProtectorArticle(protectorArticle, deadline);
+        title = detail.title;
+        body = detail.body;
+        publishedAt = detail.publishedAt;
+      } else {
+        const detail = cheerioLoad((await fetchPage(url, deadline)).body.toString('utf8'));
+        title = extractText(detail, config.selectors.title) ?? '';
+        const dateNode = detail(config.selectors.date).first();
+        const dateStr = dateNode.attr('datetime') ?? dateNode.attr('content') ?? extractText(detail, config.selectors.date) ?? '';
+        if (config.source_type === 'agsa_scrape') {
+          detail('article .column-block > h3, article .card-meta').remove();
+          publishedAt = agsaPublicationDate(dateStr);
+        } else if (dateStr) {
+          const parsed = new Date(config.source_type === 'saps_scrape' ? dateStr.replaceAll('/', '-') : dateStr);
+          if (!isNaN(parsed.getTime())) publishedAt = parsed.toISOString();
+        }
+        body = (extractText(detail, config.selectors.body) ?? '').slice(0, BODY_TRUNCATE_LENGTH);
+      }
     } catch (err) {
       result.errors.push(`Fetch failed: ${url} — ${err instanceof Error ? err.message : 'unknown'}`);
       continue;
     }
 
-    const detail = cheerioLoad(detailHtml);
-
-    // Extract fields using selector fallback chain
-    const title = extractText(detail, config.selectors.title) ?? '';
-    const dateNode = detail(config.selectors.date).first();
-    const dateStr = dateNode.attr('datetime') ?? dateNode.attr('content') ?? extractText(detail, config.selectors.date) ?? '';
-    // AGSA places its heading and publication wrapper inside the body column.
-    // Read their fields first, then keep the article text without that chrome.
-    if (config.source_type === 'agsa_scrape') {
-      detail('article .column-block > h3, article .card-meta').remove();
-    }
-    let body = (extractText(detail, config.selectors.body) ?? '').slice(0, BODY_TRUNCATE_LENGTH);
-    // Some public statements carry their substantive content only in an attachment.
-    if (config.source_type === 'pp_scrape' && !body) {
-      const href = detail('.field-name-field-media-file a[type^="application/pdf"]').first().attr('href');
-      if (href) {
-        try {
-          const file = await fetchPage(new URL(href, url).href, deadline);
-          if (!file.body.subarray(0, 5).equals(Buffer.from('%PDF-'))) throw new Error('PUBLISHER_PDF_INVALID');
-          body = (await parsePDF(file.body)).text.trim().slice(0, BODY_TRUNCATE_LENGTH);
-        } catch {
-          result.errors.push('PUBLISHER_ATTACHMENT_FAILED'); continue;
-        }
-      }
-    }
-
     if (!title || !body) {
       result.errors.push(`Empty content: ${url}`);
-      // Still mark as seen to avoid re-fetching
-      if (redis) {
-        try {
-          await redis.set(key, '1', { ex: config.dedup_ttl_hours * 3600 });
-        } catch { /* non-fatal */ }
-      }
       continue;
     }
 
@@ -159,15 +166,6 @@ export async function scrapeSource(
 
     // Build url_hash for DB dedup
     const urlHash = createHash('sha256').update(url).digest('hex');
-
-    // Parse date
-    let publishedAt: string | null = config.source_type === 'agsa_scrape' ? agsaPublicationDate(dateStr) : null;
-    if (dateStr && config.source_type !== 'agsa_scrape') {
-      const parsed = new Date(config.source_type === 'saps_scrape' ? dateStr.replaceAll('/', '-') : dateStr);
-      if (!isNaN(parsed.getTime())) {
-        publishedAt = parsed.toISOString();
-      }
-    }
 
     // Insert into articles table
     try {

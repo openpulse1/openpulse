@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ---------------------------------------------------------------------------
 // fetchFeed's request contract and persistArticlesBulk's batch behaviour.
@@ -12,12 +12,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const h = vi.hoisted(() => ({
   calls: [] as Array<{ url: string; options: Record<string, unknown> }>,
   response: { status: 200, body: Buffer.from(''), url: '', headers: {} as Record<string, string> },
+  fetch: vi.fn(),
 }));
 
 vi.mock('@/lib/http/safe-remote-fetch', () => ({
   safeRemoteFetch: async (url: string, options: Record<string, unknown>) => {
     h.calls.push({ url, options });
-    return h.response;
+    return h.fetch(url, options);
   },
 }));
 
@@ -51,10 +52,14 @@ const ok = (xml = FEED_XML) => {
   };
 };
 
-beforeEach(() => { h.calls = []; ok(); });
+beforeEach(() => {
+  h.calls = []; ok(); h.fetch.mockReset(); h.fetch.mockImplementation(async () => h.response);
+});
+afterEach(() => { vi.useRealTimers(); });
 
 describe('fetchFeed request contract', () => {
   it('caps the response size, the total budget AND the redirect hops', async () => {
+    vi.useFakeTimers();
     await fetchFeed(feed);
     expect(h.calls).toHaveLength(1);
     expect(h.calls[0]!.url).toBe(feed.url);
@@ -151,6 +156,99 @@ describe('HTTP 200 non-feed responses', () => {
   it('does not confuse feed article text about Incapsula with a challenge', async () => {
     ok(FEED_XML.replace('The ANC responded.', 'The ANC discussed /_Incapsula_Resource and access problems.'));
     await expect(fetchFeed(feed)).resolves.toHaveLength(1);
+  });
+});
+
+describe('transient RSS recovery stays within one feed budget', () => {
+  it.each([500, 502, 503, 504])('recovers from HTTP %s on one retry', async status => {
+    h.fetch.mockResolvedValueOnce({ ...h.response, status });
+    const items = await fetchFeed(feed);
+    expect(items).toHaveLength(1);
+    expect(h.calls).toHaveLength(2);
+  });
+
+  it.each(['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ENETUNREACH'])('recovers from %s without hiding permanent failures', async code => {
+    h.fetch.mockRejectedValueOnce(Object.assign(new Error('connection failed'), { code }));
+    await expect(fetchFeed(feed)).resolves.toHaveLength(1);
+    expect(h.calls).toHaveLength(2);
+  });
+
+  it('recovers from combined address-family failures within the original deadline', async () => {
+    vi.useFakeTimers();
+    h.fetch.mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(2_700);
+      throw new AggregateError([
+        Object.assign(new Error(''), { code: 'ENETUNREACH' }),
+        Object.assign(new Error(''), { code: 'ETIMEDOUT' }),
+      ]);
+    });
+    await expect(fetchFeed(feed)).resolves.toHaveLength(1);
+    expect(h.calls.map(call => call.options.totalTimeoutMs)).toEqual([10_000, 7_300]);
+  });
+
+  it('reports persistent combined connection failures after the bounded retry', async () => {
+    h.fetch.mockRejectedValue(new AggregateError([
+      Object.assign(new Error(''), { code: 'ENETUNREACH' }),
+      Object.assign(new Error(''), { code: 'ETIMEDOUT' }),
+    ]));
+    const error = await fetchFeed(feed).catch(error => error);
+    expect(classifyFetchError(error)).toBe('TIMEOUT');
+    expect(h.calls).toHaveLength(2);
+  });
+
+  it.each(['CERT_HAS_EXPIRED', 'REMOTE_ADDRESS_BLOCKED', 'application fault'])('does not retry combined errors containing %s', async message => {
+    h.fetch.mockRejectedValue(new AggregateError([new Error(message), Object.assign(new Error(''), { code: 'ECONNRESET' })]));
+    await expect(fetchFeed(feed)).rejects.toThrow();
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it('gives the retry only the time left after the first attempt', async () => {
+    vi.useFakeTimers();
+    h.fetch.mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(6_000);
+      return { ...h.response, status: 503 };
+    });
+    await expect(fetchFeed(feed)).resolves.toHaveLength(1);
+    expect(h.calls.map(call => call.options.totalTimeoutMs)).toEqual([10_000, 4_000]);
+    for (const { options } of h.calls) expect(options).toMatchObject({ maxBytes: RSS_MAX_BYTES, maxRedirects: FEED_MAX_REDIRECTS });
+  });
+
+  it('does not open another connection once the original budget is spent', async () => {
+    vi.useFakeTimers();
+    h.fetch.mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(FEED_TOTAL_TIMEOUT_MS);
+      throw Object.assign(new Error('socket closed'), { code: 'ECONNRESET' });
+    });
+    const error = await fetchFeed(feed).catch(error => error);
+    expect(classifyFetchError(error)).toBe('CONNECTION_RESET');
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it('stops after two failed attempts and preserves the last error class', async () => {
+    h.fetch.mockRejectedValueOnce(Object.assign(new Error('reset'), { code: 'ECONNRESET' }));
+    h.response.status = 503;
+    const error = await fetchFeed(feed).catch(error => error);
+    expect(classifyFetchError(error)).toBe('HTTP_5XX_SERVER');
+    expect(h.calls).toHaveLength(2);
+  });
+
+  it.each([403, 404, 410, 429, 501, 505])('does not retry HTTP %s', async status => {
+    h.response.status = status;
+    await expect(fetchFeed(feed)).rejects.toThrow(`RSS_HTTP_${status}`);
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it.each(['REMOTE_TIMEOUT', 'REMOTE_DNS_FAILED', 'REMOTE_HOST_BLOCKED', 'REMOTE_ADDRESS_BLOCKED',
+    'REMOTE_RESPONSE_TOO_LARGE', 'REMOTE_REDIRECT_LIMIT', 'certificate has expired'])('does not retry %s', async message => {
+    h.fetch.mockRejectedValue(new Error(message));
+    await expect(fetchFeed(feed)).rejects.toThrow(message);
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it.each(['<html>Access challenge</html>', '<rss><broken>'])('does not retry non-feed or malformed content', async body => {
+    ok(body);
+    await expect(fetchFeed(feed)).rejects.toThrow();
+    expect(h.calls).toHaveLength(1);
   });
 });
 

@@ -34,6 +34,20 @@ it('reports selector or challenge pages with no article links as failures', asyn
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>Access challenge</html>')));
   expect((await scrapeSource(config, db)).errors).toContain('NO_ARTICLE_LINKS');
 });
+it('retries empty article content on a later run instead of caching a failed extraction', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(new Response('<a href="/one">one</a>'))
+    .mockResolvedValueOnce(new Response('<h1>News</h1>'))
+    .mockResolvedValueOnce(new Response('<a href="/one">one</a>'))
+    .mockResolvedValueOnce(new Response('<h1>News</h1><p>Recovered evidence</p>'));
+  vi.stubGlobal('fetch', fetcher);
+  const first = await scrapeSource(config, db);
+  expect(first.errors.join(' ')).toContain('Empty content');
+  expect(h.upsert).not.toHaveBeenCalled();
+  expect(h.set).not.toHaveBeenCalled();
+  expect((await scrapeSource(config, db)).articles_saved).toBe(1);
+  expect(h.set).toHaveBeenCalledTimes(1);
+});
 it('does not silently discard every article when there are no entities', async () => {
   h.entities.mockResolvedValue([]); const fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
   expect((await scrapeSource(config, db)).errors.join(' ')).toContain('NO_ACTIVE_ENTITIES');

@@ -5,6 +5,7 @@ import type { RssFeed, RssItem, ArticleInsert } from '@/types';
 import type { KeywordClassification } from '@/lib/ai/keyword-classifier';
 import { safeRemoteFetch } from '@/lib/http/safe-remote-fetch';
 import { selectFeedText } from '@/lib/ingestion/feed-text';
+import { classifyFetchError } from '@/lib/ingestion/feed-health';
 import {
   FEED_TOTAL_TIMEOUT_MS, FEED_MAX_REDIRECTS, RSS_MAX_BYTES, withAbortSignal,
 } from '@/lib/ingestion/rss-run';
@@ -48,17 +49,7 @@ export async function fetchFeed(feed: RssFeed): Promise<RssItem[]> {
   // RSS runs on a request budget the document callers do not have: the route
   // must finish a whole fleet inside its deadline. Without these the fetch
   // inherits a 30s-per-hop, 5-redirect default — 180s worst case for ONE feed.
-  const response = await safeRemoteFetch(feed.url, {
-    maxBytes: RSS_MAX_BYTES,
-    totalTimeoutMs: FEED_TOTAL_TIMEOUT_MS,
-    maxRedirects: FEED_MAX_REDIRECTS,
-  });
-  if (response.status < 200 || response.status >= 300) {
-    // Status-bearing code so the health taxonomy can distinguish a blocked
-    // feed (403) from a dead one (404) from a throttled one (429). The old
-    // generic RSS_FETCH_FAILED made every HTTP class unreachable.
-    throw new Error(`RSS_HTTP_${response.status}`);
-  }
+  const response = await fetchFeedResponse(feed.url);
   const xml = response.body.toString('utf8');
   // Some publishers return HTTP 200 for access challenges or HTML homepages.
   // Inspect the document root, not article text inside a valid RSS/Atom feed.
@@ -84,6 +75,39 @@ export async function fetchFeed(feed: RssFeed): Promise<RssItem[]> {
     source_name: feed.name,
     source_tier: feed.source_tier,
   })).filter((item) => item.url !== '');
+}
+
+async function fetchFeedResponse(url: string) {
+  const started = Date.now();
+  for (let attempt = 0; ; attempt++) {
+    const remaining = FEED_TOTAL_TIMEOUT_MS - (Date.now() - started);
+    if (remaining <= 0) throw new Error('REMOTE_TIMEOUT');
+    try {
+      const response = await safeRemoteFetch(url, {
+        maxBytes: RSS_MAX_BYTES,
+        totalTimeoutMs: remaining,
+        maxRedirects: FEED_MAX_REDIRECTS,
+      });
+      if (response.status < 200 || response.status >= 300) throw new Error(`RSS_HTTP_${response.status}`);
+      return response;
+    } catch (error) {
+      // One transient retry shares the original ten-second budget. Access
+      // blocks, throttling, TLS/SSRF failures and invalid feeds stay failures.
+      if (attempt >= 1 || !transientFeedFailure(error) || Date.now() - started >= FEED_TOTAL_TIMEOUT_MS) throw error;
+    }
+  }
+}
+
+function transientFeedFailure(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const errorClass = classifyFetchError(error);
+  if (error instanceof AggregateError) {
+    return ['TIMEOUT', 'CONNECTION_RESET', 'HOST_UNREACHABLE'].includes(errorClass);
+  }
+  const code = 'code' in error ? error.code : undefined;
+  if (errorClass === 'TIMEOUT') return code === 'ETIMEDOUT' || code === 'ESOCKETTIMEDOUT';
+  return errorClass === 'CONNECTION_RESET' || errorClass === 'HOST_UNREACHABLE'
+    || (errorClass === 'HTTP_5XX_SERVER' && /^RSS_HTTP_(?:500|502|503|504)$/.test(error.message));
 }
 
 export function generateUrlHash(url: string): string {
