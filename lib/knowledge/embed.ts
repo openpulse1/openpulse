@@ -16,7 +16,7 @@ function getOpenAIClient(): OpenAI {
  *  well inside the per-request token ceiling while still amortising latency. */
 export const EMBED_MAX_ITEMS_PER_REQUEST = 96;
 export const EMBED_MAX_CHARS_PER_REQUEST = 180_000;
-/** Per-input ceiling, matching the single-text path. */
+/** Single-text query ceiling. Document batches preserve complete inputs. */
 export const EMBED_MAX_INPUT_CHARS = 8_000;
 /** Batches in flight at once. Kept low deliberately: throughput here is not
  *  worth risking sustained rate-limit pressure on a shared provider quota. */
@@ -52,7 +52,9 @@ export function planEmbedBatches(
   let start = 0;
 
   for (let i = 0; i < texts.length; i++) {
-    const text = texts[i].slice(0, EMBED_MAX_INPUT_CHARS);
+    // Prepared document chunks are immutable source evidence. If the provider
+    // rejects an oversized input, fail explicitly rather than embed a prefix.
+    const text = texts[i];
     const wouldExceed =
       current.length > 0 && (current.length >= maxItems || currentChars + text.length > maxChars);
 

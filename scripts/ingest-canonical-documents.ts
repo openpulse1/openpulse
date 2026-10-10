@@ -29,10 +29,12 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { hasValidatedReviewedRows } from './lib/reviewed-row-chunks';
 import { chunkText } from '../lib/knowledge/chunk';
 import { parsePDF } from '../lib/knowledge/parse-pdf';
 import { MAX_DOCUMENT_CHUNKS, MAX_DOCUMENT_PAGES } from '../lib/knowledge/limits';
 import { KNOWLEDGE_DOCUMENT_TYPES } from '../lib/knowledge/document-types';
+import { chunkProvenanceSchema, type ChunkProvenance, type PublicationMetadata } from '../lib/knowledge/provenance';
 
 const KB_ROOT = process.env.KB_ROOT ?? path.join(homedir(), 'openpulse-kb');
 const KB_REPAIRED = process.env.KB_REPAIRED ?? path.join(homedir(), 'openpulse-kb-repaired');
@@ -75,6 +77,8 @@ export const DOCUMENT_TYPE_MAP: Record<string, string> = {
   white_paper: 'white_paper',
   budget: 'budget',
   speech: 'speech',
+  press_release: 'press_release',
+  ruling: 'ruling',
   policy_document: 'policy_document',
   // Reviewed mappings for classes with no direct production equivalent.
   commission_report: 'report',
@@ -164,7 +168,11 @@ export function assessExtractionQuality(
     pageCount,
   };
 
-  if (totalChars < MIN_EXTRACTED_CHARS) {
+  // A complete one-page ruling can be shorter than ordinary prose. It still
+  // has to meet the density/character checks below and remains review-only.
+  const shortRulingForReview = documentClass === 'ruling' && pageCount === 1
+    && totalChars >= thresholds.quarantine;
+  if (totalChars < MIN_EXTRACTED_CHARS && !shortRulingForReview) {
     return { ...base, status: 'quarantined', reason: `only ${totalChars} characters extracted` };
   }
   if (pageCount > 0 && charsPerPage < thresholds.quarantine) {
@@ -384,9 +392,9 @@ export function selectCanonicalWork(rows: RegisterRow[], phase: CanonicalPhase):
  *  to what was reviewed. There is no candidate list and no filename convention:
  *  guessing between OCR, REPAIRED and primary variants is how an unreviewed file
  *  gets ingested. Every failure raises before the file is parsed. */
-export function resolveApprovedSourcePath(row: RegisterRow): string {
+export function resolveApprovedSourcePath(row: RegisterRow, roots = SOURCE_ROOTS): string {
   const rootKey = row.ingestion_source_root;
-  const root = SOURCE_ROOTS[rootKey];
+  const root = roots[rootKey];
   if (!root) throw new Error(`UNKNOWN_SOURCE_ROOT: ${rootKey || '(unset)'}`);
 
   const rel = row.ingestion_source_path;
@@ -411,13 +419,13 @@ export interface ApprovedSource { buffer: Buffer; resolvedPath: string; sha256: 
 
 /** Reads the approved artifact once and verifies its hash against the register
  *  before anything else touches it. */
-export function readApprovedSource(row: RegisterRow): ApprovedSource {
+export function readApprovedSource(row: RegisterRow, roots = SOURCE_ROOTS): ApprovedSource {
   const expected = row.ingestion_source_sha256;
   if (!SHA256_PATTERN.test(expected)) {
     throw new Error(`INVALID_SOURCE_SHA256: ${expected || '(unset)'}`);
   }
 
-  const resolvedPath = resolveApprovedSourcePath(row);
+  const resolvedPath = resolveApprovedSourcePath(row, roots);
   // One read; the hash is computed from the same bytes that will be parsed, so
   // nothing can change between verification and use.
   const buffer = readFileSync(resolvedPath);
@@ -455,9 +463,10 @@ export interface Extraction { text: string; pageCount: number; usedPath: string;
  *  failure here is a quality decision, never a source-selection one. */
 async function extractApprovedSource(
   row: RegisterRow,
-  reviewApproved: boolean
+  reviewApproved: boolean,
+  roots = SOURCE_ROOTS
 ): Promise<Extraction | null> {
-  const approved = readApprovedSource(row);
+  const approved = readApprovedSource(row, roots);
   const parsed = await parsePDF(approved.buffer);
   const text = normalizeExtractedText(parsed.text);
   const quality = assessExtractionQuality(text, parsed.pageCount, row.document_class);
@@ -483,20 +492,24 @@ async function extractApprovedSource(
 
 export interface PreparedDocument {
   row: RegisterRow;
+  parserVersion?: 'pdf_parse_v1' | 'pymupdf_text_v1' | 'prepared_chunks_v1';
+  chunkerVersion?: 'chunk_text_v1' | 'source_line_rows_v1' | 'source_record_rows_v1' | 'document_record_chunks_v1';
   extraction: Extraction;
   chunks: string[];
   /** SHA-256 per chunk, in index order: what production must hold afterwards. */
   chunkHashes: string[];
   /** SHA-256 of the normalised extracted text (the run's source_content_hash). */
   sourceContentHash: string;
+  provenance?: ChunkProvenance[];
+  publication?: PublicationMetadata;
 }
 
 export type PreparationOutcome =
   | { status: 'ready'; prepared: PreparedDocument }
   | { status: 'quarantined' | 'skipped'; reason: string };
 
-export async function prepareDocument(row: RegisterRow): Promise<PreparationOutcome> {
-  const extraction = await extractApprovedSource(row, row.review_approval === 'approved');
+export async function prepareDocument(row: RegisterRow, roots = SOURCE_ROOTS): Promise<PreparationOutcome> {
+  const extraction = await extractApprovedSource(row, row.review_approval === 'approved', roots);
   if (!extraction) {
     return { status: 'quarantined', reason: `QUARANTINE ${row.source_id}: no candidate produced acceptable text` };
   }
@@ -640,6 +653,67 @@ export async function fingerprintCorpus(supabase: SupabaseClient, sourceTitle: s
   };
 }
 
+const RELEASE_FINGERPRINT_PAGE = 40;
+
+interface ReleaseFingerprintPage {
+  target_rows: StoredChunk[];
+  target_total: number;
+  target_version_digest: string;
+  other_rows: number;
+  other_documents: number;
+  other_digest: string;
+}
+
+async function readReleaseFingerprintPage(supabase: SupabaseClient, sourceTitle: string, offset: number, limit: number): Promise<ReleaseFingerprintPage> {
+  const { data, error } = await supabase.rpc('document_release_fingerprint_page', {
+    p_source_title: sourceTitle, p_offset: offset, p_limit: limit,
+  });
+  if (error) throw new Error(`RELEASE_FINGERPRINT_FAILED: ${error.message}`);
+  if (!data || !Array.isArray(data.target_rows) || data.target_rows.length > limit
+    || !SHA256_PATTERN.test(data.other_digest) || !SHA256_PATTERN.test(data.target_version_digest)
+    || [data.target_total, data.other_rows, data.other_documents].some((n: unknown) => typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0)) {
+    throw new Error('INVALID_RELEASE_FINGERPRINT');
+  }
+  return data;
+}
+
+function sameReleaseSnapshot(a: ReleaseFingerprintPage, b: ReleaseFingerprintPage): boolean {
+  return a.target_total === b.target_total && a.target_version_digest === b.target_version_digest
+    && a.other_rows === b.other_rows && a.other_documents === b.other_documents && a.other_digest === b.other_digest;
+}
+
+/** Small target pages bound server memory. MVCC digests must stay identical
+ * across every page and a final read, so concurrent corpus changes fail closed.
+ * Non-target digests retain the same format as earlier release approvals. */
+export async function fingerprintReleaseCorpus(supabase: SupabaseClient, sourceTitle: string): Promise<CorpusFingerprint> {
+  const first = await readReleaseFingerprintPage(supabase, sourceTitle, 0, RELEASE_FINGERPRINT_PAGE);
+  const rows = [...first.target_rows];
+  while (rows.length < first.target_total) {
+    const page = await readReleaseFingerprintPage(supabase, sourceTitle, rows.length, RELEASE_FINGERPRINT_PAGE);
+    if (!sameReleaseSnapshot(first, page)) throw new Error('RELEASE_CORPUS_CHANGED_DURING_READ');
+    if (page.target_rows.length === 0) throw new Error('INCOMPLETE_RELEASE_FINGERPRINT');
+    rows.push(...page.target_rows);
+  }
+  if (rows.length !== first.target_total || new Set(rows.map(r => r.id)).size !== rows.length
+    || rows.some(r => typeof r.id !== 'string' || r.source_title !== sourceTitle)) {
+    throw new Error('INVALID_RELEASE_TARGET_ROWS');
+  }
+  const last = await readReleaseFingerprintPage(supabase, sourceTitle, 0, 0);
+  if (!sameReleaseSnapshot(first, last)) throw new Error('RELEASE_CORPUS_CHANGED_DURING_READ');
+  return { target: fingerprintDocument(rows), targetRows: rows,
+    others: { rows: first.other_rows, documents: first.other_documents, digest: first.other_digest } };
+}
+
+function matchesPreparedPublication(rows: StoredChunk[], prepared: PreparedDocument): boolean {
+  if (!prepared.provenance) return true;
+  return rows.every(row => Object.entries(preparedChunkMetadata(prepared, storedIndex(row))).every(([key, value]) => {
+    if (key === 'published_at' && typeof row[key] === 'string' && typeof value === 'string') {
+      return Date.parse(row[key]) === Date.parse(value);
+    }
+    return canonicalJson(row[key]) === canonicalJson(value);
+  }));
+}
+
 // ---------------------------------------------------------------------------
 // Preflight — read only, before the first write
 // ---------------------------------------------------------------------------
@@ -652,6 +726,7 @@ interface RunRecord {
   parser_version: string | null;
   chunker_version: string | null;
   expected_chunk_count: number | null;
+  provenance_manifest_sha256?: string | null;
 }
 
 /**
@@ -666,12 +741,19 @@ interface RunRecord {
  */
 export async function preflightExecution(
   supabase: SupabaseClient,
-  prepared: PreparedDocument
+  prepared: PreparedDocument,
+  readFingerprint = fingerprintCorpus
 ): Promise<CorpusFingerprint> {
+  validatePreparedProvenance(prepared);
+  if (prepared.provenance) {
+    const schema = await supabase.from('knowledge_chunk_staging')
+      .select('page_start,page_end,source_provenance,source_url,source_author,published_at').limit(0);
+    if (schema.error) throw new Error(`PROVENANCE_SCHEMA_UNAVAILABLE: ${schema.error.message}`);
+  }
   const title = prepared.row.source_title;
   const { data, error } = await supabase
     .from('knowledge_ingestion_runs')
-    .select('id, state, source_file_hash, source_content_hash, parser_version, chunker_version, expected_chunk_count')
+    .select('id, state, source_file_hash, source_content_hash, parser_version, chunker_version, expected_chunk_count, provenance_manifest_sha256')
     .eq('source_title', title);
   if (error) throw new Error(`PREFLIGHT_READ_FAILED: ${error.message}`);
   const runs = (data ?? []) as RunRecord[];
@@ -689,8 +771,9 @@ export async function preflightExecution(
       r.state === 'promoted' &&
       r.source_file_hash === prepared.extraction.sourceSha256 &&
       r.source_content_hash === prepared.sourceContentHash &&
-      r.parser_version === PARSER_VERSION &&
-      r.chunker_version === CHUNKER_VERSION &&
+      r.parser_version === (prepared.parserVersion ?? PARSER_VERSION) &&
+      r.chunker_version === (prepared.chunkerVersion ?? CHUNKER_VERSION) &&
+      (!prepared.provenance || r.provenance_manifest_sha256 === prepared.provenance[0].manifest_sha256) &&
       r.expected_chunk_count === prepared.chunks.length
   );
   if (identical) {
@@ -701,10 +784,11 @@ export async function preflightExecution(
     );
   }
 
-  const before = await fingerprintCorpus(supabase, title);
+  const before = await readFingerprint(supabase, title);
   // Identical text already live, whatever the run history says. The stored text
   // is hashed here, not its content_hash label.
-  if (before.target.rows === prepared.chunks.length && before.target.digest === expectedContentDigest(prepared)) {
+  if (before.target.rows === prepared.chunks.length && before.target.digest === expectedContentDigest(prepared)
+    && matchesPreparedPublication(before.targetRows, prepared)) {
     throw new Error(`ALREADY_PUBLISHED: production already holds these ${prepared.chunks.length} chunks for "${title}". Nothing was written.`);
   }
   return before;
@@ -717,6 +801,7 @@ export async function preflightExecution(
 export interface ExecutionDeps {
   supabase: SupabaseClient;
   embedBatch: (texts: string[], onProgress?: (done: number, total: number) => void) => Promise<number[][]>;
+  fingerprint?: typeof fingerprintCorpus;
 }
 
 interface PromotionResult {
@@ -749,6 +834,7 @@ export async function publishDocument(
   before: CorpusFingerprint
 ): Promise<PublicationReport> {
   const { row, extraction, chunks } = prepared;
+  validatePreparedProvenance(prepared);
 
   const { data: run, error: runError } = await deps.supabase
     .from('knowledge_ingestion_runs')
@@ -760,10 +846,11 @@ export async function publishDocument(
       source_file_path: row.ingestion_source_path,
       source_file_hash: extraction.sourceSha256,
       expected_chunk_count: chunks.length,
-      parser_version: PARSER_VERSION,
-      chunker_version: CHUNKER_VERSION,
+      parser_version: prepared.parserVersion ?? PARSER_VERSION,
+      chunker_version: prepared.chunkerVersion ?? CHUNKER_VERSION,
       embedding_model_version: EMBEDDING_MODEL_VERSION,
       state: 'staging',
+      ...(prepared.provenance ? { provenance_manifest_sha256: prepared.provenance[0].manifest_sha256 } : {}),
     })
     .select('id')
     .single();
@@ -787,6 +874,7 @@ export async function publishDocument(
       embedding: embeddings[index],
       token_count: Math.ceil(content.length / 4),
       ...stagedDocumentFields(row),
+      ...preparedChunkMetadata(prepared, index),
     }));
 
     for (let offset = 0; offset < staged.length; offset += STAGING_INSERT_BATCH) {
@@ -813,7 +901,7 @@ export async function publishDocument(
 
   console.log(`[ingest]   promoted "${row.source_title}": ${JSON.stringify(promotion)}`);
 
-  const after = await fingerprintCorpus(deps.supabase, row.source_title);
+  const after = await (deps.fingerprint ?? fingerprintCorpus)(deps.supabase, row.source_title);
   const problems = verifyPromotion(prepared, run.id, promotion, before, after, embeddings);
   if (problems.length > 0) {
     throw new Error(`POST_PROMOTION_VERIFICATION_FAILED for run ${run.id}: ${problems.join('; ')}`);
@@ -851,6 +939,35 @@ function stagedDocumentFields(row: RegisterRow): { document_type: string; instit
     document_type: resolveDocumentType(row.document_class),
     institution: row.publisher === 'political_party' ? null : row.publisher,
   };
+}
+
+function validatePreparedProvenance(prepared: PreparedDocument): void {
+  const pair = `${prepared.parserVersion ?? PARSER_VERSION}+${prepared.chunkerVersion ?? CHUNKER_VERSION}`;
+  if (!['pdf_parse_v1+chunk_text_v1', 'pdf_parse_v1+source_record_rows_v1', 'pymupdf_text_v1+source_line_rows_v1', 'prepared_chunks_v1+document_record_chunks_v1'].includes(pair)
+    || (pair !== `${PARSER_VERSION}+${CHUNKER_VERSION}` && (!prepared.provenance || !hasValidatedReviewedRows(prepared)))) throw new Error('UNVALIDATED_DOCUMENT_VERSIONS');
+  if (prepared.parserVersion === 'prepared_chunks_v1' && (prepared.row.review_approval !== 'approved'
+    || prepared.row.retrieval_eligibility !== 'eligible' || prepared.chunks.length < 1 || prepared.chunks.length > MAX_DOCUMENT_CHUNKS)) {
+    throw new Error('RELEASE_PUBLICATION_APPROVAL_REQUIRED');
+  }
+  if (!prepared.provenance && !prepared.publication) return;
+  if (!prepared.publication || prepared.provenance?.length !== prepared.chunks.length) {
+    throw new Error('INCOMPLETE_PREPARED_PROVENANCE');
+  }
+  for (const [index, value] of prepared.provenance.entries()) {
+    const p = chunkProvenanceSchema.parse(value);
+    if (p.chunk_sha256 !== contentHash(prepared.chunks[index]) || p.source_id !== prepared.row.source_id
+      || p.derivative_sha256 !== prepared.extraction.sourceSha256 || p.source_content_hash !== prepared.sourceContentHash
+      || p.manifest_sha256 !== prepared.provenance[0].manifest_sha256
+      || prepared.publication.source_url !== p.source_url || prepared.publication.source_author !== p.source_author
+      || prepared.publication.published_at !== (p.publication_date ? `${p.publication_date}T00:00:00.000Z` : null)) {
+      throw new Error('PREPARED_PROVENANCE_MISMATCH');
+    }
+  }
+}
+
+export function preparedChunkMetadata(prepared: PreparedDocument, index: number): Record<string, unknown> {
+  const p = prepared.provenance?.[index];
+  return p ? { ...prepared.publication, page_start: p.page_start, page_end: p.page_end, source_provenance: p } : {};
 }
 
 /** Values promote_staged_document() writes on every promoted row. */
@@ -891,15 +1008,23 @@ function targetRowMismatches(
     source_title: prepared.row.source_title,
     title: prepared.row.source_title,
     ...stagedDocumentFields(prepared.row),
+    ...preparedChunkMetadata(prepared, index),
     ...PROMOTED_CONSTANTS,
     total_chunks: prepared.chunks.length,
     token_count: Math.ceil((prepared.chunks[index] ?? '').length / 4),
     embedding_model_version: EMBEDDING_MODEL_VERSION,
     ingestion_batch_id: runId,
-    ingestion_version: `${PARSER_VERSION}+${CHUNKER_VERSION}`,
+    ingestion_version: `${prepared.parserVersion ?? PARSER_VERSION}+${prepared.chunkerVersion ?? CHUNKER_VERSION}`,
     source_document_version: prepared.sourceContentHash,
   };
-  const mismatched = Object.keys(expected).filter((field) => row[field] !== expected[field]);
+  const mismatched = Object.keys(expected).filter((field) => {
+    if (field === 'published_at' && typeof row[field] === 'string' && typeof expected[field] === 'string') {
+      return Date.parse(row[field]) !== Date.parse(expected[field]);
+    }
+    return field === 'source_provenance'
+      ? canonicalJson(row[field]) !== canonicalJson(expected[field])
+      : row[field] !== expected[field];
+  });
   // The text itself, then the label that is supposed to describe it.
   if (contentHash(text) !== prepared.chunkHashes[index]) mismatched.push('content');
   if (row.content_hash !== contentHash(text)) mismatched.push('content_hash');
@@ -1072,6 +1197,7 @@ export function resolveTargets(
 
 export interface RunnerEnvironment {
   readRegister: () => string;
+  prepareSource?: (row: RegisterRow) => Promise<PreparationOutcome>;
   /** Loads credentials, the database client and the embedding provider. Called
    *  only for --execute, and only after the target has been prepared locally. */
   loadExecutionDeps: () => Promise<ExecutionDeps>;
@@ -1122,7 +1248,7 @@ export async function runCanonicalIngestion(argv: string[], env: RunnerEnvironme
     return 0;
   }
 
-  return invocation.mode === 'dry-run' ? runDry(work) : runExecute(work, env);
+  return invocation.mode === 'dry-run' ? runDry(work, env.prepareSource) : runExecute(work, env);
 }
 
 /** Parsed, validated register, or null after reporting why it cannot be used. */
@@ -1162,12 +1288,12 @@ function selectWork(rows: RegisterRow[], invocation: CliInvocation): RegisterRow
 }
 
 /** No client, no provider, no credentials: a dry run cannot write or embed. */
-async function runDry(work: RegisterRow[]): Promise<number> {
+async function runDry(work: RegisterRow[], prepareSource = prepareDocument): Promise<number> {
   const stats = { processed: 0, quarantined: 0, skipped: 0, errors: [] as string[] };
   for (const row of work) {
     console.log(`[ingest] ${row.source_id} "${row.source_title}" (${row.document_class}, ${row.ingestion_disposition})`);
     try {
-      const outcome = await prepareDocument(row);
+      const outcome = await prepareSource(row);
       if (outcome.status !== 'ready') {
         console.error(`[ingest] ${outcome.reason}`);
         stats[outcome.status] += 1;
@@ -1216,7 +1342,7 @@ async function runExecute(work: RegisterRow[], env: RunnerEnvironment): Promise<
 
   let outcome: PreparationOutcome;
   try {
-    outcome = await prepareDocument(row);
+    outcome = await (env.prepareSource ?? prepareDocument)(row);
   } catch (err) {
     console.error(`[ingest] ERROR ${row.source_id}: ${err instanceof Error ? err.message : String(err)}`);
     console.error('[ingest] refused before loading credentials; nothing was written');
@@ -1228,6 +1354,10 @@ async function runExecute(work: RegisterRow[], env: RunnerEnvironment): Promise<
     return 1;
   }
   const prepared = outcome.prepared;
+  try { validatePreparedProvenance(prepared); } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
   console.log(
     `[ingest]   source=${path.basename(prepared.extraction.usedPath)} file_sha256=${prepared.extraction.sourceSha256} ` +
     `text_sha256=${prepared.sourceContentHash} pages=${prepared.extraction.pageCount} chunks=${prepared.chunks.length}`
@@ -1272,7 +1402,7 @@ function loadEnvLocal(): void {
   }
 }
 
-async function loadProductionDeps(): Promise<ExecutionDeps> {
+export async function loadProductionDeps(): Promise<ExecutionDeps> {
   loadEnvLocal();
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;

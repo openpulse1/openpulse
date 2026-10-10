@@ -1,0 +1,100 @@
+import { z } from 'zod';
+
+const sha256 = z.string().regex(/^[0-9a-f]{64}$/);
+const page = z.number().int().positive();
+const offset = z.number().int().nonnegative();
+
+export const sourceSpanSchema = z.object({
+  derivative_page: page,
+  original_page: page,
+  word_start: offset,
+  word_end_exclusive: offset,
+}).refine(s => s.word_end_exclusive > s.word_start, 'Empty source span');
+
+/** Original physical PDF pages, never the derivative page or printed folio. */
+export const chunkProvenanceSchema = z.object({
+  version: z.literal(1),
+  chunker_version: z.enum(['chunk_text_v1', 'source_line_rows_v1', 'source_record_rows_v1', 'document_record_chunks_v1']).optional(),
+  source_id: z.string().min(1),
+  source_url: z.url().refine(s => /^https?:\/\//.test(s)),
+  source_author: z.string().min(1),
+  publication_date: z.iso.date().nullable(),
+  publication_date_state: z.enum(['known', 'unknown']),
+  manifest_sha256: sha256,
+  original_sha256: sha256,
+  original_file: z.string().min(1),
+  original_pages: page,
+  derivative_sha256: sha256,
+  derivative_file: z.string().min(1),
+  derivative_pages: page,
+  source_content_hash: sha256,
+  chunk_sha256: sha256,
+  page_reference_basis: z.literal('original_pdf_physical_page_1_based'),
+  page_start: page,
+  page_end: page,
+  derivative_page_start: page,
+  derivative_page_end: page,
+  word_start: offset,
+  word_end_exclusive: offset,
+  source_spans: z.array(sourceSpanSchema).min(1),
+  omissions: z.array(z.json()),
+  corrections_sha256: sha256,
+  corrections: z.json(),
+}).superRefine((p, ctx) => {
+  const spans = p.source_spans;
+  if ((p.publication_date !== null) !== (p.publication_date_state === 'known')
+    || p.page_start > p.page_end || p.page_end > p.original_pages
+    || p.derivative_page_start > p.derivative_page_end || p.derivative_page_end > p.derivative_pages
+    || p.word_end_exclusive <= p.word_start
+    || spans[0].original_page !== p.page_start || spans.at(-1)!.original_page !== p.page_end
+    || spans[0].derivative_page !== p.derivative_page_start || spans.at(-1)!.derivative_page !== p.derivative_page_end
+    || spans.reduce((n, s) => n + s.word_end_exclusive - s.word_start, 0) !== p.word_end_exclusive - p.word_start
+    || spans.some((s, i) => s.original_page > p.original_pages || s.derivative_page > p.derivative_pages
+      || (i > 0 && (s.original_page <= spans[i - 1].original_page || s.derivative_page <= spans[i - 1].derivative_page)))) {
+    ctx.addIssue({ code: 'custom', message: 'Inconsistent source page or word spans' });
+  }
+});
+
+export type ChunkProvenance = z.infer<typeof chunkProvenanceSchema>;
+
+export interface PublicationMetadata {
+  source_url: string;
+  source_author: string;
+  published_at: string | null;
+}
+
+export interface CitationMetadata {
+  source_url?: string | null;
+  source_author?: string | null;
+  published_at?: string | null;
+  page_start?: number | null;
+  page_end?: number | null;
+  source_provenance?: ChunkProvenance | null;
+}
+
+/** section is already carried into both document and ordinary evidence rendering. */
+export function citationSection(metadata: CitationMetadata, section?: string): string | undefined {
+  const parts = section ? [section] : [];
+  const p = metadata.source_provenance;
+  if (p) {
+    const pages = [...new Set(p.source_spans.map(s => s.original_page))];
+    parts.push(`Original PDF pages ${pages.join(', ')} (physical pages; stored chunk range)`);
+  }
+  if (metadata.source_author) parts.push(`Issuer: ${metadata.source_author}`);
+  if (metadata.published_at) parts.push(`Published: ${metadata.published_at.slice(0, 10)}`);
+  if (metadata.source_url) parts.push(`Source: ${metadata.source_url}`);
+  return parts.length ? parts.join('; ') : undefined;
+}
+
+
+/** Whole source rows must survive both retrieval excerpting and final delivery. */
+export const MAX_WHOLE_SOURCE_ROWS_CHARS = 4000;
+export const WHOLE_SOURCE_ROWS_OMITTED = '[Source records omitted: the complete chunk exceeds the evidence allowance. No partial row values are supplied.]';
+export function hasWholeSourceRows(metadata: CitationMetadata): boolean {
+  return metadata.source_provenance?.chunker_version === 'source_line_rows_v1'
+    || metadata.source_provenance?.chunker_version === 'source_record_rows_v1';
+}
+export function wholeSourceRowsExcerpt(text: string): string {
+  const body = text.trim();
+  return body.length <= MAX_WHOLE_SOURCE_ROWS_CHARS ? body : WHOLE_SOURCE_ROWS_OMITTED;
+}

@@ -89,3 +89,5 @@ acting without approval or expanding task scope.
 - 2026-09-30: I reported a saved temporary credential as expired after collapsing duplicate variable names to one value. Rule: inspect every occurrence, verify the actual environment loader, and separate encoded expiry from live authentication before reporting credential state.
 
 - 2026-09-30: I carried a deprecated social collector into the Azure migration without reconciling the approved roadmap. Rule: verify source-retirement decisions before activating or counting workloads; successful transport does not establish useful evidence coverage.
+
+- 2026-10-10: I ended an authorised release continuation after a database connection failure while operational diagnosis remained available. Rule: preserve the verified checkpoint, diagnose recoverable failures, and continue the approved release through push whenever safe progress remains possible.

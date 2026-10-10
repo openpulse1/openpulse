@@ -134,9 +134,9 @@ describe('embedding batch planning', () => {
     expect(expected).toBe(texts.length);
   });
 
-  it('truncates any single input to the per-input ceiling', () => {
+  it('preserves complete document input beyond the single-query ceiling', () => {
     const [window] = planEmbedBatches(['y'.repeat(EMBED_MAX_INPUT_CHARS * 2)]);
-    expect(window.texts[0]).toHaveLength(EMBED_MAX_INPUT_CHARS);
+    expect(window.texts[0]).toHaveLength(EMBED_MAX_INPUT_CHARS * 2);
   });
 });
 
