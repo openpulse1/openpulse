@@ -9,6 +9,12 @@ assignments. All source fields, physical-page citations and embeddings match
 their original protected fingerprints; all 98 retained passages are unchanged.
 The database holds 53,935 passages and zero staging rows.
 
+The enrichment publisher safeguards and PMG completion repair are committed,
+pushed and deployed. The recurring official-document collector is also released
+and enabled on Azure; its repaired native code is `fa67c8c`. Its first healthy
+pass saved 30 document versions in private review storage. These collection
+receipts are separate from the released knowledge passages above.
+
 The final verification is recorded in `live-application-verification.json` in the
 v5 command directory below. It binds all 225 per-unit metadata, protected-field
 and derived search-vector checks to the frozen proposals and publication runs.
@@ -104,10 +110,27 @@ The PMG deadline fix was committed, pushed and deployed in `60b3d4b`. A native
 production recovery completed all eight source types, preserved the seven
 previous source completions and upserted 150 question-and-reply records. The
 new parent completed on attempt one; the older failed parent remains intact.
-Natural-cadence completion remains outstanding. Recurring government gazettes and judicial
-commission announcements still require collectors and operational verification.
-The enrichment gate is complete. Phase 3 remains open for PMG release and live
-completion, and recurring official-source coverage.
+The actual existing PMG timer was manually invoked and confirmed
+`skipped_completed` in scheduler telemetry. Natural-cadence completion remains
+outstanding.
+
+The official-document collector is committed, pushed and deployed, with its
+six-hour timer enabled and covered by the two existing scraper monitoring rules.
+The native pass discovered 89 Government notices and 34 commission records and
+saved 15 versions from each source without source or download failures. An exact
+repeat skipped the completed window. Independent readback checked 29 original
+PDFs and all 44 version receipts, including the 14 preserved earlier failures.
+The 30 new versions contain 133 physical pages, independently counted; 28 are
+ready for review and two require extraction review. Seventy-four notices and
+19 commission records remain queued. No new original is automatically published
+to the knowledge corpus.
+
+The actual Azure collector timer completed a manual invocation with
+`skipped_completed`. The enrichment and collector implementation gates are
+complete. Phase 3 operational closeout remains open for unforced scheduler
+confirmation: the collector at 02:35 SAST and PMG at 16:00 SAST on 12 October.
+These sources provide bounded recent-index coverage, not a complete gazette
+archive or independent assurance that every commission announcement is published.
 
 The founder authorized applying the reviewed tags on 11 October. After the
 current closeout, the next engineering assignment is entity discovery while the
