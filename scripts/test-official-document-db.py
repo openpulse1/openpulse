@@ -71,6 +71,13 @@ def main():
         sql('set role service_role; delete from public.official_document_versions;', 'permission denied'); checks.append('service cannot delete an archived receipt')
         sql("update public.official_document_versions set page_count=null;", 'check constraint'); checks.append('a completed extraction cannot omit its page count')
         sql("update public.official_document_versions set page_count=2;", 'check constraint'); checks.append('a partial page array cannot claim full coverage')
+        recovery = next((ROOT/'supabase/migrations').glob('*_official_document_runtime_recovery.sql'))
+        sql(recovery.read_text())
+        sql("""set role service_role; insert into public.official_document_versions
+          select source_key,native_id,raw_sha256,metadata_sha256,download_reference,metadata,storage_bucket,storage_path,
+          size_bytes,pages,page_count,text_sha256,extraction_status,'recovered-parser',collected_at
+          from public.official_document_versions;""")
+        check('new parser receipt coexists with the immutable earlier version', sql('select count(*) from public.official_document_versions;') == '2')
         for role in ['anon','authenticated']:
             sql('set role '+role+';select * from public.official_document_versions;', 'permission denied'); checks.append(role+' cannot read private documents')
             sql('set role '+role+';'+observe([record]), 'permission denied'); checks.append(role+' cannot observe or mutate sources')

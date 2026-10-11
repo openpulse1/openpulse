@@ -7,7 +7,7 @@ vi.mock('@/lib/official-documents/catalogues', async importOriginal => ({
   discoverOfficial: mocks.discover, officialDownloads: mocks.downloads,
 }));
 vi.mock('@/lib/official-documents/http', () => ({ publisherFetch: mocks.fetch }));
-vi.mock('@/lib/official-documents/paged-pdf', () => ({ extractPhysicalPages: mocks.extract }));
+vi.mock('@/lib/official-documents/paged-pdf', () => ({ extractPhysicalPages: mocks.extract, PHYSICAL_PARSER_VERSION:'fixture-v2' }));
 import { collectOfficialSource } from '@/lib/official-documents/collect';
 import { sha256, type OfficialRecord } from '@/lib/official-documents/catalogues';
 

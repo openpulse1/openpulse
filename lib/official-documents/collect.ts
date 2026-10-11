@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { MAX_REMOTE_DOCUMENT_BYTES } from '@/lib/knowledge/limits';
 import { discoverOfficial, officialDownloads, sha256, type OfficialRecord, type OfficialSource } from './catalogues';
 import { publisherFetch } from './http';
-import { extractPhysicalPages, type PageExtraction } from './paged-pdf';
+import { extractPhysicalPages, PHYSICAL_PARSER_VERSION, type PageExtraction } from './paged-pdf';
 
 export const OFFICIAL_ARCHIVE_BUCKET = 'official-source-archive';
 export const OFFICIAL_SOURCES: OfficialSource[] = ['govza-notices', 'madlanga-media'];
@@ -36,7 +36,7 @@ async function saveVersion(db: SupabaseClient, row: OfficialRecord, download: { 
   if (bytes.subarray(0, 5).toString() !== '%PDF-') throw new Error('OFFICIAL_PDF_INVALID');
   const original = await archive(db, bytes);
   const identity = { source_key: row.source_key, native_id: row.native_id, raw_sha256: original.hash,
-    metadata_sha256: row.metadata_sha256, download_reference: download.reference };
+    metadata_sha256: row.metadata_sha256, download_reference: download.reference, parser_version: PHYSICAL_PARSER_VERSION };
   const existing = await db.from('official_document_versions').select('extraction_status').match(identity).maybeSingle();
   dbError(existing.error);
   if (existing.data) return { saved: false, reviewRequired: existing.data.extraction_status !== 'ready_for_review' };
@@ -47,8 +47,8 @@ async function saveVersion(db: SupabaseClient, row: OfficialRecord, download: { 
     metadata: row.metadata, storage_bucket: OFFICIAL_ARCHIVE_BUCKET, storage_path: original.path,
     size_bytes: bytes.length, pages, page_count: extraction?.page_count ?? null,
     text_sha256: sha256(JSON.stringify(pages)),
-    extraction_status: extraction?.status ?? 'extraction_failed', parser_version: extraction?.parser_version ?? 'pdfjs-physical-pages-v1',
-  }, { onConflict: 'source_key,native_id,raw_sha256,metadata_sha256,download_reference', ignoreDuplicates: true });
+    extraction_status: extraction?.status ?? 'extraction_failed',
+  }, { onConflict: 'source_key,native_id,raw_sha256,metadata_sha256,download_reference,parser_version', ignoreDuplicates: true });
   dbError(error);
   return { saved: true, reviewRequired: extraction?.status !== 'ready_for_review' };
 }

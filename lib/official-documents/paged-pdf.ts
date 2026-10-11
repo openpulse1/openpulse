@@ -1,7 +1,8 @@
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { MAX_DOCUMENT_CHARACTERS, MAX_DOCUMENT_PAGES, MAX_REMOTE_DOCUMENT_BYTES } from '@/lib/knowledge/limits';
+import pdfJsPackage from 'pdfjs-dist/package.json';
+
+export const PHYSICAL_PARSER_VERSION = `pdfjs-${pdfJsPackage.version}-physical-pages-v2`;
 
 export interface PhysicalPage { physical_page: number; text: string }
 export interface PageExtraction { pages: PhysicalPage[]; page_count: number; parser_version: string; status: 'ready_for_review' | 'ocr_required' }
@@ -10,7 +11,7 @@ const workerCode = `
 const { parentPort, workerData } = require('node:worker_threads');
 const { pathToFileURL } = require('node:url');
 (async () => {
-  const pdf = await import(pathToFileURL(workerData.parser).href);
+  const pdf = await import(pathToFileURL(require.resolve('pdfjs-dist/legacy/build/pdf.mjs')).href);
   const doc = await pdf.getDocument({ data: new Uint8Array(workerData.bytes), isEvalSupported: false,
     useSystemFonts: false, verbosity: 0 }).promise;
   try {
@@ -26,7 +27,7 @@ const { pathToFileURL } = require('node:url');
       if (characters > workerData.maxCharacters) throw new Error('PDF_TEXT_LIMIT');
       pages.push({ physical_page: i, text });
     }
-    parentPort.postMessage({ pages, page_count: doc.numPages, parser_version: 'pdfjs-' + pdf.version + '-physical-pages-v1',
+    parentPort.postMessage({ pages, page_count: doc.numPages, parser_version: 'pdfjs-' + pdf.version + '-physical-pages-v2',
       status: pages.some(p => p.text.trim().length < 20) ? 'ocr_required' : 'ready_for_review' });
   } finally { await doc.destroy(); }
 })().catch(() => parentPort.postMessage({ error: 'PDF_EXTRACTION_FAILED' }));
@@ -37,12 +38,10 @@ export async function extractPhysicalPages(bytes: Buffer, deadline: number): Pro
   if (bytes.length > MAX_REMOTE_DOCUMENT_BYTES || bytes.subarray(0, 5).toString() !== '%PDF-') throw new Error('OFFICIAL_PDF_INVALID');
   const remaining = Math.min(15_000, deadline - Date.now());
   if (remaining <= 0) throw new Error('OFFICIAL_DEADLINE');
-  const packagePath = createRequire(import.meta.url).resolve('pdfjs-dist/package.json');
-  const parser = join(dirname(packagePath), 'legacy/build/pdf.mjs');
   return new Promise((resolve, reject) => {
     const worker = new Worker(workerCode, { eval: true,
       resourceLimits: { maxOldGenerationSizeMb: 192 },
-      workerData: { bytes, parser, maxPages: MAX_DOCUMENT_PAGES, maxCharacters: MAX_DOCUMENT_CHARACTERS },
+      workerData: { bytes, maxPages: MAX_DOCUMENT_PAGES, maxCharacters: MAX_DOCUMENT_CHARACTERS },
     });
     let settled = false;
     const finish = (value?: PageExtraction, error?: Error) => {

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { parseGazetteIndex, parseGazettePdfLinks, parseCommissionCatalogue, commissionDownloadUrl, sha256 } from '@/lib/official-documents/catalogues';
+import { parseGazetteIndex, parseGazettePdfLinks, parseCommissionCatalogue, commissionDownloadUrl, commissionSigningUrl, sha256 } from '@/lib/official-documents/catalogues';
 import { publisherUrl, COMMISSION_CATALOGUE } from '@/lib/official-documents/http';
 import { extractPhysicalPages } from '@/lib/official-documents/paged-pdf';
 
@@ -33,6 +33,7 @@ describe('official document catalogue provenance', () => {
     expect(() => parseCommissionCatalogue([{...row,category:'private'}])).toThrow('COMMISSION_ROW_INVALID');
   });
   it('resolves the public viewer download path and binds it to the original file reference', () => {
+    expect(commissionSigningUrl('Reminder FRIDAY, 8 MAY.pdf')).toBe(COMMISSION_CATALOGUE+'/storage/v1/object/sign/documents/Reminder%20FRIDAY,%208%20MAY.pdf');
     const url=commissionDownloadUrl('/object/sign/documents/media notice.pdf?token=fixture','media notice.pdf');
     expect(url).toBe(COMMISSION_CATALOGUE+'/storage/v1/object/sign/documents/media%20notice.pdf?token=fixture');
     expect(() => commissionDownloadUrl('/object/sign/documents/other.pdf?token=fixture','media notice.pdf')).toThrow();
@@ -94,6 +95,7 @@ describe('official collector authorization and independent source failures', () 
     const { NextRequest } = await import('next/server');
     const response = await GET(new NextRequest('https://app.test/api/ingest/official-documents'));
     const body = await response.json();
+    expect(response.status).toBe(503);
     expect(body.health).toBe('degraded'); expect(body.sources_failed).toBe(1);
     expect(body.versions_saved).toBe(1); expect(JSON.stringify(body)).not.toContain('private upstream body');
   });

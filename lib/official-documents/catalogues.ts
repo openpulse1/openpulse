@@ -126,6 +126,13 @@ export function commissionDownloadUrl(value: unknown, filePath: string): string 
   return url.href;
 }
 
+export function commissionSigningUrl(filePath: string): string {
+  const url = new URL(COMMISSION_CATALOGUE);
+  // Match the public viewer's path encoding, including literal commas in file names.
+  url.pathname = `/storage/v1/object/sign/documents/${filePath}`;
+  return publisherUrl(url.href).href;
+}
+
 export async function officialDownloads(row: OfficialRecord, deadline: number, publicKey?: string): Promise<{ download: string; reference: string }[]> {
   if (row.source_key === 'govza-notices') {
     const html = (await publisherFetch(row.metadata.source_url, deadline)).toString('utf8');
@@ -133,8 +140,7 @@ export async function officialDownloads(row: OfficialRecord, deadline: number, p
   }
   if (row.metadata.external_url) return [{ download: row.metadata.external_url, reference: row.metadata.external_url }];
   if (!publicKey || !row.metadata.file_path) throw new Error('COMMISSION_FILE_REFERENCE_MISSING');
-  const path = row.metadata.file_path.split('/').map(encodeURIComponent).join('/');
-  const signed = JSON.parse((await publisherFetch(`${COMMISSION_CATALOGUE}/storage/v1/object/sign/documents/${path}`, deadline,
+  const signed = JSON.parse((await publisherFetch(commissionSigningUrl(row.metadata.file_path), deadline,
     { apiKey: publicKey, jsonBody: { expiresIn: 3600 } })).toString('utf8')) as { signedURL?: unknown };
   const download = commissionDownloadUrl(signed.signedURL, row.metadata.file_path);
   return [{ download, reference: `documents/${row.metadata.file_path}` }];

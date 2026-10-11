@@ -30,7 +30,7 @@ export const CRON_JOB_KEYS = {
   bluesky: 'ingest-bluesky',
   // Start the repaired parent budget without discarding completed source claims.
   pmg: 'ingest-pmg-v3',
-  officialDocuments: 'ingest-official-documents',
+  officialDocuments: 'ingest-official-documents-v2',
   briefs: 'weekly-briefs',
   narrative: 'narrative-detect',
   alerts: 'alerts-evaluate',
