@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 const h = vi.hoisted(() => ({ ingest: vi.fn(), completed: new Set<string>(), fail: '' }));
 vi.mock('@/lib/redis/rate-limit', () => ({ checkRateLimit: async () => ({ allowed: true }), getClientIp: () => 'fixture' }));
-vi.mock('@/lib/cron/scheduled-work', () => ({ scheduledWork: async (_job: string, _seconds: number, work: (db: unknown, deadline: number) => Promise<Response>) => work({}, Date.now()+200_000) }));
+vi.mock('@/lib/cron/scheduled-work', () => ({ scheduledWork: async (_job: string, _seconds: number, work: (db: unknown, deadline: number, ledger: unknown) => Promise<Response>) => work({}, Date.now()+200_000, {}) }));
 vi.mock('@/lib/cron/execution', async original => ({ ...await original<typeof import('@/lib/cron/execution')>(),
   withCronExecution: async (_db: unknown, job: string, _options: unknown, work: () => Promise<unknown>) => {
     if (h.completed.has(job)) return { ran: false, skip: { reason: 'already_succeeded' } };

@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  return scheduledWork(CRON_JOB_KEYS.pmg, 86400, async (supabase, deadline) => {
+  return scheduledWork(CRON_JOB_KEYS.pmg, 86400, async (supabase, deadline, ledger) => {
 
   const results: PmgIngestResult[] = [];
   const errors: Array<{ content_type: string; error: string }> = [];
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
 
   async function processType(contentType: typeof PMG_CONTENT_TYPES[number]) {
     try {
-      const entry = await withCronExecution(supabase, `pmg:${contentType}`, {
+      const entry = await withCronExecution(ledger, `pmg:${contentType}`, {
         windowSeconds: 86400, leaseTtl: '4 minutes', callerTag: 'pmg-type',
       }, () => ingestPmgContentType(contentType, supabase, 3, deadline));
       if (!entry.ran) {

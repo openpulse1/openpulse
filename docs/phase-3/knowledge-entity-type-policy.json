@@ -1,0 +1,72 @@
+{
+  "schema_version": "knowledge_entity_type_policy_v1",
+  "status": "reviewed_for_preparation",
+  "checked_on": "2026-10-11",
+  "scope": "Enrichment categories only. Canonical identity rows remain unchanged until separately applied.",
+  "overrides": [
+    {
+      "entity_id": "744d772b-bbe5-4b7a-9e0b-447e00f83d09",
+      "name": "NPA",
+      "expected_type": "political_party",
+      "enrichment_type": "institution",
+      "source_url": "https://www.npa.gov.za/npa-mandate",
+      "reason": "The constitutional prosecuting authority is a state institution."
+    },
+    {
+      "entity_id": "633ceca5-d4d8-4fd0-8b45-6993f84fa19f",
+      "name": "IPID",
+      "expected_type": "political_party",
+      "enrichment_type": "institution",
+      "source_url": "https://www.gov.za/documents/acts/independent-police-investigative-directorate-act-1-2011-16-may-2011",
+      "reason": "The Directorate is a statutory police oversight institution."
+    },
+    {
+      "entity_id": "5f1c682b-82de-4b4d-9335-eb003727fbb8",
+      "name": "Hawks",
+      "expected_type": "political_party",
+      "enrichment_type": "institution",
+      "source_url": "https://www.saps.gov.za/dpci/vision_mission_mandate.php",
+      "reason": "The Directorate for Priority Crime Investigation operates within the police service."
+    },
+    {
+      "entity_id": "a7c2891b-febb-49d3-85bc-ab9808ca75b7",
+      "name": "COSATU",
+      "expected_type": "political_party",
+      "enrichment_type": "organization",
+      "source_url": "https://cosatu.org.za/wp-content/uploads/2025/11/COSATU-The-Shopsteward-October-November-2025-Ed.pdf",
+      "reason": "The Congress is a federation of trade unions."
+    },
+    {
+      "entity_id": "3fabc6a1-e79f-4fb8-95c4-8a2e67d79f61",
+      "name": "SAFTU",
+      "expected_type": "political_party",
+      "enrichment_type": "organization",
+      "source_url": "https://saftu.org.za/wp-content/uploads/2017/09/SAFTU-A6-CONSTITUTION-Final-Final-min.pdf",
+      "reason": "Its constitution establishes a federation of trade unions."
+    },
+    {
+      "entity_id": "b7065f11-399b-411b-bc3d-07d32f925977",
+      "name": "ANC Women's League",
+      "expected_type": "political_party",
+      "enrichment_type": "organization",
+      "source_url": "https://www.anc1912.org.za/anc-constitution-2022-2/",
+      "reason": "Rule 7.3 defines a league within the ANC's overall structure."
+    },
+    {
+      "entity_id": "69fb6139-728a-4667-890b-cab8484f7694",
+      "name": "ANC Youth League",
+      "expected_type": "political_party",
+      "enrichment_type": "organization",
+      "source_url": "https://www.anc1912.org.za/anc-constitution-2022-2/",
+      "reason": "Rule 7.4 defines a league within the ANC's overall structure."
+    },
+    {
+      "entity_id": "f03f9f13-b546-443a-b1d8-713a8b22a8de",
+      "name": "EFF Student Command",
+      "expected_type": "political_party",
+      "enrichment_type": "organization",
+      "source_url": "https://effonline.org/wp-content/uploads/2024/01/FINAL-EFF-CONSTITUTION-02.03.2020.pdf",
+      "reason": "The party constitution distinguishes its student structure from the party. This category does not assert current operational status."
+    }
+  ]
+}

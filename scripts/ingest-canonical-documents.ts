@@ -35,6 +35,7 @@ import { parsePDF } from '../lib/knowledge/parse-pdf';
 import { MAX_DOCUMENT_CHUNKS, MAX_DOCUMENT_PAGES } from '../lib/knowledge/limits';
 import { KNOWLEDGE_DOCUMENT_TYPES } from '../lib/knowledge/document-types';
 import { chunkProvenanceSchema, type ChunkProvenance, type PublicationMetadata } from '../lib/knowledge/provenance';
+import { knowledgeEnrichmentSchema, validateEnrichmentBinding, ENRICHMENT_TAG_FIELDS, type KnowledgeEnrichment } from '../lib/knowledge/enrichment';
 
 const KB_ROOT = process.env.KB_ROOT ?? path.join(homedir(), 'openpulse-kb');
 const KB_REPAIRED = process.env.KB_REPAIRED ?? path.join(homedir(), 'openpulse-kb-repaired');
@@ -502,6 +503,7 @@ export interface PreparedDocument {
   sourceContentHash: string;
   provenance?: ChunkProvenance[];
   publication?: PublicationMetadata;
+  enrichment?: KnowledgeEnrichment[];
 }
 
 export type PreparationOutcome =
@@ -750,6 +752,10 @@ export async function preflightExecution(
       .select('page_start,page_end,source_provenance,source_url,source_author,published_at').limit(0);
     if (schema.error) throw new Error(`PROVENANCE_SCHEMA_UNAVAILABLE: ${schema.error.message}`);
   }
+  if (prepared.enrichment) {
+    const schema = await supabase.from('knowledge_chunk_staging').select('enrichment_provenance').limit(0);
+    if (schema.error) throw new Error(`ENRICHMENT_SCHEMA_UNAVAILABLE: ${schema.error.message}`);
+  }
   const title = prepared.row.source_title;
   const { data, error } = await supabase
     .from('knowledge_ingestion_runs')
@@ -875,6 +881,7 @@ export async function publishDocument(
       token_count: Math.ceil(content.length / 4),
       ...stagedDocumentFields(row),
       ...preparedChunkMetadata(prepared, index),
+      ...(prepared.enrichment ? { enrichment_provenance: prepared.enrichment[index] } : {}),
     }));
 
     for (let offset = 0; offset < staged.length; offset += STAGING_INSERT_BATCH) {
@@ -941,7 +948,16 @@ function stagedDocumentFields(row: RegisterRow): { document_type: string; instit
   };
 }
 
+export function validatePreparedEnrichment(prepared: PreparedDocument): void {
+  if (!prepared.enrichment) return;
+  if (prepared.enrichment.length !== prepared.chunks.length || !prepared.provenance) throw new Error('INCOMPLETE_PREPARED_ENRICHMENT');
+  for (const [index, e] of prepared.enrichment.entries()) {
+    validateEnrichmentBinding(knowledgeEnrichmentSchema.parse(e), prepared.chunks[index], index, prepared.provenance[index]);
+  }
+}
+
 function validatePreparedProvenance(prepared: PreparedDocument): void {
+  validatePreparedEnrichment(prepared);
   const pair = `${prepared.parserVersion ?? PARSER_VERSION}+${prepared.chunkerVersion ?? CHUNKER_VERSION}`;
   if (!['pdf_parse_v1+chunk_text_v1', 'pdf_parse_v1+source_record_rows_v1', 'pymupdf_text_v1+source_line_rows_v1', 'prepared_chunks_v1+document_record_chunks_v1'].includes(pair)
     || (pair !== `${PARSER_VERSION}+${CHUNKER_VERSION}` && (!prepared.provenance || !hasValidatedReviewedRows(prepared)))) throw new Error('UNVALIDATED_DOCUMENT_VERSIONS');
@@ -1016,12 +1032,14 @@ function targetRowMismatches(
     ingestion_batch_id: runId,
     ingestion_version: `${prepared.parserVersion ?? PARSER_VERSION}+${prepared.chunkerVersion ?? CHUNKER_VERSION}`,
     source_document_version: prepared.sourceContentHash,
+    ...(prepared.enrichment ? { enrichment_provenance: prepared.enrichment[index],
+      ...Object.fromEntries(ENRICHMENT_TAG_FIELDS.map(field => [field, prepared.enrichment![index][field]])) } : {}),
   };
   const mismatched = Object.keys(expected).filter((field) => {
     if (field === 'published_at' && typeof row[field] === 'string' && typeof expected[field] === 'string') {
       return Date.parse(row[field]) !== Date.parse(expected[field]);
     }
-    return field === 'source_provenance'
+    return field === 'source_provenance' || field === 'enrichment_provenance' || (ENRICHMENT_TAG_FIELDS as readonly string[]).includes(field)
       ? canonicalJson(row[field]) !== canonicalJson(expected[field])
       : row[field] !== expected[field];
   });

@@ -28,7 +28,8 @@ export const CRON_JOB_KEYS = {
   keyword: 'classify-keyword',
   sentiment: 'sentiment-process',
   bluesky: 'ingest-bluesky',
-  pmg: 'ingest-pmg-v2',
+  // Start the repaired parent budget without discarding completed source claims.
+  pmg: 'ingest-pmg-v3',
   briefs: 'weekly-briefs',
   narrative: 'narrative-detect',
   alerts: 'alerts-evaluate',

@@ -1,5 +1,113 @@
 # Phase 3 — Canonical Ingestion Plan
 
+## Current closeout — 11 October 2026
+
+**Document publication and live mention enrichment are complete. Phase 3 remains
+open for PMG completion and ongoing official-source coverage.** The September record below is historical;
+its 27-document block and corpus counts no longer describe the current release.
+
+I reconciled the frozen October release with the current source register and
+applied the reviewed mention metadata after production authorization:
+
+- All 98 source-register identities are covered by the release, together with
+  ten additional identities: 108 identities, 152 prepared document parts,
+  225 publication units and 53,837 chunks.
+- The release manifest and frozen register hashes match their recorded bindings.
+  The publication verification records complete independent row, page,
+  provenance and embedding checks. The released commit is
+  `c42a8ecc8572042c575aa5a416fe2e43935d3fd9`.
+- The live database holds 53,935 chunks, including 98 unchanged retained rows,
+  and zero staged chunks. All 53,837 released rows have assessed enrichment,
+  with 117,890 entity, topic and province assignments. Source text, physical-page
+  citations, provenance and embeddings are preserved. Numeric reliability remains
+  0.50 and classification remains `review`. Both publication and enrichment gates
+  are independently verified.
+- Every prepared document part has a source URL. The original working register
+  still has incomplete metadata; the hash-bound release and stored provenance
+  carry the publication bindings. Unknown publication dates remain unknown.
+
+Evidence: `/home/lunga/openpulse-acquisition/2026-10-10-document-release/`
+contains `release.json`, `publication-verification.json` and the ingestion
+journal. The read-only closeout queries are preserved in
+`/home/lunga/openpulse-acquisition/2026-10-11-phase3-audit.json`.
+
+### Remaining completion requirements
+
+1. **PMG completion.** The latest inspected daily window completed seven of eight
+   content types. `daily-schedule` remains `running`, while the parent exhausted
+   three attempts. I reproduced a deadline defect: child completion used the
+   expired data client. The local candidate gives child bookkeeping the parent's
+   reserved completion client. Its successful regression is local evidence;
+   release and natural-cadence verification are outstanding.
+2. **Recurring gazettes and commission announcements.** PMG, government speeches
+   and news feeds, and five institutional scrapers exist. The checked collector
+   and scheduler sources have no dedicated recurring government-gazette or
+   judicial-commission announcement collector. Frozen gazette and commission
+   documents in the released corpus do not complete recurring coverage.
+
+The enrichment preparation entry point is
+`scripts/prepare-knowledge-enrichment.py`. It uses a pinned release and a pinned
+snapshot of established entity identities, writes reviewable proposals with
+exact text spans, and makes no provider calls or database writes. Its controlled
+topic vocabulary and conservative mention rules require review. Unknown identities
+remain outside the canonical registry, and numeric reliability is not inferred
+from source authority.
+
+### Enrichment applied and verified on 11 October
+
+I prepared, applied and verified assessed metadata for all 53,837 passages. The
+frozen proposal package is
+`/home/lunga/openpulse-acquisition/2026-10-11-phase3-enrichment-v5/`:
+
+- 16,419 passages have known entity matches, 44,859 have topic mentions and
+  35,992 have province mentions. These overlapping counts measure passage
+  mentions, not document applicability or classification accuracy.
+- Generated citation headers are excluded using the original source-unit
+  offsets. Place-name fields and municipality suffixes do not establish a
+  reference to a person. I removed 59 such person matches; content, page
+  bindings, topic tags and province tags were unchanged.
+- A pinned policy distinguishes eight institutions and organizations from their
+  historical canonical `political_party` types. It preserves the original
+  entity types in each proof and does not alter the canonical entity registry.
+- The independent verifier checked every passage, all 225 units, all 108 source
+  identities and 117,890 evidence spans against frozen content and physical pages.
+  Categorical source profiles remain tied to the frozen register. Numeric scores
+  remain uncalibrated; no score or accepted classification is invented.
+
+The guarded application commands are prepared separately in
+`/home/lunga/openpulse-acquisition/2026-10-11-phase3-enrichment-application-v5/`.
+Every command is pinned to its verified publication run and package hash. The
+reviewed migration source is `20261011084012_knowledge_enrichment_bindings.sql`.
+It updates metadata for one complete unit atomically, refuses conflicting tags
+or changed source bindings, and makes an exact retry a no-op. For subsequent
+portable prepared releases, it also requires bound metadata in staging before
+promotion and copies it into the published rows before building search text.
+
+The bindings migration and metadata backfill are **applied and independently
+verified in production**. The migration service recorded the bindings migration
+as `20261011100958`; the original local source timestamp and frozen hash are
+retained in its receipt. A separate lookup index, remote version `20261011101154`,
+resolved full-table passage validation scans. The repository migration filenames are aligned with those remote versions for
+release, with SQL bytes matching production history exactly. Historical source
+files are preserved in the release artifacts and the frozen application manifest
+is unchanged. Neither migration is to be applied again. No source text was republished and no embeddings were regenerated.
+
+Every unit passed exact metadata readback, protected-field fingerprints and
+search-vector comparison. The final batched census matched the frozen metrics,
+all 98 retained rows were unchanged, and staging was empty. The final receipt is
+`live-application-verification.json` in the v5 application directory. The execution
+and recovery boundary is recorded in
+`docs/phase-3/knowledge-enrichment-closeout-2026-10-11.md`. The application publisher
+and PMG changes remain local, uncommitted and unreleased.
+
+The founder confirmed on 11 October that the curated X account list does not yet
+exist. The immediate work order is to apply the reviewed tags, finish the current
+closeout, then work on entity discovery while the founder researches X. This
+allocation does not rewrite the canonical roadmap. PULSE answer improvements and
+internal product testing remain after Phase 4.
+
+## Historical repair and implementation record — 23 September 2026
+
 **Status: Phase 3A is ACTIVE; manifesto repairs are complete.** State refreshed
 live on 2026-09-23 after the seven remaining promotions.
 

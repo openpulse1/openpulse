@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, symlinkSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { loadDocumentChunkRelease, releaseHash } from '../scripts/lib/document-chunk-release';
@@ -43,7 +44,45 @@ function fixture(count = 1, mutate?: (r: Record<string, unknown>) => void, legac
   const save = () => {const text = JSON.stringify(manifest); writeFileSync(path.join(root, 'release.json'), text); return releaseHash(text);};
   return {root, manifest, file: path.join(root, 'release.json'), sha: save(), save};
 }
+function enrichedFixture() {
+  const f = fixture();
+  const binding = f.manifest.artifacts[f.manifest.register.path];
+  const values: Record<string,string> = { source_id: 'KB-001', source_authority: 'primary_official', factual_reliability: 'authoritative_record' };
+  const register = EXPECTED_HEADER.join(',')+'\n'+EXPECTED_HEADER.map(k => values[k] ?? '').join(',')+'\n';
+  writeFileSync(path.join(f.root,binding.path),register);
+  binding.sha256 = f.manifest.register.sha256 = releaseHash(register); f.sha = f.save();
+  const entities = JSON.stringify({schema_version: 'entity_identity_snapshot_v1', entities: [{
+    id: '11111111-1111-4111-8111-111111111111', name: 'Example Person', type: 'person', metadata: {},
+  }]});
+  const snapshot = path.join(f.root,'entities.json'); writeFileSync(snapshot,entities);
+  const enrichment = path.join(f.root,'enrichment');
+  execFileSync('/usr/bin/python3',[path.join(process.cwd(),'scripts/prepare-knowledge-enrichment.py'),
+    '--release',f.file,'--release-sha256',f.sha,'--entity-snapshot',snapshot,'--entity-snapshot-sha256',releaseHash(entities),'--output',enrichment]);
+  return {...f,enrichment,enrichmentSha: releaseHash(readFileSync(path.join(enrichment,'manifest.json')))};
+}
 describe('document chunk release', () => {
+  it('requires enrichment for execution before loading credentials', async () => {
+    const f=fixture(); const deps=vi.fn(); const error=vi.spyOn(console,'error').mockImplementation(() => {});
+    expect(await runDocumentChunkIngestion([`--release=${f.file}`,`--sha256=${f.sha}`,'--execute','--unit=KB-001-part-1',
+      '--receipt=/unused','--receipt-sha256='+releaseHash('unused')],deps)).toBe(1);
+    expect(error).toHaveBeenCalledWith('[document-chunks]','BOUND_ENRICHMENT_REQUIRED');
+    expect(deps).not.toHaveBeenCalled();
+  });
+  it('checks an assessed empty passage through the independent package verifier without credentials', async () => {
+    const f=enrichedFixture(); const deps=vi.fn(); const log=vi.spyOn(console,'log').mockImplementation(() => {});
+    expect(await runDocumentChunkIngestion([`--release=${f.file}`,`--sha256=${f.sha}`,'--dry-run',
+      `--enrichment=${f.enrichment}`,`--enrichment-sha256=${f.enrichmentSha}`],deps)).toBe(0);
+    expect(JSON.parse(String(log.mock.calls.at(-1)![0]))).toMatchObject({enrichment_units: 1,credential_loads: 0,database_calls: 0});
+    expect(deps).not.toHaveBeenCalled();
+  });
+  it('refuses changed proposal bytes before credentials load', async () => {
+    const f=enrichedFixture(); const deps=vi.fn(); vi.spyOn(console,'error').mockImplementation(() => {});
+    const file=path.join(f.enrichment,'proposals.jsonl'); const row=JSON.parse(readFileSync(file,'utf8')); row.chunk_index=1;
+    writeFileSync(file,JSON.stringify(row)+'\n');
+    expect(await runDocumentChunkIngestion([`--release=${f.file}`,`--sha256=${f.sha}`,'--dry-run',
+      `--enrichment=${f.enrichment}`,`--enrichment-sha256=${f.enrichmentSha}`],deps)).toBe(1);
+    expect(deps).not.toHaveBeenCalled();
+  });
   it('refreshes identical text with stale provenance but refuses an exact publication replay', async () => {
     const f = fixture(); const r = loadDocumentChunkRelease(f.file, f.sha);
     const p = r.prepare(r.units[0]);
