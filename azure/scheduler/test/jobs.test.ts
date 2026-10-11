@@ -41,3 +41,12 @@ test('retired Bluesky cannot register even with an obsolete activation flag', ()
   assert.deepEqual(enabledJobs(env).map(job => job.name), ['narrativeTimer']);
   assert.equal(JOBS.some(job => String(job.route) === '/api/ingest/bluesky'), false);
 });
+
+test('official documents have an independent six-hour timer', () => {
+  const [job] = enabledJobs({ OFFICIAL_DOCUMENTS_TIMER_ENABLED: 'true' });
+  assert.ok(job);
+  assert.equal(job.name, 'officialDocumentsTimer');
+  assert.equal(job.route, '/api/ingest/official-documents');
+  assert.equal(job.schedule, '0 35 */6 * * *');
+  assert.equal(enabledJobs({ OFFICIAL_DOCUMENTS_TIMER_ENABLED: 'false' }).length, 0);
+});

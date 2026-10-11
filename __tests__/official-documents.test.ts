@@ -1,0 +1,100 @@
+import { readFileSync } from 'node:fs';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { parseGazetteIndex, parseGazettePdfLinks, parseCommissionCatalogue, commissionDownloadUrl, sha256 } from '@/lib/official-documents/catalogues';
+import { publisherUrl, COMMISSION_CATALOGUE } from '@/lib/official-documents/http';
+import { extractPhysicalPages } from '@/lib/official-documents/paged-pdf';
+
+describe('official document catalogue provenance', () => {
+  const row = (date = '2026-10-09T12:00:00Z') => `<table><tbody><tr><td><div class="gazettetitle"><a href="/documents/notices/example">A notice</a><time datetime="2026-12-07">Comment deadline</time></div></td><td class="views-field-field-gcisdoc-document-date"><time datetime="${date}"></time></td></tr></tbody></table>`;
+  it('uses the publication column rather than a future comment deadline', () => {
+    const [record] = parseGazetteIndex(row());
+    expect(record.metadata.publication_date).toBe('2026-10-09');
+    expect(record.metadata.date_basis).toBe('publisher_index');
+  });
+  it('deduplicates original links and rejects incomplete or changed index shapes', () => {
+    const href = '/sites/default/files/notice.pdf';
+    expect(parseGazettePdfLinks(`<a href="${href}">PDF</a><a href="${href}">PDF</a>`)).toEqual(['https://www.gov.za'+href]);
+    expect(() => parseGazetteIndex('<table/>')).toThrow('GAZETTE_INDEX_EMPTY');
+    expect(() => parseGazetteIndex(row('2026-02-30'))).toThrow();
+    expect(() => parseGazettePdfLinks('<a href="https://elsewhere.test/a.pdf">PDF</a>')).toThrow('OFFICIAL_HOST_BLOCKED');
+  });
+  it('keeps undated commission documents undated and preserves the native ID and file reference', () => {
+    const [record] = parseCommissionCatalogue([{ id:'6dce8ed3-fe74-434f-9b80-42ecb9626242', title:'Announcement',
+      category:'media_statement', document_date:null, file_path:'original.pdf', created_at:'2026-10-11' }]);
+    expect(record.metadata.publication_date).toBeNull();
+    expect(record.metadata.date_basis).toBe('unknown');
+    expect(record.native_id).toBe('6dce8ed3-fe74-434f-9b80-42ecb9626242');
+    expect(record.metadata.file_path).toBe('original.pdf');
+    expect(record.metadata_sha256).toBe(sha256(JSON.stringify(record.metadata)));
+  });
+  it('does not collect a different commission category or an escaping file reference', () => {
+    const row = { id:'6dce8ed3-fe74-434f-9b80-42ecb9626242', title:'Announcement', category:'media', file_path:'../private.pdf' };
+    expect(() => parseCommissionCatalogue([row])).toThrow('COMMISSION_FILE_REFERENCE_MISSING');
+    expect(() => parseCommissionCatalogue([{...row,category:'private'}])).toThrow('COMMISSION_ROW_INVALID');
+  });
+  it('resolves the public viewer download path and binds it to the original file reference', () => {
+    const url=commissionDownloadUrl('/object/sign/documents/media notice.pdf?token=fixture','media notice.pdf');
+    expect(url).toBe(COMMISSION_CATALOGUE+'/storage/v1/object/sign/documents/media%20notice.pdf?token=fixture');
+    expect(() => commissionDownloadUrl('/object/sign/documents/other.pdf?token=fixture','media notice.pdf')).toThrow();
+    expect(() => commissionDownloadUrl('https://elsewhere.test/file.pdf?token=fixture','media notice.pdf')).toThrow();
+  });
+  it('blocks unapproved hosts, transport, credentials and ports', () => {
+    expect(publisherUrl(`${COMMISSION_CATALOGUE}/rest/v1/documents`).origin).toBe(COMMISSION_CATALOGUE);
+    const insecure = new URL('https://www.gov.za/file.pdf'); insecure.protocol = 'http:';
+    for (const url of [insecure.href,'https://www.gov.za.evil.test/file.pdf',
+      'https://user:secret@www.gov.za/file.pdf','https://www.gov.za:444/file.pdf','https://127.0.0.1/file.pdf']) {
+      expect(() => publisherUrl(url)).toThrow();
+    }
+  });
+});
+
+describe('bounded PDF extraction with physical pages', () => {
+  it('preserves both complete pages and their physical ordering', async () => {
+    const bytes = readFileSync(new URL('./fixtures/official-two-pages.pdf', import.meta.url));
+    const extracted = await extractPhysicalPages(bytes, Date.now() + 10_000);
+    expect(extracted.page_count).toBe(2);
+    expect(extracted.pages.map(page => page.physical_page)).toEqual([1,2]);
+    expect(extracted.pages[0].text).toContain('FIRST PHYSICAL PAGE');
+    expect(extracted.pages[1].text).toContain('SECOND PHYSICAL PAGE');
+    expect(extracted.status).toBe('ready_for_review');
+  });
+  it('rejects HTML masquerading as a PDF and honours an expired deadline', async () => {
+    await expect(extractPhysicalPages(Buffer.from('<html>login</html>'), Date.now()+1000)).rejects.toThrow('OFFICIAL_PDF_INVALID');
+    await expect(extractPhysicalPages(Buffer.from('%PDF-1.7'), Date.now()-1)).rejects.toThrow('OFFICIAL_DEADLINE');
+  });
+  it('reports extraction failure rather than storing a partial page claim', async () => {
+    await expect(extractPhysicalPages(Buffer.from('%PDF-1.7 broken'), Date.now()+10_000)).rejects.toThrow('PDF_EXTRACTION_FAILED');
+  });
+  it('terminates parsing when the worker exceeds its real wall-clock budget', async () => {
+    const bytes = readFileSync(new URL('./fixtures/official-two-pages.pdf', import.meta.url));
+    const start=Date.now();
+    await expect(extractPhysicalPages(bytes,start+2)).rejects.toThrow('PDF_EXTRACTION_TIMEOUT');
+    expect(Date.now()-start).toBeLessThan(1000);
+  });
+});
+
+describe('official collector authorization and independent source failures', () => {
+  beforeEach(() => vi.resetModules());
+  it('denies an unauthorised request before creating a database client', async () => {
+    const work = vi.fn();
+    vi.doMock('@/lib/auth/cron', () => ({ verifyCronSecret: () => false }));
+    vi.doMock('@/lib/cron/scheduled-work', () => ({ scheduledWork: work }));
+    const { GET } = await import('@/app/api/ingest/official-documents/route');
+    const { NextRequest } = await import('next/server');
+    const response = await GET(new NextRequest('https://app.test/api/ingest/official-documents'));
+    expect(response.status).toBe(401); expect(work).not.toHaveBeenCalled();
+  });
+  it('makes a failed publisher visible while retaining the other source receipt', async () => {
+    vi.doMock('@/lib/auth/cron', () => ({ verifyCronSecret: () => true }));
+    vi.doMock('@/lib/cron/scheduled-work', () => ({ scheduledWork: (_job: string, _window: number, work: (db: object, deadline: number)=>Promise<Response>) => work({},Date.now()+200_000) }));
+    vi.doMock('@/lib/official-documents/collect', () => ({ OFFICIAL_SOURCES:['govza-notices','madlanga-media'],
+      collectOfficialSource: (_db: object,source: string) => source === 'govza-notices' ? Promise.reject(new Error('private upstream body')) :
+        Promise.resolve({ source,versions_saved:1,failed:0 }) }));
+    const { GET } = await import('@/app/api/ingest/official-documents/route');
+    const { NextRequest } = await import('next/server');
+    const response = await GET(new NextRequest('https://app.test/api/ingest/official-documents'));
+    const body = await response.json();
+    expect(body.health).toBe('degraded'); expect(body.sources_failed).toBe(1);
+    expect(body.versions_saved).toBe(1); expect(JSON.stringify(body)).not.toContain('private upstream body');
+  });
+});

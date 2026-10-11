@@ -68,6 +68,14 @@
       "metadata": {
         "description": "Initial activation of replacement workloads. Persist this timestamp on redeployments; heartbeat alerts wait for their first cadence window."
       }
+    },
+    "officialDocumentsEnabled": {
+      "type": "bool",
+      "defaultValue": false
+    },
+    "officialDocumentsActivatedAt": {
+      "type": "string",
+      "defaultValue": "1970-01-01T00:00:00Z"
     }
   },
   "resources": [
@@ -609,7 +617,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/scrapers\"\n| where tostring(d.outcome) !in (\"success\", \"skipped_lease\", \"skipped_completed\")",
+              "query": "[concat('AppTraces\\n| where Message has \"scheduler_run\"\\n| extend d = parse_json(Message)\\n| where tostring(d.route) == \"/api/ingest/scrapers\" or (', string(parameters('officialDocumentsEnabled')), ' and tostring(d.route) == \"/api/ingest/official-documents\")\\n| where tostring(d.outcome) !in (\"success\", \"skipped_lease\", \"skipped_completed\")')]",
               "timeAggregation": "Count",
               "operator": "GreaterThan",
               "threshold": 0,
@@ -645,7 +653,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "[concat('AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/scrapers\"\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")\n| summarize covered=count()\n| where now() > datetime(', parameters('workloadsActivatedAt'), ') + 8h and covered < 1')]",
+              "query": "[concat('AppTraces\\n| where Message has \"scheduler_run\"\\n| extend d = parse_json(Message)\\n| where tostring(d.route) in (\"/api/ingest/scrapers\", \"/api/ingest/official-documents\") and TimeGenerated > ago(8h)\\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")\\n| summarize scrapers=countif(tostring(d.route)==\"/api/ingest/scrapers\"), official=countif(tostring(d.route)==\"/api/ingest/official-documents\")\\n| where (now()>datetime(',parameters('workloadsActivatedAt'),')+8h and scrapers<1) or (',string(parameters('officialDocumentsEnabled')),' and now()>datetime(',parameters('officialDocumentsActivatedAt'),')+8h and official<1)')]",
               "timeAggregation": "Count",
               "operator": "GreaterThan",
               "threshold": 0,
@@ -656,7 +664,7 @@
             }
           ]
         },
-        "description": "Missing completed scheduler coverage after the initial activation cadence. Failure alerts remain active immediately."
+        "description": "Missing completed scraper or activated official-document collector coverage after its initial cadence."
       }
     },
     {

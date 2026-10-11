@@ -68,7 +68,7 @@ all 500 passages were still unassessed, protected fields were unchanged and no
 application transaction remained active. The same frozen unit then applied and
 passed readback. The initial canary's exact replay changed zero rows. All four
 functions are service-only invoker functions; enrichment runs before the search
-vector trigger. Application publisher changes remain local and unreleased.
+vector trigger. Application publisher safeguards were released in `60b3d4b`.
 
 ## Authorized execution procedure
 
@@ -100,8 +100,11 @@ vector trigger. Application publisher changes remain local and unreleased.
 
 ## Remaining Phase 3 work
 
-The PMG deadline fix is a locally tested candidate; release and natural-cadence
-completion remain outstanding. Recurring government gazettes and judicial
+The PMG deadline fix was committed, pushed and deployed in `60b3d4b`. A native
+production recovery completed all eight source types, preserved the seven
+previous source completions and upserted 150 question-and-reply records. The
+new parent completed on attempt one; the older failed parent remains intact.
+Natural-cadence completion remains outstanding. Recurring government gazettes and judicial
 commission announcements still require collectors and operational verification.
 The enrichment gate is complete. Phase 3 remains open for PMG release and live
 completion, and recurring official-source coverage.

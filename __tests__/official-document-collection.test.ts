@@ -1,0 +1,119 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+const mocks = vi.hoisted(() => ({ discover: vi.fn(), downloads: vi.fn(), fetch: vi.fn(), extract: vi.fn() }));
+vi.mock('@/lib/official-documents/catalogues', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/official-documents/catalogues')>(),
+  discoverOfficial: mocks.discover, officialDownloads: mocks.downloads,
+}));
+vi.mock('@/lib/official-documents/http', () => ({ publisherFetch: mocks.fetch }));
+vi.mock('@/lib/official-documents/paged-pdf', () => ({ extractPhysicalPages: mocks.extract }));
+import { collectOfficialSource } from '@/lib/official-documents/collect';
+import { sha256, type OfficialRecord } from '@/lib/official-documents/catalogues';
+
+function fixture() {
+  const sources: Array<Record<string, unknown>> = [];
+  const versions: Array<Record<string, unknown>> = [];
+  const objects = new Map<string, Buffer>();
+  let uncertainUpload = false;
+  let rejectVersion = false;
+  const matches = (row: Record<string, unknown>, filter: Record<string, unknown>) => Object.entries(filter).every(([k,v]) => row[k] === v);
+  const client = {
+    rpc: async (_name: string, { p_records }: { p_records: OfficialRecord[] }) => {
+      for (const record of p_records) {
+        const old = sources.find(row => row.native_id === record.native_id);
+        if (old) {
+          if (old.metadata_sha256 !== record.metadata_sha256) old.next_check_at = new Date(0).toISOString();
+          Object.assign(old,record);
+        } else sources.push({...record,next_check_at:new Date(0).toISOString()});
+      }
+      return {error:null};
+    },
+    from: (table: string) => {
+      const rows = table === 'official_document_sources' ? sources : versions;
+      let filter: Record<string, unknown> = {}; let due: string | undefined; let limit = Infinity;
+      let update: Record<string, unknown> | undefined;
+      const result = () => {
+        let selected = rows.filter(row => matches(row,filter));
+        if (due) selected = selected.filter(row => String(row.next_check_at) <= due!);
+        if (update) selected.forEach(row => Object.assign(row, update));
+        return {data:selected.slice(0,limit),count:selected.length,error:null};
+      };
+      const query = {
+        select: () => query, eq: (key: string,value: unknown) => {filter[key]=value;return query;},
+        lte: (_key: string,value: string) => {due=value;return query;}, order: () => query,
+        limit: (value: number) => {limit=value;return query;},
+        update: (value: Record<string, unknown>) => {update=value;return query;},
+        match: (value: Record<string, unknown>) => {filter=value;return query;},
+        maybeSingle: async () => ({...result(),data:result().data[0]??null}),
+        upsert: async (value: Record<string, unknown>) => {
+          if (rejectVersion) return {error:{code:'fixture'}};
+          versions.push({...value});return {error:null};
+        },
+        then: (resolve: (value: ReturnType<typeof result>)=>unknown) => Promise.resolve(result()).then(resolve),
+      };
+      return query;
+    },
+    storage: {from: () => ({
+      upload: async (path: string,bytes: Buffer,options: {upsert:boolean}) => {
+        expect(options.upsert).toBe(false);
+        if (objects.has(path)) return {error:{code:'exists'}};
+        objects.set(path,bytes);return {error:uncertainUpload?{code:'transport'}:null};
+      },
+      download: async (path: string) => ({error:null,data:new Blob([new Uint8Array(objects.get(path)!)])}),
+    })},
+  };
+  return {db:client as unknown as SupabaseClient,sources,versions,objects,
+    uncertain: () => {uncertainUpload=true;}, reject: (value: boolean) => {rejectVersion=value;},
+    due: () => sources.forEach(row => {row.next_check_at=new Date(0).toISOString();}),
+  };
+}
+
+describe('official collection resumption and retained versions', () => {
+  let records: OfficialRecord[];
+  beforeEach(() => {
+    vi.clearAllMocks();
+    records = [1,2].map(i => ({source_key:'govza-notices',native_id:String(i),
+      metadata:{title:'Notice '+i,source_url:`https://www.gov.za/documents/notices/${i}`,listing_url:'https://www.gov.za/documents/notices',
+        publication_date:'2026-10-09',date_basis:'publisher_index'},metadata_sha256:String(i).repeat(64)}));
+    mocks.discover.mockImplementation(async () => ({records}));
+    mocks.downloads.mockImplementation(async (row: OfficialRecord) => [{download:row.metadata.source_url,reference:row.metadata.source_url}]);
+    mocks.fetch.mockResolvedValue(Buffer.from('%PDF-1.7 original complete bytes'));
+    mocks.extract.mockResolvedValue({page_count:1,pages:[{physical_page:1,text:'Complete physical page'}],
+      parser_version:'fixture',status:'ready_for_review'});
+  });
+  it('reconciles an uncertain upload and records no duplicate versions on a repeated check', async () => {
+    const f=fixture();f.uncertain();
+    const first=await collectOfficialSource(f.db,'govza-notices',Date.now()+200_000);
+    expect(first.versions_saved).toBe(2);expect(f.objects.size).toBe(1);
+    f.due();const replay=await collectOfficialSource(f.db,'govza-notices',Date.now()+200_000);
+    expect(replay.versions_unchanged).toBe(2);expect(replay.versions_saved).toBe(0);expect(f.versions).toHaveLength(2);
+  });
+  it('preserves an older version when publisher metadata changes', async () => {
+    const f=fixture();await collectOfficialSource(f.db,'govza-notices',Date.now()+200_000);
+    const original=JSON.stringify(f.versions);
+    records=[{...records[0],metadata:{...records[0].metadata,title:'Corrected title'},metadata_sha256:'a'.repeat(64)}];
+    const changed=await collectOfficialSource(f.db,'govza-notices',Date.now()+200_000);
+    expect(changed.versions_saved).toBe(1);expect(f.versions).toHaveLength(3);
+    expect(JSON.stringify(f.versions.slice(0,2))).toBe(original);
+  });
+  it('retains the original and makes failed extraction explicit for review', async () => {
+    const f=fixture();mocks.extract.mockRejectedValue(new Error('unreadable'));
+    const result=await collectOfficialSource(f.db,'govza-notices',Date.now()+200_000);
+    expect(result.review_required).toBe(2);expect(result.failed).toBe(0);
+    expect(f.versions[0].extraction_status).toBe('extraction_failed');expect(f.versions[0].pages).toEqual([]);
+    expect(f.versions[0].raw_sha256).toBe(sha256(Buffer.from('%PDF-1.7 original complete bytes')));
+  });
+  it('retries a database receipt failure without overwriting an archived original', async () => {
+    const f=fixture();f.reject(true);
+    expect((await collectOfficialSource(f.db,'govza-notices',Date.now()+200_000)).failed).toBe(2);
+    expect(f.versions).toHaveLength(0);expect(f.objects.size).toBe(1);
+    f.reject(false);f.due();
+    expect((await collectOfficialSource(f.db,'govza-notices',Date.now()+200_000)).versions_saved).toBe(2);
+    expect(f.objects.size).toBe(1);
+  });
+  it('retains queued work when no useful download budget remains', async () => {
+    const f=fixture();const result=await collectOfficialSource(f.db,'govza-notices',Date.now()+20_000);
+    expect(result.pending).toBe(2);expect(result.records_checked).toBe(0);expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+});

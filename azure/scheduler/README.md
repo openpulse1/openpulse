@@ -321,3 +321,30 @@ Bluesky collection is retired under the approved source plan. Its timer is not
 registered even if the obsolete BLUESKY_TIMER_ENABLED flag is set. Keep the
 legacy host-disable setting true and both Bluesky monitoring rules disabled;
 historical records are preserved. The planned Social surface is curated Twitter/X.
+
+## Official document collection
+
+`OFFICIAL_DOCUMENTS_TIMER_ENABLED=true` independently registers
+`officialDocumentsTimer`, at `0 35 */6 * * *` UTC (02:35, 08:35, 14:35 and
+20:35 SAST). It calls the guarded `/api/ingest/official-documents` route.
+Deploy the native route before registering the timer. Keep the flag false until
+the route passes acquisition and durable-receipt checks, then activate the
+existing scraper failure and missing-completion rules in
+`../infrastructure/job-monitoring.json` with `officialDocumentsEnabled=true`
+and its actual activation timestamp. These two rules cover both routes without
+adding monitoring resources. Preserve every unrelated monitoring flag on updates.
+
+The collector checks three recent Government notices index pages and the
+commission's public media catalogue, with a bounded queue of pending downloads.
+It stores original PDFs and complete physical-page text in a private review
+archive. It retains publication dates from the publisher separately from
+collection time, versions changed sources without overwriting previous receipts,
+and marks unreadable or scanned documents for review. Signed download tokens
+remain transient. No collected document is automatically published to the
+knowledge corpus, reporting feed or sentiment pipeline.
+
+The source indexes bound coverage: recent notices are not a complete gazette
+archive, and a successful commission catalogue fetch does not prove that its
+publisher has uploaded every recent announcement. Route details expose queued,
+saved, unchanged, failed and extraction-review counts. A manual invocation
+verifies the deployed path; it does not establish an unforced timer cadence.

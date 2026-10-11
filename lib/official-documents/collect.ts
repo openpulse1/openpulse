@@ -1,0 +1,94 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { MAX_REMOTE_DOCUMENT_BYTES } from '@/lib/knowledge/limits';
+import { discoverOfficial, officialDownloads, sha256, type OfficialRecord, type OfficialSource } from './catalogues';
+import { publisherFetch } from './http';
+import { extractPhysicalPages, type PageExtraction } from './paged-pdf';
+
+export const OFFICIAL_ARCHIVE_BUCKET = 'official-source-archive';
+export const OFFICIAL_SOURCES: OfficialSource[] = ['govza-notices', 'madlanga-media'];
+
+export interface CollectionResult {
+  source: OfficialSource; discovered: number; records_checked: number; versions_saved: number;
+  versions_unchanged: number; review_required: number; failed: number; pending: number;
+}
+
+function dbError(error: unknown): void {
+  if (error) throw new Error('OFFICIAL_DATABASE_FAILED');
+}
+
+/** Content-addressed originals are never overwritten, including after an uncertain upload. */
+async function archive(db: SupabaseClient, bytes: Buffer): Promise<{ hash: string; path: string }> {
+  const hash = sha256(bytes); const path = `sha256/${hash}.pdf`;
+  const { error } = await db.storage.from(OFFICIAL_ARCHIVE_BUCKET).upload(path, bytes, { contentType: 'application/pdf', upsert: false });
+  if (error) {
+    const existing = await db.storage.from(OFFICIAL_ARCHIVE_BUCKET).download(path);
+    if (existing.error || !existing.data || sha256(Buffer.from(await existing.data.arrayBuffer())) !== hash) {
+      throw new Error('OFFICIAL_ARCHIVE_FAILED');
+    }
+  }
+  return { hash, path };
+}
+
+async function saveVersion(db: SupabaseClient, row: OfficialRecord, download: { download: string; reference: string }, deadline: number): Promise<{
+  saved: boolean; reviewRequired: boolean;
+}> {
+  const bytes = await publisherFetch(download.download, deadline, { maxBytes: MAX_REMOTE_DOCUMENT_BYTES });
+  if (bytes.subarray(0, 5).toString() !== '%PDF-') throw new Error('OFFICIAL_PDF_INVALID');
+  const original = await archive(db, bytes);
+  const identity = { source_key: row.source_key, native_id: row.native_id, raw_sha256: original.hash,
+    metadata_sha256: row.metadata_sha256, download_reference: download.reference };
+  const existing = await db.from('official_document_versions').select('extraction_status').match(identity).maybeSingle();
+  dbError(existing.error);
+  if (existing.data) return { saved: false, reviewRequired: existing.data.extraction_status !== 'ready_for_review' };
+  let extraction: PageExtraction | undefined;
+  try { extraction = await extractPhysicalPages(bytes, deadline); } catch { /* Original remains available for manual extraction. */ }
+  const pages = extraction?.pages ?? [];
+  const { error } = await db.from('official_document_versions').upsert({ ...identity,
+    metadata: row.metadata, storage_bucket: OFFICIAL_ARCHIVE_BUCKET, storage_path: original.path,
+    size_bytes: bytes.length, pages, page_count: extraction?.page_count ?? null,
+    text_sha256: sha256(JSON.stringify(pages)),
+    extraction_status: extraction?.status ?? 'extraction_failed', parser_version: extraction?.parser_version ?? 'pdfjs-physical-pages-v1',
+  }, { onConflict: 'source_key,native_id,raw_sha256,metadata_sha256,download_reference', ignoreDuplicates: true });
+  dbError(error);
+  return { saved: true, reviewRequired: extraction?.status !== 'ready_for_review' };
+}
+
+export async function collectOfficialSource(db: SupabaseClient, source: OfficialSource, deadline: number): Promise<CollectionResult> {
+  const discovered = await discoverOfficial(source, deadline);
+  const observed = await db.rpc('observe_official_documents', { p_records: discovered.records });
+  dbError(observed.error);
+  const pending = await db.from('official_document_sources').select('*').eq('source_key', source)
+    .lte('next_check_at', new Date().toISOString()).order('next_check_at')
+    .order('metadata->>publication_date', { ascending: false, nullsFirst: false }).order('native_id').limit(15);
+  dbError(pending.error);
+  const result: CollectionResult = { source, discovered: discovered.records.length, records_checked: 0,
+    versions_saved: 0, versions_unchanged: 0, review_required: 0, failed: 0, pending: 0 };
+  for (const row of (pending.data ?? []) as OfficialRecord[]) {
+    // Leave enough time for a bounded download, extraction and durable receipt.
+    if (deadline - Date.now() < 50_000) break;
+    try {
+      const downloads = await officialDownloads(row, deadline, discovered.publicKey);
+      for (const download of downloads) {
+        if (deadline - Date.now() < 35_000) throw new Error('OFFICIAL_DEADLINE');
+        const version = await saveVersion(db, row, download, deadline);
+        result.versions_saved += Number(version.saved);
+        result.versions_unchanged += Number(!version.saved);
+        result.review_required += Number(version.reviewRequired);
+      }
+      const { error } = await db.from('official_document_sources').update({
+        next_check_at: new Date(Date.now() + 7 * 86400_000).toISOString(), last_checked_at: new Date().toISOString(), error_code: null,
+      }).match({ source_key: source, native_id: row.native_id, metadata_sha256: row.metadata_sha256 });
+      dbError(error); result.records_checked++;
+    } catch {
+      result.failed++;
+      const { error } = await db.from('official_document_sources').update({ error_code: 'COLLECTION_FAILED',
+        next_check_at: new Date(Date.now() + 6 * 3600_000).toISOString(), last_checked_at: new Date().toISOString(),
+      }).match({ source_key: source, native_id: row.native_id, metadata_sha256: row.metadata_sha256 });
+      dbError(error);
+    }
+  }
+  const count = await db.from('official_document_sources').select('*', { head: true, count: 'exact' }).eq('source_key', source)
+    .lte('next_check_at', new Date().toISOString());
+  dbError(count.error); result.pending = count.count ?? 0;
+  return result;
+}

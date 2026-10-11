@@ -20,6 +20,10 @@ const nextConfig: NextConfig = {
     return { beforeFiles: [{ source: '/api/:path*', destination: `${url.origin}/api/:path*` }] };
   },
   serverExternalPackages: ['pdfjs-dist', 'ws', 'cheerio', 'rss-parser', 'groq-sdk'],
+  outputFileTracingIncludes: {
+    '/api/ingest/official-documents': ['./node_modules/pdfjs-dist/package.json', './node_modules/pdfjs-dist/legacy/build/**',
+      './node_modules/@napi-rs/canvas/**', './node_modules/@napi-rs/canvas-linux-x64-gnu/**'],
+  },
   turbopack: {
     root: process.cwd(),
   },

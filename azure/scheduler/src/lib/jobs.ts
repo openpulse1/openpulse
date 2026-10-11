@@ -7,6 +7,7 @@ export const JOBS = [
   { name: 'keywordTimer', setting: 'KEYWORD_TIMER_ENABLED', schedule: '0 5 * * * *', route: '/api/classify/keyword' },
   { name: 'sentimentTimer', setting: 'SENTIMENT_TIMER_ENABLED', schedule: '0 25 * * * *', route: '/api/sentiment/process' },
   { name: 'pmgTimer', setting: 'PMG_TIMER_ENABLED', schedule: '0 0 14 * * *', route: '/api/ingest/pmg' },
+  { name: 'officialDocumentsTimer', setting: 'OFFICIAL_DOCUMENTS_TIMER_ENABLED', schedule: '0 35 */6 * * *', route: '/api/ingest/official-documents' },
   { name: 'briefsTimer', setting: 'BRIEFS_TIMER_ENABLED', schedule: '0 0 21 * * 0', route: '/api/briefs/generate-all' },
   { name: 'youtubeTimer0', setting: 'YOUTUBE_TIMER_ENABLED', schedule: '0 0 13 * * *', route: '/api/ingest/youtube?shards=4&shard=0' },
   { name: 'youtubeTimer1', setting: 'YOUTUBE_TIMER_ENABLED', schedule: '0 12 13 * * *', route: '/api/ingest/youtube?shards=4&shard=1' },
