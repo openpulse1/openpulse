@@ -88,6 +88,7 @@ const EXPECTED: Record<string, RouteClass> = {
   '/api/entities/[id]/cooccurrences': 'self-guarded',
   '/api/entities/compare': 'self-guarded',
   '/api/ingest/bluesky': 'self-guarded',
+  '/api/ingest/official-documents': 'self-guarded',
   '/api/ingest/pmg': 'self-guarded',
   '/api/ingest/rss': 'self-guarded',
   '/api/ingest/scrapers': 'self-guarded',
@@ -131,8 +132,8 @@ const SOURCES: Record<string, string> = Object.fromEntries(
 );
 
 describe('API route enumeration', () => {
-  it('finds all 53 current route files', () => {
-    expect(ROUTES).toHaveLength(53);
+  it('finds all 54 current route files', () => {
+    expect(ROUTES).toHaveLength(54);
   });
 
   it('has an expected classification for every route file, and no stale entries', () => {
@@ -162,7 +163,7 @@ describe('self-guarded class is derived from the route sources, not asserted', (
     const guardsItself = ROUTES.filter((t) => SOURCES[t].includes('verifyCronSecret'));
     const declaredSelfGuarded = ROUTES.filter((t) => EXPECTED[t] === 'self-guarded');
     expect(guardsItself.sort()).toEqual(declaredSelfGuarded.sort());
-    expect(declaredSelfGuarded).toHaveLength(30);
+    expect(declaredSelfGuarded).toHaveLength(31);
   });
 
   it('never marks a route self-guarded that has no self-authentication', () => {
@@ -208,6 +209,7 @@ describe('unknown routes under every formerly broad namespace require Clerk', ()
     '/api/agent/anything-new',
     '/api/agent/chat/child',
     '/api/ingest/anything-new',
+    '/api/ingest/official-documents/child',
     '/api/ingest/rss/child',
     '/api/ingest/youtube/backfill/child',
     '/api/knowledge/anything-new',
@@ -546,8 +548,8 @@ describe('self-guarded routes import and invoke verifyCronSecret', () => {
     return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
   }
 
-  it('covers all 30 self-guarded routes', () => {
-    expect(SELF_GUARDED).toHaveLength(30);
+  it('covers all 31 self-guarded routes', () => {
+    expect(SELF_GUARDED).toHaveLength(31);
   });
 
   it.each(SELF_GUARDED)('%s imports verifyCronSecret from the canonical module', (template) => {

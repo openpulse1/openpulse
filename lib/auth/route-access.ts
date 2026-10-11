@@ -101,6 +101,7 @@ const SELF_GUARDED_API_ROUTES: readonly RegExp[] = [
   anchored('/api/entities/compare'),
   anchored('/api/entities/:id/cooccurrences'),
   anchored('/api/ingest/bluesky'),
+  anchored('/api/ingest/official-documents'),
   anchored('/api/ingest/pmg'),
   anchored('/api/ingest/rss'),
   anchored('/api/ingest/scrapers'),
