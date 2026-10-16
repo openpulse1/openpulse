@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Redis as UpstashRedis } from '@upstash/redis';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -30,6 +30,11 @@ vi.mock('groq-sdk', () => ({
   default: class MockGroq {
     chat = { completions: { create: vi.fn() } };
   },
+}));
+
+vi.mock('@/lib/ai/deepseek', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/ai/deepseek')>(),
+  callDeepSeek: vi.fn().mockRejectedValue(new Error('BRIEF_PROVIDER_UNAVAILABLE')),
 }));
 
 // Mock @upstash/redis so narrative-shift.ts can be loaded without config
@@ -1077,11 +1082,16 @@ describe('PDF brief', () => {
 
   beforeEach(async () => {
     mockSupabaseClient._clearAll();
+    vi.stubEnv('AZURE_OPENAI_API_KEY', 'test-brief-provider');
     const mod = await import('@/lib/ai/pdf-brief');
     buildBriefContent = mod.buildBriefContent;
     generateTemplateSummary = mod.generateTemplateSummary;
     getClientBriefs = mod.getClientBriefs;
   }, 15000);
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
 
   it('buildBriefContent returns correct section count per entity', async () => {
     const mockClient = {
@@ -1130,6 +1140,9 @@ describe('PDF brief', () => {
     expect(content.entitySections[0].entity.name).toBe('ANC');
     expect(content.entitySections[1].entity.name).toBe('DA');
     expect(content.client.name).toBe('Test Client');
+    expect(content.executiveSummary).toBe(generateTemplateSummary(mockEntityData));
+    const { callDeepSeek } = await import('@/lib/ai/deepseek');
+    expect(callDeepSeek).toHaveBeenCalled();
   });
 
   it('executiveSummary falls back to template when AI unavailable', () => {
