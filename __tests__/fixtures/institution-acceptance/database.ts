@@ -33,7 +33,8 @@ export function localDatabase() {
     '20261015120000_institution_register_publication.sql','20261016074836_organization_identity_publication.sql',
     '20261016134433_entity_query_context.sql','20261016135314_entity_connection_refresh_replay.sql',
     '20261016135804_entity_observation_metadata_version.sql','20261016141629_verified_entity_categories.sql',
-    '20261016184335_entity_query_cached_archives.sql','20261016191209_entity_scan_capacity.sql']) admin(readFileSync('supabase/migrations/' + file, 'utf8'));
+    '20261016184335_entity_query_cached_archives.sql','20261016191209_entity_scan_capacity.sql',
+    '20261016194140_entity_preview_read_budget.sql']) admin(readFileSync('supabase/migrations/' + file, 'utf8'));
   const child = spawn('/usr/bin/docker', psql, { stdio: ['pipe', 'pipe', 'pipe'] });
   const queue: Array<{ resolve(value: unknown): void; reject(error: Error): void }> = [];
   let stderr = '';

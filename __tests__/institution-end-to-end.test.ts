@@ -179,11 +179,30 @@ describe.skipIf(!process.env.ENTITY_TEST_CONTAINER)('institution publication to 
     const delivered=await chat('NPA',false);
     expect(accepted.some(connection=>delivered.includes('\"sourceId\":\"'+connection.sourceRecordId.split(':')[0]+'\"'))).toBe(true);
   },30000);
+  it('bounds multi-entity previews and retains an independently readable next page',async()=>{
+    const npa=identities.find(identity=>identity.aliases.includes('NPA'))!;
+    const ids=identities.map(identity=>identity.canonicalId);
+    const repository=factory(local.db);
+    await repository.prefetchQuery('',undefined,ids);
+    const snapshot=await local.db.rpc('load_entity_query_context_v2',{
+      p_names:[],p_words:[],p_archive_versions:[],p_entity_ids:ids,
+    });
+    expect(snapshot.error).toBeNull();
+    expect(snapshot.data.evidence.filter((row:{body:{identityKey:string}})=>row.body.identityKey===npa.identityKey)).toHaveLength(3);
+    const page=await repository.connectionReader().lookupEntityEvidence(npa.canonicalId,2);
+    expect(page.citations).toHaveLength(2);expect(page.nextCursor).not.toBeNull();
+    const next=await createConnectionRepository(local.db,factory(local.db)).lookupEntityEvidence(npa.canonicalId,2,page.nextCursor);
+    expect(next.citations).toHaveLength(2);
+    expect(next.citations.every(citation=>!page.citations.some(first=>first.connectionId===citation.connectionId))).toBe(true);
+  });
   it('rejects a rehashed forged register record',()=>{
     const forged=structuredClone(collection);forged.snapshot.records[0].name='Invented institution';forged.receipt.snapshotSha256=sha256(stableJson(forged.snapshot));
     expect(()=>validateInstitutionCollection(forged)).toThrow('REGISTER_ARCHIVE_MISMATCH');
   });
   it('refreshes institution evidence without reassigning immutable authority bindings',async()=>{
+    const identity=identities.find(item=>item.aliases.includes('NPA'))!;
+    const before=await loadVerifiedEntityEvidence(factory(local.db),identity.identityKey,Date.now(),5);
+    expect(before?.passages.length).toBeGreaterThan(0);
     const archive=JSON.parse(collection.raw);
     const manifest=JSON.parse(archive.manifest);
     const fetcher:typeof fetch=async input=>{
@@ -195,6 +214,8 @@ describe.skipIf(!process.env.ENTITY_TEST_CONTAINER)('institution publication to 
     local.admin("update entity_register_heads set observed_at=now()-interval '2 days' where register_id='za-non-parliament-institutions';");
     expect(await refreshPublishedEntityRegisters(local.db,Date.now()+30000,fetcher)).toEqual([{registerId:'za-non-parliament-institutions',status:'refreshed'}]);
     expect(local.admin('select count(*) from entity_authority_bindings;')).toBe('3');
-    expect(await chat('NPA')).toContain(sources[identities.findIndex(identity=>identity.aliases.includes('NPA'))].content);
+    const after=await loadVerifiedEntityEvidence(factory(local.db),identity.identityKey,Date.now(),5);
+    expect(after?.passages).toEqual(before?.passages);
+    expect(await chat('NPA')).toContain(before!.passages[0].text);
   },30000);
 });
