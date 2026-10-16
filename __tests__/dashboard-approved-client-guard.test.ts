@@ -24,13 +24,14 @@ const h = vi.hoisted(() => {
     clientsLookupCount: 0,
     // Every table name passed to .from(), in call order.
     fromCalls: [] as string[],
+    rpcCalls: [] as string[],
     // How many times the route/auth layer constructed a service-role client.
     createServiceClientCalls: 0,
   };
 
   const CHAIN_METHODS = [
     'select', 'eq', 'neq', 'not', 'gt', 'gte', 'lt', 'lte',
-    'order', 'limit', 'range', 'in', 'or', 'filter', 'contains',
+    'order', 'limit', 'range', 'in', 'or', 'filter', 'contains', 'abortSignal',
   ];
 
   // A thenable query builder: routes `await` the builder directly, and the
@@ -57,6 +58,7 @@ const h = vi.hoisted(() => {
     createServiceClient: () => {
       state.createServiceClientCalls += 1;
       return {
+        rpc:(name:string)=>{state.rpcCalls.push(name);return makeBuilder(emptyResult);},
         from: (table: string) => {
           state.fromCalls.push(table);
           if (table !== 'clients') return makeBuilder(emptyResult);
@@ -147,7 +149,7 @@ const AUTH = 1;
 const AUTH_AND_ROUTE = 2;
 
 function routeTablesTouched(): string[] {
-  return h.state.fromCalls.filter((t) => !AUTH_TABLES.has(t));
+  return [...h.state.fromCalls.filter((t) => !AUTH_TABLES.has(t)),...h.state.rpcCalls.map(name=>'rpc:'+name)];
 }
 
 /**
@@ -170,7 +172,8 @@ type RouteCase = {
   name: string;
   call: () => Promise<Response>;
   /** Table the handler reads once authorized. */
-  dataTable: string;
+  dataTable?: string;
+  dataRpc?: string;
   /**
    * The response contract an approved client must still receive. Guarding a
    * route is only correct if it does not change the shape returned to a user
@@ -241,7 +244,7 @@ const ROUTES: RouteCase[] = [
     call: () => searchEntities({
       nextUrl: new URL('http://localhost/api/entities/search?q=test'),
     } as never),
-    dataTable: 'entities',
+    dataRpc: 'search_canonical_entities',
     assertApprovedBody: (body) => {
       expect(body).toEqual([]);
     },
@@ -258,6 +261,7 @@ beforeEach(() => {
   h.state.clientsResults = [{ data: null, error: null }];
   h.state.clientsLookupCount = 0;
   h.state.fromCalls = [];
+  h.state.rpcCalls = [];
   h.state.createServiceClientCalls = 0;
 });
 
@@ -358,6 +362,7 @@ describe.each(ROUTES)('$name — approved-client guard', (route) => {
     // The only table the guard may touch is clients, and the only service-role
     // client built is the authorization one — the route never got that far.
     expect(h.state.fromCalls.every((t) => AUTH_TABLES.has(t))).toBe(true);
+    expect(h.state.rpcCalls).toEqual([]);
     expect(h.state.createServiceClientCalls).toBe(AUTH);
   });
 
@@ -367,7 +372,8 @@ describe.each(ROUTES)('$name — approved-client guard', (route) => {
     const res = await route.call();
 
     expect(res.status).toBe(200);
-    expect(h.state.fromCalls).toContain(route.dataTable);
+    if(route.dataTable)expect(h.state.fromCalls).toContain(route.dataTable);
+    if(route.dataRpc)expect(h.state.rpcCalls).toContain(route.dataRpc);
     expect(h.state.createServiceClientCalls).toBe(AUTH_AND_ROUTE);
     route.assertApprovedBody(await res.json());
   });

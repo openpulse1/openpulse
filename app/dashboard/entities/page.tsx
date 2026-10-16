@@ -16,6 +16,9 @@ import {
   ReferenceLine,
 } from 'recharts';
 import { cleanNarrativeLabel } from '@/lib/utils/narratives';
+import { DirectoryResults } from './directory-results';
+import EntityEvidencePanel from './entity-evidence-panel';
+import type { DashboardEntityEvidence } from '@/lib/entities/dashboard-evidence';
 
 interface SparkPoint {
   date: string;
@@ -112,6 +115,7 @@ interface TopArticle {
 }
 
 interface EntityDetail {
+  evidence: DashboardEntityEvidence | null;
   entity: { id: string; name: string; type: string };
   sentiment_history: SentimentPoint[];
   narratives: Narrative[];
@@ -198,18 +202,21 @@ function agentPromptHref(prompt: string): string {
   return `/dashboard/agent?prompt=${encodeURIComponent(prompt)}`;
 }
 
-const TYPE_ORDER = ['political_party', 'person', 'company', 'industry'];
+const TYPE_ORDER = ['political_party', 'person', 'company', 'industry', 'institution', 'context'];
 const TYPE_LABELS: Record<string, string> = {
   political_party: 'POLITICAL PARTIES',
   person: 'PEOPLE',
   company: 'COMPANIES',
   industry: 'INDUSTRIES',
+  institution: 'INSTITUTIONS',
+  context: 'LOCATIONS',
 };
 
 function typeGroupLabel(type: string | undefined): string {
   if (!type) return 'OTHER';
   return TYPE_LABELS[type] ?? type.replace(/_/g, ' ').toUpperCase();
 }
+function typeLabel(type:string):string{return type==='context'?'location':type.replace(/_/g,' ');}
 
 function typeRank(type: string | undefined): number {
   const idx = type ? TYPE_ORDER.indexOf(type) : -1;
@@ -369,21 +376,26 @@ export default function EntitiesPage() {
       setDetail(null);
       return;
     }
+    const controller = new AbortController();
     setDetailLoading(true);
     setDetailError(false);
-    fetch(`/api/dashboard/entity/${selectedEntityId}`)
+    fetch(`/api/dashboard/entity/${selectedEntityId}`, { signal: controller.signal })
       .then((r) => {
         if (!r.ok) throw new Error('Failed');
         return r.json();
       })
       .then((data) => {
+        if (controller.signal.aborted) return;
+        if (data.entity?.id !== selectedEntityId) throw new Error('ENTITY_RESPONSE_MISMATCH');
         setDetail(data);
         setDetailLoading(false);
       })
       .catch(() => {
+        if (controller.signal.aborted) return;
         setDetailError(true);
         setDetailLoading(false);
       });
+    return () => controller.abort();
   }, [selectedEntityId]);
 
   const watchlistIds = new Set(watchlist.map((entity) => entity.entity_id));
@@ -747,7 +759,7 @@ export default function EntitiesPage() {
               )}
 
               {searchQuery.trim().length > 0 && !searching && searchResults.length === 0 && (
-                <p className="mt-3" style={{ fontSize: 12, color: 'var(--op-text-label)' }}>No matching entities found.</p>
+                <p className="mt-3" style={{ fontSize: 12, color: 'var(--op-text-label)' }}>No matching entities available to track.</p>
               )}
 
               {searchResults.length > 0 && (
@@ -762,7 +774,7 @@ export default function EntitiesPage() {
                         <div className="min-w-0 flex-1">
                           <div className="flex items-baseline gap-2">
                             <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--op-text-primary)' }}>{entity.name}</span>
-                            <span className="op-ent-meta">{entity.type.replace(/_/g, ' ')}</span>
+                            <span className="op-ent-meta">{typeLabel(entity.type)}</span>
                           </div>
                           {secondary && (
                             <p className="mt-1 line-clamp-2" style={{ fontSize: 12, color: 'var(--op-text-label)' }}>{secondary}</p>
@@ -781,6 +793,7 @@ export default function EntitiesPage() {
                   })}
                 </div>
               )}
+              <DirectoryResults query={searchQuery} />
             </div>
           )}
 
@@ -826,7 +839,7 @@ export default function EntitiesPage() {
                         </div>
                         <div className="mt-1 flex items-baseline gap-2">
                           <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--op-text-primary)' }}>{entity.name}</span>
-                          <span className="op-ent-meta">{entity.type.replace(/_/g, ' ')}</span>
+                          <span className="op-ent-meta">{typeLabel(entity.type)}</span>
                         </div>
                         <p className="mt-1" style={{ fontSize: 12, color: 'var(--op-text-label)' }}>{entity.reason}</p>
                       </div>
@@ -944,7 +957,7 @@ export default function EntitiesPage() {
   }
 
   // STATE B — Entity detail
-  if (detailLoading) {
+  if (detailLoading || (!detailError && detail?.entity.id !== selectedEntityId)) {
     return (
       <div style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }} className="panel-scroll pr-4">
         <div className="space-y-3 pt-6">
@@ -991,7 +1004,7 @@ export default function EntitiesPage() {
           <h1 style={{ fontFamily: 'var(--op-font-display)', fontSize: 28, fontWeight: 600, color: 'var(--op-text-primary)' }}>
             {detail.entity.name}
           </h1>
-          <span className="op-ent-meta mt-1 block">{detail.entity.type.replace(/_/g, ' ')}</span>
+          <span className="op-ent-meta mt-1 block">{typeLabel(detail.entity.type)}</span>
         </div>
         <div className="text-right">
           <span
@@ -1134,6 +1147,8 @@ export default function EntitiesPage() {
           </div>
         </>
       )}
+
+      {activeTab === 'overview' && <EntityEvidencePanel entityId={detail.entity.id} initialEvidence={detail.evidence ?? null} />}
 
       {/* ARTICLES tab */}
       {activeTab === 'articles' && (

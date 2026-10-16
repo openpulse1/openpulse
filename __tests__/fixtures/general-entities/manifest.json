@@ -1,0 +1,57 @@
+{
+  "description": "General entity evidence fixtures — real and synthetic source captures",
+  "captured_on": "2026-10-16",
+  "real_sources": 2,
+  "synthetic_sources": 4,
+  "total": 6,
+  "captures": [
+    {
+      "capture": "capture-iec-homepage.json",
+      "source_file": "real-sources/iec-homepage.html",
+      "description": "IEC Homepage — real source, institution category",
+      "category": "real"
+    },
+    {
+      "capture": "capture-iec-about.json",
+      "source_file": "real-sources/iec-about.html",
+      "description": "IEC About page — real source, institution category",
+      "category": "real"
+    },
+    {
+      "capture": "capture-acme-mining.json",
+      "source_file": "synthetic-sources/acme-mining.txt",
+      "description": "CIPC-style company registration — synthetic, company category",
+      "category": "synthetic"
+    },
+    {
+      "capture": "capture-city-of-joburg.json",
+      "source_file": "synthetic-sources/city-of-joburg.txt",
+      "description": "MDB-style municipality — synthetic, geography category",
+      "category": "synthetic"
+    },
+    {
+      "capture": "capture-city-of-joburg-iec.json",
+      "source_file": "synthetic-sources/city-of-joburg-iec.txt",
+      "description": "Same name, different authority — synthetic, same-name different-ID test",
+      "category": "synthetic"
+    },
+    {
+      "capture": "capture-ambiguous-forum.json",
+      "source_file": "synthetic-sources/ambiguous-forum.txt",
+      "description": "Insufficient evidence — synthetic, deferred as missing_evidence",
+      "category": "synthetic"
+    },
+    {
+      "capture": "capture-old-party.json",
+      "source_file": "synthetic-sources/old-party.txt",
+      "description": "Expired retrieval date — synthetic, expired disposition",
+      "category": "synthetic"
+    },
+    {
+      "capture": "capture-unknown-org.json",
+      "source_file": "synthetic-sources/unknown-org.txt",
+      "description": "Unknown namespace — synthetic, unsupported disposition",
+      "category": "synthetic"
+    }
+  ]
+}

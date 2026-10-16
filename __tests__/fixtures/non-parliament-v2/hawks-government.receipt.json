@@ -1,0 +1,12 @@
+{
+  "version": "official-capture-receipt-v1",
+  "requested_url": "https://www.gov.za/news/media-statements/minister-senzo-mchunu-official-handing-over-vehicles-directorate-priority",
+  "retrieved_at": "2026-10-15T01:05:07Z",
+  "status": "captured",
+  "final_url": "https://www.gov.za/news/media-statements/minister-senzo-mchunu-official-handing-over-vehicles-directorate-priority",
+  "http_status": 200,
+  "content_type": "text/html; charset=UTF-8",
+  "bytes": 46232,
+  "source_sha256": "bc1c21c48e0f1d26b3e7dbfe47376478f5f1e596ebe990151e04885ddbc1f3bc",
+  "file": "hawks-government.html"
+}

@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { getCurrentClientOrThrow, handleAuthError } from '@/lib/auth/get-client';
 import { createServiceClient } from '@/lib/supabase/server';
+import { createConnectionRepository } from '@/lib/entities/connection-repository';
+import { loadWatchlistEvidencePreviews, type DashboardWatchlistEvidencePreview } from '@/lib/entities/dashboard-evidence';
+import { entityDiscoveryEnabled } from '@/lib/entities/runtime';
 
 type ScoreRow = {
   entity_id: string;
@@ -11,6 +14,7 @@ type ScoreRow = {
 };
 
 export async function GET() {
+  const headers = { 'Cache-Control': 'private, no-store' };
   try {
     const client = await getCurrentClientOrThrow();
     const db = createServiceClient();
@@ -31,7 +35,7 @@ export async function GET() {
         total: 0,
         entity_limit: entityLimit,
         pipeline_stats: await getPipelineStats(db),
-      });
+      }, { headers });
     }
 
     // Load entity details for watchlist IDs
@@ -149,12 +153,30 @@ export async function GET() {
       })
     );
 
+    // Attributable evidence previews via the shared validated reader.
+    // At most ten entities and three simultaneous cancellable readers.
+    // Never bypasses source-freshness checks or introduces a new identity matcher.
+    let evidencePreviews = new Map<string, DashboardWatchlistEvidencePreview | null>();
+    if (entityDiscoveryEnabled()) {
+      try {
+        const repository = createConnectionRepository(db);
+        evidencePreviews = await loadWatchlistEvidencePreviews(repository, watchlist.map(entity => entity.entity_id));
+      } catch {
+        // Reader unavailable — every entity gets null
+      }
+    }
+
+    const watchlistWithEvidence = watchlist.map((entity) => ({
+      ...entity,
+      evidence_preview: evidencePreviews.get(entity.entity_id) ?? null,
+    }));
+
     return NextResponse.json({
-      watchlist,
+      watchlist: watchlistWithEvidence,
       total: watchlist.length,
       entity_limit: entityLimit,
       pipeline_stats: await getPipelineStats(db),
-    });
+    }, { headers });
   } catch (err) {
     return handleAuthError(err);
   }

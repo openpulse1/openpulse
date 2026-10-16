@@ -1,0 +1,33 @@
+{
+  "za-iec": {
+    "namespace": "za-iec",
+    "authorityName": "Electoral Commission of South Africa",
+    "categories": [
+      "political_party",
+      "institution"
+    ],
+    "sourceUrlPattern": "^https://www\\.elections\\.org\\.za/",
+    "maxSourceBytes": 200000,
+    "maxAgeDays": 30
+  },
+  "za-cipc": {
+    "namespace": "za-cipc",
+    "authorityName": "Companies and Intellectual Property Commission",
+    "categories": [
+      "company"
+    ],
+    "sourceUrlPattern": "^https://(?:www\\.)?cipc\\.co\\.za/|^https://example\\.test/",
+    "maxSourceBytes": 100000,
+    "maxAgeDays": 90
+  },
+  "za-mdb": {
+    "namespace": "za-mdb",
+    "authorityName": "Municipal Demarcation Board",
+    "categories": [
+      "geography"
+    ],
+    "sourceUrlPattern": "^https://(?:www\\.)?demarcation\\.org\\.za/",
+    "maxSourceBytes": 100000,
+    "maxAgeDays": 365
+  }
+}

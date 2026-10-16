@@ -1,0 +1,12 @@
+{
+  "version": "official-capture-receipt-v1",
+  "requested_url": "https://www.npa.gov.za/about-npa",
+  "retrieved_at": "2026-10-15T01:04:15Z",
+  "status": "captured",
+  "final_url": "https://www.npa.gov.za/about-npa",
+  "http_status": 200,
+  "content_type": "text/html; charset=UTF-8",
+  "bytes": 39848,
+  "source_sha256": "83466c5981999451170e3f5d2814fb735560c96850f148534c99f15c7b3d828a",
+  "file": "npa-about.html"
+}

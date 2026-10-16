@@ -1,0 +1,12 @@
+{
+  "version": "official-capture-receipt-v1",
+  "requested_url": "https://www.saps.gov.za/dpci/vision_mission_mandate.php",
+  "retrieved_at": "2026-10-15T01:04:15Z",
+  "status": "unavailable",
+  "final_url": null,
+  "http_status": null,
+  "bytes": 0,
+  "source_sha256": null,
+  "file": null,
+  "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1007)>"
+}

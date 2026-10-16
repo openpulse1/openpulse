@@ -8,6 +8,7 @@ import e3 from './fixtures/knowledge-passage-ranking.json';
 import payment from './fixtures/knowledge-payment-delivery.json';
 import excerpts from './fixtures/knowledge-excerpt-regressions.json';
 import ifpServices from './fixtures/manifesto-ifp-service-passages.json';
+import sourceDateRows from './fixtures/source-date/live-chunks.json';
 
 const h = vi.hoisted(() => ({
   client: null as unknown, kb: null as ReturnType<typeof createFakeKnowledgeClient> | null,
@@ -79,7 +80,7 @@ beforeEach(()=>{
   h.history=[];h.keywords='';h.captured=[];
   for(const method of ['log','error','warn','info'] as const)vi.spyOn(console,method).mockImplementation(()=>{});
 });
-afterEach(()=>{expect(networkAttempts()).toEqual([]);vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks();});
+afterEach(()=>{expect(networkAttempts()).toEqual([]);vi.useRealTimers();vi.unstubAllGlobals();vi.unstubAllEnvs();vi.restoreAllMocks();});
 
 it.each(general)('$case.id: captured funding evidence reaches the actual provider request with competing news and history',async (capture)=>{
   for(const p of capture.returned)expect(createHash('sha256').update(p.content).digest('hex')).toBe(p.sha256);
@@ -251,4 +252,58 @@ it('IFP services: the prioritised basic-services sentence survives ranking and e
   h.keywords = 'IFP local government services priorities';
   const { system } = await ask('What services does the IFP 2026 local government manifesto prioritise?');
   expect(system).toContain('refuse collection will be prioritised');
+});
+
+
+it.each(['source_line_rows_v1', 'source_record_rows_v1'])('%s: complete labelled records survive retrieval and final provider rendering', async version => {
+  const title = 'Municipal staffing report';
+  const record = 'Province: KZN; Staffing programme: municipal elections; Count: 1657; Share: 16.57%; Qualification: preliminary only.';
+  const body = 'Municipal staffing results. ' + 'The report describes municipal staffing allocations and their scope. '.repeat(25) + record;
+  const rows = Array.from({length: 6}, (_, index) => {
+    const r = row(body + ` Record group ${index}.`, title, index, 'report');
+    const hash = createHash('sha256').update(r.content).digest('hex');
+    const words = r.content.split(/\s+/).length;
+    const provenance = {
+      version: 1, chunker_version: version, source_id: 'SRC-014', source_url: 'https://example.test/report.pdf', source_author: 'IEC',
+      publication_date: null, publication_date_state: 'unknown', manifest_sha256: 'a'.repeat(64),
+      original_sha256: 'b'.repeat(64), original_file: 'report.pdf', original_pages: 1,
+      derivative_sha256: 'c'.repeat(64), derivative_file: 'repaired.pdf', derivative_pages: 1,
+      source_content_hash: hash, chunk_sha256: hash, page_reference_basis: 'original_pdf_physical_page_1_based',
+      page_start: 1, page_end: 1, derivative_page_start: 1, derivative_page_end: 1,
+      word_start: 0, word_end_exclusive: words,
+      source_spans: [{derivative_page: 1, original_page: 1, word_start: 0, word_end_exclusive: words}],
+      omissions: [], corrections_sha256: 'd'.repeat(64), corrections: null,
+    };
+    return Object.assign(r, {source_provenance: provenance, source_url: provenance.source_url, source_author: 'IEC', published_at: null, page_start: 1, page_end: 1});
+  });
+  database(rows); h.keywords = 'municipal staffing report';
+  const question = 'What does the report say about municipal staffing allocations?';
+  const ctx = await buildAgentContext('client-1', question, h.client as never);
+  expect(ctx.knowledge_chunks).toHaveLength(6);
+  for (const c of ctx.knowledge_chunks!) {
+    expect(c.preserve_whole_source_rows).toBe(true);
+    expect(rows.some(r => r.content === c.chunk_text)).toBe(true);
+  }
+  const {system} = await ask(question, true);
+  for (const r of rows) expect(system).toContain(r.content);
+  expect(system).toContain(record);
+});
+
+it.each([false, true])('retained publication proof reaches the actual answer request with feature=%s', async enabled => {
+  vi.stubEnv('SOURCE_DATE_EVIDENCE_ENABLED', String(enabled));
+  const source = sourceDateRows[0];
+  const fixture = Object.assign(row(source.content, source.source_title, source.chunk_index, source.document_type), source);
+  database([fixture], [fixture], []); h.keywords = 'Zondo Commission Godongwana Van Rooyen';
+  const context = await buildAgentContext('client-1', 'What does the Zondo report say about Godongwana and the appointment of Van Rooyen?', h.client as never);
+  expect(context.knowledge_chunks![0].chunk_text).toBe(source.content);
+  const { system } = await ask('What does the Zondo report say about Godongwana and the appointment of Van Rooyen?', true);
+  expect(system).toContain(source.content);
+  if (enabled) {
+    expect(system).toContain('Reported publication day: 2022-04-29 (day precision; publication time unknown)');
+    expect(system).toContain('The report is available on the Presidency website.');
+    expect(system).toContain('https://www.thepresidency.gov.za/presidency-receives-part-four-state-capture-commission-report');
+    expect(system).toContain('dates and roles of events described in it require their own evidence');
+  } else expect(system).not.toContain('Reported publication day');
+  expect(system).toContain('9 December 2015'); expect(system).toContain('21 November 2018');
+  expect(system).toContain('Original PDF pages 119, 120');
 });

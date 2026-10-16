@@ -1,3 +1,4 @@
+import { wholeSourceRowsExcerpt } from '@/lib/knowledge/provenance';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AgentContext, AgentWatchlistEntity } from '@/types';
 import { FULL_KNOWLEDGE_CHUNK_COUNT, MAX_FULL_KNOWLEDGE_CHUNK_CHARS } from '@/lib/knowledge/delivery-limits';
@@ -659,18 +660,19 @@ function wantsDetailedEvidence(query?: string | null): boolean {
 }
 
 function formatKnowledgeBaseChunks(
-  chunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string; question_relevant?: boolean }>,
+  chunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string; question_relevant?: boolean; preserve_whole_source_rows?: boolean }>,
   maxLength = 1000,
   keepLeadingWhole = false,
 ): string {
   return chunks.map((chunk, index) => {
     const meta = [boundDocumentName(chunk.document_name ?? ''), chunk.source_type, chunk.section]
       .filter(Boolean).join(' / ');
-    return `${index + 1}. [${meta}]\n${deliveredKnowledgeText(chunk.chunk_text, index, keepLeadingWhole && chunk.source_type !== 'manifesto', maxLength)}`;
+    return `${index + 1}. [${meta}]\n${deliveredKnowledgeText(chunk.chunk_text, index, keepLeadingWhole && chunk.source_type !== 'manifesto', maxLength, chunk.preserve_whole_source_rows)}`;
   }).join('\n\n');
 }
 
-function deliveredKnowledgeText(text: string, index: number, keepLeadingWhole: boolean, maxLength = 1000): string {
+function deliveredKnowledgeText(text: string, index: number, keepLeadingWhole: boolean, maxLength = 1000, wholeSourceRows = false): string {
+  if (wholeSourceRows) return wholeSourceRowsExcerpt(text);
   const keepWhole = keepLeadingWhole && index < FULL_KNOWLEDGE_CHUNK_COUNT
     && text.length <= MAX_FULL_KNOWLEDGE_CHUNK_CHARS;
   return truncateKnowledgeChunk(text, keepWhole ? MAX_FULL_KNOWLEDGE_CHUNK_CHARS : maxLength);
@@ -698,7 +700,7 @@ function knowledgeSelectionLog(delivered: Array<{ document_name: string; text: s
 
 function buildDocumentGroundedPrompt(
   context: AgentContext,
-  chunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string; question_relevant?: boolean }>,
+  chunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string; question_relevant?: boolean; preserve_whole_source_rows?: boolean }>,
   maxWords: number,
   options: BuildSystemPromptOptions = {}
 ): string {
@@ -758,7 +760,7 @@ ${evidenceBlock}`;
     });
     console.log('[agent-prompt] knowledge selection', {
       path: 'document',
-      chunks: knowledgeSelectionLog(chunks.map((c, index) => ({ document_name: boundDocumentName(c.document_name ?? ''), text: deliveredKnowledgeText(c.chunk_text, index, keepLeadingWhole && c.source_type !== 'manifesto') }))),
+      chunks: knowledgeSelectionLog(chunks.map((c, index) => ({ document_name: boundDocumentName(c.document_name ?? ''), text: deliveredKnowledgeText(c.chunk_text, index, keepLeadingWhole && c.source_type !== 'manifesto', 1000, c.preserve_whole_source_rows) }))),
     });
   }
   // Not trimmed for conversation: the document evidence is fixed by retrieval,
@@ -833,7 +835,7 @@ function renderProxyCandidate(
 
 export function buildSystemPrompt(
   context: AgentContext,
-  knowledgeChunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string; question_relevant?: boolean }>,
+  knowledgeChunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string; question_relevant?: boolean; preserve_whole_source_rows?: boolean }>,
   requestType: 'query' | 'morning_brief' | 'weekly_summary',
   /** Characters of memory, conversation history and question the caller will
    *  send alongside this prompt. Lets the trim ladder target the FINAL
@@ -1234,7 +1236,7 @@ KNOWLEDGE BASE:
 ${mergedChunks.length > 0
     ? mergedChunks.map((c) => {
       const meta = [c.document_name, c.source_type, c.section].filter(Boolean).join(' / ');
-      return `[${meta}]: ${c.chunk_text}`;
+      return `[${meta}]: ${c.preserve_whole_source_rows ? wholeSourceRowsExcerpt(c.chunk_text) : c.chunk_text}`;
     }).join('\n\n')
     : 'No relevant knowledge base context found.'}
 
@@ -1604,7 +1606,7 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
     // is the whole reason this line exists.
     console.log('[agent-prompt] knowledge selection', {
       path: 'evidence',
-      chunks: knowledgeSelectionLog(mergedChunks.map((c) => ({ document_name: c.document_name, text: c.chunk_text }))),
+      chunks: knowledgeSelectionLog(mergedChunks.map((c) => ({ document_name: c.document_name, text: c.preserve_whole_source_rows ? wholeSourceRowsExcerpt(c.chunk_text) : c.chunk_text }))),
     });
 
     console.log('[agent-prompt] excerpt selection', {

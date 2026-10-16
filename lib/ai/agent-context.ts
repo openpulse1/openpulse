@@ -1,3 +1,4 @@
+import { hasWholeSourceRows } from '@/lib/knowledge/provenance';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
 import { getManifestoSourceTitlesForQuery, hasKnowledgeQueryMatch, isDocumentKnowledgeQuery, normalizeKnowledgeSourceTitle, searchKnowledgeBaseHybrid, searchPmgContent, selectKnowledgeResultExcerpt } from '@/lib/knowledge/search';
@@ -3484,7 +3485,7 @@ export async function buildAgentContext(
           // A recommendation and its qualifications can occupy different parts
           // of one stored chunk. Keep the leading ordinary-document chunks
           // intact; manifesto comparisons retain their shared excerpt budget.
-          const keepWhole = isDocumentGroundedQuery && manifestoSourceTitles.length === 0 && r.source_type !== 'manifesto'
+          const keepWhole = !hasWholeSourceRows(r) && isDocumentGroundedQuery && manifestoSourceTitles.length === 0 && r.source_type !== 'manifesto'
             && index < FULL_KNOWLEDGE_CHUNK_COUNT && r.content.length <= MAX_FULL_KNOWLEDGE_CHUNK_CHARS;
           const excerpt = keepWhole ? r.content.trim() : selectKnowledgeResultExcerpt(r, retrievalQuery, kbChunkLength);
           return {
@@ -3492,6 +3493,7 @@ export async function buildAgentContext(
             source_type: r.source_type,
             section: r.section,
             chunk_text: excerpt,
+            preserve_whole_source_rows: hasWholeSourceRows(r),
             question_relevant: hasKnowledgeQueryMatch(excerpt, retrievalQuery),
           };
         });

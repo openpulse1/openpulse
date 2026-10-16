@@ -1,0 +1,10 @@
+{
+  "namespace": "za-iec",
+  "sourceUrl": "https://www.elections.org.za/pw/municipalities/jhb-metro",
+  "sourceSha256": "ef85d528f62f748ee422e918d132d64050dd5ff675b10f7e3f0998632a95d07c",
+  "retrievedAt": "2026-10-15T08:00:00.000Z",
+  "httpStatus": 200,
+  "contentType": "text/plain; charset=utf-8",
+  "byteCount": 359,
+  "sourceText": "Electoral Commission Registration\nOfficial Name: City of Johannesburg\nRegistration Type: Municipal Electoral District\nMunicipal Code: JHB-METRO\nRegistered Name: City of Johannesburg\n\nThe municipality of City of Johannesburg is registered as an electoral district with the Independent Electoral Commission. It participates in national and provincial elections."
+}

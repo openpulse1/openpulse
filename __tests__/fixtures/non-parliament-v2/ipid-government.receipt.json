@@ -1,0 +1,12 @@
+{
+  "version": "official-capture-receipt-v1",
+  "requested_url": "https://www.gov.za/news/media-statements/independent-complaints-directorate-has-changed-independent-police",
+  "retrieved_at": "2026-10-15T01:04:15Z",
+  "status": "captured",
+  "final_url": "https://www.gov.za/news/media-statements/independent-complaints-directorate-has-changed-independent-police",
+  "http_status": 200,
+  "content_type": "text/html; charset=UTF-8",
+  "bytes": 45150,
+  "source_sha256": "8cd19d0c5e0fa5f40b8586736f7c143ca35d94a9cb733c48362170dfa055521f",
+  "file": "ipid-government.html"
+}

@@ -1,0 +1,12 @@
+{
+  "version": "official-capture-receipt-v1",
+  "requested_url": "https://www.ipid.gov.za/",
+  "retrieved_at": "2026-10-15T01:04:15Z",
+  "status": "unavailable",
+  "final_url": null,
+  "http_status": null,
+  "bytes": 0,
+  "source_sha256": null,
+  "file": null,
+  "error": "<urlopen error _ssl.c:990: The handshake operation timed out>"
+}

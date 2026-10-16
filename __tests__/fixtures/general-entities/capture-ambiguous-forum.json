@@ -1,0 +1,10 @@
+{
+  "namespace": "za-cipc",
+  "sourceUrl": "https://example.test/community/newsletter",
+  "sourceSha256": "1125135a9ba22a8246afc830b576f781303bf17fc08a6b4b7fdacf3e9cd20c3c",
+  "retrievedAt": "2026-10-15T08:00:00.000Z",
+  "httpStatus": 200,
+  "contentType": "text/plain; charset=utf-8",
+  "byteCount": 180,
+  "sourceText": "Community Newsletter\nLocal Organization Update\n\nThe Community Development Forum held its monthly meeting. Members discussed upcoming events.\nContact the Forum for more information."
+}

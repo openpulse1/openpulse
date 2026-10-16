@@ -17,6 +17,7 @@ import { catalogueRequest, sharedCatalogueResponse } from '@/lib/knowledge/catal
 import { agentErrorResponse, parseChatRequest, readLimitedJsonBody } from '@/lib/ai/agent-request';
 import { persistGroundedMemories } from '@/lib/ai/agent-data-lifecycle';
 import { acquirePaidUsage, releasePaidUsage } from '@/lib/redis/paid-usage-guard';
+import { appendEntityEvidence, loadQueryEntityEvidence } from '@/lib/entities/runtime';
 export const maxDuration = 300;
 
 function escapeRegExp(value: string): string {
@@ -530,6 +531,8 @@ export async function POST(request: NextRequest) {
     } = preloaded ?? await readConversation();
 
     let context: Awaited<ReturnType<typeof buildAgentContext>>;
+    const entityEvidence = effectiveRequestType === 'query' && !pinnedArticleId
+      ? loadQueryEntityEvidence(db, messageText) : Promise.resolve([]);
     try {
       context = await buildAgentContext(clientId, messageText, undefined, {
         pinnedArticleId,
@@ -581,8 +584,9 @@ export async function POST(request: NextRequest) {
     const {
       chosen, dropped: historyDroppedForBudget, reason: historyDropReason,
     } = selectConversationForBudget(messages, attempt);
-    const systemPrompt = chosen.system;
     const userMessageText = chosen.user;
+    const directoryEvidence = await entityEvidence;
+    const systemPrompt = appendEntityEvidence(chosen.system, userMessageText, directoryEvidence, FINAL_INPUT_TOKEN_BUDGET, isDocumentGroundedQuery);
 
     const finalEstimatedTokens = estimateTokens(systemPrompt) + estimateTokens(userMessageText);
     console.log('[agent/chat] prompt diagnostics', {

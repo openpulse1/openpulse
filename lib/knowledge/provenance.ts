@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ResolvedSourceDate } from './source-date-evidence';
 
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 const page = z.number().int().positive();
@@ -70,6 +71,7 @@ export interface CitationMetadata {
   page_start?: number | null;
   page_end?: number | null;
   source_provenance?: ChunkProvenance | null;
+  source_date_evidence?: ResolvedSourceDate | null;
 }
 
 /** section is already carried into both document and ordinary evidence rendering. */
@@ -81,7 +83,15 @@ export function citationSection(metadata: CitationMetadata, section?: string): s
     parts.push(`Original PDF pages ${pages.join(', ')} (physical pages; stored chunk range)`);
   }
   if (metadata.source_author) parts.push(`Issuer: ${metadata.source_author}`);
-  if (metadata.published_at) parts.push(`Published: ${metadata.published_at.slice(0, 10)}`);
+  const date = metadata.source_date_evidence;
+  if (metadata.published_at && date?.publication_date_state !== 'conflict') parts.push(`Published: ${metadata.published_at.slice(0, 10)}`);
+  if (date?.publication_date_state === 'known' && date.resolved_from) {
+    parts.push(`Reported publication day: ${date.publication_date} (day precision; publication time unknown)`);
+    parts.push(`Publication evidence: ${date.resolved_from.source_text}`);
+    parts.push(`Publication evidence source: ${date.resolved_from.source_url}`);
+    parts.push('Publication day dates the source document; dates and roles of events described in it require their own evidence');
+  }
+  if (date?.publication_date_state === 'conflict') parts.push('Publication date evidence conflicts; no resolved date is supplied');
   if (metadata.source_url) parts.push(`Source: ${metadata.source_url}`);
   return parts.length ? parts.join('; ') : undefined;
 }

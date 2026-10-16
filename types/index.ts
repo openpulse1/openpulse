@@ -4,7 +4,7 @@
 // Enums
 // ============================================================
 
-export type EntityType = 'political_party' | 'company' | 'person' | 'industry';
+export type EntityType = 'political_party' | 'company' | 'person' | 'industry' | 'institution' | 'context';
 
 export type ContentSource = 'rss' | 'bluesky' | 'youtube' | 'reddit' | 'twitter' | 'tiktok';
 
@@ -710,6 +710,7 @@ export interface AgentContext {
   manifesto_source_titles?: string[];
   has_knowledge_base_evidence?: boolean;
   knowledge_chunks?: Array<{
+    preserve_whole_source_rows?: boolean;
     document_name: string;
     chunk_text: string;
     source_type?: string;

@@ -1,6 +1,10 @@
+import { z } from 'zod';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedClient } from '@/lib/auth/clerk';
 import { createServiceClient } from '@/lib/supabase/server';
+import { createConnectionRepository } from '@/lib/entities/connection-repository';
+import { loadEntityDetailEvidence, type DashboardEntityEvidence } from '@/lib/entities/dashboard-evidence';
+import { entityDiscoveryEnabled } from '@/lib/entities/runtime';
 
 export async function GET(
   _request: NextRequest,
@@ -12,6 +16,7 @@ export async function GET(
   }
 
   const { id } = await params;
+  if (!z.uuid().safeParse(id).success) return NextResponse.json({ error: 'Invalid entity ID' }, { status: 400 });
   const db = createServiceClient();
 
   // Entity info
@@ -93,6 +98,20 @@ export async function GET(
     };
   });
 
+  const headers = { 'Cache-Control': 'private, no-store' };
+
+  // Attributable evidence via the shared validated reader.
+  // Never bypasses source-freshness checks or introduces a new identity matcher.
+  let evidence: DashboardEntityEvidence | null = null;
+  if (entityDiscoveryEnabled()) {
+    try {
+      const repository = createConnectionRepository(db);
+      evidence = await loadEntityDetailEvidence(repository, id);
+    } catch {
+      evidence = null;
+    }
+  }
+
   return NextResponse.json({
     entity,
     sentiment_history,
@@ -107,5 +126,6 @@ export async function GET(
     top_articles,
     current_score: Math.round(latestScore * 100) / 100,
     trend,
-  });
+    evidence,
+  }, { headers });
 }

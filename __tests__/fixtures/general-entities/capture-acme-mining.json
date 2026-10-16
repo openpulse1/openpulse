@@ -1,0 +1,10 @@
+{
+  "namespace": "za-cipc",
+  "sourceUrl": "https://www.cipc.co.za/registered-entities/acme-mining",
+  "sourceSha256": "6eab35541b66fed39d476dfce977994c2864dd8d8bc2a31ff29f0f8d526b6a30",
+  "retrievedAt": "2026-10-15T08:00:00.000Z",
+  "httpStatus": 200,
+  "contentType": "text/plain; charset=utf-8",
+  "byteCount": 459,
+  "sourceText": "Company Registration Details\nOfficial Name: Acme Mining Solutions (Pty) Ltd\nRegistration No: 2024/123456/07\nRegistered Name: Acme Mining Solutions (Pty) Ltd\nEnterprise Type: Private Company\nRegistration Date: 2024-03-15\nStatus: In Business\n\nThe company Acme Mining Solutions (Pty) Ltd is registered under the Companies Act 71 of 2008. Its registration number 2024/123456/07 was issued on 15 March 2024. The registered address is 123 Main Street, Johannesburg."
+}

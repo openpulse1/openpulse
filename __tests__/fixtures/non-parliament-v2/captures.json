@@ -1,0 +1,40 @@
+{
+  "version": "non-parliament-captures-v2",
+  "sources": [
+    {
+      "key": "npa-about",
+      "receipt_file": "npa-about.receipt.json",
+      "receipt_sha256": "30137816b4f994787fab787c26c52ec3354e9e660295141d1d79eeefa9017c12",
+      "html_file": "npa-about.html",
+      "html_sha256": "83466c5981999451170e3f5d2814fb735560c96850f148534c99f15c7b3d828a"
+    },
+    {
+      "key": "ipid-home",
+      "receipt_file": "ipid-home.receipt.json",
+      "receipt_sha256": "2405f3305260116b865ce263a67e3415fc5f662e070692633fda3775bd183dcb",
+      "html_file": null,
+      "html_sha256": null
+    },
+    {
+      "key": "ipid-government",
+      "receipt_file": "ipid-government.receipt.json",
+      "receipt_sha256": "68388099d6788e41dc3914d09e334d3a2687d4bce6148aa59edf28e3d5f12762",
+      "html_file": "ipid-government.html",
+      "html_sha256": "8cd19d0c5e0fa5f40b8586736f7c143ca35d94a9cb733c48362170dfa055521f"
+    },
+    {
+      "key": "hawks-dpci",
+      "receipt_file": "hawks-dpci.receipt.json",
+      "receipt_sha256": "07b800fb24823be1e0361d0a6d1f664b49166a43189bc141170df0aa6900b248",
+      "html_file": null,
+      "html_sha256": null
+    },
+    {
+      "key": "hawks-government",
+      "receipt_file": "hawks-government.receipt.json",
+      "receipt_sha256": "6bc0f17244a5e2ce65d100017fa90bc8f3f29f4fa8d86b68bc96a6564ba2261b",
+      "html_file": "hawks-government.html",
+      "html_sha256": "bc1c21c48e0f1d26b3e7dbfe47376478f5f1e596ebe990151e04885ddbc1f3bc"
+    }
+  ]
+}

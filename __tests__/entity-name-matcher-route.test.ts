@@ -32,6 +32,7 @@ const h = vi.hoisted(() => {
   const entitySelect = () => ({ eq: () => Promise.resolve({ data: state.entities, error: null }) });
 
   const db = {
+    rpc: vi.fn(),
     from(table: string) {
       if (table === 'entities') {
         state.dbCalls++;
@@ -111,9 +112,9 @@ function articleQuery(data: unknown[]) {
 
 // Serve the gated article from the articles table while leaving the entities
 // read on the shared mock. `originalFrom` is captured before patching.
-function installArticleStub(): () => void {
+function installArticleStub(row: unknown = article): () => void {
   const originalFrom = h.db.from.bind(h.db);
-  h.db.from = ((table: string) => (table === 'articles' ? articleQuery([article]) : originalFrom(table))) as typeof h.db.from;
+  h.db.from = ((table: string) => (table === 'articles' ? articleQuery([row]) : originalFrom(table))) as typeof h.db.from;
   return () => {
     h.db.from = originalFrom as typeof h.db.from;
   };
@@ -124,7 +125,52 @@ beforeEach(() => {
   h.state.updates = [];
   h.state.dbCalls = 0;
   llm.classifyWithLLM.mockReset();
+  h.db.rpc.mockReset();
+  delete process.env.ENTITY_DISCOVERY_ENABLED;
   delete process.env.CRON_SECRET;
+});
+
+describe('automatic internal discovery capture', () => {
+  const row = { ...article, platform: 'rss', url: 'https://example.org/news',
+    content: 'New Person discussed coalition negotiations.' };
+  beforeEach(() => {
+    process.env.CRON_SECRET = 'a'.repeat(32);
+    process.env.ENTITY_DISCOVERY_ENABLED = 'true';
+    llm.classifyWithLLM.mockResolvedValue({ isRelevant: true, entities: ['New Person', 'Absent Person'], sentiment: 0 });
+  });
+
+  it('stores only literal unknown names before completing classification', async () => {
+    h.db.rpc.mockResolvedValue({ data: { inserted: 1, unchanged: 0 }, error: null });
+    const restore = installArticleStub(row);
+    try {
+      const response = await POST(request(undefined, { 'x-cron-secret': 'a'.repeat(32) }));
+      expect(await response.json()).toMatchObject({ discovery_stored: 1, discovery_failed: 0 });
+      const [name, args] = h.db.rpc.mock.calls[0];
+      expect(name).toBe('stage_entity_discovery_observations');
+      expect(args.p_rows).toHaveLength(1);
+      expect(args.p_rows[0]).toMatchObject({ name: 'New Person', state: 'unresolved', clientVisible: false,
+        sourceRecordId: row.id, sourceUrl: row.url, sourceClass: 'news' });
+      expect(h.state.updates[0].payload.entity_mentions).toBeUndefined();
+    } finally { restore(); }
+  });
+
+  it('leaves the article retryable when staging fails', async () => {
+    h.db.rpc.mockResolvedValue({ data: null, error: { message: 'unavailable' } });
+    const restore = installArticleStub(row);
+    try {
+      const response = await POST(request(undefined, { 'x-cron-secret': 'a'.repeat(32) }));
+      expect(await response.json()).toMatchObject({ discovery_stored: 0, discovery_failed: 1 });
+      expect(h.state.updates).toEqual([]);
+    } finally { restore(); }
+  });
+
+  it('does not mislabel other source platforms as news', async () => {
+    const restore = installArticleStub({ ...row, platform: 'twitter' });
+    try {
+      await POST(request(undefined, { 'x-cron-secret': 'a'.repeat(32) }));
+      expect(h.db.rpc).not.toHaveBeenCalled();
+    } finally { restore(); }
+  });
 });
 
 describe('authorization', () => {

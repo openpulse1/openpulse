@@ -1,0 +1,1431 @@
+[
+  {
+    "id": "00ddd117-b5f3-40bd-9cf9-a7580a9bb7e2",
+    "name": "Khumbudzo Ntshavheni",
+    "type": "person",
+    "metadata": {
+      "role": "Minister in the Presidency",
+      "tier": 2
+    }
+  },
+  {
+    "id": "0101fff8-daa3-4a2e-b202-188e30057b4c",
+    "name": "Mbuyiseni Ndlozi",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "01512861-0aed-450c-a2bb-06da21026f0e",
+    "name": "Brown Mogotsi",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "01cc4588-220a-402d-9188-274ac10399c7",
+    "name": "Bongani Baloyi",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "022d2ae6-7b4c-4c3e-897f-c611a0cac812",
+    "name": "ActionSA",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "02def3c5-40ff-4a2d-adc0-bacb11d0434b",
+    "name": "Nhlanhla Lux Dlamini",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "038e4d63-6348-4863-aaf5-613abf8ee1a7",
+    "name": "Nathi Mthethwa",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "0487f83a-80f9-4598-a85c-9307078e5d31",
+    "name": "Alan Winde",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "050061f2-1135-4d8c-88b8-06d22adc40cc",
+    "name": "Phophi Ramathuba",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "067107b1-6cc1-4c34-8e17-aa54e1808a89",
+    "name": "Veronica Mente",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "067b5cfa-ec2b-4584-bd9e-730533f2cf40",
+    "name": "Northern Alliance NMB",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "0755b319-9097-4ea6-81ee-28f8277a765c",
+    "name": "Zandile Gumede",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "08aeac53-573c-48af-9bf9-ce81f4650666",
+    "name": "Jacob Khawe",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "08efdbf1-a4a7-47cd-b591-77ae354f85dc",
+    "name": "Teboho Loate",
+    "type": "person",
+    "metadata": {
+      "role": "COPE Leader",
+      "tier": 2
+    }
+  },
+  {
+    "id": "09780e11-785a-4a33-bd66-2b4b34b76f43",
+    "name": "Sinawo Thambo",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "0a9df108-4a85-4d81-b292-e5703bc8d3d8",
+    "name": "Thami Ntuli",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "0aa947f9-563b-40e6-8fb5-4ac12e9572aa",
+    "name": "General Shibiri",
+    "type": "person",
+    "metadata": {
+      "role": "SANDF",
+      "tier": 2,
+      "organization": "SANDF"
+    }
+  },
+  {
+    "id": "0b909c54-a910-4647-bd21-d12a7d9a54c0",
+    "name": "Kenny Kunene",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "116d7b62-fa8c-4dde-9b5b-c1716d3b4bba",
+    "name": "Linda Gxasheka",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "11f24a1d-b220-4c0e-aa45-c96fef72397b",
+    "name": "Maubane Mahlare",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "1206d092-19ae-419e-9308-aac60474511b",
+    "name": "Eugene Modise",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "1277fd61-eecd-49b1-840e-13d4d245a9f7",
+    "name": "Malebo Kobe",
+    "type": "person",
+    "metadata": {
+      "role": "Journalist",
+      "tier": 2
+    }
+  },
+  {
+    "id": "13a9caa3-ba3b-4fae-b80d-52206d0948f3",
+    "name": "Inkatha Freedom Party",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "164441f6-2282-4450-a7f3-19c38adf5127",
+    "name": "Shadrack Sibiya",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "180b677d-503f-465f-8209-d969f6e0488f",
+    "name": "Afrika Mayibuye Movement",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "1889b049-093b-4874-918f-b25b545049b6",
+    "name": "Wiandre Pretorius",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "1908d21d-d829-459d-b06c-067a5887648b",
+    "name": "African National Congress",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "19d8f045-7d5a-4413-a0e4-02785fe99bb7",
+    "name": "Oscar Mabuyane",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "1bd84772-ea9b-4724-a1b5-6635a2409ee6",
+    "name": "Fadiel Adams",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "1c234636-87d7-4e6f-978f-fe85e83aefde",
+    "name": "Herman Mashaba",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "1c5fca80-ed71-4f11-88f6-e538659d1c89",
+    "name": "John Steenhuisen",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "1d654e59-3684-4be5-874c-695ae719b874",
+    "name": "Pravin Gordhan",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "1d6d0ecd-dc01-4ff3-b919-dce3012ee0bd",
+    "name": "Xolani Khumalo",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "1f00f68a-2d74-4203-8002-94dc2b6f7447",
+    "name": "Senzo Mchunu",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "2318c8b0-d2f0-4859-9478-fd7f3ea67a26",
+    "name": "Vusimuzi Matlala",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "238f752d-11b3-453a-869f-230b81561abc",
+    "name": "Puleng Dimpane",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "239a268b-b257-4e5a-92d4-2795749bcd3e",
+    "name": "Mondli Gungubele",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "2508582c-ef2a-4281-9eb7-bf979a641a3a",
+    "name": "Build One South Africa",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "2568163e-e8fa-451e-b0fa-431f7db38956",
+    "name": "Dianne Kohler Barnard",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "2b08cbf7-4344-43b3-9315-3131ce584a3f",
+    "name": "Mpho Phalatse",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "2ba7201b-f946-4de9-ba60-0a2ab7f21ebc",
+    "name": "Paul O'Sullivan",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "2c61e413-4640-49d5-873f-70842d4db813",
+    "name": "Loyiso Masuku",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "32551f42-a843-4b05-80a9-5fd80f2d13cf",
+    "name": "Kholeka Gcaleka",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "32e97962-ce5f-4111-b314-55e99875693f",
+    "name": "Xolile Nqatha",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "3301809f-47e3-4cff-9be7-deb9dba5e031",
+    "name": "Nomvula Mokonyane",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "37388eed-830e-4c82-881a-976a57f2c25a",
+    "name": "Imogen Mashazi",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "3a288b69-4731-4b9d-96fb-5c196bacc141",
+    "name": "Zandile Dabula",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "3c2be7af-c6a2-418f-b710-ac7f49ce9d62",
+    "name": "United Democratic Movement",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "3cad1f09-bae3-4d2b-81b1-eba8125f51e5",
+    "name": "uMkhonto weSizwe Party",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "3cb1e8e9-d7e8-4794-8a5f-7e0c4fd25840",
+    "name": "Mosiuoa Lekota",
+    "type": "person",
+    "metadata": {
+      "role": "COPE Founder",
+      "tier": 2
+    }
+  },
+  {
+    "id": "3d1b8be9-6df5-404f-b2a5-dba33fe6af04",
+    "name": "Kelebogile Thepa",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "3ee46beb-8cd4-4342-a755-eee5f6426e1f",
+    "name": "Electoral Commission of South Africa",
+    "type": "institution",
+    "metadata": {
+      "tier": 1,
+      "aliases": [
+        "IEC",
+        "Electoral Commission",
+        "elections.org.za"
+      ]
+    }
+  },
+  {
+    "id": "3fabc6a1-e79f-4fb8-95c4-8a2e67d79f61",
+    "name": "SAFTU",
+    "type": "political_party",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "4003c8b7-268e-49af-b704-d94e3137ae56",
+    "name": "Isaac Mapiyeye",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "434272ec-7f98-4443-8066-030fa1b71770",
+    "name": "Nkosindiphile Xhakaza",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "4364e87b-a4c3-42c7-8ff6-b5ea35c2555e",
+    "name": "Molatlhwa Mashuga",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "4608898e-6924-4e1b-ba0a-5924b9c07157",
+    "name": "Allan Beesley",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "46c49da5-baa9-4435-a2ed-525da96fc230",
+    "name": "Mary de Haas",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "48b536ec-f8eb-409b-8c18-464dc1b6b4b6",
+    "name": "Sibonelo Cele",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "49295169-ef36-4cc2-9aff-663ebed8f516",
+    "name": "GOOD Party",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "4a42f205-6a9c-4942-93fc-b2063927b718",
+    "name": "Aiden McKenzie",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "4ab1203e-03f0-4e22-9fbd-6d3b9eb2f502",
+    "name": "Thulas Nxesi",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "4e6f5d0b-13fa-4e41-a5e7-7e7585abbcf0",
+    "name": "George Raftopoulos",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "518786ac-5ac9-42c2-8eec-40059d46f4d7",
+    "name": "Babalo Madikizela",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "51d4e3ba-0d23-48a9-ba7a-2f2f553e54c8",
+    "name": "Katiso Molefe",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "5282e102-2976-4aab-b42f-14280f8d0609",
+    "name": "Molapi Soviet Lekganyane",
+    "type": "person",
+    "metadata": {
+      "role": "Ad Hoc Committee Chair",
+      "tier": 2
+    }
+  },
+  {
+    "id": "53cdacbb-0797-4605-ae51-170ce472ab8e",
+    "name": "Nhlanhla Mkhwanazi",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "555279a9-de7c-49d5-bdcb-aa453eac55d4",
+    "name": "Dion George",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "55e29301-c527-4454-9649-1866219d6017",
+    "name": "Michael Masiapato",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "585d3101-d9b9-42cc-8ec3-538f48824a64",
+    "name": "Aaron Motsoaledi",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "585fd5fe-b676-4907-bbc8-6d4f8c042dfc",
+    "name": "Robert McBride",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "58d5f7f1-21df-4434-a996-1a7e00f7b337",
+    "name": "Duduzane Zuma",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "5903647d-ac3a-4ced-9b88-386be4e4b847",
+    "name": "Molefe Fani",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "5924b3fc-525f-4117-8e7c-fa79ae44fb52",
+    "name": "Francinah Vuma",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "5df6a85a-e386-4ef5-a880-185697203663",
+    "name": "Mireille Wenger",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "5e66e588-ad81-419e-a6bc-4a4e74a7a688",
+    "name": "Helen Zille",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "5f1c682b-82de-4b4d-9335-eb003727fbb8",
+    "name": "Hawks",
+    "type": "political_party",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "61bf3875-18bb-43d8-b9a6-ec68bbd488b5",
+    "name": "Democratic Alliance",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "633ceca5-d4d8-4fd0-8b45-6993f84fa19f",
+    "name": "IPID",
+    "type": "political_party",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "64f5f2fc-9407-4fbf-b29a-602484aea22e",
+    "name": "Zwelinzima Vavi",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "65859f92-1c8b-49b0-afac-f82240732c15",
+    "name": "Pieter Groenewald",
+    "type": "person",
+    "metadata": {
+      "role": "FF+ Leader",
+      "tier": 2
+    }
+  },
+  {
+    "id": "65f356c3-993e-4f61-9e6b-a332708fc5c6",
+    "name": "African Christian Democratic Party",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "6626cc77-4639-4af5-a27a-c1fe29e36fd1",
+    "name": "Cedric Nkabinde",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "66da9b83-2e7a-43cc-9a5c-f308a530befd",
+    "name": "Jongizizwe Dlabathi",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "684e3d35-655f-49e6-81e4-0439d2ca6f65",
+    "name": "National Freedom Party",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "68ac72ce-9e01-4594-8ba5-fb5501f2b1bb",
+    "name": "Misha Patel",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "69fb6139-728a-4667-890b-cab8484f7694",
+    "name": "ANC Youth League",
+    "type": "political_party",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "6affe796-1b2b-430b-b177-07b918983ea1",
+    "name": "Gayton McKenzie",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "6bbf2c04-3973-4dcb-b297-88f877a4968b",
+    "name": "Zizi Kodwa",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "6c290daa-beda-4d86-9c5f-ec34a513b6cc",
+    "name": "Chris Pappas",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "6cee5f68-0b20-471b-9e08-0bcd97410030",
+    "name": "Jacob Zuma",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "6dac64d8-0ae2-4517-bcfc-b775ae7a6751",
+    "name": "Tebello Mosikili",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "6dc74ac5-228e-4217-a234-4c8b34e497e9",
+    "name": "Jacinta Ngobese-Zuma",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "6e738223-8a35-4944-a21f-825f66fed2c4",
+    "name": "Xolani Nciza",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "6e875669-eff6-4cc3-a3ff-37d6e1e67d2f",
+    "name": "Jacob Mamabolo",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "7164bba6-0fff-401b-a331-1d41fd33897e",
+    "name": "Fannie Masemola",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "71c21257-37dc-47f6-9c6c-8b9058c28878",
+    "name": "Lesetja Senona",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "72a90aef-c63f-4193-9b13-59f4e706d487",
+    "name": "Paul Mashatile",
+    "type": "person",
+    "metadata": {
+      "role": "Deputy President",
+      "tier": 2
+    }
+  },
+  {
+    "id": "744d772b-bbe5-4b7a-9e0b-447e00f83d09",
+    "name": "NPA",
+    "type": "political_party",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "74c10e0c-56ec-4379-84cb-3ecacb067147",
+    "name": "Blade Nzimande",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "783d6fac-1711-4a0f-9d0d-da1f7217439a",
+    "name": "George Michalakis",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "786c2aae-fcda-4778-a7e2-7f70d4d7b0bb",
+    "name": "Tsakani Maluleke",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "799bd4f2-e60f-4e51-baca-73467c8d33ac",
+    "name": "Mlungisi Mvoko",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "7ba7f358-2c8f-4368-85aa-931d851f4d78",
+    "name": "Congress of the People",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "7fb3b417-9f97-4e24-be12-bf8b67c4015f",
+    "name": "Angie Motshekga",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "7fdc5b30-554f-4b0d-88ab-bbab97befd75",
+    "name": "Kershia Leigh Stols",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "828019e5-a176-4114-9687-2ffc6c58f94d",
+    "name": "Dumisani Khumalo",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "843141da-2974-40a0-b409-47d7d120d84e",
+    "name": "Lindiwe Sisulu",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "8ce22876-21d5-40df-b561-3a18aa3a861d",
+    "name": "Fikile Mbalula",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "8e1b610a-9eec-4319-aff5-a8849293db9b",
+    "name": "Songezo Zibi",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "8f202d77-74cd-47aa-869f-2cd40ae3550d",
+    "name": "Tertius Simmers",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "902e9db8-094e-44af-8ede-99096b0add53",
+    "name": "Economic Freedom Fighters",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "90ecaefa-8661-43bd-a9b7-8ee1afca54ac",
+    "name": "Kenneth Meshoe",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "930fbc36-eaf2-4398-92f0-2a86cb9e6bed",
+    "name": "Ronald Lamola",
+    "type": "person",
+    "metadata": {
+      "role": "International Relations Minister",
+      "tier": 2
+    }
+  },
+  {
+    "id": "95326465-4eb3-4b22-a713-7057ecd78a7a",
+    "name": "Border Management Authority",
+    "type": "institution",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "95890306-f3de-4d8f-a93c-4b6708792954",
+    "name": "Kgosientsho Ramokgopa",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "996cb508-6a73-40a5-9432-dcd89f123281",
+    "name": "Zamani Saul",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "99c858a1-acd9-43e6-b683-bbfbb736ea7c",
+    "name": "Bantu Holomisa",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "9bcbc151-2367-438e-9884-8f1de9634fcd",
+    "name": "African Transformation Movement",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "9cb43738-3144-4862-a863-47bf3e6713b4",
+    "name": "Hartley Ngoato",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "9e41b772-2f11-4d05-86c7-3ba4361053fa",
+    "name": "Norman Arendse",
+    "type": "person",
+    "metadata": {
+      "role": "Evidence Leader SC",
+      "tier": 2
+    }
+  },
+  {
+    "id": "9ed92afd-2e8a-4ef2-9dce-e36318b3291e",
+    "name": "Carl Niehaus",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "a02edc68-cbca-432d-8d9e-1a2d0cb8a67f",
+    "name": "Cyril Ramaphosa",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "a4c098a3-34f5-479d-a39b-caccbd9a741d",
+    "name": "Leon Schreiber",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "a7c2891b-febb-49d3-85bc-ab9808ca75b7",
+    "name": "COSATU",
+    "type": "political_party",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "ad9d3ee1-3b05-47fc-a1dd-b793d9aa958a",
+    "name": "Retief Odendaal",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb",
+    "name": "Nkosazana Dlamini-Zuma",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "b0ccb635-dc9a-4833-9a20-17e6ae129acf",
+    "name": "Rise Mzansi",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "b147a111-1e5e-4f31-ab66-cfc0a018413d",
+    "name": "SACP",
+    "type": "political_party",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "b18555b3-082b-4c54-9fbd-12ed63251c62",
+    "name": "Julius Mkhwanazi EMPD",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "b20d9ecf-2d48-4fd7-962b-6e7efbf081bd",
+    "name": "Cassel Mathale",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "b2b03747-3ce5-45c3-85dd-c8022d57b086",
+    "name": "Enoch Godongwana",
+    "type": "person",
+    "metadata": {
+      "role": "Minister of Finance",
+      "tier": 2
+    }
+  },
+  {
+    "id": "b6227f01-1d61-438c-b6a1-46e1444137ed",
+    "name": "Nicholas Nyati",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "b690d3d0-1ae3-41d7-b470-2254cd78cd4f",
+    "name": "Vuyiswa Ramokgopa",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "b7065f11-399b-411b-bc3d-07d32f925977",
+    "name": "ANC Women's League",
+    "type": "political_party",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "b96ad70e-5c53-430c-9f69-747a56b1809a",
+    "name": "Tembisa Hospital",
+    "type": "institution",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "baa5ab74-0be6-4a07-9d50-8d6d75e65814",
+    "name": "Operation Dudula",
+    "type": "political_party",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "bda12a5f-1e8a-4f1d-9355-6cd7cbb92a8e",
+    "name": "Mpho Mafole",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "bf7d4f8b-e69e-4c66-8762-e3cfd7a3e5e1",
+    "name": "Nasiphi Moya",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "bf8f46b7-4244-4210-a486-8917b8139b38",
+    "name": "Thabo Mbeki",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "c0025de4-8f50-4775-beca-0f5edb217488",
+    "name": "Solly Mapaila",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "c1e4fc53-9ebb-4df8-8061-424192642f6c",
+    "name": "Suliman Carrim",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "c347597e-1438-451f-a435-5350f48f91b5",
+    "name": "Freedom Front Plus",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "c8a2d01a-51ba-4519-b25d-3eadd56d7926",
+    "name": "Gwede Mantashe",
+    "type": "person",
+    "metadata": {
+      "role": "Minerals and Energy Minister",
+      "tier": 2
+    }
+  },
+  {
+    "id": "c94b2ede-8918-4a8f-9f38-d57ac64c8b95",
+    "name": "Marius van der Merwe",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "ca902107-efec-484f-bcbe-a4a1f394bd63",
+    "name": "Abantu Integrity Movement",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "cb463d31-fe3e-4a9d-b33e-b6fcf6c60cd4",
+    "name": "Cilliers Brink",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "cc81eecb-7abf-4d1a-bb2a-c0fa6a3ffd3e",
+    "name": "Pieter du Toit",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "cdbc11ed-5bb4-48ee-8857-28100e101c79",
+    "name": "Geordin Hill-Lewis",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "cdca292a-9879-45fc-83d0-8599633830fa",
+    "name": "Patriotic Alliance",
+    "type": "political_party",
+    "metadata": {
+      "tier": 1
+    }
+  },
+  {
+    "id": "cf33ab22-ee11-4a06-b17a-ef47e7245bfc",
+    "name": "Gavin Watson",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "cf428363-b71a-439e-b9d4-6090ff8b2f7b",
+    "name": "Mmusi Maimane",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "cf5dfca6-d54e-4f4c-8cef-8a62a62662f7",
+    "name": "Tania Campbell",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "d60e540c-5ecb-426c-bf06-6a65758f31b4",
+    "name": "Julius Malema",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "d63b115b-1182-44cc-9a20-0b1184e42654",
+    "name": "Bafana Twala",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "d708172f-d067-49ff-9a7d-b0e3ac769426",
+    "name": "Velenkosini Hlabisa",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "d7ccaf34-44b3-455f-8464-414d72879db8",
+    "name": "Hangwani Maumela",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "ddc21586-406c-4282-be77-95a95d4a2e1d",
+    "name": "Richard Shibiri",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "deafb19e-f3e2-4037-b527-9bcc501a720d",
+    "name": "Mosotho Moepya",
+    "type": "person",
+    "metadata": {
+      "role": "IEC Chairperson",
+      "tier": 2
+    }
+  },
+  {
+    "id": "e0de00dc-9c8b-40b6-994e-1b1fbcb9edb0",
+    "name": "Naledi Pandor",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "e138b8df-49fa-474d-898a-c94bc0931f49",
+    "name": "Sarah-Jane Trent",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "e2df5329-3ed2-4df0-819d-73c4f12a436e",
+    "name": "Floyd Shivambu",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "e30edd2d-9e2a-40e3-802f-522ced4cbba8",
+    "name": "Gary van Niekerk",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "eb144dcc-d123-4f57-8a63-55d15906fb57",
+    "name": "Eugene Johnson",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "eb3e19d0-02d7-4048-9b9d-08f53cfc5e62",
+    "name": "Hilda Sinthumule",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "ec351635-b87a-4e60-bc73-f67ebd47f973",
+    "name": "LGE 2026",
+    "type": "context",
+    "metadata": {
+      "tier": 1,
+      "description": "2026 Local Government Elections"
+    }
+  },
+  {
+    "id": "ed2eefa8-76d2-4c1e-a69c-8a9158235200",
+    "name": "Bheki Cele",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "ee34a2d1-69e6-4674-8096-d680f772faaa",
+    "name": "Solly Msimanga",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "ee366ed2-5612-4a11-a663-efba66afb8cd",
+    "name": "Panyaza Lesufi",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "f03f9f13-b546-443a-b1d8-713a8b22a8de",
+    "name": "EFF Student Command",
+    "type": "political_party",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "f07d43e0-991d-4d3d-bafe-1205ca649189",
+    "name": "Kholofelo Morodi",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "f3a7fc1b-1d36-4a27-a075-451185ede2c6",
+    "name": "Etienne van der Walt",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "f565243d-cb6f-42ff-ba21-46b0ecc80e2a",
+    "name": "Kabelo Gwamanda",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "f5781507-b9ba-4c93-bf5c-008d7de5c183",
+    "name": "Dada Morero",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "f7012632-fbc4-4f4f-945b-7e32dae057e4",
+    "name": "Firoz Cachalia",
+    "type": "person",
+    "metadata": {
+      "tier": 2
+    }
+  },
+  {
+    "id": "fd5c8c0f-e5ba-45a6-8fe3-3fe1ce124aa5",
+    "name": "Shamila Batohi",
+    "type": "person",
+    "metadata": {
+      "role": "NDPP",
+      "tier": 2
+    }
+  }
+]

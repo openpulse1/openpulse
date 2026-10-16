@@ -50,3 +50,26 @@ test('official documents have an independent six-hour timer', () => {
   assert.equal(job.schedule, '0 35 */6 * * *');
   assert.equal(enabledJobs({ OFFICIAL_DOCUMENTS_TIMER_ENABLED: 'false' }).length, 0);
 });
+
+test('entity scans are independently opt-in and keep source cursors separate', () => {
+  const jobs = enabledJobs({ ENTITY_DISCOVERY_TIMER_ENABLED: 'true' });
+  assert.equal(jobs.length, 4);
+  assert.deepEqual(jobs.map(job => job.route), [
+    '/api/cron/entity-discovery/scan?source=articles',
+    '/api/cron/entity-discovery/scan?source=knowledge_chunks',
+    '/api/cron/entity-discovery/scan?source=pmg_content',
+    '/api/cron/entity-discovery',
+  ]);
+  assert.equal(enabledJobs({ ENTITY_DISCOVERY_TIMER_ENABLED: 'false' }).length, 0);
+});
+
+test('official directory refresh is scheduled daily with explicit health outcomes', async () => {
+  const job = enabledJobs({ ENTITY_DISCOVERY_TIMER_ENABLED: 'true' }).find(job => job.name === 'entityDirectoryTimer');
+  assert.ok(job);
+  assert.equal(job.schedule, '0 10 2 * * *');
+  const result = await invokeRoute({ baseUrl: 'https://example.test', cronSecret: 'fixture',
+    invocationId: 'test', route: job.route, requireHealth: true,
+    fetchImpl: async () => Response.json({ status: 'fresh', health: 'healthy_no_items' }),
+  });
+  assert.equal(result.outcome, 'success');
+});

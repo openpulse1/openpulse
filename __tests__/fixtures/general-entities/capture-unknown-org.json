@@ -1,0 +1,10 @@
+{
+  "namespace": "za-unknown",
+  "sourceUrl": "https://example.test/unknown/org",
+  "sourceSha256": "6d12f81707abad663e32d4d935355188d4f517d6b00e1e1cb18a47f96fe724cb",
+  "retrievedAt": "2026-10-15T08:00:00.000Z",
+  "httpStatus": 200,
+  "contentType": "text/plain; charset=utf-8",
+  "byteCount": 30,
+  "sourceText": "Some organization information."
+}

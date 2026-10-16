@@ -1,8 +1,11 @@
+import { hasWholeSourceRows, wholeSourceRowsExcerpt } from './provenance';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { embedText } from './embed';
 import { extractKeywords } from './extract-keywords';
 import { isKnowledgeDocumentType, type KnowledgeDocumentType } from './document-types';
 import { PMG_ATTRIBUTION } from '@/lib/ingestion/pmg';
+import { hydrateCitations } from './hydrate-citations';
+import type { CitationMetadata } from './provenance';
 
 export type { KnowledgeDocumentType } from './document-types';
 
@@ -33,6 +36,7 @@ const KNOWLEDGE_SELECT = [
   'topic_tags',
   'chunk_index',
   'created_at',
+  'source_url', 'source_author', 'published_at', 'page_start', 'page_end', 'source_provenance',
 ].join(', ');
 
 const STOPWORDS = new Set([
@@ -278,7 +282,7 @@ const NAMED_KNOWLEDGE_SOURCE_TITLES = [
 
 export type KnowledgeRetrievalMethod = 'vector' | 'keyword' | 'source_title';
 
-export interface SearchResult {
+export interface SearchResult extends CitationMetadata {
   id?: string;
   content: string;
   source: string;
@@ -337,7 +341,7 @@ export function resolveDocumentTypeFilter(options?: KnowledgeSearchOptions): Kno
   return [...new Set(requested)].sort();
 }
 
-type KnowledgeRow = {
+type KnowledgeRow = CitationMetadata & {
   id?: string | null;
   content?: string | null;
   // knowledge_chunks columns
@@ -809,6 +813,7 @@ function passageSentenceEnds(content: string): number[] {
  * never ends on a dangling clause or negation before the omission marker. */
 export function selectKnowledgeResultExcerpt(result: SearchResult, query: string, maxChars: number): string {
   const content = result.content;
+  if (hasWholeSourceRows(result)) return wholeSourceRowsExcerpt(content);
   const limit = Math.max(0, Math.floor(maxChars));
   if (content.length <= limit) return content;
   const namedManifestos = findManifestoSourceTitles(query);
@@ -1077,6 +1082,7 @@ function toRankedResult(
   matcher?: Map<string, number[]>
 ): RankedResult {
   return {
+    ...citationFields(row, retrievalMethod !== 'vector'),
     id: row.id ?? undefined,
     content: rowContent(row),
     source: rowSource(row),
@@ -1096,6 +1102,7 @@ function toRankedResult(
 // so callers only see the public SearchResult shape.
 function toSearchResult(ranked: RankedResult): SearchResult {
   const result: SearchResult = {
+    ...citationFields(ranked),
     id: ranked.id,
     content: ranked.content,
     source: ranked.source,
@@ -1109,6 +1116,12 @@ function toSearchResult(ranked: RankedResult): SearchResult {
   if (ranked.rrf_score !== undefined) result.rrf_score = ranked.rrf_score;
   if (ranked.matched_by !== undefined) result.matched_by = ranked.matched_by;
   return result;
+}
+
+function citationFields(row: CitationMetadata, selectedFromTable = false): CitationMetadata {
+  if (!selectedFromTable && !('source_provenance' in row)) return {};
+  return { source_url: row.source_url, source_author: row.source_author, published_at: row.published_at,
+    page_start: row.page_start, page_end: row.page_end, source_provenance: row.source_provenance };
 }
 
 function mergeRankedResults(results: RankedResult[]): RankedResult[] {
@@ -1126,6 +1139,7 @@ function mergeRankedResults(results: RankedResult[]): RankedResult[] {
 
     byKey.set(key, {
       ...existing,
+      ...citationFields(result),
       similarity: Math.max(existing.similarity, result.similarity),
       matched_terms: uniqueStrings([
         ...(existing.matched_terms ?? []),
@@ -1769,9 +1783,10 @@ export async function searchKnowledgeBaseHybrid(
   const { kept: finalRankedResults, dropped: filterViolationsDropped } =
     guardDocumentTypes(guardManifestoIdentity(sourceRestricted, trimmedQuery), documentTypes);
 
-  const results = finalRankedResults
+  const selected = finalRankedResults
     .slice(0, effectiveLimit)
     .map(toSearchResult);
+  const results = await hydrateCitations(getSupabaseClient(), selected);
 
   return {
     results,

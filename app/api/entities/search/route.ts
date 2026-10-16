@@ -13,9 +13,10 @@ type EntitySearchRow = {
 
 function normalizeSearchText(value: string): string {
   return value
+    .normalize('NFKC')
     .toLowerCase()
     .replace(/[-_/]+/g, ' ')
-    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -36,7 +37,6 @@ function stringArray(value: unknown): string[] {
 function entityAliases(entity: EntitySearchRow): string[] {
   const metadata = metadataRecord(entity.metadata);
   return [...new Set([
-    ...stringArray(entity.keywords),
     ...stringArray(metadata.aliases),
     ...stringArray(metadata.alias),
   ].map((item) => item.trim()).filter(Boolean))].slice(0, 5);
@@ -64,12 +64,8 @@ export async function GET(request: NextRequest) {
   if (!normalizedQuery) return NextResponse.json([]);
 
   const db = createServiceClient();
-  const { data, error } = await db
-    .from('entities')
-    .select('id, name, type, slug, keywords, metadata')
-    .eq('active', true)
-    .order('name', { ascending: true })
-    .limit(500);
+  const { data, error } = await db.rpc('search_canonical_entities', { p_query: normalizedQuery })
+    .abortSignal(AbortSignal.timeout(2000));
 
   if (error) {
     console.error('[entities/search] query failed:', error);
@@ -86,14 +82,9 @@ export async function GET(request: NextRequest) {
         slug: entity.slug,
         aliases,
         description: entityDescription(entity),
-        searchText: normalizeSearchText([
-          entity.name,
-          entity.slug,
-          ...aliases,
-        ].join(' ')),
+
       };
     })
-    .filter((entity) => entity.searchText.includes(normalizedQuery))
     .slice(0, 10)
     .map((entity) => ({
       id: entity.id,

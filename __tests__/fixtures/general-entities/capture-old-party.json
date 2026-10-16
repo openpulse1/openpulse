@@ -1,0 +1,10 @@
+{
+  "namespace": "za-iec",
+  "sourceUrl": "https://www.elections.org.za/pw/parties/old-party",
+  "sourceSha256": "03eb361aa49e84e08e92e44780a30edafabce5e41a4921a321ad31ca462b910b",
+  "retrievedAt": "2024-01-01T08:00:00.000Z",
+  "httpStatus": 200,
+  "contentType": "text/plain; charset=utf-8",
+  "byteCount": 75,
+  "sourceText": "Official Name: Old Party\nRegistration Date: 2020-01-01\nStatus: Deregistered"
+}

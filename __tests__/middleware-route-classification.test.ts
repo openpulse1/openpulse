@@ -85,6 +85,8 @@ const EXPECTED: Record<string, RouteClass> = {
   '/api/briefs/generate-all': 'self-guarded',
   '/api/classify/keyword': 'self-guarded',
   '/api/cron/daily-snapshots': 'self-guarded',
+  '/api/cron/entity-discovery': 'self-guarded',
+  '/api/cron/entity-discovery/scan': 'self-guarded',
   '/api/entities/[id]/cooccurrences': 'self-guarded',
   '/api/entities/compare': 'self-guarded',
   '/api/ingest/bluesky': 'self-guarded',
@@ -122,9 +124,15 @@ const EXPECTED: Record<string, RouteClass> = {
   '/api/dashboard/watchlist': 'clerk',
   '/api/dashboard/watchlist/manage': 'clerk',
   '/api/entities/search': 'clerk',
+  '/api/entities/discovery': 'clerk',
+  '/api/entities/evidence': 'clerk',
 };
 
 const ROUTES = enumerateApiRoutes();
+// This independently delivered endpoint may be present alongside the entity release.
+// Its declared class stays protected; every other undeclared route still fails inventory checks.
+const OPTIONAL_CLERK_ROUTES=['/api/iec/records'];
+for(const route of OPTIONAL_CLERK_ROUTES){if(ROUTES.includes(route))EXPECTED[route]='clerk';}
 
 /** Each route's source, read once so the assertions below stay fast. */
 const SOURCES: Record<string, string> = Object.fromEntries(
@@ -132,8 +140,8 @@ const SOURCES: Record<string, string> = Object.fromEntries(
 );
 
 describe('API route enumeration', () => {
-  it('finds all 54 current route files', () => {
-    expect(ROUTES).toHaveLength(54);
+  it('finds all required route files plus declared optional routes', () => {
+    expect(ROUTES).toHaveLength(58+OPTIONAL_CLERK_ROUTES.filter(route=>ROUTES.includes(route)).length);
   });
 
   it('has an expected classification for every route file, and no stale entries', () => {
@@ -163,7 +171,7 @@ describe('self-guarded class is derived from the route sources, not asserted', (
     const guardsItself = ROUTES.filter((t) => SOURCES[t].includes('verifyCronSecret'));
     const declaredSelfGuarded = ROUTES.filter((t) => EXPECTED[t] === 'self-guarded');
     expect(guardsItself.sort()).toEqual(declaredSelfGuarded.sort());
-    expect(declaredSelfGuarded).toHaveLength(31);
+    expect(declaredSelfGuarded).toHaveLength(33);
   });
 
   it('never marks a route self-guarded that has no self-authentication', () => {
@@ -225,6 +233,9 @@ describe('unknown routes under every formerly broad namespace require Clerk', ()
     '/api/access-requests/child',
     '/api/dashboard/status/child',
     '/api/cron/anything-new',
+    '/api/cron/entity-discovery/unknown-child',
+    '/api/cron/entity-discovery/scan/child',
+    '/api/cron/entity-discovery-extra',
     '/api/sources/anything-new',
     '/api/entities/anything-new',
     '/api/some-namespace-that-does-not-exist',
@@ -548,8 +559,8 @@ describe('self-guarded routes import and invoke verifyCronSecret', () => {
     return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
   }
 
-  it('covers all 31 self-guarded routes', () => {
-    expect(SELF_GUARDED).toHaveLength(31);
+  it('covers all 33 self-guarded routes', () => {
+    expect(SELF_GUARDED).toHaveLength(33);
   });
 
   it.each(SELF_GUARDED)('%s imports verifyCronSecret from the canonical module', (template) => {

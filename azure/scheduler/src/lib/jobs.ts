@@ -13,6 +13,10 @@ export const JOBS = [
   { name: 'youtubeTimer1', setting: 'YOUTUBE_TIMER_ENABLED', schedule: '0 12 13 * * *', route: '/api/ingest/youtube?shards=4&shard=1' },
   { name: 'youtubeTimer2', setting: 'YOUTUBE_TIMER_ENABLED', schedule: '0 24 13 * * *', route: '/api/ingest/youtube?shards=4&shard=2' },
   { name: 'youtubeTimer3', setting: 'YOUTUBE_TIMER_ENABLED', schedule: '0 36 13 * * *', route: '/api/ingest/youtube?shards=4&shard=3' },
+  { name: 'entityArticlesTimer', setting: 'ENTITY_DISCOVERY_TIMER_ENABLED', schedule: '0 */2 * * * *', route: '/api/cron/entity-discovery/scan?source=articles' },
+  { name: 'entityDocumentsTimer', setting: 'ENTITY_DISCOVERY_TIMER_ENABLED', schedule: '20 */2 * * * *', route: '/api/cron/entity-discovery/scan?source=knowledge_chunks' },
+  { name: 'entityParliamentTimer', setting: 'ENTITY_DISCOVERY_TIMER_ENABLED', schedule: '40 */2 * * * *', route: '/api/cron/entity-discovery/scan?source=pmg_content' },
+  { name: 'entityDirectoryTimer', setting: 'ENTITY_DISCOVERY_TIMER_ENABLED', schedule: '0 10 2 * * *', route: '/api/cron/entity-discovery' },
 ] as const;
 
 export function enabledJobs(env: Record<string, string | undefined>) {

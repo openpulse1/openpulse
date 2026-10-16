@@ -4,6 +4,8 @@ import { verifyCronSecret } from '@/lib/auth/cron';
 import { loadEntities, classifyArticle, matchesContextKeywords } from '@/lib/ai/keyword-classifier';
 import { classifyWithLLM } from '@/lib/ai/classifier';
 import { matchEntityNames } from '@/lib/ai/entity-name-matcher';
+import { stageExtractedNames } from '@/lib/entities/surface-observations';
+import { sha256 } from '@/lib/entities/discovery';
 import type { Article, Entity, EntityMention } from '@/types';
 
 export const maxDuration = 300;
@@ -45,7 +47,7 @@ async function handle(request: NextRequest) {
   // In-memory skip handles already-tagged articles.
   const { data: articles } = await db
     .from('articles')
-    .select('id, title, summary, content, entity_mentions, classifier_stage, published_at')
+    .select('id, url, platform, title, summary, content, entity_mentions, classifier_stage, published_at')
     .in('classifier_stage', ['unprocessed', 'no_match', 'keyword', 'failed'])
     .order('published_at', { ascending: false })
     .range(offset, offset + batchSize - 1);
@@ -55,6 +57,8 @@ async function handle(request: NextRequest) {
   let skipped = 0;
   let llmTagged = 0;
   let skipLogged = 0;
+  let discoveryStored = 0;
+  let discoveryFailed = 0;
 
   for (const article of (articles ?? []) as Article[]) {
     processed++;
@@ -84,6 +88,19 @@ async function handle(request: NextRequest) {
     if (kwMentions.length === 0 && contextMatch) {
       try {
         const llmOut = await classifyWithLLM(article.title ?? '', article.content ?? '', article.id);
+        if (process.env.ENTITY_DISCOVERY_ENABLED === 'true' && article.platform === 'rss') {
+          try {
+            const text = [article.title, article.content].filter(Boolean).join('\n\n');
+            const receipt = await stageExtractedNames(db, { sourceIdentity: 'articles', sourceRecordId: article.id,
+              sourceUrl: article.url ?? null, sourceClass: 'news', sourceSha256: sha256(text), text,
+              pageStart: null, pageEnd: null, publishedAt: article.published_at }, llmOut.entities);
+            discoveryStored += receipt.inserted + receipt.unchanged;
+          } catch {
+            discoveryFailed++;
+            // Leave the article retryable when discovery storage is unavailable.
+            continue;
+          }
+        }
         if (llmOut.isRelevant && llmOut.entities.length > 0) {
           const llmMentions = await matchLLMEntityNamesToIds(llmOut.entities, entities);
           if (llmMentions.length > 0) {
@@ -127,5 +144,7 @@ async function handle(request: NextRequest) {
     llm_tagged: llmTagged,
     skipped,
     offset_next: offset + batchSize,
+    discovery_stored: discoveryStored,
+    discovery_failed: discoveryFailed,
   });
 }

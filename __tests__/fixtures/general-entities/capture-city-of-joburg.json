@@ -1,0 +1,10 @@
+{
+  "namespace": "za-mdb",
+  "sourceUrl": "https://www.demarcation.org.za/municipalities/jhb",
+  "sourceSha256": "d104b71a0007636d7a59620283588aac0908541a98d43560a90da9736b9de4b0",
+  "retrievedAt": "2026-10-15T08:00:00.000Z",
+  "httpStatus": 200,
+  "contentType": "text/plain; charset=utf-8",
+  "byteCount": 470,
+  "sourceText": "Municipal Demarcation Board\nOfficial Name: City of Johannesburg Metropolitan Municipality\nMunicipal Code: JHB\nGeographic Type: Metropolitan Municipality\nProvince: Gauteng\nMap Version: 2023-boundaries-v2\nWards: 135\n\nThe City of Johannesburg Metropolitan Municipality (Municipal Code: JHB) is a Category A metropolitan municipality established in terms of the Local Government: Municipal Structures Act, 1998. The 2023-boundaries-v2 demarcation defines its current extent."
+}

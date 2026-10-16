@@ -217,13 +217,14 @@ describe('supported document questions deliver the evidence (no class filter)', 
   });
 
   it('issues the unfiltered RPC with exactly its original arguments', async () => {
-    await searchKnowledgeBaseHybrid(SUPPORTED[0].question, DOCUMENT_DEPTH, SUPPORTED[0].keywords);
+    const response = await searchKnowledgeBaseHybrid(SUPPORTED[0].question, DOCUMENT_DEPTH, SUPPORTED[0].keywords);
     const rpcs = log.filter((e): e is RecordedRpc => e.kind === 'rpc');
     expect(rpcs.map((r) => r.name)).toEqual([UNFILTERED_RPC]);
     expect(rpcs[0].argNames).toEqual(['match_count', 'query_embedding', 'query_keywords']);
     // No query path narrows by class when no filter was asked for.
     const selects = log.filter((e): e is RecordedQuery => e.kind === 'select');
-    expect(selects.every((q) => !q.filters.some((f) => f.op === 'in'))).toBe(true);
+    expect(selects.every((q) => !q.filters.some((f) => f.op === 'in' && f.column === 'document_type'))).toBe(true);
+    for (const query of selects) expectBoundedCitationLookup(query, response);
   });
 });
 
@@ -240,12 +241,25 @@ function expectOnlyTypes(response: SearchResponse, types: string[]) {
   }
 }
 
-/** Every query that could produce a result carried the filter to the server. */
-function expectFilterReachedEveryPath(types: string[]) {
+/** Citation lookups may only refetch the selected IDs, never discover more rows. */
+function expectBoundedCitationLookup(query: RecordedQuery, response: SearchResponse): boolean {
+  const ids = query.filters.find(f => f.op === 'in' && f.column === 'id');
+  if (!ids || ids.op !== 'in') return false;
+  expect(query.filters).toHaveLength(1);
+  expect(ids.values.length).toBeGreaterThan(0);
+  expect(ids.values.length).toBeLessThanOrEqual(100);
+  expect(new Set(ids.values).size).toBe(ids.values.length);
+  for (const id of ids.values) expect(response.results.some(result => result.id === id)).toBe(true);
+  return true;
+}
+
+/** Discovery queries carry the class filter; citation lookups are bound to their selected results. */
+function expectFilterReachedEveryPath(types: string[], response: SearchResponse) {
   const sorted = [...types].sort();
   const selects = log.filter((e): e is RecordedQuery => e.kind === 'select');
   expect(selects.length).toBeGreaterThan(0);
   for (const query of selects) {
+    if (expectBoundedCitationLookup(query, response)) continue;
     const filter = query.filters.find((f) => f.op === 'in' && f.column === 'document_type');
     expect(filter, `unfiltered query: ${JSON.stringify(query)}`).toBeDefined();
     expect([...(filter as { values: string[] }).values].sort()).toEqual(sorted);
@@ -264,7 +278,7 @@ describe('an explicit class filter bounds every retrieval path', () => {
     expect(delivers(response, { passage: 'kb-024-2', evidence: 'ending loadshedding through a mixed, diversified energy system' })
       || delivers(response, { passage: 'kb-024-6', evidence: 'Stabilise the electricity power grid' })).toBe(true);
     expectOnlyTypes(response, ['manifesto']);
-    expectFilterReachedEveryPath(['manifesto']);
+    expectFilterReachedEveryPath(['manifesto'], response);
   });
 
   it('legislation-only: Chapter 9 is delivered and no manifesto passage is', async () => {
@@ -273,7 +287,7 @@ describe('an explicit class filter bounds every retrieval path', () => {
     );
     expect(delivers(response, SUPPORTED[10].anyOf[0])).toBe(true);
     expectOnlyTypes(response, ['legislation']);
-    expectFilterReachedEveryPath(['legislation']);
+    expectFilterReachedEveryPath(['legislation'], response);
   });
 
   it('manifesto-only: the Constitution Chapter 9 fallback cannot inject legislation', async () => {
@@ -281,7 +295,7 @@ describe('an explicit class filter bounds every retrieval path', () => {
       SUPPORTED[10].question, DOCUMENT_DEPTH, SUPPORTED[10].keywords, { documentTypes: ['manifesto'] }
     );
     expectOnlyTypes(response, ['manifesto']);
-    expectFilterReachedEveryPath(['manifesto']);
+    expectFilterReachedEveryPath(['manifesto'], response);
   });
 
   it('legislation-only: the manifesto fallback cannot inject a named party manifesto', async () => {
@@ -290,7 +304,7 @@ describe('an explicit class filter bounds every retrieval path', () => {
       'ANC National Health Insurance', { documentTypes: ['legislation'] }
     );
     expectOnlyTypes(response, ['legislation']);
-    expectFilterReachedEveryPath(['legislation']);
+    expectFilterReachedEveryPath(['legislation'], response);
   });
 
   it('speech-only: the vector leg reaches the one speech despite a larger competing class', async () => {
@@ -305,7 +319,7 @@ describe('an explicit class filter bounds every retrieval path', () => {
     expect(sona?.content).toContain('more than 300 days without load shedding');
     expect(sona?.retrieval_method).toBe('vector');
     expectOnlyTypes(response, ['speech']);
-    expectFilterReachedEveryPath(['speech']);
+    expectFilterReachedEveryPath(['speech'], response);
   });
 
   it('several classes: GNU is delivered under legislation + policy_document', async () => {
@@ -315,7 +329,7 @@ describe('an explicit class filter bounds every retrieval path', () => {
     );
     expect(delivers(response, SUPPORTED[12].anyOf[0])).toBe(true);
     expectOnlyTypes(response, ['legislation', 'policy_document']);
-    expectFilterReachedEveryPath(['legislation', 'policy_document']);
+    expectFilterReachedEveryPath(['legislation', 'policy_document'], response);
   });
 
   it('a class with no documents returns nothing rather than widening', async () => {
@@ -325,7 +339,7 @@ describe('an explicit class filter bounds every retrieval path', () => {
     );
     expect(response.results).toEqual([]);
     expect(response.sources).toEqual([]);
-    expectFilterReachedEveryPath(['ruling']);
+    expectFilterReachedEveryPath(['ruling'], response);
   });
 
   it('reports the filter it applied', async () => {
@@ -370,7 +384,7 @@ describe('before the filtered RPC is deployed', () => {
     expect(rpcs.map((r) => r.name)).toEqual([FILTERED_RPC]);
     expect(response.vectorFilterUnavailable).toBe(true);
     expectOnlyTypes(response, ['manifesto']);
-    expectFilterReachedEveryPath(['manifesto']);
+    expectFilterReachedEveryPath(['manifesto'], response);
   });
 
   it('a wrong server function cannot leak another class: the guard drops and reports it', async () => {
