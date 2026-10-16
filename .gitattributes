@@ -1,0 +1,3 @@
+# Retained source captures are hashed byte for byte.
+# Preserve their original line endings and whitespace.
+__tests__/fixtures/**/*.html -text whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab

@@ -26,6 +26,7 @@ export interface DocumentOperations {
   claimSubmission(): Promise<boolean>;
   saveState(state: DocumentState): Promise<void>;
   readOriginal(): Promise<Buffer>;
+  reserveBudget(): Promise<void>;
   submit(bytes: Buffer, pages: number[]): Promise<string>;
   poll(operation: string): Promise<{ status: 'running' } | { status: 'failed' } | { status: 'succeeded'; result: unknown }>;
   saveDerivative(bytes: Buffer, sha256: string): Promise<void>;
@@ -41,6 +42,7 @@ export async function processDocumentJob(job: DocumentJob, ops: DocumentOperatio
     const original = await ops.readOriginal();
     if (original.length > 20 * 1024 * 1024 || original.subarray(0, 5).toString() !== '%PDF-'
       || createHash('sha256').update(original).digest('hex') !== job.sha256) throw new Error('ORIGINAL_INTEGRITY_FAILED');
+    await ops.reserveBudget();
     if (!await ops.claimSubmission()) throw new Error('DOCUMENT_ALREADY_CLAIMED');
     const operation = await ops.submit(original, job.pages);
     state = { status: 'accepted', operation };

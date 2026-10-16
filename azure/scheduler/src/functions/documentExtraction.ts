@@ -2,6 +2,7 @@ import { app, InvocationContext } from '@azure/functions';
 import { DefaultAzureCredential } from '@azure/identity';
 import { BlobServiceClient } from '@azure/storage-blob';
 import { documentJobId, DocumentState, parseDocumentJob, processDocumentJob } from '../lib/document-job.js';
+import { blobBudgetStore, budgetMonth, reserveDocumentBudget } from '../lib/document-budget.js';
 
 function statusCode(error: unknown): number | undefined {
   return error && typeof error === 'object' && 'statusCode' in error ? Number(error.statusCode) : undefined;
@@ -19,11 +20,14 @@ export async function documentExtraction(message: unknown, context: InvocationCo
     const blobs = new BlobServiceClient(storage.origin, credential, { retryOptions: { maxTries: 2 } });
     const stateBlob = blobs.getContainerClient('document-work').getBlockBlobClient(`${jobId}.json`);
     const signal = AbortSignal.timeout(240_000);
+    const budget = blobBudgetStore(blobs, signal);
+    let reservedMonth: string | undefined;
     let etag: string | undefined;
     async function request(url: string, init?: RequestInit) {
       const target = new URL(url);
       if (target.origin !== endpoint.origin || !target.pathname.startsWith('/documentintelligence/')) throw new Error('INVALID_OPERATION');
       const token = await credential.getToken('https://cognitiveservices.azure.com/.default');
+      if (init?.method === 'POST' && reservedMonth !== budgetMonth()) throw new Error('DOCUMENT_BUDGET_MONTH_CHANGED');
       return fetch(target, { ...init, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
         headers: { ...init?.headers, Authorization: `Bearer ${token.token}` } });
     }
@@ -39,6 +43,9 @@ export async function documentExtraction(message: unknown, context: InvocationCo
           if (statusCode(error) === 404) return null;
           throw error;
         }
+      },
+      reserveBudget: async () => {
+        reservedMonth = await reserveDocumentBudget(budget, jobId, 'prebuilt-read', job.pages.length);
       },
       claimSubmission: async () => {
         try {
@@ -64,6 +71,7 @@ export async function documentExtraction(message: unknown, context: InvocationCo
         return original.downloadToBuffer(0, undefined, { conditions: { ifMatch: properties.etag }, abortSignal: signal });
       },
       submit: async (bytes: Buffer, pages: number[]) => {
+        if (reservedMonth !== budgetMonth()) throw new Error('DOCUMENT_BUDGET_MONTH_CHANGED');
         const url = `${endpoint.origin}/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&pages=${pages.join(',')}`;
         const response = await request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ base64Source: bytes.toString('base64') }) });
@@ -95,8 +103,10 @@ export async function documentExtraction(message: unknown, context: InvocationCo
       await new Promise((resolve) => setTimeout(resolve, 5000));
     } while (Date.now() < deadline);
     throw new Error('EXTRACTION_PENDING');
-  } catch {
-    context.error(JSON.stringify({ event: 'document_extraction', outcome: 'failed', invocationId: context.invocationId }));
+  } catch (error) {
+    const outcome = error instanceof Error && error.message === 'DOCUMENT_MONTHLY_BUDGET_EXHAUSTED'
+      ? 'budget_exhausted' : 'failed';
+    context.error(JSON.stringify({ event: 'document_extraction', outcome, invocationId: context.invocationId }));
     throw new Error('DOCUMENT_EXTRACTION_FAILED');
   }
 }

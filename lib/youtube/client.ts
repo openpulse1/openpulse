@@ -1,4 +1,4 @@
-import { Redis } from '@upstash/redis';
+import { createDataCache } from '@/lib/redis/data-cache';
 
 const BASE_URL = 'https://www.googleapis.com/youtube/v3';
 const HANDLE_CACHE_TTL = 7 * 24 * 60 * 60; // 7 days
@@ -44,12 +44,7 @@ export async function resolveHandle(handle: string, deadline = Date.now() + 20_0
 
   // Check Redis cache
   try {
-    const redis = new Redis({
-      url: process.env.UPSTASH_REDIS_REST_URL!,
-      token: process.env.UPSTASH_REDIS_REST_TOKEN!,
-      retry: { retries: 0 },
-      signal: () => AbortSignal.timeout(Math.max(0, Math.min(3000, deadline - Date.now()))),
-    });
+    const redis = createDataCache(deadline);
     const cached = await redis.get<string>(`youtube:handle:${cleanHandle}`);
     if (cached) return cached;
   } catch {
@@ -66,12 +61,7 @@ export async function resolveHandle(handle: string, deadline = Date.now() + 20_0
 
     if (channelId) {
       try {
-        const redis = new Redis({
-          url: process.env.UPSTASH_REDIS_REST_URL!,
-          token: process.env.UPSTASH_REDIS_REST_TOKEN!,
-      retry: { retries: 0 },
-      signal: () => AbortSignal.timeout(Math.max(0, Math.min(3000, deadline - Date.now()))),
-        });
+        const redis = createDataCache(deadline);
         await redis.set(`youtube:handle:${cleanHandle}`, channelId, { ex: HANDLE_CACHE_TTL });
       } catch {
         // Non-fatal

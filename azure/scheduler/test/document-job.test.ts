@@ -15,6 +15,7 @@ function fixture() {
     claimSubmission: async () => { state = { status: 'submitting' }; return true; },
     saveState: async (next) => { state = next; },
     readOriginal: async () => bytes,
+    reserveBudget: async () => {},
     submit: async () => { submits++; return 'operation'; },
     poll: async () => ({ status: 'succeeded', result: { content: 'source text' } }),
     saveDerivative: async (value) => { saved = value; },
@@ -58,4 +59,29 @@ test('hash mismatch prevents submission', async () => {
   f.ops.readOriginal = async () => Buffer.from('%PDF-wrong');
   await assert.rejects(processDocumentJob(job, f.ops), /INTEGRITY/);
   assert.equal(f.submissions(), 0);
+});
+
+test('budget refusal leaves an unclaimed job retryable and makes no paid submission', async () => {
+  const f = fixture();
+  let claims = 0;
+  const claim = f.ops.claimSubmission;
+  f.ops.claimSubmission = async () => { claims++; return claim(); };
+  f.ops.reserveBudget = async () => { throw new Error('DOCUMENT_MONTHLY_BUDGET_EXHAUSTED'); };
+  await assert.rejects(processDocumentJob(job, f.ops), /BUDGET_EXHAUSTED/);
+  assert.equal(claims, 0);
+  assert.equal(f.submissions(), 0);
+  f.ops.reserveBudget = async () => {};
+  await processDocumentJob(job, f.ops);
+  assert.equal(f.submissions(), 1);
+});
+
+test('accepted and completed jobs do not require new budget to finish', async () => {
+  const f = fixture();
+  f.ops.poll = async () => ({ status: 'running' });
+  await processDocumentJob(job, f.ops);
+  f.ops.reserveBudget = async () => { throw new Error('budget unavailable'); };
+  f.ops.poll = async () => ({ status: 'succeeded', result: {} });
+  assert.equal(await processDocumentJob(job, f.ops), 'complete');
+  assert.equal(await processDocumentJob(job, f.ops), 'complete');
+  assert.equal(f.submissions(), 1);
 });

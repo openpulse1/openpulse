@@ -1,6 +1,6 @@
 import { load as cheerioLoad } from 'cheerio';
 import { createHash } from 'crypto';
-import { Redis } from '@upstash/redis';
+import { createDataCache, type DataCache } from '@/lib/redis/data-cache';
 import { createServiceClient } from '@/lib/supabase/server';
 import { loadEntities, classifyArticle } from '@/lib/ai/keyword-classifier';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -42,14 +42,9 @@ export async function scrapeSource(
 
   const db = supabase ?? createServiceClient(boundedFetch(deadline));
 
-  let redis: Redis | null = null;
+  let redis: DataCache | null = null;
   try {
-    redis = new Redis({
-      url: process.env.UPSTASH_REDIS_REST_URL!,
-      token: process.env.UPSTASH_REDIS_REST_TOKEN!,
-      retry: { retries: 0 },
-      signal: () => AbortSignal.timeout(Math.max(0, Math.min(3000, deadline - Date.now()))),
-    });
+    redis = createDataCache(deadline);
   } catch {
     result.errors.push('Redis unavailable — running without dedup');
   }

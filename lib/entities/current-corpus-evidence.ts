@@ -24,4 +24,3 @@ export async function currentObservations(db: SupabaseClient, observations: Disc
   }));
   return new Set(results.flat());
 }
-
