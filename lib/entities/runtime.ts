@@ -22,26 +22,34 @@ export async function searchDirectoryProfiles(db: SupabaseClient, query: string)
   } finally { clearTimeout(timer); controller.abort(); }
 }
 
-/** Public-source evidence only, after route authorization; no external research during a request. */
-export async function loadQueryEntityEvidence(db: SupabaseClient | null, query: string): Promise<EntityEvidenceBundle[]> {
-  if (!db || !entityDiscoveryEnabled()) return [];
-  const started = performance.now();
+/** Starts alongside primary retrieval. Collection adds at most 250 ms to that work. */
+export function startQueryEntityEvidence(db: SupabaseClient | null, query: string) {
   const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const absoluteTimer = db && entityDiscoveryEnabled() ? setTimeout(() => controller.abort(), 5000) : undefined;
   const work = (async () => {
+    if (!db || !entityDiscoveryEnabled()) return [];
     const repository = createEntityEvidenceRepository(db);
     await repository.prefetchQuery?.(query,controller.signal);
     const keys = await repository.findQueryIdentities(query, controller.signal);
     const bundles = await Promise.all(keys.map(key => loadVerifiedEntityEvidence(repository, key, Date.now(), 5, { signal: controller.signal })));
     return bundles.filter((bundle): bundle is EntityEvidenceBundle => bundle !== null);
-  })().catch(() => [] as EntityEvidenceBundle[]);
-  try {
-    const result = await Promise.race([work, new Promise<EntityEvidenceBundle[]>(resolve => {
-      timer = setTimeout(() => { resolve([]); controller.abort(); }, 250);
-    })]);
-    // Synchronous parsing can delay timer callbacks; it must not bypass the allowance.
-    return performance.now() - started <= 250 ? result : [];
-  } finally { clearTimeout(timer); controller.abort(); }
+  })().catch(() => [] as EntityEvidenceBundle[]).finally(() => clearTimeout(absoluteTimer));
+  const cancel = () => { clearTimeout(absoluteTimer); controller.abort(); };
+  return { cancel, async collect(): Promise<EntityEvidenceBundle[]> {
+    const started = performance.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([work, new Promise<EntityEvidenceBundle[]>(resolve => {
+        timer = setTimeout(() => { resolve([]); controller.abort(); }, 250);
+      })]);
+      return performance.now() - started <= 250 && !controller.signal.aborted ? result : [];
+    } finally { clearTimeout(timer); cancel(); }
+  } };
+}
+
+/** Standalone callers retain the same total allowance. Chat starts its lookup earlier. */
+export async function loadQueryEntityEvidence(db: SupabaseClient | null, query: string): Promise<EntityEvidenceBundle[]> {
+  return startQueryEntityEvidence(db,query).collect();
 }
 
 /** Add only whole cited records in unused space; existing evidence and history are never shortened. */

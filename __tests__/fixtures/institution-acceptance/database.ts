@@ -32,7 +32,8 @@ export function localDatabase() {
     '20261012124548_entity_discovery_scan_progress.sql','20261012125855_entity_directory_name_search.sql','20261013120000_entity_connections.sql','20261013150000_entity_publication.sql',
     '20261015120000_institution_register_publication.sql','20261016074836_organization_identity_publication.sql',
     '20261016134433_entity_query_context.sql','20261016135314_entity_connection_refresh_replay.sql',
-    '20261016135804_entity_observation_metadata_version.sql','20261016141629_verified_entity_categories.sql']) admin(readFileSync('supabase/migrations/' + file, 'utf8'));
+    '20261016135804_entity_observation_metadata_version.sql','20261016141629_verified_entity_categories.sql',
+    '20261016184335_entity_query_cached_archives.sql']) admin(readFileSync('supabase/migrations/' + file, 'utf8'));
   const child = spawn('/usr/bin/docker', psql, { stdio: ['pipe', 'pipe', 'pipe'] });
   const queue: Array<{ resolve(value: unknown): void; reject(error: Error): void }> = [];
   let stderr = '';
@@ -47,7 +48,7 @@ export function localDatabase() {
   child.stdin.write('set role service_role;\n');
   const query = (sql: string) => new Promise<unknown>((resolve, reject) => {if(terminated){reject(terminated);return;}queue.push({ resolve, reject }); child.stdin.write(sql + ';\n'); });
   const tables = new Set(['entities','entity_discovery_scan_progress','entity_register_heads','entity_register_versions','entity_register_names','entity_authority_bindings','knowledge_chunks','articles','pmg_content']);
-  const scalars = new Set(['advance_entity_discovery_scan','load_entity_query_context','publish_organization_identities','publish_institution_correction','store_evidence_connections','stage_entity_discovery_observations']);
+  const scalars = new Set(['advance_entity_discovery_scan','load_entity_query_context','load_entity_query_context_v2','publish_organization_identities','publish_institution_correction','store_evidence_connections','stage_entity_discovery_observations']);
   const functions = new Set([...scalars,'find_entity_register_names','find_entity_canonical_identities','lookup_entity_evidence','search_entity_directory']);
   const networkReads:string[]=[];
   const fetcher: typeof fetch = async (input, init) => {

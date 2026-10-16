@@ -9,6 +9,20 @@ export function createRegisterArchiveCache(maxEntries = 4) {
         until: number;
     }>();
     return {
+        get(version: string, now = Date.now()): RegisterCollection | null {
+            for (const [key, entry] of entries) {
+                if (now >= entry.until || now < Date.parse(entry.collection.receipt.retrievedAt)) {
+                    entries.delete(key);
+                    continue;
+                }
+                if (entry.collection.receipt.snapshotSha256 === version) return entry.collection;
+            }
+            return null;
+        },
+        versions(now = Date.now()): string[] {
+            return [...new Set([...entries.values()].filter(entry => now < entry.until
+                && now >= Date.parse(entry.collection.receipt.retrievedAt)).map(entry => entry.collection.receipt.snapshotSha256))];
+        },
         validate(input: RegisterCollection, verify: (value: RegisterCollection) => RegisterCollection, now = Date.now()): RegisterCollection {
             const serialized = stableJson(input);
             if (Buffer.byteLength(serialized) > 16000000)

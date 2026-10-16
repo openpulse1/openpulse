@@ -13,11 +13,12 @@ import { createConnectionRepository } from '../lib/entities/connection-repositor
 import { buildInstitutionEvidenceConnection } from '../lib/entities/connections';
 import { observeExtractedNames } from '../lib/entities/surface-observations';
 import { loadVerifiedEntityEvidence } from '../lib/entities/evidence';
-import { appendEntityEvidence,loadQueryEntityEvidence } from '../lib/entities/runtime';
+import { appendEntityEvidence } from '../lib/entities/runtime';
 import { prepareInstitutionCorpus,verifyInstitutionCorpus } from '../lib/entities/institution-corpus-package';
 import { createPublishedCorpusConnector } from '../lib/entities/published-corpus-connections';
 import { scanCorpusBatch } from '../lib/entities/corpus-discovery';
 import { refreshPublishedEntityRegisters } from '../lib/entities/refresh-published-registers';
+import { createRequestConnectionRepository } from '../lib/entities/request-connection-repository';
 const h = vi.hoisted(() => ({ db: null as unknown, repository: null as unknown, requests: [] as string[] }));
 vi.mock('@/lib/entities/repository', async (original) => {
     const actual = await original<typeof import('@/lib/entities/repository')>();
@@ -89,19 +90,23 @@ describe.skipIf(!process.env.ENTITY_TEST_CONTAINER)('organizations through real 
         expect(local.admin("select metadata->>'boundaryVersion' from entities where name='Example Municipality';")).toBe('2026-final');
         expect(local.admin("select keywords @> array['National Coloured Congress','NCC'] from entities where name='National Coloured Congress';")).toBe('t');
     });
-    it('loads fresh identity, source and passage checks in one network round trip within the existing allowance',async()=>{
+    it('loads fresh identity, source and passage checks in one network round trip',async()=>{
         vi.stubEnv('ENTITY_DISCOVERY_ENABLED','true');vi.stubEnv('ENTITY_APPOINTMENTS_ENABLED','false');
         h.db=makeSupabase({clientId:'client-A',clients:[{id:'client-A',name:'Local client'}],entities:[],articles:[]}).client;
         const durations:number[]=[];
         for(let run=0;run<10;run++){
             local.networkReads.length=0;h.repository=createEntityEvidenceRepository(local.db);
-            const started=performance.now(),bundles=await loadQueryEntityEvidence(h.db as Parameters<typeof loadQueryEntityEvidence>[0],'Tell me about Democratic Alliance');
-            durations.push(performance.now()-started);expect(bundles).toHaveLength(1);expect(bundles[0].passages).toHaveLength(1);
-            expect(local.networkReads).toEqual(['load_entity_query_context']);
+            const started=performance.now();
+            const repo=h.repository as ReturnType<typeof createEntityEvidenceRepository>;
+            await repo.prefetchQuery('Tell me about Democratic Alliance');
+            const keys=await repo.findQueryIdentities('Tell me about Democratic Alliance');
+            const bundles=await Promise.all(keys.map(key=>loadVerifiedEntityEvidence(repo,key,Date.now(),5)));
+            durations.push(performance.now()-started);expect(bundles).toHaveLength(1);expect(bundles[0]?.passages).toHaveLength(1);
+            expect(local.networkReads).toEqual(['load_entity_query_context_v2']);
         }
         const warm=durations.slice(1).sort((a,b)=>a-b);
         const report={coldEntityContextMs:Math.round(durations[0]),warmMedianMs:Math.round(warm[Math.floor(warm.length/2)]),
-            warmP95Ms:Math.round(warm.at(-1)!),networkReadsPerRequest:1,allowanceMs:250,environment:'isolated local PostgreSQL'};
+            warmP95Ms:Math.round(warm.at(-1)!),networkReadsPerRequest:1,additionalWaitAllowanceMs:250,environment:'isolated local PostgreSQL'};
         if(process.env.ENTITY_TEST_REPORT_DIR)writeFileSync(join(process.env.ENTITY_TEST_REPORT_DIR,'query-latency.json'),JSON.stringify(report,null,2)+'\n');
     });
     it.each(['Democratic Alliance', 'Example Mining Ltd', 'Example Municipality'])('queries %s through the shared reader and request assembly', async (name) => {
@@ -129,6 +134,35 @@ describe.skipIf(!process.env.ENTITY_TEST_CONTAINER)('organizations through real 
         expect(h.requests.at(-1)).toContain(row.id);
     });
     it('resolves explicit party aliases', async () => expect(await createEntityEvidenceRepository(local.db).findQueryIdentities('What did DA report?')).toContain(identities.find(e => e.name === 'Democratic Alliance')!.identityKey));
+    it('omits verified immutable archives while reading current owners and sources again',async()=>{
+        const identity=identities.find(e=>e.name==='Democratic Alliance')!;
+        const first=await local.db.rpc('load_entity_query_context_v2',{p_names:[],p_words:[],p_archive_versions:[],p_entity_ids:[identity.canonicalId]});
+        expect(first.error).toBeNull();expect(first.data.archives).toHaveLength(1);
+        const warm=await local.db.rpc('load_entity_query_context_v2',{p_names:[],p_words:[],p_archive_versions:[collection.receipt.snapshotSha256],p_entity_ids:[identity.canonicalId]});
+        expect(warm.error).toBeNull();expect(warm.data.archives).toEqual([]);
+        expect(warm.data.heads).toHaveLength(1);expect(warm.data.bindings).toHaveLength(1);expect(warm.data.sources).toHaveLength(1);
+    });
+    it('preloads a bounded dashboard request in one statement and rejects another entity ID',async()=>{
+        const identity=identities.find(e=>e.name==='Democratic Alliance')!;local.networkReads.length=0;
+        const reader=createRequestConnectionRepository(local.db,[identity.canonicalId]);
+        expect((await reader.lookupEntityEvidence(identity.canonicalId,5)).citations).toHaveLength(1);
+        expect(local.networkReads).toEqual(['load_entity_query_context_v2']);
+        await expect(reader.lookupEntityEvidence('00000000-0000-4000-8000-000000000000')).rejects.toThrow('ENTITY_NOT_IN_REQUEST');
+    });
+    it('withdraws changed sources from a warm query without trusting cached ownership or source records',async()=>{
+        const identity=identities.find(e=>e.name==='Democratic Alliance')!,row=rows.find(e=>e.content.startsWith(identity.name))!;
+        const warm=await createRequestConnectionRepository(local.db,[identity.canonicalId]).lookupEntityEvidence(identity.canonicalId,5);
+        expect(warm.citations).toHaveLength(1);
+        local.admin(`update knowledge_chunks set content='Corrected source' where id=${literal(row.id)};`);
+        try{expect((await createRequestConnectionRepository(local.db,[identity.canonicalId]).lookupEntityEvidence(identity.canonicalId,5)).citations).toEqual([]);}
+        finally{local.admin(`update knowledge_chunks set content=${literal(row.content)} where id=${literal(row.id)};`);}
+    });
+    it('keeps the compact query service-only and validates cache and entity bounds',()=>{
+        expect(()=>local.admin("set role anon;select load_entity_query_context_v2('{}','{}','{}','{}');")).toThrow();
+        expect(()=>local.admin("set role authenticated;select load_entity_query_context_v2('{}','{}','{}','{}');")).toThrow();
+        expect(()=>local.admin("select load_entity_query_context_v2('{}','{}',array['invalid'],'{}');")).toThrow();
+        expect(()=>local.admin("select load_entity_query_context_v2('{}','{}','{}',array['invalid']);")).toThrow();
+    });
     it('replays without duplicate identities or connections', async () => expect((await publishOrganizations(local.db, collection)).replayed).toBe(true));
     it('denies anonymous access to the combined evidence read',()=>{
         expect(()=>local.admin("set role anon;select load_entity_query_context(array[]::text[],array[]::text[]);")).toThrow();

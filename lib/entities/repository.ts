@@ -16,7 +16,7 @@ import type { DiscoveryObservation } from './observations';
 import { parseStoredObservation } from './connections';
 import { CORPUS_SOURCES, CORPUS_COLUMNS, corpusSourceFor } from './corpus-discovery';
 import { observationMatchesCurrentSource, observationRecordId } from './current-observation';
-import { loadConnectedPassageMentions } from './connection-repository';
+import { createConnectionRepository, loadConnectedPassageMentions } from './connection-repository';
 
 const publicArchives = createRegisterArchiveCache();
 const referenceSchema = z.object({ identity_key: z.string().regex(/^[a-f0-9]{64}$/), record_id: z.string(),
@@ -69,14 +69,16 @@ export function createEntityEvidenceRepository(db: SupabaseClient) {
   let institutionIdentities: Promise<readonly InstitutionIdentity[]> | undefined;
   let loadedInstitutionIdentities: readonly InstitutionIdentity[] = Object.freeze([]);
   let readSnapshot: EntityQueryReadSnapshot | null = null;
-  async function prefetchQuery(query: string, signal?: AbortSignal) {
+  async function prefetchQuery(query: string, signal?: AbortSignal, entityIds: string[] = []) {
     const forms=queryNameForms(query),words=normalizeEntityName(query.slice(0,4000)).split(' ').filter(Boolean).slice(0,64);
-    readSnapshot=await loadQueryReadSnapshot(db,forms,words,signal);
+    readSnapshot=await loadQueryReadSnapshot(db,forms,words,signal,publicArchives.versions(),entityIds);
   }
   async function loadArchive(version: string, signal?: AbortSignal): Promise<RegisterCollection> {
     if (!archives.has(version)) archives.set(version, (async () => {
       if(readSnapshot){
-        const collection=publicArchives.validate(snapshotCollection(readSnapshot,version),validateRegisteredCollection);
+        const included=readSnapshot.archives.some(row=>row.id===version);
+        const collection=included?publicArchives.validate(snapshotCollection(readSnapshot,version),validateRegisteredCollection):publicArchives.get(version);
+        if(!collection)throw new Error('REGISTER_ARCHIVE_UNAVAILABLE');
         if(collection.receipt.snapshotSha256!==version)throw new Error('REGISTER_VERSION_MISMATCH');
         return collection;
       }
@@ -278,7 +280,11 @@ export function createEntityEvidenceRepository(db: SupabaseClient) {
     }
     return results.slice(0, 10);
   }
-  return { ...repository, prefetchQuery, searchDirectoryProfiles, async findQueryIdentities(query: string, signal?: AbortSignal) {
+  return { ...repository, prefetchQuery, searchDirectoryProfiles,
+    connectionReader() {
+      if(!readSnapshot)throw new Error('QUERY_CONTEXT_UNAVAILABLE');
+      return createConnectionRepository(db,repository,repository.institutionAllocator,readSnapshot);
+    }, async findQueryIdentities(query: string, signal?: AbortSignal) {
     const forms = queryNameForms(query);
     const institutionKeys = findInstitutionQueryIdentities(await institutionIds(signal), query);
     const rows = forms.length ? await find(forms, null, signal) : [];

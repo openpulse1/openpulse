@@ -4,7 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import { makeSupabase } from './agent-eval/harness';
 import { authorityKey, sha256, stableJson, type RegistrySnapshot, type RegisterPolicy } from '@/lib/entities/discovery';
 import { loadVerifiedEntityEvidence, type EntityEvidenceRepository, type IdentitySource } from '@/lib/entities/evidence';
-import { appendEntityEvidence, loadQueryEntityEvidence } from '@/lib/entities/runtime';
+import { appendEntityEvidence, loadQueryEntityEvidence, startQueryEntityEvidence } from '@/lib/entities/runtime';
 import { estimateTokens } from '@/lib/ai/agent-delivery';
 import { buildAuthorityBinding, buildEvidenceConnection } from '@/lib/entities/connections';
 import { loadConnectedPassageMentions } from '@/lib/entities/connection-repository';
@@ -75,9 +75,24 @@ beforeEach(() => {
   vi.stubEnv('ENTITY_DISCOVERY_ENABLED', 'true');
   vi.stubGlobal('fetch', () => { throw new Error('UNEXPECTED_NETWORK'); });
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe('validated entity passages delivered to the answer request', () => {
+  it('keeps evidence that finishes during primary retrieval even when total lookup time exceeds 250 ms',async()=>{
+    vi.useFakeTimers();
+    const original=h.repository.findQueryIdentities;
+    h.repository.findQueryIdentities=async(query)=>{await new Promise(resolve=>setTimeout(resolve,800));return original(query);};
+    const task=startQueryEntityEvidence(h.db as Parameters<typeof loadQueryEntityEvidence>[0],name);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(await task.collect()).toHaveLength(1);expect(vi.getTimerCount()).toBe(0);vi.useRealTimers();
+  });
+  it('cancels a still-pending lookup after at most 250 ms of additional waiting',async()=>{
+    vi.useFakeTimers();let signal:AbortSignal|undefined;
+    Object.assign(h.repository,{prefetchQuery:async(query:string,value:AbortSignal)=>{signal=value;await new Promise((resolve,reject)=>value.addEventListener('abort',()=>reject(new Error('aborted')),{once:true}));}});
+    const task=startQueryEntityEvidence(h.db as Parameters<typeof loadQueryEntityEvidence>[0],name);
+    await vi.advanceTimersByTimeAsync(800);const result=task.collect();
+    await vi.advanceTimersByTimeAsync(250);expect(await result).toEqual([]);expect(signal?.aborted).toBe(true);expect(vi.getTimerCount()).toBe(0);vi.useRealTimers();
+  });
   it('withholds optional evidence when synchronous verification exceeds its allowance', async () => {
     vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValueOnce(251);
     expect(await loadQueryEntityEvidence(h.db as Parameters<typeof loadQueryEntityEvidence>[0], name)).toEqual([]);

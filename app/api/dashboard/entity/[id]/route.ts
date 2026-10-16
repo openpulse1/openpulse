@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedClient } from '@/lib/auth/clerk';
 import { createServiceClient } from '@/lib/supabase/server';
-import { createConnectionRepository } from '@/lib/entities/connection-repository';
+import { createRequestConnectionRepository } from '@/lib/entities/request-connection-repository';
 import { loadEntityDetailEvidence, type DashboardEntityEvidence } from '@/lib/entities/dashboard-evidence';
 import { entityDiscoveryEnabled } from '@/lib/entities/runtime';
 
@@ -29,6 +29,8 @@ export async function GET(
   if (!entity) {
     return NextResponse.json({ error: 'Entity not found' }, { status: 404 });
   }
+
+  const evidenceReader = entityDiscoveryEnabled() ? createRequestConnectionRepository(db, [id]) : null;
 
   // Sentiment scores last 30 days
   const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
@@ -103,10 +105,9 @@ export async function GET(
   // Attributable evidence via the shared validated reader.
   // Never bypasses source-freshness checks or introduces a new identity matcher.
   let evidence: DashboardEntityEvidence | null = null;
-  if (entityDiscoveryEnabled()) {
+  if (evidenceReader) {
     try {
-      const repository = createConnectionRepository(db);
-      evidence = await loadEntityDetailEvidence(repository, id);
+      evidence = await loadEntityDetailEvidence(evidenceReader, id);
     } catch {
       evidence = null;
     }

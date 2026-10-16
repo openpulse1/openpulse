@@ -11,6 +11,10 @@ vi.mock('@/lib/auth/get-client', () => ({
 }));
 vi.mock('@/lib/supabase/server', () => ({ createServiceClient: () => h.service() }));
 vi.mock('@/lib/entities/repository', () => ({ createEntityEvidenceRepository: () => h.identities() }));
+vi.mock('@/lib/entities/request-connection-repository', async () => {
+  const {createConnectionRepository}=await import('@/lib/entities/connection-repository');
+  return {createRequestConnectionRepository:(db:Parameters<typeof createConnectionRepository>[0])=>createConnectionRepository(db,h.identities())};
+});
 import { GET } from '@/app/api/dashboard/watchlist/route';
 let test: ReturnType<typeof dashboardHarness>;
 beforeEach(() => {

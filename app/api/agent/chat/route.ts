@@ -17,7 +17,7 @@ import { catalogueRequest, sharedCatalogueResponse } from '@/lib/knowledge/catal
 import { agentErrorResponse, parseChatRequest, readLimitedJsonBody } from '@/lib/ai/agent-request';
 import { persistGroundedMemories } from '@/lib/ai/agent-data-lifecycle';
 import { acquirePaidUsage, releasePaidUsage } from '@/lib/redis/paid-usage-guard';
-import { appendEntityEvidence, loadQueryEntityEvidence } from '@/lib/entities/runtime';
+import { appendEntityEvidence, startQueryEntityEvidence } from '@/lib/entities/runtime';
 export const maxDuration = 300;
 
 function escapeRegExp(value: string): string {
@@ -521,6 +521,7 @@ export async function POST(request: NextRequest) {
     return agentErrorResponse(503, lease.error);
   }
 
+  let entityEvidence: ReturnType<typeof startQueryEntityEvidence> | undefined;
   try {
     const effectiveRequestType = intent === 'morning_brief_request' ? 'morning_brief' : request_type;
     // `started` is where this request began reading its conversation. For a
@@ -531,8 +532,7 @@ export async function POST(request: NextRequest) {
     } = preloaded ?? await readConversation();
 
     let context: Awaited<ReturnType<typeof buildAgentContext>>;
-    const entityEvidence = effectiveRequestType === 'query' && !pinnedArticleId
-      ? loadQueryEntityEvidence(db, messageText) : Promise.resolve([]);
+    if (effectiveRequestType === 'query' && !pinnedArticleId) entityEvidence = startQueryEntityEvidence(db, messageText);
     try {
       context = await buildAgentContext(clientId, messageText, undefined, {
         pinnedArticleId,
@@ -585,7 +585,7 @@ export async function POST(request: NextRequest) {
       chosen, dropped: historyDroppedForBudget, reason: historyDropReason,
     } = selectConversationForBudget(messages, attempt);
     const userMessageText = chosen.user;
-    const directoryEvidence = await entityEvidence;
+    const directoryEvidence = await entityEvidence?.collect() ?? [];
     const systemPrompt = appendEntityEvidence(chosen.system, userMessageText, directoryEvidence, FINAL_INPUT_TOKEN_BUDGET, isDocumentGroundedQuery);
 
     const finalEstimatedTokens = estimateTokens(systemPrompt) + estimateTokens(userMessageText);
@@ -593,6 +593,8 @@ export async function POST(request: NextRequest) {
       isDocumentGroundedQuery,
       hasKnowledgeBaseEvidence,
       knowledge_chunk_count: context.knowledge_chunks?.length ?? 0,
+      entity_evidence_available: directoryEvidence.length,
+      entity_evidence_added_chars: systemPrompt.length - chosen.system.length,
       final_estimated_tokens: finalEstimatedTokens,
       final_input_token_budget: FINAL_INPUT_TOKEN_BUDGET,
       history_dropped_for_budget: historyDroppedForBudget,
@@ -678,6 +680,7 @@ export async function POST(request: NextRequest) {
       headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' },
     });
   } finally {
+    entityEvidence?.cancel();
     // Released on success, context failure, provider failure and response
     // construction failure alike. The SSE body is fully buffered before the
     // Response is built, so the lease is not needed for delivery.

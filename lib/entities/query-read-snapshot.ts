@@ -20,10 +20,12 @@ const sourceSchema = z.object({ text: z.string().max(1000000), url: z.string().n
     pageStart: z.number().int().nullable(), pageEnd: z.number().int().nullable(), class: z.enum(['news', 'document', 'parliament']) });
 export type EntityQueryReadSnapshot = z.infer<typeof schema>;
 /** One fresh database statement supplies public evidence; no ownership, source or head data is cached between requests. */
-export async function loadQueryReadSnapshot(db: SupabaseClient, names: string[], words: string[], signal?: AbortSignal): Promise<EntityQueryReadSnapshot | null> {
+export async function loadQueryReadSnapshot(db: SupabaseClient, names: string[], words: string[], signal?: AbortSignal,
+    archiveVersions: string[] = [], entityIds: string[] = []): Promise<EntityQueryReadSnapshot | null> {
     signal?.throwIfAborted();
     try {
-        let request = db.rpc('load_entity_query_context', { p_names: names, p_words: words });
+        let request = db.rpc('load_entity_query_context_v2', { p_names: names, p_words: words,
+            p_archive_versions: archiveVersions, p_entity_ids: entityIds });
         if (signal)
             request = request.abortSignal(signal);
         const { data, error } = await request;

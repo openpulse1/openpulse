@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getCurrentClientOrThrow, handleAuthError } from '@/lib/auth/get-client';
 import { createServiceClient } from '@/lib/supabase/server';
-import { createConnectionRepository } from '@/lib/entities/connection-repository';
+import { createRequestConnectionRepository } from '@/lib/entities/request-connection-repository';
 import { loadWatchlistEvidencePreviews, type DashboardWatchlistEvidencePreview } from '@/lib/entities/dashboard-evidence';
 import { entityDiscoveryEnabled } from '@/lib/entities/runtime';
 
@@ -39,6 +39,7 @@ export async function GET() {
     }
 
     // Load entity details for watchlist IDs
+    const evidenceReader = entityDiscoveryEnabled() ? createRequestConnectionRepository(db, entityIds) : null;
     const { data: entities } = await db
       .from('entities')
       .select('id, name, type')
@@ -157,10 +158,9 @@ export async function GET() {
     // At most ten entities and three simultaneous cancellable readers.
     // Never bypasses source-freshness checks or introduces a new identity matcher.
     let evidencePreviews = new Map<string, DashboardWatchlistEvidencePreview | null>();
-    if (entityDiscoveryEnabled()) {
+    if (evidenceReader) {
       try {
-        const repository = createConnectionRepository(db);
-        evidencePreviews = await loadWatchlistEvidencePreviews(repository, watchlist.map(entity => entity.entity_id));
+        evidencePreviews = await loadWatchlistEvidencePreviews(evidenceReader, watchlist.map(entity => entity.entity_id));
       } catch {
         // Reader unavailable — every entity gets null
       }

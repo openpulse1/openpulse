@@ -25,4 +25,13 @@ describe('public register reconstruction cache', () => {
         cache.validate(collection, verify, start + 300001);
         expect(verify).toHaveBeenCalledTimes(2);
     });
+    it('advertises only live verified versions and never invents an archive from a version string',()=>{
+        const collection=parseParliamentMembers(raw,'2026-10-16T00:00:00Z'),cache=createRegisterArchiveCache();
+        const now=Date.parse('2026-10-16T01:00:00Z');
+        expect(cache.get(collection.receipt.snapshotSha256,now)).toBeNull();expect(cache.versions(now)).toEqual([]);
+        const verified=cache.validate(collection,validateCollection,now);
+        expect(cache.versions(now)).toEqual([collection.receipt.snapshotSha256]);
+        expect(cache.get(collection.receipt.snapshotSha256,now)).toBe(verified);
+        expect(cache.versions(now+300001)).toEqual([]);expect(cache.get(collection.receipt.snapshotSha256,now+300001)).toBeNull();
+    });
 });
