@@ -30,4 +30,31 @@ describe('actual evidence panel rendering', () => {
   it('deduplicates the initial response by connection ID', () => {
     expect(render([citation, citation]).match(/<article/g)).toHaveLength(1);
   });
+  it('groups an alias and full-name mention of the same passage into one source', () => {
+    const html = render([citation, { ...citation, connectionId: 'alias-connection', name: 'ZD' }]);
+    expect(html.match(/<article/g)).toHaveLength(1);
+    expect(html.match(/<blockquote/g)).toHaveLength(1);
+    expect(html).toContain('source.test');
+  });
+  it('retains distinct passages under an expandable source group', () => {
+    const html = render([citation, { ...citation, connectionId: 'second-connection', passage: 'Another exact passage.' }]);
+    expect(html.match(/<article/g)).toHaveLength(1);
+    expect(html).toContain('More excerpts from this source');
+    expect(html).toContain('Another exact passage.');
+  });
+  it('keeps different physical pages and publication dates separate', () => {
+    const html = render([citation, { ...citation, connectionId: 'page-two', pageStart: 9, pageEnd: 9 },
+      { ...citation, connectionId: 'different-date', publishedAt: '2026-10-13T00:00:00Z' }]);
+    expect(html.match(/<article/g)).toHaveLength(3);
+  });
+  it('previews a long passage around its exact Unicode mention', () => {
+    const prefix = '🔥'.repeat(600);
+    const passage = prefix + 'Zoë Dlamini' + ' continued'.repeat(100) + ' END OF FULL PASSAGE';
+    const html = render([{ ...citation, passage, span: { start: 600, end: 611, text: 'Zoë Dlamini' } }]);
+    expect(html).toContain('Zoë Dlamini');
+    expect(html).toContain('Read full passage');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('END OF FULL PASSAGE');
+    expect(html).not.toContain('�');
+  });
 });
