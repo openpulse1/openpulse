@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { discoverNameSurfaces, observeCorpusSource, scanCorpusPage } from '@/lib/entities/corpus-discovery';
+import { discoverNameSurfaces, observeCorpusSource, scanCorpusPage, CORPUS_PAGE_SIZE, CORPUS_OBSERVATION_BATCH_SIZE } from '@/lib/entities/corpus-discovery';
 import { sha256 } from '@/lib/entities/discovery';
 
 function database(rows: Record<string, unknown>[], stageError = false) {
@@ -13,14 +13,22 @@ function database(rows: Record<string, unknown>[], stageError = false) {
   const query = { gt, then: (resolve: (value: unknown) => void) => Promise.resolve({ data: rows, error: null }).then(resolve) };
   const maybeSingle = async () => ({ data: { after_id: 'previous', revision: 4 }, error: null });
   const progressSelect = () => ({ eq: () => ({ maybeSingle }) });
-  const limit = () => query;
+  const limit = vi.fn(() => query);
   const recordSelect = () => ({ order: () => ({ limit }) });
   const db = { rpc, from: (table: string) => table === 'entity_discovery_scan_progress'
     ? { select: progressSelect } : { select: recordSelect } };
-  return { db: db as unknown as SupabaseClient, rpc, gt };
+  return { db: db as unknown as SupabaseClient, rpc, gt, limit };
 }
 
 describe('corpus candidate discovery', () => {
+  it('bounds source reads and observation transactions during a dense record',async()=>{
+    const {db,rpc,limit}=database([{id:'dense-row',body:'John Smith met Jane Doe. '.repeat(180)}]);
+    await scanCorpusPage(db,'pmg_content',Date.now()+10000);
+    expect(limit).toHaveBeenCalledWith(CORPUS_PAGE_SIZE);expect(CORPUS_PAGE_SIZE).toBe(10);
+    const batches=rpc.mock.calls.filter(([name])=>name==='stage_entity_discovery_observations').map(([,args])=>(args.p_rows as unknown[]).length);
+    expect(batches.length).toBeGreaterThan(1);expect(Math.max(...batches)).toBe(CORPUS_OBSERVATION_BATCH_SIZE);expect(CORPUS_OBSERVATION_BATCH_SIZE).toBe(100);
+    expect(rpc.mock.calls.at(-1)?.[0]).toBe('advance_entity_discovery_scan');
+  });
   it('extracts Unicode surfaces without assigning identities', () => {
     expect(discoverNameSurfaces('Zoë Dlamini met Pieter van der Merwe.')).toEqual(['Zoë Dlamini', 'Pieter van der Merwe']);
   });

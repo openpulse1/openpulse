@@ -81,9 +81,9 @@ describe('validated entity passages delivered to the answer request', () => {
   it('keeps evidence that finishes during primary retrieval even when total lookup time exceeds 250 ms',async()=>{
     vi.useFakeTimers();
     const original=h.repository.findQueryIdentities;
-    h.repository.findQueryIdentities=async(query)=>{await new Promise(resolve=>setTimeout(resolve,800));return original(query);};
+    h.repository.findQueryIdentities=async(query)=>{await new Promise(resolve=>setTimeout(resolve,8000));return original(query);};
     const task=startQueryEntityEvidence(h.db as Parameters<typeof loadQueryEntityEvidence>[0],name);
-    await vi.advanceTimersByTimeAsync(6000);
+    await vi.advanceTimersByTimeAsync(10000);
     expect(await task.collect()).toHaveLength(1);expect(vi.getTimerCount()).toBe(0);vi.useRealTimers();
   });
   it('cancels a still-pending lookup after at most 250 ms of additional waiting',async()=>{

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dashboardHarness } from './fixtures/dashboard-evidence/harness';
 import { ENTITY_ID, OTHER_ENTITY_ID } from './fixtures/entity-connections/cases';
-const h = vi.hoisted(() => ({ denied: false, client: 'client-A', service: vi.fn(), identities: vi.fn() }));
+const h = vi.hoisted(() => ({ denied: false, client: 'client-A', service: vi.fn(), identities: vi.fn(), preload:vi.fn() }));
 vi.mock('@/lib/auth/get-client', () => ({
   getCurrentClientOrThrow: async () => {
     if (h.denied) throw new Error('denied');
@@ -13,7 +13,13 @@ vi.mock('@/lib/supabase/server', () => ({ createServiceClient: () => h.service()
 vi.mock('@/lib/entities/repository', () => ({ createEntityEvidenceRepository: () => h.identities() }));
 vi.mock('@/lib/entities/request-connection-repository', async () => {
   const {createConnectionRepository}=await import('@/lib/entities/connection-repository');
-  return {createRequestConnectionRepository:(db:Parameters<typeof createConnectionRepository>[0])=>createConnectionRepository(db,h.identities())};
+  return {createRequestConnectionRepository:(db:Parameters<typeof createConnectionRepository>[0],ids:string[])=>{
+    h.preload(ids);const reader=createConnectionRepository(db,h.identities());const allowed=ids.slice(0,10);
+    return {...reader,lookupEntityEvidence:(...args:Parameters<typeof reader.lookupEntityEvidence>)=>{
+      if(!allowed.includes(args[0]))return Promise.reject(new Error('ENTITY_NOT_IN_REQUEST'));
+      return reader.lookupEntityEvidence(...args);
+    }};
+  }};
 });
 import { GET } from '@/app/api/dashboard/watchlist/route';
 let test: ReturnType<typeof dashboardHarness>;
@@ -25,6 +31,12 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 describe('dashboard watchlist through actual shared reader', () => {
+  it('preloads the same ordered entities consumed by the preview after database selection',async()=>{
+    test.state.watchlist=[...Array.from({length:10},(_,index)=>`00000000-0000-4000-8000-${String(index).padStart(12,'0')}`),ENTITY_ID];
+    const body=await(await GET()).json();
+    expect(h.preload).toHaveBeenCalledWith([ENTITY_ID]);
+    expect(body.watchlist[0].evidence_preview.latest).toHaveLength(1);
+  });
   it('denies unauthenticated requests before any storage access', async () => {
     h.denied = true; expect((await GET()).status).toBe(401); expect(h.service).not.toHaveBeenCalled();
   });

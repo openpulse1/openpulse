@@ -8,7 +8,7 @@ export function createRequestConnectionRepository(db: SupabaseClient, entityIds:
   const ids = [...new Set(entityIds)].slice(0, 10);
   const repository = createEntityEvidenceRepository(db);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), 15000);
   const ready = repository.prefetchQuery('', controller.signal, ids)
     .then(() => repository.connectionReader()).catch(() => null).finally(() => clearTimeout(timer));
   return {

@@ -164,6 +164,15 @@ describe.skipIf(!process.env.ENTITY_TEST_CONTAINER)('organizations through real 
         expect(()=>local.admin("select load_entity_query_context_v2('{}','{}','{}',array['invalid']);")).toThrow();
     });
     it('replays without duplicate identities or connections', async () => expect((await publishOrganizations(local.db, collection)).replayed).toBe(true));
+    it('replays an existing observation without attempting another source-text insert',async()=>{
+        const payload=JSON.parse(local.admin('select payload from entity_discovery_observations order by id limit 1;'));
+        local.admin("create function deny_observation_reinsert() returns trigger language plpgsql as $$ begin raise exception 'REPLAY_MUST_NOT_WRITE'; end $$; create trigger deny_reinsert before insert on entity_discovery_observations for each row execute function deny_observation_reinsert();");
+        try{
+            const replay=await local.db.rpc('stage_entity_discovery_observations',{p_rows:[payload]});
+            expect(replay.error).toBeNull();expect(replay.data).toEqual({inserted:0,unchanged:1});
+            expect(()=>local.admin(`select stage_entity_discovery_observations(${jsonLiteral([{...payload,name:'Altered name'}])});`)).toThrow('DISCOVERY_REPLAY_CONFLICT');
+        }finally{local.admin('drop trigger deny_reinsert on entity_discovery_observations;drop function deny_observation_reinsert();');}
+    });
     it('denies anonymous access to the combined evidence read',()=>{
         expect(()=>local.admin("set role anon;select load_entity_query_context(array[]::text[],array[]::text[]);")).toThrow();
     });

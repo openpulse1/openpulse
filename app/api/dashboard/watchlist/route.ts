@@ -39,11 +39,13 @@ export async function GET() {
     }
 
     // Load entity details for watchlist IDs
-    const evidenceReader = entityDiscoveryEnabled() ? createRequestConnectionRepository(db, entityIds) : null;
     const { data: entities } = await db
       .from('entities')
       .select('id, name, type')
       .in('id', entityIds);
+
+    const evidenceReader = entityDiscoveryEnabled()
+      ? createRequestConnectionRepository(db, (entities ?? []).map(entity => entity.id)) : null;
 
     const nowMs = Date.now();
     const sevenDaysAgoMs = nowMs - 7 * 24 * 60 * 60 * 1000;

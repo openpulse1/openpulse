@@ -6,6 +6,8 @@ import { createPublishedCorpusConnector,type PublishedCorpusConnector } from './
 
 export const CORPUS_SOURCES = ['articles', 'knowledge_chunks', 'pmg_content'] as const;
 export type CorpusSource = typeof CORPUS_SOURCES[number];
+export const CORPUS_PAGE_SIZE = 10;
+export const CORPUS_OBSERVATION_BATCH_SIZE = 100;
 
 /** Candidate surfaces only. Capitalisation never establishes an identity. */
 export function discoverNameSurfaces(text: string): string[] {
@@ -89,7 +91,7 @@ async function stageCorpusRecords(db: SupabaseClient, source: CorpusSource, data
     for (const row of observeCorpusSource(record)) {
       if (Date.now() >= deadline) throw new Error('DISCOVERY_SCAN_DEADLINE');
       pending.push(observationInputSchema.strip().parse(row));
-      if (pending.length === 500) await flush();
+      if (pending.length === CORPUS_OBSERVATION_BATCH_SIZE) await flush();
     }
   }
   await flush();
@@ -101,7 +103,7 @@ export async function scanCorpusPage(db: SupabaseClient, source: CorpusSource, d
   const { data: progress, error: progressError } = await db.from('entity_discovery_scan_progress')
     .select('after_id,revision').eq('source', source).maybeSingle();
   if (progressError) throw new Error('DISCOVERY_PROGRESS_UNAVAILABLE');
-  let query = db.from(source).select(CORPUS_COLUMNS[source]).order('id', { ascending: true }).limit(50);
+  let query = db.from(source).select(CORPUS_COLUMNS[source]).order('id', { ascending: true }).limit(CORPUS_PAGE_SIZE);
   if (progress?.after_id) query = query.gt('id', progress.after_id);
   const { data, error } = await query;
   if (error) throw new Error('DISCOVERY_SOURCE_UNAVAILABLE');

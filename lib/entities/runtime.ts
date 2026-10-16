@@ -25,7 +25,7 @@ export async function searchDirectoryProfiles(db: SupabaseClient, query: string)
 /** Starts alongside primary retrieval. Collection adds at most 250 ms to that work. */
 export function startQueryEntityEvidence(db: SupabaseClient | null, query: string) {
   const controller = new AbortController();
-  const absoluteTimer = db && entityDiscoveryEnabled() ? setTimeout(() => controller.abort(), 5000) : undefined;
+  const absoluteTimer = db && entityDiscoveryEnabled() ? setTimeout(() => controller.abort(), 15000) : undefined;
   const work = (async () => {
     if (!db || !entityDiscoveryEnabled()) return [];
     const repository = createEntityEvidenceRepository(db);

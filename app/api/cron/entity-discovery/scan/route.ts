@@ -12,7 +12,8 @@ export async function POST(request: NextRequest) {
   if (process.env.ENTITY_DISCOVERY_ENABLED !== 'true') return NextResponse.json({ status: 'disabled', health: 'config_error' });
   const source = new URL(request.url).searchParams.get('source');
   if (!CORPUS_SOURCES.includes(source as CorpusSource)) return NextResponse.json({ error: 'INVALID_SOURCE' }, { status: 400 });
-  const deadline = Date.now() + 45_000;
+  // Finish before the next source's twenty-second slot to protect interactive reads.
+  const deadline = Date.now() + 15_000;
   try {
     const result = await scanCorpusBatch(createServiceClient(boundedFetch(deadline)), source as CorpusSource, deadline);
     return NextResponse.json({ status: 'scanned', health: result.records ? 'healthy' : 'healthy_no_items',
