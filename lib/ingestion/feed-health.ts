@@ -101,7 +101,10 @@ export function classifyFetchError(err: unknown): FeedErrorClass {
   if (/REMOTE_REDIRECT_LIMIT/.test(m)) return 'REDIRECT_LIMIT';
   if (/REMOTE_ENCODING_BLOCKED/.test(m)) return 'ENCODING_REJECTED';
   if (/REMOTE_TIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT|timeout/i.test(m)) return 'TIMEOUT';
-  if (/CERT_|ERR_TLS|DEPTH_ZERO|SELF_SIGNED|EPROTO|SSL/i.test(m)) return 'TLS_FAILURE';
+  // OpenSSL verification codes without a CERT_ prefix: an incomplete publisher
+  // chain raised UNABLE_TO_VERIFY_LEAF_SIGNATURE and fell through to
+  // INTERNAL_ERROR, so the feed never advanced its breaker.
+  if (/CERT_|ERR_TLS|DEPTH_ZERO|SELF_SIGNED|EPROTO|SSL|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT|UNABLE_TO_GET_CRL|INVALID_CA|unable to verify the first certificate/i.test(m)) return 'TLS_FAILURE';
   if (/REMOTE_RESPONSE_TOO_LARGE|REMOTE_BODY_TOO_LARGE|too large/i.test(m)) return 'RESPONSE_TOO_LARGE';
   if (/RSS_HTTP_403/.test(m)) return 'HTTP_403_FORBIDDEN';
   if (/RSS_HTTP_404|RSS_HTTP_410/.test(m)) return 'HTTP_404_GONE';

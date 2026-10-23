@@ -214,6 +214,11 @@ describe('source-local error classes', () => {
     ['rejected content encoding', new Error('REMOTE_ENCODING_BLOCKED'), 'ENCODING_REJECTED'],
     ['malformed source url', new Error('REMOTE_URL_INVALID'), 'SOURCE_URL_INVALID'],
     ['dns never answered', new Error('REMOTE_DNS_TIMEOUT'), 'DNS_FAILURE'],
+    ['incomplete certificate chain', Object.assign(new Error('unable to verify the first certificate'), { code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' }), 'TLS_FAILURE'],
+    ['missing issuer certificate', Object.assign(new Error('unable to get issuer certificate'), { code: 'UNABLE_TO_GET_ISSUER_CERT' }), 'TLS_FAILURE'],
+    ['missing local issuer certificate', Object.assign(new Error('unable to get local issuer certificate'), { code: 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY' }), 'TLS_FAILURE'],
+    ['self-signed certificate in chain', Object.assign(new Error('self-signed certificate in certificate chain'), { code: 'SELF_SIGNED_CERT_IN_CHAIN' }), 'TLS_FAILURE'],
+    ['certificate hostname mismatch', Object.assign(new Error("Hostname/IP does not match certificate's altnames"), { code: 'ERR_TLS_CERT_ALTNAME_INVALID' }), 'TLS_FAILURE'],
   ];
 
   for (const [label, err, expected] of cases) {
