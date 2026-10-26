@@ -43,3 +43,16 @@ next-env.d.ts
 data/mdb/
 AGENTS.md
 CLAUDE.md
+
+# local tooling, never part of the application
+/aws/
+/awscliv2.zip
+__pycache__/
+*.pyc
+/.playwright-mcp/
+/supabase/.temp/
+
+# private working notes, never committed
+/SESSION-HANDOFF.md
+/CURRENT-STATE.md
+/OPENPULSE-FOUNDATION.md
