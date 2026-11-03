@@ -129,6 +129,23 @@ describe('Public Protector body extraction and persistence', () => {
     expect(h.upsert).not.toHaveBeenCalled();
   });
 
+  it('batches duplicate lookups at 200 hashes so a full archive page stays within the Data API URL limit', async () => {
+    const items = Array.from({ length: 20 }, (_, i) => media({ slug: `statement-${i}`,
+      legacyAliases: Array.from({ length: 20 }, (_, j) => `node/${i * 100 + j}`) }));
+    h.fetch.mockResolvedValue(page(items));
+    const known = createHash('sha256').update('https://www.pprotect.org/node/1919').digest('hex');
+    h.lookup.mockImplementation(async (_column: string, values: string[]) =>
+      ({ data: values.includes(known) ? [{ url_hash: known }] : [], error: null }));
+    await scrapeSource(config, db, deadline());
+    const batches = h.lookup.mock.calls.map(([, values]) => values as string[]);
+    expect(batches.length).toBeGreaterThan(1);
+    expect(batches.every(b => b.length <= 200)).toBe(true);
+    const all = batches.flat();
+    expect(new Set(all).size).toBe(all.length);
+    expect(all).toContain(known);
+    expect(all.length).toBeGreaterThan(1000);
+  });
+
   it('fails visibly if migration duplicate lookup fails', async () => {
     h.fetch.mockResolvedValue(page([media()]));
     h.lookup.mockResolvedValue({ data: null, error: { message: 'unavailable' } });

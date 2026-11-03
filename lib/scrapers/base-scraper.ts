@@ -10,6 +10,7 @@ import { agsaPublicationDate } from './agsa';
 import { fetchPublisher } from './publisher-fetch';
 import { discoverArticles } from './discover-articles';
 import { discoverPublicProtectorArticles, fetchPublicProtectorArticle, type PublicProtectorArticle } from './public-protector';
+import { findExistingUrlHashes } from '@/lib/ingestion/rss-run';
 
 const BODY_TRUNCATE_LENGTH = 3000;
 
@@ -73,9 +74,11 @@ export async function scrapeSource(
       const hashes = [...new Set(listing.flatMap(item => [item.url, ...item.legacyUrls]
         .map(url => createHash('sha256').update(url).digest('hex'))))];
       if (hashes.length) {
-        const { data, error } = await db.from('articles').select('url_hash').in('url_hash', hashes);
-        if (error) throw new Error('PUBLISHER_DEDUP_LOOKUP_FAILED');
-        for (const row of data ?? []) existingProtectorHashes.add(row.url_hash);
+        // Batched like RSS: one request with every alias would exceed the Data API's URL limit.
+        let found: Set<string>;
+        try { found = await findExistingUrlHashes(hashes, db as never, 200); }
+        catch { throw new Error('PUBLISHER_DEDUP_LOOKUP_FAILED'); }
+        for (const hash of found) existingProtectorHashes.add(hash);
       }
     } else {
       const listing = await fetchPage(config.listing_url, deadline);
