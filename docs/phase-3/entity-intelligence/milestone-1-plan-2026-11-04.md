@@ -148,6 +148,11 @@ Steps use checkboxes (`- [ ]`) for tracking. Each task ends with an independentl
 - [ ] **Step 3:** Implement both modules.
 - [ ] **Step 4:** Run them. Expected: PASS.
 - [ ] **Step 5:** Golden sets (spec §14): at least 60 identity cases (identical names, office/party changes, abbreviations, person names that are places, non-office-holders, Madlanga participants, Nasiphi Moya, IDAC/Andrea Johnson), 20 matter cases including false-merge cases (a)–(c), 20 relationship cases. Each case has the founder-checkable expected answer and its source passage.
+  Include the two live failures of 4 Nov 2026 as answer-level cases for milestone 6:
+  "what is the latest on the madlanga commision" (answered from one 30 Aug news item and
+  retrieved no commission documents although 112 Madlanga chunks were held) and "What
+  narratives are building around LGE 2026?" (fourteen current articles counted but not
+  delivered; one headline used as evidence).
 - [ ] **Step 6 (founder gate: paid calls, ≤ 500 calls):** `evaluate-decision-1.ts` runs every case through the SA-North `Decision-1` deployment (endpoint `https://openpulse1-api-resource.services.ai.azure.com/providers/microsoft/v1/systemone`, key from Key Vault), with `createDecisionAssessor` concurrency 2, and writes per kind: wrong-person links (must be 0 under the proposed thresholds), correct abstentions, extra correct links versus the deterministic resolver alone, p50/p95 latency, input/output tokens and cost per 1,000 decisions. Proposes the thresholds.
 - [ ] **Step 7:** Commit; thresholds and evaluation table go into this plan (section "Decision-1 thresholds") for founder approval.
 

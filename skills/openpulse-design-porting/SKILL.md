@@ -1,6 +1,10 @@
+---
+name: openpulse-design-porting
+description: Port the docs/design prototypes into the Next.js app with the v2 token contract (global CSS variables, light/dark themes, forbidden patterns) and wire them to live data. Use for any UI that implements a design prototype or new UI that must follow the design contract.
+---
 # Design Porting Skill
 
-**Purpose:** How to port the `docs/design/*.html` prototypes into the Next.js app using Option A (global CSS token file) with live Supabase data.
+**Purpose:** How to port the `docs/design/*.html` prototypes into the Next.js app using Option A (global CSS token file) with live data.
 
 ## When to apply
 - Building any `app/` page or component that implements a design prototype
