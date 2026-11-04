@@ -56,3 +56,6 @@ __pycache__/
 /SESSION-HANDOFF.md
 /CURRENT-STATE.md
 /OPENPULSE-FOUNDATION.md
+
+# Local deployment state for the backup runbook (image digests only)
+azure/backup/.deploy-state.env

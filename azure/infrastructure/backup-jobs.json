@@ -1,0 +1,502 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Nightly Azure Postgres logical backup to S3 (af-south-1) and a monthly automated restore test. Container Apps jobs run inside vnet-openpulse-dataapi-prod so they reach the database's private endpoint. Draft for review; not deployed."
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "southafricanorth"
+    },
+    "vnetName": {
+      "type": "string",
+      "defaultValue": "vnet-openpulse-dataapi-prod"
+    },
+    "subnetPrefix": {
+      "type": "string",
+      "defaultValue": "10.83.0.96/27"
+    },
+    "workspaceName": {
+      "type": "string",
+      "defaultValue": "log-openpulse-scheduler-prod"
+    },
+    "actionGroupName": {
+      "type": "string",
+      "defaultValue": "ag-openpulse-cost-alerts"
+    },
+    "keyVaultName": {
+      "type": "string",
+      "defaultValue": "kv-openpulse-scheduler"
+    },
+    "postgresHost": {
+      "type": "string",
+      "defaultValue": "pg-openpulse-primary-prod.postgres.database.azure.com"
+    },
+    "s3Bucket": {
+      "type": "string",
+      "defaultValue": "openpulse-backups-927120871028-afs1"
+    },
+    "backupImage": {
+      "type": "string",
+      "metadata": {
+        "description": "Digest-pinned backup image (scripts baked in), e.g. <registry>.azurecr.io/openpulse/backup@sha256:..."
+      }
+    },
+    "restoreImage": {
+      "type": "string",
+      "metadata": {
+        "description": "Digest-pinned restore-test image (vector 0.8.2, PostGIS 3.6.4, script baked in)"
+      }
+    },
+    "backupCron": {
+      "type": "string",
+      "defaultValue": "0 1 * * *",
+      "metadata": {
+        "description": "UTC; 03:00 SAST"
+      }
+    },
+    "restoreCron": {
+      "type": "string",
+      "defaultValue": "0 3 1 * *",
+      "metadata": {
+        "description": "UTC; 05:00 SAST on the 1st"
+      }
+    },
+    "jobsEnabled": {
+      "type": "bool",
+      "defaultValue": false
+    },
+    "registryName": {
+      "type": "string",
+      "defaultValue": "acropenpulsebackupprod",
+      "metadata": {
+        "description": "Existing Azure Container Registry holding the two images"
+      }
+    }
+  },
+  "variables": {
+    "identityName": "id-openpulse-backup-prod",
+    "environmentName": "cae-openpulse-backup-prod",
+    "subnetName": "backup-jobs",
+    "kvUri": "[format('https://{0}.vault.azure.net/secrets/', parameters('keyVaultName'))]",
+    "kvSecretsUserRole": "4633458b-17de-408a-b874-0445c86b69e6",
+    "acrPullRole": "7f951dda-4ed3-4680-a7ca-43fe172d538d",
+    "restoreIdentityName": "id-openpulse-restore-test-prod"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Network/virtualNetworks/subnets",
+      "apiVersion": "2023-11-01",
+      "name": "[format('{0}/{1}', parameters('vnetName'), variables('subnetName'))]",
+      "properties": {
+        "addressPrefix": "[parameters('subnetPrefix')]",
+        "delegations": [
+          {
+            "name": "aca",
+            "properties": {
+              "serviceName": "Microsoft.App/environments"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[variables('identityName')]",
+      "location": "[parameters('location')]"
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[format('Microsoft.ContainerRegistry/registries/{0}', parameters('registryName'))]",
+      "name": "[guid(parameters('registryName'), variables('identityName'), variables('acrPullRole'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('acrPullRole'))]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName')), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "id-openpulse-restore-test-prod",
+      "location": "[parameters('location')]"
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[format('Microsoft.ContainerRegistry/registries/{0}', parameters('registryName'))]",
+      "name": "[guid(parameters('registryName'), variables('restoreIdentityName'), variables('acrPullRole'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('restoreIdentityName'))]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('acrPullRole'))]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('restoreIdentityName')), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[format('Microsoft.KeyVault/vaults/{0}/secrets/openpulse-backup-aws-key-id', parameters('keyVaultName'))]",
+      "name": "[guid(parameters('keyVaultName'), variables('identityName'), 'openpulse-backup-aws-key-id', variables('kvSecretsUserRole'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('kvSecretsUserRole'))]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName')), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[format('Microsoft.KeyVault/vaults/{0}/secrets/openpulse-backup-aws-secret', parameters('keyVaultName'))]",
+      "name": "[guid(parameters('keyVaultName'), variables('identityName'), 'openpulse-backup-aws-secret', variables('kvSecretsUserRole'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('kvSecretsUserRole'))]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName')), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[format('Microsoft.KeyVault/vaults/{0}/secrets/openpulse-backup-aws-ro-key-id', parameters('keyVaultName'))]",
+      "name": "[guid(parameters('keyVaultName'), 'id-openpulse-restore-test-prod', 'openpulse-backup-aws-ro-key-id', variables('kvSecretsUserRole'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-openpulse-restore-test-prod')]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('kvSecretsUserRole'))]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-openpulse-restore-test-prod'), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[format('Microsoft.KeyVault/vaults/{0}/secrets/openpulse-backup-aws-ro-secret', parameters('keyVaultName'))]",
+      "name": "[guid(parameters('keyVaultName'), 'id-openpulse-restore-test-prod', 'openpulse-backup-aws-ro-secret', variables('kvSecretsUserRole'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-openpulse-restore-test-prod')]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('kvSecretsUserRole'))]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-openpulse-restore-test-prod'), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.App/managedEnvironments",
+      "apiVersion": "2024-03-01",
+      "name": "[variables('environmentName')]",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/virtualNetworks/subnets', parameters('vnetName'), variables('subnetName'))]"
+      ],
+      "properties": {
+        "workloadProfiles": [
+          {
+            "name": "Consumption",
+            "workloadProfileType": "Consumption"
+          }
+        ],
+        "vnetConfiguration": {
+          "infrastructureSubnetId": "[resourceId('Microsoft.Network/virtualNetworks/subnets', parameters('vnetName'), variables('subnetName'))]",
+          "internal": true
+        },
+        "appLogsConfiguration": {
+          "destination": "azure-monitor"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/diagnosticSettings",
+      "apiVersion": "2021-05-01-preview",
+      "scope": "[format('Microsoft.App/managedEnvironments/{0}', variables('environmentName'))]",
+      "name": "backup-job-logs",
+      "dependsOn": [
+        "[resourceId('Microsoft.App/managedEnvironments', variables('environmentName'))]"
+      ],
+      "properties": {
+        "workspaceId": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]",
+        "logAnalyticsDestinationType": "Dedicated",
+        "logs": [
+          {
+            "category": "ContainerAppConsoleLogs",
+            "enabled": true
+          },
+          {
+            "category": "ContainerAppSystemLogs",
+            "enabled": true
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.App/jobs",
+      "apiVersion": "2024-03-01",
+      "name": "job-openpulse-backup-prod",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.App/managedEnvironments', variables('environmentName'))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'openpulse-backup-aws-key-id'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), variables('identityName'), 'openpulse-backup-aws-key-id', variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'openpulse-backup-aws-secret'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), variables('identityName'), 'openpulse-backup-aws-secret', variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.ContainerRegistry/registries', parameters('registryName')), 'Microsoft.Authorization/roleAssignments', guid(parameters('registryName'), variables('identityName'), variables('acrPullRole')))]"
+      ],
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]": {}
+        }
+      },
+      "properties": {
+        "environmentId": "[resourceId('Microsoft.App/managedEnvironments', variables('environmentName'))]",
+        "workloadProfileName": "Consumption",
+        "configuration": {
+          "triggerType": "[if(parameters('jobsEnabled'), 'Schedule', 'Manual')]",
+          "manualTriggerConfig": "[if(parameters('jobsEnabled'), json('null'), createObject('parallelism', 1, 'replicaCompletionCount', 1))]",
+          "scheduleTriggerConfig": "[if(parameters('jobsEnabled'), createObject('cronExpression', parameters('backupCron'), 'parallelism', 1, 'replicaCompletionCount', 1), json('null'))]",
+          "replicaTimeout": 10800,
+          "replicaRetryLimit": 1,
+          "secrets": [
+            {
+              "name": "aws-key-id",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'openpulse-backup-aws-key-id')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            },
+            {
+              "name": "aws-secret",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'openpulse-backup-aws-secret')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            }
+          ],
+          "registries": [
+            {
+              "server": "[format('{0}.azurecr.io', parameters('registryName'))]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            }
+          ]
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "backup",
+              "image": "[parameters('backupImage')]",
+              "command": [
+                "/usr/local/bin/backup.sh"
+              ],
+              "resources": {
+                "cpu": 1.0,
+                "memory": "2Gi"
+              },
+              "env": [
+                {
+                  "name": "PGHOST",
+                  "value": "[parameters('postgresHost')]"
+                },
+                {
+                  "name": "PGDATABASE",
+                  "value": "openpulse"
+                },
+                {
+                  "name": "PG_ENTRA_USER",
+                  "value": "[variables('identityName')]"
+                },
+                {
+                  "name": "AZURE_CLIENT_ID",
+                  "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName')), '2023-01-31').clientId]"
+                },
+                {
+                  "name": "S3_BUCKET",
+                  "value": "[parameters('s3Bucket')]"
+                },
+                {
+                  "name": "S3_PREFIX",
+                  "value": "azure-nightly"
+                },
+                {
+                  "name": "AWS_DEFAULT_REGION",
+                  "value": "af-south-1"
+                },
+                {
+                  "name": "AWS_ACCESS_KEY_ID",
+                  "secretRef": "aws-key-id"
+                },
+                {
+                  "name": "AWS_SECRET_ACCESS_KEY",
+                  "secretRef": "aws-secret"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.App/jobs",
+      "apiVersion": "2024-03-01",
+      "name": "job-openpulse-restore-test-prod",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.App/managedEnvironments', variables('environmentName'))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'openpulse-backup-aws-ro-key-id'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'id-openpulse-restore-test-prod', 'openpulse-backup-aws-ro-key-id', variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'openpulse-backup-aws-ro-secret'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'id-openpulse-restore-test-prod', 'openpulse-backup-aws-ro-secret', variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.ContainerRegistry/registries', parameters('registryName')), 'Microsoft.Authorization/roleAssignments', guid(parameters('registryName'), variables('restoreIdentityName'), variables('acrPullRole')))]"
+      ],
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-openpulse-restore-test-prod')]": {}
+        }
+      },
+      "properties": {
+        "environmentId": "[resourceId('Microsoft.App/managedEnvironments', variables('environmentName'))]",
+        "workloadProfileName": "Consumption",
+        "configuration": {
+          "triggerType": "[if(parameters('jobsEnabled'), 'Schedule', 'Manual')]",
+          "manualTriggerConfig": "[if(parameters('jobsEnabled'), json('null'), createObject('parallelism', 1, 'replicaCompletionCount', 1))]",
+          "scheduleTriggerConfig": "[if(parameters('jobsEnabled'), createObject('cronExpression', parameters('restoreCron'), 'parallelism', 1, 'replicaCompletionCount', 1), json('null'))]",
+          "replicaTimeout": 14400,
+          "replicaRetryLimit": 0,
+          "secrets": [
+            {
+              "name": "aws-ro-key-id",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'openpulse-backup-aws-ro-key-id')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-openpulse-restore-test-prod')]"
+            },
+            {
+              "name": "aws-ro-secret",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'openpulse-backup-aws-ro-secret')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-openpulse-restore-test-prod')]"
+            }
+          ],
+          "registries": [
+            {
+              "server": "[format('{0}.azurecr.io', parameters('registryName'))]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('restoreIdentityName'))]"
+            }
+          ]
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "restore-test",
+              "image": "[parameters('restoreImage')]",
+              "command": [
+                "/usr/local/bin/restore-test.sh"
+              ],
+              "resources": {
+                "cpu": 4.0,
+                "memory": "8Gi"
+              },
+              "env": [
+                {
+                  "name": "S3_BUCKET",
+                  "value": "[parameters('s3Bucket')]"
+                },
+                {
+                  "name": "S3_PREFIX",
+                  "value": "azure-nightly"
+                },
+                {
+                  "name": "AWS_DEFAULT_REGION",
+                  "value": "af-south-1"
+                },
+                {
+                  "name": "AWS_ACCESS_KEY_ID",
+                  "secretRef": "aws-ro-key-id"
+                },
+                {
+                  "name": "AWS_SECRET_ACCESS_KEY",
+                  "secretRef": "aws-ro-secret"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/scheduledQueryRules",
+      "apiVersion": "2023-03-15-preview",
+      "name": "alert-backup-failure",
+      "condition": "[parameters('jobsEnabled')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "enabled": "[parameters('jobsEnabled')]",
+        "severity": 1,
+        "evaluationFrequency": "PT1H",
+        "windowSize": "PT6H",
+        "scopes": [
+          "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]"
+        ],
+        "criteria": {
+          "allOf": [
+            {
+              "query": "ContainerAppConsoleLogs | where EnvironmentName == 'cae-openpulse-backup-prod' and ContainerName in ('backup','restore-test') | extend entry=parse_json(Log) | where tostring(entry.event) in ('backup_run','restore_test') and tostring(entry.outcome) == 'failure'",
+              "timeAggregation": "Count",
+              "operator": "GreaterThan",
+              "threshold": 0,
+              "failingPeriods": {
+                "numberOfEvaluationPeriods": 1,
+                "minFailingPeriodsToAlert": 1
+              }
+            }
+          ]
+        },
+        "actions": {
+          "actionGroups": [
+            "[resourceId('Microsoft.Insights/actionGroups', parameters('actionGroupName'))]"
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/scheduledQueryRules",
+      "apiVersion": "2023-03-15-preview",
+      "name": "alert-backup-heartbeat",
+      "condition": "[parameters('jobsEnabled')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "enabled": "[parameters('jobsEnabled')]",
+        "severity": 1,
+        "evaluationFrequency": "PT6H",
+        "windowSize": "P1D",
+        "scopes": [
+          "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]"
+        ],
+        "criteria": {
+          "allOf": [
+            {
+              "query": "ContainerAppConsoleLogs | where EnvironmentName == 'cae-openpulse-backup-prod' and ContainerName == 'backup' | extend entry=parse_json(Log) | where tostring(entry.event) == 'backup_run' and tostring(entry.outcome) == 'success'",
+              "timeAggregation": "Count",
+              "operator": "LessThan",
+              "threshold": 1,
+              "failingPeriods": {
+                "numberOfEvaluationPeriods": 1,
+                "minFailingPeriodsToAlert": 1
+              }
+            }
+          ]
+        },
+        "actions": {
+          "actionGroups": [
+            "[resourceId('Microsoft.Insights/actionGroups', parameters('actionGroupName'))]"
+          ]
+        }
+      }
+    }
+  ]
+}
