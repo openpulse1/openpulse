@@ -1,0 +1,78 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "storageAccountName": {
+      "type": "string",
+      "defaultValue": "stopenpulseschedprod"
+    },
+    "backendPrincipalId": {
+      "type": "string",
+      "defaultValue": "e25a9435-7079-41a3-8d76-e6e892d2178c"
+    }
+  },
+  "variables": {
+    "accountId": "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]",
+    "contributorRole": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]",
+    "delegatorRole": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'db58b8e5-c6ad-4a2a-8342-4190687cbf4a')]",
+    "briefsId": "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', parameters('storageAccountName'), 'default', 'briefs')]",
+    "archiveId": "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', parameters('storageAccountName'), 'default', 'official-source-archive')]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2024-01-01",
+      "name": "[concat(parameters('storageAccountName'), '/default/briefs')]",
+      "properties": { "publicAccess": "None" }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2024-01-01",
+      "name": "[concat(parameters('storageAccountName'), '/default/official-source-archive')]",
+      "properties": { "publicAccess": "None" }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[variables('briefsId')]",
+      "name": "[guid(variables('briefsId'), parameters('backendPrincipalId'), variables('contributorRole'))]",
+      "dependsOn": [ "[variables('briefsId')]" ],
+      "properties": {
+        "roleDefinitionId": "[variables('contributorRole')]",
+        "principalId": "[parameters('backendPrincipalId')]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[variables('archiveId')]",
+      "name": "[guid(variables('archiveId'), parameters('backendPrincipalId'), variables('contributorRole'))]",
+      "dependsOn": [ "[variables('archiveId')]" ],
+      "properties": {
+        "roleDefinitionId": "[variables('contributorRole')]",
+        "principalId": "[parameters('backendPrincipalId')]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[variables('accountId')]",
+      "name": "[guid(variables('accountId'), parameters('backendPrincipalId'), variables('delegatorRole'))]",
+      "properties": {
+        "roleDefinitionId": "[variables('delegatorRole')]",
+        "principalId": "[parameters('backendPrincipalId')]",
+        "principalType": "ServicePrincipal"
+      }
+    }
+  ],
+  "outputs": {
+    "blobEndpoint": {
+      "type": "string",
+      "value": "[concat('https://', parameters('storageAccountName'), '.blob.core.windows.net/')]"
+    },
+    "briefsContainerId": { "type": "string", "value": "[variables('briefsId')]" },
+    "archiveContainerId": { "type": "string", "value": "[variables('archiveId')]" }
+  }
+}

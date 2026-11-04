@@ -13,6 +13,7 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { getWeightedSentiment, getSentimentTrajectory } from '@/lib/ai/sentiment';
 import { getEntityRelationships } from '@/lib/ai/cooccurrence';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { getStorageBackend } from '@/lib/storage/backend';
 import type {
   Client,
   Entity,
@@ -553,19 +554,11 @@ export async function generateClientBrief(
   supabase?: SupabaseClient,
   deadline = Date.now() + 200_000
 ): Promise<Buffer> {
+  const storageBackend = getStorageBackend();
   const db = supabase ?? createServiceClient();
   assertBriefDeadline(deadline);
 
-  // Load client
-  const { data: client, error: clientErr } = await db
-    .from('clients')
-    .select('*')
-    .eq('id', clientId)
-    .single();
-
-  if (clientErr || !client) {
-    throw new Error(`Client not found: ${clientId}`);
-  }
+  const client = await loadBriefClient(db, clientId);
 
   // Use the same explicit watchlist as the rest of the client workspace.
   const { data: watchlist, error: watchlistError } = await db
@@ -668,9 +661,40 @@ export async function generateClientBrief(
   const buffer = await renderPDF(content);
   assertBriefDeadline(deadline);
 
-  // Upload to Supabase Storage
+  // Upload the PDF.
   const weekLabel = getWeekLabel(weekEndingDate);
   const storagePath = `${clientId}/${weekLabel}.pdf`;
+
+  await uploadBrief(db, storageBackend, storagePath, buffer, deadline);
+  return buffer;
+}
+
+async function loadBriefClient(db: SupabaseClient, clientId: string): Promise<Client> {
+  const { data: client, error: clientErr } = await db
+    .from('clients')
+    .select('*')
+    .eq('id', clientId)
+    .single();
+
+  if (clientErr || !client) {
+    throw new Error(`Client not found: ${clientId}`);
+  }
+  return client as Client;
+}
+
+async function uploadBrief(
+  db: SupabaseClient,
+  storageBackend: ReturnType<typeof getStorageBackend>,
+  storagePath: string,
+  buffer: Buffer,
+  deadline: number,
+): Promise<void> {
+  if (storageBackend === 'azure-blob') {
+    const { uploadObject } = await import('@/lib/storage/blob');
+    assertBriefDeadline(deadline);
+    await uploadObject('briefs', storagePath, buffer, { contentType: 'application/pdf', overwrite: true });
+    return;
+  }
 
   // Ensure bucket exists
   const { data: buckets, error: bucketsError } = await db.storage.listBuckets();
@@ -687,8 +711,6 @@ export async function generateClientBrief(
     upsert: true,
   });
   if (uploadError) throw new Error('BRIEF_UPLOAD_FAILED');
-
-  return buffer;
 }
 
 // ============================================================
@@ -757,6 +779,20 @@ export async function getClientBriefs(
   clientId: string,
   supabase?: SupabaseClient
 ): Promise<BriefFile[]> {
+  if (getStorageBackend() === 'azure-blob') {
+    const { listObjects, signedReadUrl } = await import('@/lib/storage/blob');
+    const prefix = `${clientId}/`;
+    const files = (await listObjects('briefs', prefix))
+      .filter(file => file.name.startsWith(prefix) && file.name.endsWith('.pdf') && !file.name.slice(prefix.length).includes('/'))
+      .sort((a, b) => b.name.localeCompare(a.name));
+    return Promise.all(files.map(async file => ({
+      filename: file.name.slice(prefix.length),
+      path: file.name,
+      signedUrl: await signedReadUrl('briefs', file.name, 3600),
+      weekEnding: file.name.slice(prefix.length).replace('.pdf', ''),
+      createdAt: file.createdAt?.toISOString() ?? '',
+    })));
+  }
   const db = supabase ?? createServiceClient();
 
   const { data: files, error } = await db.storage

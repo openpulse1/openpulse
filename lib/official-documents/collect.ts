@@ -3,6 +3,7 @@ import { MAX_REMOTE_DOCUMENT_BYTES } from '@/lib/knowledge/limits';
 import { discoverOfficial, officialDownloads, sha256, type OfficialRecord, type OfficialSource } from './catalogues';
 import { publisherFetch } from './http';
 import { extractPhysicalPages, PHYSICAL_PARSER_VERSION, type PageExtraction } from './paged-pdf';
+import { getStorageBackend } from '@/lib/storage/backend';
 
 export const OFFICIAL_ARCHIVE_BUCKET = 'official-source-archive';
 export const OFFICIAL_SOURCES: OfficialSource[] = ['govza-notices', 'madlanga-media'];
@@ -19,6 +20,7 @@ function dbError(error: unknown): void {
 /** Content-addressed originals are never overwritten, including after an uncertain upload. */
 async function archive(db: SupabaseClient, bytes: Buffer): Promise<{ hash: string; path: string }> {
   const hash = sha256(bytes); const path = `sha256/${hash}.pdf`;
+  if (getStorageBackend() === 'azure-blob') return archiveAzure(bytes, hash, path);
   const { error } = await db.storage.from(OFFICIAL_ARCHIVE_BUCKET).upload(path, bytes, { contentType: 'application/pdf', upsert: false });
   if (error) {
     const existing = await db.storage.from(OFFICIAL_ARCHIVE_BUCKET).download(path);
@@ -27,6 +29,28 @@ async function archive(db: SupabaseClient, bytes: Buffer): Promise<{ hash: strin
     }
   }
   return { hash, path };
+}
+
+async function archiveAzure(bytes: Buffer, hash: string, path: string): Promise<{ hash: string; path: string }> {
+  const { createObjectIfAbsent, downloadObject } = await import('@/lib/storage/blob');
+  try {
+    if (await createObjectIfAbsent(OFFICIAL_ARCHIVE_BUCKET, path, bytes, 'application/pdf') === 'created') return { hash, path };
+  } catch { /* Reconcile a possibly completed creation without overwriting the original. */ }
+  try {
+    if (sha256(await downloadObject(OFFICIAL_ARCHIVE_BUCKET, path)) !== hash) throw new Error('OFFICIAL_ARCHIVE_FAILED');
+  } catch {
+    throw new Error('OFFICIAL_ARCHIVE_FAILED');
+  }
+  return { hash, path };
+}
+
+/** Isolated live-verification seam; production collection keeps its content-addressed path. */
+export async function archiveForVerification(bytes: Buffer, prefix: string): Promise<{ hash: string; path: string }> {
+  if (getStorageBackend() !== 'azure-blob' || !/^_b2c-verify\/[A-Za-z0-9-]+$/.test(prefix)) {
+    throw new Error('INVALID_ARCHIVE_VERIFICATION_PREFIX');
+  }
+  const hash = sha256(bytes);
+  return archiveAzure(bytes, hash, `${prefix}/sha256/${hash}.pdf`);
 }
 
 async function saveVersion(db: SupabaseClient, row: OfficialRecord, download: { download: string; reference: string }, deadline: number): Promise<{
@@ -54,6 +78,7 @@ async function saveVersion(db: SupabaseClient, row: OfficialRecord, download: { 
 }
 
 export async function collectOfficialSource(db: SupabaseClient, source: OfficialSource, deadline: number): Promise<CollectionResult> {
+  getStorageBackend();
   const discovered = await discoverOfficial(source, deadline);
   const observed = await db.rpc('observe_official_documents', { p_records: discovered.records });
   dbError(observed.error);
