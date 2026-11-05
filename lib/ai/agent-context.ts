@@ -3346,7 +3346,7 @@ function shadowPassage(namespace: string, sourceId: string | null | undefined, t
 async function observeRerankShadow(query: string, passages: RerankPassage[]): Promise<void> {
   const begun = performance.now();
   try {
-    const ranked = await rerankPassages(query, passages, { topN: passages.length, deadlineMs: 1500 });
+    const ranked = await rerankPassages(query, passages, { topN: passages.length, deadlineMs: 5000 });
     console.log({
       event: 'rerank_shadow',
       queryHash: createHash('sha256').update(query).digest('hex'),
