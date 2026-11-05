@@ -10,7 +10,9 @@ export function createRequestConnectionRepository(db: SupabaseClient, entityIds:
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   const ready = repository.prefetchQuery('', controller.signal, ids)
-    .then(() => repository.connectionReader()).catch(() => null).finally(() => clearTimeout(timer));
+    .then(() => repository.connectionReader()).finally(() => clearTimeout(timer));
+  // Observe eager failures until lookup awaits the same rejected promise and propagates its cause.
+  ready.catch(() => undefined);
   return {
     ...createConnectionRepository(db),
     async lookupEntityEvidence(entityId, limit, cursor, options) {

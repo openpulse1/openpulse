@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Restores the newest nightly backup into the separate database openpulse_rehearsal on the
+# production Postgres server, for Phase 3.7 rehearsals. Production data (database openpulse)
+# is never written. Runnable by any authorised operator.
+#   bash scripts/entities/rehearsal-restore.sh plan            read-only
+#   bash scripts/entities/rehearsal-restore.sh apply           restore (asks for "yes")
+#   bash scripts/entities/rehearsal-restore.sh apply --replace drop and recreate an existing rehearsal DB
+#   bash scripts/entities/rehearsal-restore.sh finish-acl <workdir>  apply only the grants (and
+#        compare counts) after a restore that stopped at the permission section
+#   bash scripts/entities/rehearsal-restore.sh apply --rename-existing  keep an existing one as
+#        openpulse_rehearsal_<ARCHIVE_SUFFIX> (default 20261008, the 8 Oct Supabase snapshot)
+set -euo pipefail; set +x; umask 077
+mode=${1:?plan, apply or finish-acl}; replace=${2:-}
+DB=openpulse_rehearsal; ARCHIVE=${DB}_${ARCHIVE_SUFFIX:-20261008}
+HOST=pg-openpulse-primary-prod.postgres.database.azure.com
+SERVER=pg-openpulse-primary-prod; RG=rg-openpulse-scheduler-prod
+BUCKET=openpulse-backups-927120871028-afs1; PREFIX=azure-nightly
+ME=$(az account show --query user.name -o tsv)
+WORK=/home/lunga/openpulse-evidence-private/rehearsal-restore-$(date -u +%Y%m%dT%H%M%SZ)
+[ "$mode" = finish-acl ] && { WORK=${2:?finish-acl needs the restore work folder}; [ -f "$WORK/openpulse.dump" ] || { echo "no dump in $WORK"; exit 1; }; }
+IMG=postgres:17-alpine
+say() { printf '\n== %s\n' "$*"; }
+token() { # retries short network or DNS blips; never prints the token
+  local t i
+  for i in 1 2 3 4 5; do
+    t=$(az account get-access-token --resource-type oss-rdbms --query accessToken -o tsv 2>/dev/null) && [ -n "$t" ] && break
+    echo "token attempt $i failed; retrying in 15 s"; t=; sleep 15
+  done
+  [ -n "$t" ] || { echo "could not get a database token (network?); stopping"; exit 1; }
+  export PGPASSWORD=$t; }
+trap 'unset PGPASSWORD' EXIT
+docker image inspect $IMG >/dev/null
+pg() { local db=$1; shift; docker run --rm -i -e PGPASSWORD -v "$WORK":/w $IMG psql \
+  "host=$HOST dbname=$db user=$ME sslmode=require connect_timeout=15 keepalives=1 keepalives_idle=30 keepalives_interval=10 keepalives_count=6 tcp_user_timeout=300000" -X -v ON_ERROR_STOP=1 "$@"; }
+
+# Grants owned by the platform superuser (azuresu: pg_catalog, pg_stat_statements, PostGIS
+# spatial_ref_sys) cannot be re-granted by the Entra admin and already exist on a fresh
+# database, so they are skipped. Default privileges FOR openpulse_owner are skipped too:
+# rehearsal objects are owned by the restoring admin, so they would never apply.
+make_lists() {
+  docker run --rm --network none -v "$WORK":/w $IMG pg_restore -l /w/openpulse.dump > "$WORK/toc.all"
+  grep -vE '^[0-9]+; [0-9]+ [0-9]+ (ACL .* azuresu$|DEFAULT ACL )' "$WORK/toc.all" > "$WORK/restore.list"
+  grep -E '^[0-9]+; [0-9]+ [0-9]+ ACL ' "$WORK/toc.all" | grep -v ' azuresu$' > "$WORK/acl.list"
+  echo "restore entries: $(grep -cE '^[0-9]+;' "$WORK/restore.list"), grants to apply: $(wc -l < "$WORK/acl.list"), platform entries skipped: $(( $(grep -cE '^[0-9]+;' "$WORK/toc.all") - $(grep -cE '^[0-9]+;' "$WORK/restore.list") ))"; }
+compare_counts() {
+  say "4. Compare every table count with the manifest"
+  token
+  jq -r '.counts | to_entries[] | "select '"'"'\(.key)'"'"' || chr(9) || count(*) || chr(9) || \(.value) from \(.key);"' "$WORK/manifest.json" > "$WORK/counts.sql"
+  pg $DB -At -f /w/counts.sql > "$WORK/counts.tsv"
+  mism=$(awk -F'\t' '$2 != $3' "$WORK/counts.tsv" | tee "$WORK/mismatches.tsv" | wc -l)
+  echo "tables compared: $(wc -l < "$WORK/counts.tsv"), mismatches: $mism"
+  pg postgres -At -c "select 'size: ' || pg_size_pretty(pg_database_size('$DB'))"
+  (cd "$WORK" && sha256sum counts.tsv mismatches.tsv manifest.json > RESULT-SHA256SUMS)
+  [ "$mism" = 0 ] && echo "rehearsal restore ok: $DB from ${src:-$WORK}" || { echo "count mismatches: see $WORK/mismatches.tsv"; exit 1; }; }
+
+mkdir -p "$WORK"
+say "Newest backup"
+latest=$(aws s3 ls --recursive "s3://$BUCKET/$PREFIX/" | awk '{print $4}' | grep '/SHA256SUMS$' | sort | tail -1)
+[ -n "$latest" ] || { echo "no backup found"; exit 1; }
+src=${latest%/SHA256SUMS}; echo "$src"
+say "Server storage"
+az postgres flexible-server show -g $RG -n $SERVER --query "{sku:sku.name, storageGb:storage.storageSizeGb, autoGrow:storage.autoGrow}" -o tsv
+token
+say "Databases on the server"
+pg postgres -At -c "select datname || '  ' || pg_size_pretty(pg_database_size(datname)) from pg_database where not datistemplate order by 1"
+exists=$(pg postgres -At -c "select count(*) from pg_database where datname = '$DB'")
+echo "$DB exists: $exists"
+[ "$mode" = plan ] && exit 0
+if [ "$mode" = finish-acl ]; then
+  [ "$exists" = 1 ] || { echo "$DB does not exist; nothing changed."; exit 1; }
+  (cd "$WORK" && sha256sum -c SHA256SUMS)
+  make_lists
+  read -r -p "Apply the $(wc -l < "$WORK/acl.list") grants to $DB (not production) and compare counts? type yes: " ok
+  [ "$ok" = yes ] || { echo "nothing changed"; exit 1; }
+  say "3b. Grants"
+  token
+  docker run --rm -e PGPASSWORD -v "$WORK":/w $IMG pg_restore --verbose -L /w/acl.list \
+    -d "host=$HOST dbname=$DB user=$ME sslmode=require connect_timeout=15 keepalives=1 keepalives_idle=30 keepalives_interval=10 keepalives_count=6 tcp_user_timeout=300000" \
+    --exit-on-error --no-owner -j 1 /w/openpulse.dump
+  compare_counts; exit 0
+fi
+[ "$mode" = apply ] || { echo "unknown mode"; exit 2; }
+if [ "$exists" = 1 ] && [ "$replace" != --replace ] && [ "$replace" != --rename-existing ]; then
+  echo "$DB already exists; re-run with --rename-existing (keeps it) or --replace (drops it). Nothing changed."; exit 1; fi
+if [ "$exists" = 1 ] && [ "$replace" = --rename-existing ]; then
+  [ "$(pg postgres -At -c "select count(*) from pg_database where datname = '$ARCHIVE'")" = 0 ] || { echo "$ARCHIVE already exists; nothing changed."; exit 1; }
+  [ "$(pg postgres -At -c "select count(*) from pg_stat_activity where datname = '$DB'")" = 0 ] || { echo "$DB has active connections; nothing changed."; exit 1; }
+fi
+
+say "1. Download and verify $src"
+for f in openpulse.dump manifest.json SHA256SUMS; do aws s3 cp --only-show-errors "s3://$BUCKET/$src/$f" "$WORK/$f"; done
+(cd "$WORK" && sha256sum -c SHA256SUMS)
+jq -e '.schema == "openpulse_backup_manifest_v2" and (.counts | length > 0)' "$WORK/manifest.json" >/dev/null
+echo "manifest tables: $(jq '.counts | length' "$WORK/manifest.json")"
+
+say "2. Create $DB"
+if [ "$exists" = 1 ] && [ "$replace" = --replace ]; then echo "existing $DB will be DROPPED and rebuilt (it is not production)."; fi
+if [ "$exists" = 1 ] && [ "$replace" = --rename-existing ]; then echo "existing $DB will be RENAMED to $ARCHIVE (kept, nothing deleted)."; fi
+read -r -p "Restore the backup into $DB on the production server now? type yes: " ok
+[ "$ok" = yes ] || { echo "nothing changed"; exit 1; }
+token
+[ "$exists" = 1 ] && [ "$replace" = --replace ] && pg postgres -c "drop database $DB with (force)"
+[ "$exists" = 1 ] && [ "$replace" = --rename-existing ] && pg postgres -c "alter database $DB rename to $ARCHIVE"
+pg postgres -c "create database $DB template template0"
+
+say "3. Restore (one job, exit on first error)"
+make_lists
+# Ownership is not restored: the Entra admin holds ADMIN but not SET on openpulse_owner, so
+# rehearsal objects are owned by the restoring admin. Grants and policies are restored.
+# Ownership-sensitive behaviour (SECURITY DEFINER owners) is verified on production at the gate.
+# TCP keepalives make a silently dropped connection fail within about two minutes instead of
+# hanging for hours (seen 4-5 Nov). Larger maintenance memory speeds up the index builds.
+token
+docker run --rm -e PGPASSWORD -e PGOPTIONS="-c maintenance_work_mem=256MB" -v "$WORK":/w $IMG pg_restore --verbose -L /w/restore.list \
+  -d "host=$HOST dbname=$DB user=$ME sslmode=require connect_timeout=15 keepalives=1 keepalives_idle=30 keepalives_interval=10 keepalives_count=6 tcp_user_timeout=300000" \
+  --exit-on-error --no-owner -j 1 /w/openpulse.dump
+
+compare_counts

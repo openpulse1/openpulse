@@ -3,7 +3,7 @@ import { appointmentsEnabled, loadAppointmentEvidence } from './appointment-repo
 import { loadTenurePassages } from './tenure-passages';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
-import { allocateMention, sha256, type VerifiedProfile } from './discovery';
+import { allocateMention, authorityKey, sha256, type VerifiedProfile } from './discovery';
 import {
   authorityBindingSchema, evidenceConnectionSchema, parseStoredObservation,
   type AuthorityBinding, type EvidenceConnection, type ConnectionRepository, type ConnectionIdentityRepository,
@@ -14,11 +14,41 @@ import { observationRecordId } from './current-observation';
 import type { DiscoveryObservation } from './observations';
 import type { InstitutionAllocator } from './evidence';
 import { snapshotCurrentObservations,type EntityQueryReadSnapshot } from './query-read-snapshot';
+import { hasPersonReadinessDiagnostic, personReadinessSchema, personReadDiagnosticSchema,
+  personDiagnosticFromReadiness, personDiagnosticFromError, PersonReadUnavailableError,
+  type PersonReadDiagnostic, type PersonReadiness } from './person-readiness';
+
+export type EntityEvidenceReadPage = EntityEvidencePage & {
+  personSection?: { state: 'unavailable'; diagnostic: PersonReadDiagnostic };
+  personReadiness?: PersonReadiness;
+};
+type ConnectionReadRepository = Omit<ConnectionRepository, 'lookupEntityEvidence'> & {
+  lookupEntityEvidence(entityId: string, limit?: number, cursor?: string | null,
+    options?: { signal?: AbortSignal }): Promise<EntityEvidenceReadPage>;
+};
 
 const receiptSchema = z.object({ inserted: z.number().int().nonnegative(), unchanged: z.number().int().nonnegative() }).strict();
 const rowSchema = z.object({ id: z.string().regex(/^[a-f0-9]{64}$/), body: z.unknown(), payload: z.unknown(), published_at: z.string().nullable() });
 const cursorSchema = z.string().max(120).regex(/^(?:null|[^|]+)\|[a-f0-9]{64}$/).refine(value =>
   value.startsWith('null|') || Number.isFinite(Date.parse(value.split('|')[0])));
+
+function evidenceTimestamp(value: string): bigint {
+  const milliseconds = Date.parse(value);
+  if (!Number.isFinite(milliseconds)) throw new Error('CONNECTION_TIMESTAMP_INVALID');
+  const fraction = /\.(\d+)/u.exec(value)?.[1] ?? '';
+  return BigInt(milliseconds) * BigInt(1000) + BigInt(fraction.padEnd(6, '0').slice(3, 6));
+}
+
+function evidenceOrder(left: z.infer<typeof rowSchema>, right: z.infer<typeof rowSchema>): number {
+  // PostgreSQL DESC places NULL first and compares all six fractional timestamp digits.
+  if (left.published_at === null && right.published_at !== null) return -1;
+  if (right.published_at === null && left.published_at !== null) return 1;
+  if (left.published_at !== null && right.published_at !== null) {
+    const leftDate = evidenceTimestamp(left.published_at), rightDate = evidenceTimestamp(right.published_at);
+    if (leftDate !== rightDate) return leftDate > rightDate ? -1 : 1;
+  }
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
 
 function matchesObservation(connection: EvidenceConnection, observation: DiscoveryObservation): boolean {
   return connection.observationId === observation.id && connection.sourceIdentity === observation.sourceIdentity
@@ -53,7 +83,7 @@ function connectionPage(rows: z.infer<typeof rowSchema>[], identityKeys: string[
 }
 
 
-export function createConnectionRepository(db: SupabaseClient, suppliedIdentityRepository?: ConnectionIdentityRepository, institutionAllocator?: InstitutionAllocator,readSnapshot?:EntityQueryReadSnapshot): ConnectionRepository {
+export function createConnectionRepository(db: SupabaseClient, suppliedIdentityRepository?: ConnectionIdentityRepository, institutionAllocator?: InstitutionAllocator,readSnapshot?:EntityQueryReadSnapshot): ConnectionReadRepository {
   return {
     async bindAuthority(input: AuthorityBinding) {
       const binding = authorityBindingSchema.parse(input);
@@ -74,24 +104,87 @@ export function createConnectionRepository(db: SupabaseClient, suppliedIdentityR
       return result;
     },
     async lookupEntityEvidence(entityId: string, limit = 20, cursor: string | null = null,
-      options?: { signal?: AbortSignal }): Promise<EntityEvidencePage> {
+      options?: { signal?: AbortSignal }): Promise<EntityEvidenceReadPage> {
       if (!z.uuid().safeParse(entityId).success || !Number.isInteger(limit) || limit < 1 || limit > 50
         || (cursor !== null && !cursorSchema.safeParse(cursor).success)) throw new Error('INVALID_EVIDENCE_LOOKUP');
       const signal = options?.signal;
       signal?.throwIfAborted();
+      let personReadiness = readSnapshot?.personReadiness;
+      let personDiagnostic = personReadiness
+        ? personDiagnosticFromReadiness(personReadiness, 'lookup_person_entity_evidence_result') : null;
+      if (personReadiness && 'hydrationDiagnostics' in personReadiness) {
+        const keys = personReadiness.hydrationDiagnostics?.filter(row => row.canonicalId === entityId).map(row => row.identityKey);
+        personDiagnostic ??= personDiagnosticFromReadiness(personReadiness, 'lookup_person_entity_evidence_result', keys);
+      }
+      const personStatus = (): Pick<EntityEvidenceReadPage, 'personSection' | 'personReadiness'> => ({
+        ...(personDiagnostic ? { personSection: { state: 'unavailable', diagnostic: personDiagnostic } } : {}),
+        ...(personReadiness && hasPersonReadinessDiagnostic(personReadiness) ? { personReadiness } : {}),
+      });
+      const receivePersonEnvelope = (input: unknown, keys: string[]) => {
+        const envelope = z.object({ rows: z.array(rowSchema).max(limit + 1), readiness: personReadinessSchema,
+          diagnostic: personReadDiagnosticSchema.nullable() }).strict().parse(input);
+        personReadiness = envelope.readiness;
+        personDiagnostic = envelope.diagnostic ?? personDiagnostic ?? personDiagnosticFromReadiness(envelope.readiness,
+          'lookup_person_entity_evidence_result', keys);
+        return envelope.rows;
+      };
       const bindingRead=async()=>{
         if(readSnapshot)return {data:readSnapshot.bindings.filter(row=>authorityBindingSchema.parse(row.body).entityId===entityId).slice(0,51),error:null};
-        let request = db.from('entity_authority_bindings').select('body').eq('entity_id', entityId).limit(51);
+        let request = db.from('entity_authority_bindings').select('body,identity_key,register_id').eq('entity_id', entityId).limit(51);
         if (signal) request = request.abortSignal(signal);
         return await request;
       };
       const { data: storedBindings, error: bindingError } = await bindingRead();
       signal?.throwIfAborted();
       if (bindingError) throw new Error('CONNECTION_BINDING_READ_FAILED', { cause: bindingError });
-      if (!storedBindings?.length || storedBindings.length > 50) return { citations: [], nextCursor: null };
-      const bindings = storedBindings.map(row => authorityBindingSchema.parse(row.body));
-      if (bindings.some(binding => binding.entityId !== entityId)) throw new Error('CONNECTION_ENTITY_MISMATCH');
+      if (!storedBindings?.length) {
+        const key = authorityKey('za-verified-people', 'person:' + entityId.toLowerCase());
+        if (readSnapshot) {
+          if (personReadiness) personDiagnostic ??= personDiagnosticFromReadiness(personReadiness,
+            'lookup_person_entity_evidence_result', [key]);
+        } else {
+          let canonicalRequest = db.from('entities').select('type').eq('id', entityId);
+          if (signal) canonicalRequest = canonicalRequest.abortSignal(signal);
+          const { data: canonical, error: canonicalError } = await canonicalRequest.maybeSingle();
+          signal?.throwIfAborted();
+          if (canonicalError) throw new Error('CONNECTION_ENTITY_READ_FAILED', { cause: canonicalError });
+          if (canonical && z.object({ type: z.string() }).parse(canonical).type === 'person') {
+            try {
+              let personRequest = db.rpc('lookup_person_entity_evidence_result', {
+                p_identity_keys: [key], p_limit: limit, p_cursor: cursor,
+              });
+              if (signal) personRequest = personRequest.abortSignal(signal);
+              const { data: person, error: personError } = await personRequest;
+              signal?.throwIfAborted();
+              if (personError) throw personError;
+              receivePersonEnvelope(person, [key]);
+            } catch (failure) {
+              signal?.throwIfAborted();
+              personDiagnostic = personDiagnosticFromError(failure, 'lookup_person_entity_evidence_result');
+            }
+          }
+        }
+        return { citations: [], nextCursor: null, ...personStatus() };
+      }
+      if (storedBindings.length > 50) return { citations: [], nextCursor: null, ...personStatus() };
+      const bindings: AuthorityBinding[] = [];
+      for (const row of storedBindings) {
+        const stored = z.object({ register_id: z.string().optional(), body: z.unknown() }).parse(row);
+        const metadata = z.object({ registerId: z.string() }).safeParse(stored.body);
+        const isPerson = (stored.register_id ?? (metadata.success ? metadata.data.registerId : null)) === 'za-verified-people';
+        try {
+          const binding = authorityBindingSchema.parse(stored.body);
+          if (binding.entityId !== entityId) throw new Error('CONNECTION_ENTITY_MISMATCH');
+          bindings.push(binding);
+        } catch (failure) {
+          if (!isPerson) throw failure;
+          personDiagnostic ??= personDiagnosticFromError(failure, 'lookup_person_entity_evidence_result');
+        }
+      }
       const identityKeys = [...new Set(bindings.map(binding => binding.identityKey))];
+      if (!identityKeys.length) return { citations: [], nextCursor: null, ...personStatus() };
+      if (personReadiness) personDiagnostic ??= personDiagnosticFromReadiness(personReadiness,
+        'lookup_person_entity_evidence_result', identityKeys);
       const evidenceRead=async()=>{
         if(readSnapshot){
           const candidates=readSnapshot.evidence.filter(row=>identityKeys.includes(evidenceConnectionSchema.parse(row.body).identityKey));
@@ -100,9 +193,29 @@ export function createConnectionRepository(db: SupabaseClient, suppliedIdentityR
             .sort((a,b)=>Date.parse(b.published_at!)-Date.parse(a.published_at!)||a.id.localeCompare(b.id)).slice(0,limit+1);
           return {data:rows,error:null};
         }
-        let lookup = db.rpc('lookup_entity_evidence', { p_identity_keys: identityKeys, p_limit: limit, p_cursor: cursor });
-        if (signal) lookup = lookup.abortSignal(signal);
-        return await lookup;
+        const args = { p_identity_keys: identityKeys, p_limit: limit, p_cursor: cursor };
+        const request = (name: string) => {
+          const lookup = db.rpc(name, args);
+          return signal ? lookup.abortSignal(signal) : lookup;
+        };
+        const [nonperson, person] = await Promise.allSettled([
+          request('lookup_nonperson_entity_evidence'), request('lookup_person_entity_evidence_result'),
+        ]);
+        signal?.throwIfAborted();
+        if (nonperson.status === 'rejected') throw nonperson.reason;
+        if (nonperson.value.error) return { data: null, error: nonperson.value.error };
+        const nonpersonRows = z.array(rowSchema).max(limit + 1).parse(nonperson.value.data ?? []);
+        let personRows: z.infer<typeof rowSchema>[] = [];
+        try {
+          if (person.status === 'rejected') throw person.reason;
+          if (person.value.error) throw person.value.error;
+          personRows = receivePersonEnvelope(person.value.data, identityKeys);
+        } catch (failure) {
+          signal?.throwIfAborted();
+          personDiagnostic = personDiagnosticFromError(failure, 'lookup_person_entity_evidence_result');
+        }
+        const rows = [...nonpersonRows, ...personRows].sort(evidenceOrder).slice(0, limit + 1);
+        return { data: rows, error: null };
       };
       const { data, error } = await evidenceRead();
       signal?.throwIfAborted();
@@ -110,7 +223,7 @@ export function createConnectionRepository(db: SupabaseClient, suppliedIdentityR
       const rows = z.array(rowSchema).max(limit + 1).parse(data ?? []);
       const { candidates, nextCursor } = connectionPage(rows, identityKeys, limit);
       const includeAppointments = appointmentsEnabled() && cursor === null;
-      if (!candidates.length && !includeAppointments) return { citations: [], nextCursor };
+      if (!candidates.length && !includeAppointments) return { citations: [], nextCursor, ...personStatus() };
       const repository = suppliedIdentityRepository ?? (await import('./repository')).createEntityEvidenceRepository(db);
       const allocator = institutionAllocator ?? repository.institutionAllocator;
       const now = Date.now();
@@ -118,6 +231,7 @@ export function createConnectionRepository(db: SupabaseClient, suppliedIdentityR
       const temporalCitations: EntityEvidencePage['citations'] = [];
       const profileSets = new Map<string, VerifiedProfile[]>();
       await Promise.all([...new Set(includeAppointments ? identityKeys : candidates.map(candidate => candidate.connection.identityKey))].map(async key => {
+        try {
         const source = await repository.loadIdentitySource(key, signal);
         signal?.throwIfAborted();
         if (!source) return;
@@ -128,7 +242,7 @@ export function createConnectionRepository(db: SupabaseClient, suppliedIdentityR
           appointments.push(...evidence.appointments);
           if (!profile.role && evidence.tenures.length) temporalCitations.push(...await loadTenurePassages(db, profile, evidence.tenures, limit, now, signal));
         }
-        if (!profile.role && profile.type === 'person') return;
+        if (!profile.role && !profile.personIdentity && profile.type === 'person') return;
         if (profile.type !== 'person') {
           // Institution profiles skip competitor checks; each candidate is self-verified.
           profileSets.set(key, [profile]);
@@ -140,7 +254,13 @@ export function createConnectionRepository(db: SupabaseClient, suppliedIdentityR
         const profiles = competitors.sources.map(candidate => projectIdentitySource(candidate, now));
         if (profiles.some(candidate => !candidate)) return;
         const verified = [...new Map(profiles.map(candidate => [candidate!.identityKey, candidate!])).values()];
+        if (profile.personIdentity && new Set(verified.map(candidate => candidate.existingEntityId ?? candidate.identityKey)).size !== 1) return;
         if (verified.some(candidate => candidate.identityKey === key)) profileSets.set(key, verified);
+        } catch (failure) {
+          signal?.throwIfAborted();
+          if (!(failure instanceof PersonReadUnavailableError)) throw failure;
+          personDiagnostic = failure.diagnostic;
+        }
       }));
       const current = readSnapshot?snapshotCurrentObservations(readSnapshot,candidates.map(candidate=>candidate.observation))
         :await currentObservations(db, candidates.map(candidate => candidate.observation), signal);
@@ -177,6 +297,7 @@ export function createConnectionRepository(db: SupabaseClient, suppliedIdentityR
           allocationReason: decision.reason });
       }
       return { citations: [...citations, ...temporalCitations].slice(0, limit), nextCursor,
+        ...personStatus(),
         ...(includeAppointments ? { appointments: appointments.sort((a, b) => a.id.localeCompare(b.id)) } : {}) };
     },
   };
@@ -184,7 +305,8 @@ export function createConnectionRepository(db: SupabaseClient, suppliedIdentityR
 
 /** Shared bounded consumer adapter; canonical IDs do not create new name aliases. */
 export async function loadConnectedPassageMentions(db: SupabaseClient, repository: ConnectionIdentityRepository,
-  identityKey: string, entityId: string, limit: number, signal?: AbortSignal, institutionAllocator?: InstitutionAllocator,readSnapshot?:EntityQueryReadSnapshot) {
+  identityKey: string, entityId: string, limit: number, signal?: AbortSignal, institutionAllocator?: InstitutionAllocator,readSnapshot?:EntityQueryReadSnapshot,
+  personIdentity = false) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error('INVALID_EVIDENCE_LOOKUP');
   const connections = createConnectionRepository(db, repository, institutionAllocator,readSnapshot);
   const citations: EntityEvidencePage['citations'] = [];
@@ -192,6 +314,7 @@ export async function loadConnectedPassageMentions(db: SupabaseClient, repositor
   for (let page = 0; page < 3 && citations.length < limit; page++) {
     signal?.throwIfAborted();
     const result = await connections.lookupEntityEvidence(entityId, limit - citations.length, cursor, { signal });
+    if (personIdentity && result.personSection) throw new PersonReadUnavailableError(result.personSection.diagnostic, result);
     citations.push(...result.citations.filter(citation => citation.identityKey === identityKey));
     if (!result.nextCursor || result.nextCursor === cursor) break;
     cursor = result.nextCursor;

@@ -80,6 +80,8 @@ export interface VerifiedProfile {
   role: Pick<NonNullable<RegistryRecord['role']>, 'title' | 'body' | 'jurisdiction' | 'validFrom' | 'validTo'> | null;
   evidence: { sourceUrl: string; sourceSha256: string; snapshotSha256: string; recordId: string; asOf: string; recordText: string };
   expiresAt: string;
+  personIdentity?: { anchors: string[]; sources: Array<{ sourceUrl: string; sourceSha256: string; text: string;
+    publisher: string; collectedAt: string; publishedAt: string | null }> };
 }
 
 export interface IdentityDecision {
@@ -236,6 +238,14 @@ function hasPhrase(text: string, phrase: string): boolean {
 }
 
 function profileMatches(profile: VerifiedProfile, mention: PassageMention, context: string, now: number): boolean {
+  if (profile.type === 'person' && profile.personIdentity) {
+    if (Date.parse(profile.expiresAt) <= now || normalizeEntityName(profile.name) !== normalizeEntityName(mention.name.text)) return false;
+    const chars = Array.from(mention.text), before = chars[mention.name.start - 1], after = chars[mention.name.end];
+    if (before && /[\p{L}\p{M}\p{N}_]/u.test(before) || after && /[\p{L}\p{M}\p{N}_]/u.test(after)) return false;
+    // A complete name plus independently sourced local context; no inferred office interval.
+    if (/^\s+\p{Lu}[\p{L}\p{M}'’\-]+/u.test(chars.slice(mention.name.end).join(''))) return false;
+    return profile.personIdentity.anchors.some(anchor => hasPhrase(context, anchor));
+  }
   if (!profile.role) return false;
   const published = Date.parse(mention.publishedAt);
   const until = profile.role.validTo === null ? Infinity : Date.parse(profile.role.validTo);
@@ -263,7 +273,7 @@ export function allocateMention(profiles: readonly VerifiedProfile[], mention: P
       /^\s+(?:(?:Local|District|Metropolitan)\s+)?(?:Municipality|School|University|Foundation)\b/.test(suffix)) return reject('place_or_organization_reference');
   const matches = profiles.filter(profile => profileMatches(profile, mention, context, now));
   if (matches.length !== 1) return reject(matches.length ? 'ambiguous_identity' : 'insufficient_identity_context');
-  return { state: 'allocated', reason: 'name_and_dated_local_context', identityKey: matches[0].identityKey };
+  return { state: 'allocated', reason: matches[0].personIdentity ? 'source_verified_person_context' : 'name_and_dated_local_context', identityKey: matches[0].identityKey };
 }
 
 /** Shared agent/client projection reevaluates the source; caller-provided flags are insufficient. */

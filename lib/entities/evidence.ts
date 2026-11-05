@@ -6,6 +6,7 @@ import { allocateMention, type CollectionReceipt, type ExistingIdentity,
 import type { ObservationInput } from './observations';
 
 export interface IdentitySource {
+  personCollection?: import('./connectors/parliament').RegisterCollection;
   organizationCollection?: import('./connectors/parliament').RegisterCollection;
   institutionCollection?: import('./connectors/parliament').RegisterCollection;
   snapshot: unknown;
@@ -75,6 +76,7 @@ async function identityCandidates(repository: EntityEvidenceRepository, profile:
     if (!verified) return null;
     candidates.set(verified.identityKey, verified);
   }
+  if (profile.personIdentity && new Set([...candidates.values()].map(candidate => candidate.existingEntityId ?? candidate.identityKey)).size !== 1) return null;
   return candidates.has(profile.identityKey) ? [...candidates.values()] : null;
 }
 
@@ -95,9 +97,9 @@ export async function loadVerifiedEntityEvidence(
   const tenures = evidence?.tenures ?? [];
   options.signal?.throwIfAborted();
   const facts = { ...(appointments === undefined ? {} : { appointments }), ...(tenures.length ? { tenures } : {}) };
-  // Institution profiles use the institution allocator; person profiles require dated role or tenure.
+  // Stable person correspondence is separate from dated office/tenure allocation.
   const isInstitution = profile.type !== 'person';
-  if (!isInstitution && !profile.role && !tenures.some(tenure => tenure.intervals.length)) return { profile, passages: [], ...facts };
+  if (!isInstitution && !profile.personIdentity && !profile.role && !tenures.some(tenure => tenure.intervals.length)) return { profile, passages: [], ...facts };
   const candidates = !isInstitution ? await identityCandidates(repository, profile, now, options.signal) : null;
   if (!isInstitution && !candidates) return { profile, passages: [], ...facts };
   const rows = await repository.loadPassageMentions(identityKey, limit, options.signal, tenures);

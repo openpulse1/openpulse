@@ -67,7 +67,8 @@ describe('corpus candidate discovery', () => {
   it('does not advance until accepted connection writes succeed',async()=>{
     const {db,rpc}=database([{id:'row-1',body:'Zoë Dlamini spoke.'}]);
     const connect=vi.fn().mockRejectedValue(new Error('EVIDENCE_STORAGE_FAILED'));
-    await expect(scanCorpusPage(db,'pmg_content',Date.now()+10000,{connect})).rejects.toThrow('EVIDENCE_STORAGE_FAILED');
+    await expect(scanCorpusPage(db,'pmg_content',Date.now()+10000,{connect,inventory:[],
+      personReadiness:{state:'absent',revision:null,reason:null}})).rejects.toThrow('EVIDENCE_STORAGE_FAILED');
     expect(rpc.mock.calls.some(([name])=>name==='advance_entity_discovery_scan')).toBe(false);
   });
   it('starts another sweep only after an empty page', async () => {

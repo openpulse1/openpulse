@@ -1,0 +1,146 @@
+import { z } from 'zod';
+import { personPublicationRevisionSchema } from './person-identity';
+
+const identityKey = z.string().regex(/^[a-f0-9]{64}$/u);
+const sqlstate = z.string().regex(/^[A-Z0-9]{5}$/u);
+export const personIdentityDiagnosticSchema = z.object({ identityKey, canonicalId: z.uuid().nullable(), reason: z.enum([
+  'PERSON_LEGACY_RECONCILIATION_REQUIRED', 'PERSON_IDENTITY_PUBLICATION_MISMATCH', 'PERSON_IDENTITY_PROOF_STALE',
+]), sqlstate: sqlstate.nullable().optional(), publicationHash: identityKey.nullable().optional() }).strict();
+export const personRegisterDiagnosticSchema = z.object({ receiptHash: identityKey,
+  reason: z.literal('PERSON_RECEIPT_MANIFEST_INVALID'), sqlstate: sqlstate }).strict();
+export const personHydrationDiagnosticSchema = z.object({ identityKey, canonicalId: z.uuid().nullable(), publicationHash: identityKey.nullable(),
+  reason: z.literal('PERSON_IDENTITY_PUBLICATION_MISMATCH'), sqlstate: sqlstate.nullable(), message: z.string().max(4000) }).strict();
+const diagnostics = {
+  diagnostics: z.array(personIdentityDiagnosticSchema).max(100).optional(),
+  diagnosticCount: z.number().int().nonnegative().optional(),
+  nextDiagnosticCursor: identityKey.nullable().optional(),
+  hasMoreDiagnostics: z.boolean().optional(),
+  registerDiagnostics: z.array(personRegisterDiagnosticSchema).max(100).optional(),
+  registerDiagnosticCount: z.number().int().nonnegative().optional(),
+  nextRegisterDiagnosticCursor: identityKey.nullable().optional(),
+  hasMoreRegisterDiagnostics: z.boolean().optional(),
+  hydrationDiagnostics: z.array(personHydrationDiagnosticSchema).max(100).optional(),
+  hydrationDiagnosticCount: z.number().int().nonnegative().optional(),
+  nextHydrationDiagnosticCursor: identityKey.nullable().optional(),
+  hasMoreHydrationDiagnostics: z.boolean().optional(),
+};
+export const personReadinessSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('ready'), revision: personPublicationRevisionSchema, reason: z.null(),
+    acceptedCount: z.number().int().nonnegative(), ...diagnostics }).strict(),
+  z.object({ state: z.literal('absent'), revision: z.null(), reason: z.null(), ...diagnostics }).strict(),
+  z.object({ state: z.literal('revoked'), revision: z.null(), reason: z.null(), ...diagnostics }).strict(),
+  z.object({ state: z.literal('not_requested'), revision: z.null(), reason: z.null() }).strict(),
+  z.object({ state: z.literal('unavailable'), revision: z.null(), reason: z.literal('PERSON_READ_FAILED'),
+    operatorDiagnostic: z.object({ sqlstate: sqlstate.nullable(), message: z.string().max(4000) }).strict() }).strict(),
+  z.object({ state: z.literal('unreconciled'), revision: z.null(), reason: z.enum([
+    'PERSON_PUBLICATION_HEAD_MISSING', 'PERSON_PUBLICATION_HEAD_MISMATCH',
+    'PERSON_RECEIPT_MANIFEST_INVALID',
+  ]), ...diagnostics }).strict(),
+]).superRefine((value, context) => {
+  if (value.state === 'unavailable' || value.state === 'not_requested') return;
+  const rows = value.diagnostics;
+  if (!(rows === undefined && value.diagnosticCount === undefined && value.nextDiagnosticCursor === undefined)
+    && (!rows || value.diagnosticCount === undefined || value.nextDiagnosticCursor === undefined
+    || rows.length > value.diagnosticCount || new Set(rows.map(row => row.identityKey)).size !== rows.length
+    || rows.some((row, index) => index > 0 && row.identityKey <= rows[index - 1].identityKey)
+    || value.nextDiagnosticCursor !== null && (rows.length === 0 || value.nextDiagnosticCursor !== rows.at(-1)?.identityKey)
+    || value.hasMoreDiagnostics !== undefined && value.hasMoreDiagnostics !== (value.nextDiagnosticCursor !== null))) {
+    context.addIssue({ code: 'custom', message: 'PERSON_READINESS_DIAGNOSTICS_INVALID' });
+  }
+  const registerRows = value.registerDiagnostics;
+  if (!(registerRows === undefined && value.registerDiagnosticCount === undefined && value.nextRegisterDiagnosticCursor === undefined)
+    && (!registerRows || value.registerDiagnosticCount === undefined || value.nextRegisterDiagnosticCursor === undefined
+    || registerRows.length > value.registerDiagnosticCount
+    || new Set(registerRows.map(row => row.receiptHash)).size !== registerRows.length
+    || registerRows.some((row, index) => index > 0 && row.receiptHash <= registerRows[index - 1].receiptHash)
+    || value.nextRegisterDiagnosticCursor !== null && (!registerRows.length || value.nextRegisterDiagnosticCursor !== registerRows.at(-1)?.receiptHash)
+    || value.hasMoreRegisterDiagnostics !== undefined && value.hasMoreRegisterDiagnostics !== (value.nextRegisterDiagnosticCursor !== null))) {
+    context.addIssue({ code: 'custom', message: 'PERSON_REGISTER_DIAGNOSTICS_INVALID' });
+  }
+  const hydrationRows = value.hydrationDiagnostics;
+  if (!(hydrationRows === undefined && value.hydrationDiagnosticCount === undefined && value.nextHydrationDiagnosticCursor === undefined)
+    && (!hydrationRows || value.hydrationDiagnosticCount === undefined || value.nextHydrationDiagnosticCursor === undefined
+      || hydrationRows.length > value.hydrationDiagnosticCount
+      || new Set(hydrationRows.map(row => row.identityKey)).size !== hydrationRows.length
+      || hydrationRows.some((row, index) => index > 0 && row.identityKey <= hydrationRows[index - 1].identityKey)
+      || value.nextHydrationDiagnosticCursor !== null && (!hydrationRows.length || value.nextHydrationDiagnosticCursor !== hydrationRows.at(-1)?.identityKey)
+      || value.hasMoreHydrationDiagnostics !== undefined && value.hasMoreHydrationDiagnostics !== (value.nextHydrationDiagnosticCursor !== null))) {
+    context.addIssue({ code: 'custom', message: 'PERSON_HYDRATION_DIAGNOSTICS_INVALID' });
+  }
+});
+
+export function hasPersonReadinessDiagnostic(value: PersonReadiness): boolean {
+  return value.state === 'unavailable' || value.state === 'unreconciled'
+    || 'diagnosticCount' in value && (value.diagnosticCount ?? 0) > 0
+    || 'registerDiagnosticCount' in value && (value.registerDiagnosticCount ?? 0) > 0
+    || 'hydrationDiagnosticCount' in value && (value.hydrationDiagnosticCount ?? 0) > 0;
+}
+
+export type PersonReadiness = z.infer<typeof personReadinessSchema>;
+
+export const personReadDiagnosticSchema = z.object({ sqlstate: sqlstate.nullable(),
+  message: z.string().max(4000), reader: z.string().min(1).max(200) }).strict();
+export type PersonReadDiagnostic = z.infer<typeof personReadDiagnosticSchema>;
+
+/** Legacy array/source consumers receive a failure carrying the usable partial result. */
+export class PersonReadUnavailableError<T = unknown> extends Error {
+  readonly diagnostic: PersonReadDiagnostic;
+  readonly partialResult: T;
+  constructor(diagnostic: PersonReadDiagnostic, partialResult: T) {
+    super('PERSON_READ_UNAVAILABLE');
+    this.name = 'PersonReadUnavailableError';
+    this.diagnostic = personReadDiagnosticSchema.parse(diagnostic);
+    this.partialResult = partialResult;
+  }
+}
+
+export function personDiagnosticFromReadiness(value: PersonReadiness, reader: string,
+  requestedIdentityKeys?: readonly string[]): PersonReadDiagnostic | null {
+  if (value.state === 'unavailable') return { ...value.operatorDiagnostic, reader };
+  if (value.state === 'unreconciled') {
+    const receipt = value.registerDiagnostics?.[0];
+    return { sqlstate: receipt?.sqlstate ?? 'P0001',
+      message: receipt ? `${value.reason}:${receipt.receiptHash}` : value.reason, reader };
+  }
+  if (requestedIdentityKeys && 'diagnostics' in value) {
+    const diagnostic = value.diagnostics?.find(row => requestedIdentityKeys.includes(row.identityKey)
+      && row.reason !== 'PERSON_IDENTITY_PROOF_STALE');
+    if (diagnostic) return { sqlstate: diagnostic.sqlstate ?? 'P0001',
+      message: `${diagnostic.reason}:${diagnostic.identityKey}`, reader };
+    const hydration = value.hydrationDiagnostics?.find(row => requestedIdentityKeys.includes(row.identityKey));
+    if (hydration) return { sqlstate: hydration.sqlstate, message: hydration.message, reader };
+  }
+  return null;
+}
+
+export function personDiagnosticFromError(error: unknown, reader: string): PersonReadDiagnostic {
+  if (error instanceof PersonReadUnavailableError) return error.diagnostic;
+  const failure = personReadFailure(error);
+  if (failure.state !== 'unavailable') throw new Error('PERSON_READINESS_INVALID');
+  return { ...failure.operatorDiagnostic, reader };
+}
+
+export function personHydrationDiagnosticPage(rows: z.infer<typeof personHydrationDiagnosticSchema>[], after: string | null = null, limit = 100) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100 || after !== null && !identityKey.safeParse(after).success) {
+    throw new Error('INVALID_PERSON_READINESS_REQUEST');
+  }
+  const unique = [...new Map(rows.map(row => [row.identityKey, row])).values()].sort((a, b) => a.identityKey.localeCompare(b.identityKey));
+  const scanned = unique.filter(row => after === null || row.identityKey > after).slice(0, limit + 1);
+  const diagnostics = scanned.slice(0, limit), hasMore = scanned.length > limit;
+  return { diagnostics, diagnosticCount: unique.length, hasMore, nextCursor: hasMore ? diagnostics.at(-1)!.identityKey : null };
+}
+
+/** Restricted combined-reader boundary; strict person operations must retain the original failure. */
+export function personReadFailure(error: unknown): PersonReadiness {
+  const cause = error instanceof Error && error.cause !== undefined ? error.cause : error;
+  const detail = z.object({ code: sqlstate.optional(), message: z.string().optional() }).passthrough().safeParse(cause);
+  return { state: 'unavailable', revision: null, reason: 'PERSON_READ_FAILED', operatorDiagnostic: {
+    sqlstate: detail.success ? detail.data.code ?? null : null,
+    message: (detail.success ? detail.data.message : error instanceof Error ? error.message : undefined)?.slice(0, 4000) ?? 'PERSON_READ_FAILED',
+  } };
+}
+
+/** Server/operator telemetry only; never include these details in public profiles or citations. */
+export function logPersonReadiness(value: PersonReadiness, path: string, identity?: { identityKey: string; canonicalId: string | null }): void {
+  if (hasPersonReadinessDiagnostic(value)) console.warn(JSON.stringify({ event: 'person_readiness', path, ...identity, personReadiness: value }));
+}

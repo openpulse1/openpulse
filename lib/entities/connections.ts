@@ -2,7 +2,7 @@ import { projectIdentitySource } from './identity-source';
 import type { AppointmentCitation } from './appointment-repository';
 import type { TenurePeriodCitation } from './tenure-evidence';
 import { z } from 'zod';
-import { allocateMention, authorityKey, sha256, stableJson, verifiedProfileProjection, verifyRegister,
+import { allocateMention, authorityKey, sha256, stableJson, verifyRegister,
   type RegistrySnapshot, type VerifiedProfile } from './discovery';
 import { allocateInstitutionMention, type InstitutionIdentity } from './institution-adapter';
 import type { EntityEvidenceRepository, IdentitySource } from './evidence';
@@ -71,7 +71,7 @@ export const evidenceConnectionSchema = z.object({
   sourceUrl: z.url(), publishedAt: z.iso.datetime({ offset: true }),
   sourceClass: z.enum(['document', 'news', 'parliament']),
   pageStart: z.number().int().positive().nullable(), pageEnd: z.number().int().positive().nullable(),
-  allocationReason: z.enum(['name_and_dated_local_context', 'source_verified_institution_context', 'source_verified_organization_context']),
+  allocationReason: z.enum(['name_and_dated_local_context', 'source_verified_institution_context', 'source_verified_organization_context', 'source_verified_person_context']),
 }).strict().refine(value => value.spanEnd > value.spanStart
   && ((value.pageStart === null && value.pageEnd === null)
     || (value.pageStart !== null && value.pageEnd !== null && value.pageEnd >= value.pageStart))
@@ -95,7 +95,7 @@ export function buildEvidenceConnection(
 ): EvidenceConnection {
   const observation = parseStoredObservation(payload);
   if (!sources.length || sources.length > 50 || !observation.sourceUrl || !observation.publishedAt) throw new Error('ALLOCATION_PROOF_REQUIRED');
-  const profiles = sources.map(source => verifiedProfileProjection(source.snapshot, source.policy, source.receipt, source.existing, source.recordId, now));
+  const profiles = sources.map(source => projectIdentitySource(source, now));
   if (profiles.some(profile => !profile)) throw new Error('ALLOCATION_PROOF_REQUIRED');
   const verified = [...new Map(profiles.map(profile => [profile!.identityKey, profile!])).values()];
   const decision = allocateMention(verified, { text: observation.text, contentSha256: observation.contentSha256,
