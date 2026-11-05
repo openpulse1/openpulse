@@ -1,0 +1,363 @@
+{
+ "version": "entity-golden-relationship-draft-2",
+ "createdAt": "2026-11-05",
+ "cases": [
+  {
+   "id": "relationship-001",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "71bed946-dac6-4e8d-80f5-ec006f3047b6",
+   "sourceSha256": "0b7183307c394ba38aea057ee0f467b8576ba78e8ee36bd9862d49a49986ad59",
+   "span": {
+    "start": 423,
+    "length": 44
+   },
+   "subject": "Fannie Masemola",
+   "predicate": "holds_office_in",
+   "object": "SAPS",
+   "expected": "stated",
+   "reason": "title stated",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "relationship-002",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "f1e0c8e1-e6b5-4766-9eb0-0fd54ddd96d9",
+   "sourceSha256": "290fb3f95558c60077ca8a87b14ae1aa079aca513a00113f38f6f9f079604a4e",
+   "span": {
+    "start": 32,
+    "length": 30
+   },
+   "subject": "Duduzane Zuma",
+   "predicate": "holds_office_in",
+   "object": "MK Party",
+   "expected": "stated",
+   "reason": "MK Party Deputy President",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "relationship-003",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "f1e0c8e1-e6b5-4766-9eb0-0fd54ddd96d9",
+   "sourceSha256": "290fb3f95558c60077ca8a87b14ae1aa079aca513a00113f38f6f9f079604a4e",
+   "span": {
+    "start": 32,
+    "length": 30
+   },
+   "subject": "Duduzane Zuma",
+   "predicate": "leader_of",
+   "object": "MK Party",
+   "expected": "not_stated",
+   "reason": "deputy president, not leader",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "relationship-004",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "61645e49-76b2-41d4-a56d-56f53034284f",
+   "sourceSha256": "0cb84855e8118407d10aa99e70939c9a28097bdd0983c1bcb33f859e3cae3763",
+   "span": {
+    "start": 1013,
+    "length": 14
+   },
+   "subject": "Jacob Zuma",
+   "predicate": "leader_of",
+   "object": "MK Party",
+   "expected": "stated",
+   "reason": "\"the Jacob Zuma-led MK Party\"",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "relationship-005",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "0c3337cd-eb62-4760-b2b5-6f7b1f120fd6",
+   "sourceSha256": "1008e80093ff2c20d08b36f2d69d491bed76009a21199b1f21d7954bab6a994c",
+   "span": {
+    "start": 0,
+    "length": 41
+   },
+   "subject": "Gayton McKenzie",
+   "predicate": "leader_of",
+   "object": "Patriotic Alliance",
+   "expected": "stated",
+   "reason": "stated",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "relationship-006",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "a122825b-1f11-4a91-8fee-9ee7b1b77085",
+   "sourceSha256": "ca0cf82567fece9910bf717caf152fb9ed753e7cd83c145f6e58aa3f7303cc38",
+   "span": {
+    "start": 2167,
+    "length": 31
+   },
+   "subject": "Gayton McKenzie",
+   "predicate": "holds_office_in",
+   "object": "Department of Sport, Arts and Culture",
+   "expected": "stated",
+   "reason": "stated",
+   "founder_check": "pending",
+   "research_check": "reworded"
+  },
+  {
+   "id": "relationship-007",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "d2e32a0d-fff2-4512-8b38-67cb30452382",
+   "sourceSha256": "fec7c9bc11aaf88039c58ec68e6ea4eafad9737867dafe43b37fa408676e3cd1",
+   "span": {
+    "start": 3022,
+    "length": 52
+   },
+   "subject": "Xolani Khumalo",
+   "predicate": "candidate_for",
+   "object": "Mayor of Ekurhuleni",
+   "expected": "stated",
+   "reason": "stated",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "relationship-008",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "d2e32a0d-fff2-4512-8b38-67cb30452382",
+   "sourceSha256": "fec7c9bc11aaf88039c58ec68e6ea4eafad9737867dafe43b37fa408676e3cd1",
+   "span": {
+    "start": 3022,
+    "length": 52
+   },
+   "subject": "Xolani Khumalo",
+   "predicate": "member_of",
+   "object": "ActionSA",
+   "expected": "not_stated",
+   "reason": "the passage states candidacy, not membership; candidacy alone is not_stated for member_of",
+   "founder_check": "pending",
+   "research_check": "changed"
+  },
+  {
+   "id": "relationship-009",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "be131853-aac4-4f9e-8589-1abf5d7e436c",
+   "sourceSha256": "5cb9e894646e7819777a1076df0b63ba06f6922a2ee570f68fecf08536ed5645",
+   "span": {
+    "start": 0,
+    "length": 58
+   },
+   "subject": "Shadrack Sibiya",
+   "predicate": "holds_office_in",
+   "object": "SAPS (current)",
+   "expected": "contradicted",
+   "reason": "\"Former\" contradicts a current office",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "relationship-010",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "687c374f-a593-43eb-95ed-a8d64b49f3c7",
+   "sourceSha256": "1073da9dfd575429b34bbe7952bd8f5e3fd3542101c0bc62e56c0c75a4f897a2",
+   "span": {
+    "start": 67,
+    "length": 56
+   },
+   "subject": "Kgosientsho Ramokgopa",
+   "predicate": "holds_office_in",
+   "object": "Ministry of Electricity and Energy",
+   "expected": "stated",
+   "reason": "stated",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "relationship-011",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "bcd94347-c8da-4b7b-855c-0ea4f67d93e6",
+   "sourceSha256": "486c39145361aea87373ba1a27295d579bab480fcfa90fd069005253ab82db54",
+   "span": {
+    "start": 1349,
+    "length": 46
+   },
+   "subject": "Vusimuzi Matlala",
+   "predicate": "party_to",
+   "object": "SAPS health services tender",
+   "expected": "not_stated",
+   "reason": "the company is party; \"associated with\" does not state he is",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "relationship-012",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "2c0b945f-1df1-4317-b44c-9a129178a884",
+   "sourceSha256": "f20bf8e6ce1dbf241da4320579e856bb279360af545f30c6c1bea6137b24410b",
+   "span": {
+    "start": 858,
+    "length": 40
+   },
+   "subject": "Suliman Carrim",
+   "predicate": "testified_at",
+   "object": "Madlanga Commission",
+   "expected": "stated",
+   "reason": "stated",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "relationship-013",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "7cb6a9ee-c567-482d-8646-653bc8e4472d",
+   "sourceSha256": "49fcd29dee3d60315b876df715b202a857c49e1472c968f688df2c2992ca73e7",
+   "span": {
+    "start": 289,
+    "length": 30
+   },
+   "subject": "Brian Molefe",
+   "predicate": "party_to",
+   "object": "R54bn Transnet corruption case",
+   "expected": "stated",
+   "reason": "named among the accused",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "relationship-014",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "86372c39-0a70-4d83-ae87-125a8eb44989",
+   "sourceSha256": "73b506949b5f8ad534fa167dadfe9ae0a4d3eb04125dbf6235beaa2e2a55ad7e",
+   "span": {
+    "start": 2475,
+    "length": 64
+   },
+   "subject": "Nhlanhla Mkhwanazi",
+   "predicate": "holds_office_in",
+   "object": "SAPS KwaZulu-Natal",
+   "expected": "stated",
+   "reason": "stated",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "relationship-015",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "86372c39-0a70-4d83-ae87-125a8eb44989",
+   "sourceSha256": "73b506949b5f8ad534fa167dadfe9ae0a4d3eb04125dbf6235beaa2e2a55ad7e",
+   "span": {
+    "start": 2475,
+    "length": 64
+   },
+   "subject": "Julius Mkhwanazi",
+   "predicate": "holds_office_in",
+   "object": "SAPS KwaZulu-Natal",
+   "expected": "not_stated",
+   "reason": "the passage names a different Mkhwanazi",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "relationship-016",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "5fdf3915-807a-4648-bb2b-2c2ba06331a1",
+   "sourceSha256": "a4b0f69f46d73cc018abd616c950343fb678c5d9ffc3c28a87f2f58f15e5715d",
+   "span": {
+    "start": 1471,
+    "length": 32
+   },
+   "subject": "Helen Zille",
+   "predicate": "candidate_for",
+   "object": "Mayor of Johannesburg",
+   "expected": "stated",
+   "reason": "stated (city from article context - founder check)",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "relationship-017",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "1b5c1bc8-70b8-4118-900f-5fb1f954d270",
+   "sourceSha256": "506cffaa16fa8f4cc69db2401c8034770b48ec6edab48148d604aab207b55b7d",
+   "span": {
+    "start": 205,
+    "length": 40
+   },
+   "subject": "Firoz Cachalia",
+   "predicate": "holds_office_in",
+   "object": "Ministry of Police (acting)",
+   "expected": "stated",
+   "reason": "acting office stated",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "relationship-018",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "3e1f6f15-f485-4e3b-8d42-74ef85923440",
+   "sourceSha256": "558896eb634adff531201d229a2fa4976c20b4a1a577c4e336e55daa324d4974",
+   "span": {
+    "start": 796,
+    "length": 35
+   },
+   "subject": "Ngizwe Mchunu",
+   "predicate": "leader_of",
+   "object": "Bhinca Nation",
+   "expected": "stated",
+   "reason": "stated",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "relationship-019",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "df7c1421-602d-4c0b-9f8b-82be6fd8ad88",
+   "sourceSha256": "4055b874c58ff9d1421f28e008d2ac4987525cae8900e787feedf8e77c49f411",
+   "span": {
+    "start": 3832,
+    "length": 35
+   },
+   "subject": "Nhlanhla Mkhwanazi",
+   "predicate": "holds_office_in",
+   "object": "Hawks",
+   "expected": "not_stated",
+   "reason": "a nomination is not an office",
+   "founder_check": "pending",
+   "research_check": "added"
+  },
+  {
+   "id": "relationship-020",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "bcd94347-c8da-4b7b-855c-0ea4f67d93e6",
+   "sourceSha256": "486c39145361aea87373ba1a27295d579bab480fcfa90fd069005253ab82db54",
+   "span": {
+    "start": 2231,
+    "length": 38
+   },
+   "subject": "Andrea Johnson",
+   "predicate": "holds_office_in",
+   "object": "IDAC (current)",
+   "expected": "contradicted",
+   "reason": "\"former\" contradicts a current office",
+   "founder_check": "pending",
+   "research_check": "added"
+  },
+  {
+   "id": "relationship-021",
+   "sourceIdentity": "articles",
+   "sourceRecordId": "57761e21-5adf-4b9f-8d39-77f03387eb8f",
+   "sourceSha256": "db50a0d9c902a8323d40d003a6eeffca4a9a3e5f914d82320bfdaa501b8ea8c9",
+   "span": {
+    "start": 2473,
+    "length": 31
+   },
+   "subject": "Brian Molefe",
+   "predicate": "holds_office_in",
+   "object": "MK Party",
+   "expected": "stated",
+   "reason": "listed office",
+   "founder_check": "pending",
+   "research_check": "added"
+  }
+ ]
+}

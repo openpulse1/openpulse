@@ -1,0 +1,546 @@
+{
+ "version": "entity-golden-matter-draft-2",
+ "createdAt": "2026-11-05",
+ "cases": [
+  {
+   "id": "matter-001",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "dcf57b4a-6f7a-420b-9542-6df8c02b6c81",
+    "sourceSha256": "620752963d6de215944415ebde8dae538d4c15d4abc09c1512203b53c7f2ef08",
+    "span": {
+     "start": 102,
+     "length": 21
+    },
+    "summary": "Matlala attempted murder case"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "bcd94347-c8da-4b7b-855c-0ea4f67d93e6",
+    "sourceSha256": "486c39145361aea87373ba1a27295d579bab480fcfa90fd069005253ab82db54",
+    "span": {
+     "start": 120,
+     "length": 42
+    },
+    "summary": "SAPS health services tender (Medicare24)"
+   },
+   "expected": "subject_overlap_only",
+   "reason": "same person (Matlala), different matters: a criminal case and a tender",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "matter-002",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "bcd94347-c8da-4b7b-855c-0ea4f67d93e6",
+    "sourceSha256": "486c39145361aea87373ba1a27295d579bab480fcfa90fd069005253ab82db54",
+    "span": {
+     "start": 120,
+     "length": 42
+    },
+    "summary": "SAPS health tender, R360m"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "b8c2df2b-975e-4e00-9af4-9a271aaa5512",
+    "sourceSha256": "b4247f0e6c93c2cd77167fb3739c8726a746a3abc0726bb107c05556a16030e2",
+    "span": {
+     "start": 296,
+     "length": 64
+    },
+    "summary": "SAPS Medicare tender, R228m"
+   },
+   "expected": "explicitly_same",
+   "reason": "one contract; R360m is the advertised or budgeted value, and sources differ on what R228m is",
+   "founder_check": "pending",
+   "research_check": "reworded"
+  },
+  {
+   "id": "matter-003",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "bcd94347-c8da-4b7b-855c-0ea4f67d93e6",
+    "sourceSha256": "486c39145361aea87373ba1a27295d579bab480fcfa90fd069005253ab82db54",
+    "span": {
+     "start": 120,
+     "length": 42
+    },
+    "summary": "SAPS health tender"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "053c2c07-a95d-4888-ad2e-f85feaca4550",
+    "sourceSha256": "e0ed4184c032ff053922a2bee58b27b93067878a543273e7fc39794dcdb83dc0",
+    "span": {
+     "start": 40,
+     "length": 27
+    },
+    "summary": "NHI deals"
+   },
+   "expected": "subject_overlap_only",
+   "reason": "same person, different matters: SAPS tender vs alleged National Health Insurance deals",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "matter-004",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "4b5fc810-25f9-4379-9ad6-658f5dd1f2d5",
+    "sourceSha256": "9279f633fc1bb91c20d2aee695aa32d44ac60559132f2d24c6ecc21e26215812",
+    "span": {
+     "start": 483,
+     "length": 57
+    },
+    "summary": "PFMA charges against Masemola (withdrawn)"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "5828c5c2-0931-46a1-81c5-d70eccb97ecd",
+    "sourceSha256": "7c67b35616d0375f1394747f823ff4151a51400ce62d56a1bb2e33494d459b82",
+    "span": {
+     "start": 360,
+     "length": 29
+    },
+    "summary": "the Medicare24 contract"
+   },
+   "expected": "subject_overlap_only",
+   "reason": "a prosecution that refers to the contract is a separate matter (refers_to, not same)",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "matter-005",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "2c0b945f-1df1-4317-b44c-9a129178a884",
+    "sourceSha256": "f20bf8e6ce1dbf241da4320579e856bb279360af545f30c6c1bea6137b24410b",
+    "span": {
+     "start": 858,
+     "length": 40
+    },
+    "summary": "Carrim testimony at the Madlanga Commission"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "bcd94347-c8da-4b7b-855c-0ea4f67d93e6",
+    "sourceSha256": "486c39145361aea87373ba1a27295d579bab480fcfa90fd069005253ab82db54",
+    "span": {
+     "start": 120,
+     "length": 42
+    },
+    "summary": "SAPS health tender"
+   },
+   "expected": "subject_overlap_only",
+   "reason": "testimony about dealings with the man whose company won the tender is a different matter from the tender",
+   "founder_check": "pending",
+   "research_check": "reworded"
+  },
+  {
+   "id": "matter-006",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "7cb6a9ee-c567-482d-8646-653bc8e4472d",
+    "sourceSha256": "49fcd29dee3d60315b876df715b202a857c49e1472c968f688df2c2992ca73e7",
+    "span": {
+     "start": 213,
+     "length": 35
+    },
+    "summary": "R54bn Transnet corruption case (Oct 21)"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "5c71d97a-1087-47bf-99ae-113eccb8541e",
+    "sourceSha256": "614a05d655dfd8a34154bfea02df5beab96a879723c1f8b911e585edeb95886e",
+    "span": {
+     "start": 17,
+     "length": 24
+    },
+    "summary": "R54bn Transnet corruption case (hearing 15 Oct)"
+   },
+   "expected": "explicitly_same",
+   "reason": "same prosecution, same accused, two court dates",
+   "founder_check": "pending",
+   "research_check": "reworded"
+  },
+  {
+   "id": "matter-007",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "7cb6a9ee-c567-482d-8646-653bc8e4472d",
+    "sourceSha256": "49fcd29dee3d60315b876df715b202a857c49e1472c968f688df2c2992ca73e7",
+    "span": {
+     "start": 213,
+     "length": 35
+    },
+    "summary": "R54bn Transnet corruption case"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "3578211a-36ca-4d80-a9b0-a1c560bd7629",
+    "sourceSha256": "ba4230abd4f990fb9969f9b9d1f5b665ef4fa8ba089fda1eee38dcb9bce47205",
+    "span": {
+     "start": 137,
+     "length": 40
+    },
+    "summary": "Transnet-Wabtec R6.6bn locomotive support deal"
+   },
+   "expected": "subject_overlap_only",
+   "reason": "same company and subject (Transnet locomotives), different matters; still a false-merge trap",
+   "founder_check": "pending",
+   "research_check": "changed"
+  },
+  {
+   "id": "matter-008",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "3578211a-36ca-4d80-a9b0-a1c560bd7629",
+    "sourceSha256": "ba4230abd4f990fb9969f9b9d1f5b665ef4fa8ba089fda1eee38dcb9bce47205",
+    "span": {
+     "start": 137,
+     "length": 40
+    },
+    "summary": "Wabtec R6.6bn deal (report 1)"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "ca9409eb-0546-4e79-b550-71fc3682019c",
+    "sourceSha256": "a0c75bd9d9f95ffd3e667f716b1deb2da3101efefbab419e5ca94d4fdf8f8e3e",
+    "span": {
+     "start": 34,
+     "length": 28
+    },
+    "summary": "Wabtec R6.6bn deal (report 2)"
+   },
+   "expected": "explicitly_same",
+   "reason": "the same agreement reported by two outlets",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "matter-009",
+   "a": {
+    "sourceIdentity": "knowledge_chunks",
+    "sourceRecordId": "b8fa2877-112b-4747-aba3-8e66b608f3f8",
+    "sourceSha256": "bd7bba877d42701208617c4820aa61da336c1f557617c11c46e7ca500a9db03d",
+    "span": {
+     "start": 2506,
+     "length": 24
+    },
+    "summary": "SIU investigation, Mpumalanga Public Works (Proclamation R23 of 2020)"
+   },
+   "b": {
+    "sourceIdentity": "knowledge_chunks",
+    "sourceRecordId": "bda3a784-abf3-4df2-b0fe-e254d2b3a3c8",
+    "sourceSha256": "7f351192f96fcbe7eeb7ae7a379f4533adefca96efe64c6a2783342110e77b31",
+    "span": {
+     "start": 958,
+     "length": 30
+    },
+    "summary": "Zondo Commission regulations (Proclamation No. R. 24 of 2020)"
+   },
+   "expected": "unrelated",
+   "reason": "adjacent proclamation numbers in the same year, different instruments",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "matter-010",
+   "a": {
+    "sourceIdentity": "knowledge_chunks",
+    "sourceRecordId": "cd216ef0-a7a1-4ea7-9bee-54712e7e8498",
+    "sourceSha256": "a795655409ca30e4f703095d96d77a085b8098b52947993461f6eead3fe66a98",
+    "span": {
+     "start": 1780,
+     "length": 26
+    },
+    "summary": "White Paper (Apr 2024) citing Proclamation R. 60 of 2019"
+   },
+   "b": {
+    "sourceIdentity": "knowledge_chunks",
+    "sourceRecordId": "ce6b7b0c-fa29-4c37-abf6-dec6793b7152",
+    "sourceSha256": "8bab0d6d185c0089cde7db2bd33ca38ba2a210258fa43fdd940c1a5a71958108",
+    "span": {
+     "start": 2013,
+     "length": 26
+    },
+    "summary": "Draft White Paper (Nov 2023) citing the same proclamation"
+   },
+   "expected": "explicitly_same",
+   "reason": "the same instrument cited in two versions of a document",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "matter-011",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "5fdf3915-807a-4648-bb2b-2c2ba06331a1",
+    "sourceSha256": "a4b0f69f46d73cc018abd616c950343fb678c5d9ffc3c28a87f2f58f15e5715d",
+    "span": {
+     "start": 1443,
+     "length": 15
+    },
+    "summary": "Zille: \"Joburg needs its own Madlanga moment\" (proposed city investigation)"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "2c0b945f-1df1-4317-b44c-9a129178a884",
+    "sourceSha256": "f20bf8e6ce1dbf241da4320579e856bb279360af545f30c6c1bea6137b24410b",
+    "span": {
+     "start": 173,
+     "length": 19
+    },
+    "summary": "the Madlanga Commission"
+   },
+   "expected": "subject_overlap_only",
+   "reason": "a proposed Johannesburg investigation invoking the commission is not the commission",
+   "founder_check": "pending",
+   "research_check": "confirmed"
+  },
+  {
+   "id": "matter-012",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "687c374f-a593-43eb-95ed-a8d64b49f3c7",
+    "sourceSha256": "1073da9dfd575429b34bbe7952bd8f5e3fd3542101c0bc62e56c0c75a4f897a2",
+    "span": {
+     "start": 38,
+     "length": 25
+    },
+    "summary": "ministerial determination"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "a3ac0e95-650d-42d5-9bfe-aa8b3d330d4f",
+    "sourceSha256": "f41a659c60af487fb01f29af3cc3cc5320c7d5d3888a968c1a91ad49bc933d18",
+    "span": {
+     "start": 232,
+     "length": 36
+    },
+    "summary": "section 34 Ministerial Determination"
+   },
+   "expected": "explicitly_same",
+   "reason": "same Ekurhuleni determination; the records give 2,400MW and 2000MW",
+   "founder_check": "pending",
+   "research_check": "added"
+  },
+  {
+   "id": "matter-013",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "bcd94347-c8da-4b7b-855c-0ea4f67d93e6",
+    "sourceSha256": "486c39145361aea87373ba1a27295d579bab480fcfa90fd069005253ab82db54",
+    "span": {
+     "start": 120,
+     "length": 42
+    },
+    "summary": "R360-million police health services tender"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "2c0b945f-1df1-4317-b44c-9a129178a884",
+    "sourceSha256": "f20bf8e6ce1dbf241da4320579e856bb279360af545f30c6c1bea6137b24410b",
+    "span": {
+     "start": 1032,
+     "length": 75
+    },
+    "summary": "R360-million South African Police Service (SAPS) healthcare services tender"
+   },
+   "expected": "explicitly_same",
+   "reason": "same tender, worded differently",
+   "founder_check": "pending",
+   "research_check": "added"
+  },
+  {
+   "id": "matter-014",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "4b5fc810-25f9-4379-9ad6-658f5dd1f2d5",
+    "sourceSha256": "9279f633fc1bb91c20d2aee695aa32d44ac60559132f2d24c6ecc21e26215812",
+    "span": {
+     "start": 204,
+     "length": 30
+    },
+    "summary": "withdrawal of criminal charges"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "bcd94347-c8da-4b7b-855c-0ea4f67d93e6",
+    "sourceSha256": "486c39145361aea87373ba1a27295d579bab480fcfa90fd069005253ab82db54",
+    "span": {
+     "start": 1708,
+     "length": 29
+    },
+    "summary": "ordered the charges withdrawn"
+   },
+   "expected": "explicitly_same",
+   "reason": "same withdrawal of Masemola's charges",
+   "founder_check": "pending",
+   "research_check": "added"
+  },
+  {
+   "id": "matter-015",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "be131853-aac4-4f9e-8589-1abf5d7e436c",
+    "sourceSha256": "5cb9e894646e7819777a1076df0b63ba06f6922a2ee570f68fecf08536ed5645",
+    "span": {
+     "start": 271,
+     "length": 54
+    },
+    "summary": "charges of rape, human trafficking and sexual grooming"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "bcd94347-c8da-4b7b-855c-0ea4f67d93e6",
+    "sourceSha256": "486c39145361aea87373ba1a27295d579bab480fcfa90fd069005253ab82db54",
+    "span": {
+     "start": 3482,
+     "length": 86
+    },
+    "summary": "six criminal charges, including rape, human trafficking and sexual grooming of a minor"
+   },
+   "expected": "explicitly_same",
+   "reason": "same case against Sibiya",
+   "founder_check": "pending",
+   "research_check": "added"
+  },
+  {
+   "id": "matter-016",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "be131853-aac4-4f9e-8589-1abf5d7e436c",
+    "sourceSha256": "5cb9e894646e7819777a1076df0b63ba06f6922a2ee570f68fecf08536ed5645",
+    "span": {
+     "start": 271,
+     "length": 54
+    },
+    "summary": "charges of rape, human trafficking and sexual grooming"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "5988a3b3-33ca-4eb4-8926-602984ad4a3d",
+    "sourceSha256": "5425fa2640f17224ff181e667afaf49c0eeea80b3c9bfd75ef6dc1d025058c4d",
+    "span": {
+     "start": 1418,
+     "length": 39
+    },
+    "summary": "institution of disciplinary proceedings"
+   },
+   "expected": "subject_overlap_only",
+   "reason": "same man; neither record links his criminal case to the commission's referral",
+   "founder_check": "pending",
+   "research_check": "added"
+  },
+  {
+   "id": "matter-017",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "77343a9f-a3b0-4999-a70d-f269ba63b7a3",
+    "sourceSha256": "f6fd0de738b33558ec366ddbbf6a89451086f0b915c6e2bc1c8b728e26e191e3",
+    "span": {
+     "start": 18,
+     "length": 31
+    },
+    "summary": "Johnson & Khan granted 10k bail"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "bcd94347-c8da-4b7b-855c-0ea4f67d93e6",
+    "sourceSha256": "486c39145361aea87373ba1a27295d579bab480fcfa90fd069005253ab82db54",
+    "span": {
+     "start": 3730,
+     "length": 49
+    },
+    "summary": "criminal charges linked to a precious metals case"
+   },
+   "expected": "insufficient_evidence",
+   "reason": "the headline names no matter",
+   "founder_check": "pending",
+   "research_check": "added"
+  },
+  {
+   "id": "matter-018",
+   "a": {
+    "sourceIdentity": "knowledge_chunks",
+    "sourceRecordId": "bda3a784-abf3-4df2-b0fe-e254d2b3a3c8",
+    "sourceSha256": "7f351192f96fcbe7eeb7ae7a379f4533adefca96efe64c6a2783342110e77b31",
+    "span": {
+     "start": 542,
+     "length": 24
+    },
+    "summary": "Commission's Regulations"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "5988a3b3-33ca-4eb4-8926-602984ad4a3d",
+    "sourceSha256": "5425fa2640f17224ff181e667afaf49c0eeea80b3c9bfd75ef6dc1d025058c4d",
+    "span": {
+     "start": 60,
+     "length": 19
+    },
+    "summary": "Madlanga commission"
+   },
+   "expected": "unrelated",
+   "reason": "Zondo Commission against Madlanga Commission",
+   "founder_check": "pending",
+   "research_check": "added"
+  },
+  {
+   "id": "matter-019",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "3578211a-36ca-4d80-a9b0-a1c560bd7629",
+    "sourceSha256": "ba4230abd4f990fb9969f9b9d1f5b665ef4fa8ba089fda1eee38dcb9bce47205",
+    "span": {
+     "start": 137,
+     "length": 40
+    },
+    "summary": "Material and Technical Support Agreement"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "5c71d97a-1087-47bf-99ae-113eccb8541e",
+    "sourceSha256": "614a05d655dfd8a34154bfea02df5beab96a879723c1f8b911e585edeb95886e",
+    "span": {
+     "start": 1587,
+     "length": 32
+    },
+    "summary": "procurement of 1 064 locomotives"
+   },
+   "expected": "subject_overlap_only",
+   "reason": "same company and fleet subject, different matters",
+   "founder_check": "pending",
+   "research_check": "added"
+  },
+  {
+   "id": "matter-020",
+   "a": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "5988a3b3-33ca-4eb4-8926-602984ad4a3d",
+    "sourceSha256": "5425fa2640f17224ff181e667afaf49c0eeea80b3c9bfd75ef6dc1d025058c4d",
+    "span": {
+     "start": 60,
+     "length": 19
+    },
+    "summary": "Madlanga commission"
+   },
+   "b": {
+    "sourceIdentity": "articles",
+    "sourceRecordId": "2c0b945f-1df1-4317-b44c-9a129178a884",
+    "sourceSha256": "f20bf8e6ce1dbf241da4320579e856bb279360af545f30c6c1bea6137b24410b",
+    "span": {
+     "start": 173,
+     "length": 30
+    },
+    "summary": "Madlanga Commission of Inquiry"
+   },
+   "expected": "explicitly_same",
+   "reason": "same body under two names",
+   "founder_check": "pending",
+   "research_check": "added"
+  }
+ ]
+}
