@@ -113,7 +113,7 @@ Steps use checkboxes (`- [ ]`) for tracking. Each task ends with an independentl
 - Consumes: `publish_person_identities`, `list_readable_person_identities`, `store_matter`, `entity_links_missing_dependencies`.
 
 - [ ] **Step 1:** Fixtures from real held sources: batch A = 3 Madlanga participants (incl. Andrea Johnson, IDAC) + 2 MPs + 2 matters; batch B = one of A's people re-published with an added role, 2 new people, A's other people omitted, plus a matter carrying the same reference number from a different authority.
-- [ ] **Step 2:** Script publishes A, then B, then B again (replay), on rehearsal, and asserts: every identity from A and B readable exactly once; the re-published person has both roles and one canonical ID; the replay inserts nothing; the cross-authority matter is a separate matter; `entity_links_missing_dependencies` is empty. Writes `results.json` with a strict `verdict`.
+- [ ] **Step 2:** Script publishes A, then B, then B again (replay), on rehearsal, and asserts: every identity from A and B readable exactly once; the re-published person keeps one canonical ID and both source-backed office claims remain in the publication history (receipts and binding versions), nothing overwritten (Task 1 publishes profiles with `role: null` by design; a published role history is Milestone 2); the replay inserts nothing; the cross-authority matter is a separate matter; `entity_links_missing_dependencies` is empty. Writes `results.json` with a strict `verdict`.
 - [ ] **Step 3:** Correction demonstration (design §12 and §17 require it at every milestone): retract one evidence connection on rehearsal through `retract_evidence_connection(p_id text, p_reason text)` (added by Task 4's migration: marks the connection retracted, never deletes it) and record that `entity_dependents` lists every dependent record and each is marked `needs_reevaluation` with nothing reassigned.
 - [ ] **Step 4:** Run it. Expected: `"verdict": "PASS"`.
 - [ ] **Step 5:** Commit.
@@ -193,3 +193,17 @@ Steps use checkboxes (`- [ ]`) for tracking. Each task ends with an independentl
 | 5 Backfill | link historical mentions of accepted identities | same identity gate |
 | 6 PULSE | which evidence domain answers this question (news / manifesto / PMG / commission / records) | deterministic sufficiency check stays authoritative |
 | 7 Widen | significance triggers for background enrichment | budgeted |
+
+## Decision-1 thresholds
+
+Evaluation of 5 November 2026 on the golden set (102 cases, one call each, no errors; p50 385 ms, p95 465 ms; 64,416 input and 102 output tokens). Evidence: `~/openpulse-evidence/decision-eval-20261105T171759Z/`. The expected answers are research-checked and await the founder's sign-off at the gate.
+
+| Kind | Cases | Correct | Direction of every miss |
+|---|---:|---:|---|
+| Identity | 61 | 51 | all `insufficient_evidence`; 0 wrong-person links |
+| Matter | 20 | 8 | 10 `explicitly_same` answered `subject_overlap_only`, 2 `subject_overlap_only` answered `unrelated`, 1 `unrelated` answered `insufficient_evidence`; 0 false merges |
+| Relationship | 21 | 16 | all `stated` answered `not_stated`; 0 false confirmations |
+
+Proposed thresholds, for founder approval: keep auto-link at probability >= 0.9 and margin >= 0.5, and near-tie at margin < 0.3. Every grid point from probability 0.5 to 0.95 and margin 0.3 to 0.7 gave 19 to 24 links and 0 wrong-person links, so lowering them adds at most 3 links and has no evidence behind it. This is 21 confident links on one test set, used for both measuring and choosing, so it does not establish a low error rate; the true rate could still be around 13% at 95% confidence. Calibration continues on new cases at Milestone 3. The gate result (15 auto-links, 9 review, 37 unresolved) assumes the confirming fact is present, which is the most permissive case.
+
+Open: the matter rubric reserves `explicitly_same` for a sourced cross-reference or a hard anchor, and these cases supply neither, so most matter misses reflect the question rather than the model. Matter labels and rubric need aligning before the matter score is used. The gate is unaffected, because Decision-1 can never upgrade a matter.
