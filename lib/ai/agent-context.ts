@@ -1,8 +1,10 @@
 import { hasWholeSourceRows } from '@/lib/knowledge/provenance';
+import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
 import { getManifestoSourceTitlesForQuery, hasKnowledgeQueryMatch, isDocumentKnowledgeQuery, normalizeKnowledgeSourceTitle, searchKnowledgeBaseHybrid, searchPmgContent, selectKnowledgeResultExcerpt } from '@/lib/knowledge/search';
 import { extractKeywords } from '@/lib/knowledge/extract-keywords';
+import { rerankPassages, type RerankPassage } from '@/lib/ai/rerank-bedrock';
 import { FULL_KNOWLEDGE_CHUNK_COUNT, MAX_FULL_KNOWLEDGE_CHUNK_CHARS } from '@/lib/knowledge/delivery-limits';
 import { createBudgetSignal, withAbortSignal } from '@/lib/ingestion/rss-run';
 import { tagProvinces } from '@/lib/geo/tagger';
@@ -3333,6 +3335,30 @@ export async function updateClientPreferences(
   }
 }
 
+function shadowPassage(namespace: string, sourceId: string | null | undefined, text: string | null | undefined, index: number): RerankPassage[] {
+  if (!text?.trim()) return [];
+  const id = sourceId && /^[a-z0-9_-]{1,128}$/i.test(sourceId)
+    ? sourceId
+    : `sha256:${createHash('sha256').update(text).digest('hex')}:${index}`;
+  return [{ id: `${namespace}:${id}`, text }];
+}
+
+async function observeRerankShadow(query: string, passages: RerankPassage[]): Promise<void> {
+  const begun = performance.now();
+  try {
+    const ranked = await rerankPassages(query, passages, { topN: passages.length, deadlineMs: 1500 });
+    console.log({
+      event: 'rerank_shadow',
+      queryHash: createHash('sha256').update(query).digest('hex'),
+      deliveredOrder: passages.map(({ id }) => id),
+      rerankOrder: ranked?.order ?? null,
+      latencyMs: ranked?.latencyMs ?? Math.round(performance.now() - begun),
+    });
+  } catch {
+    // I keep optional diagnostics from replacing the original context on failure.
+  }
+}
+
 export async function buildAgentContext(
   clientId: string,
   userQueryOrSupabase?: string | SupabaseClient,
@@ -3340,6 +3366,7 @@ export async function buildAgentContext(
   options: BuildAgentContextOptions = {}
 ): Promise<AgentContext> {
   const userQuery = typeof userQueryOrSupabase === 'string' ? userQueryOrSupabase : undefined;
+  const shadowEnabled = process.env.OPENPULSE_RERANK === 'shadow' && Boolean(userQuery?.trim());
   const now = Date.now();
   const oneDayAgo = new Date(now - 24 * 60 * 60 * 1000).toISOString();
   const oneEightyDaysAgo = new Date(now - 180 * 24 * 60 * 60 * 1000).toISOString();
@@ -3464,6 +3491,8 @@ export async function buildAgentContext(
     const supportingStart = performance.now();
     let knowledgeMs = 0;
     let pmgMs = 0;
+    let knowledgePassages: RerankPassage[] = [];
+    let pmgPassages: RerankPassage[] = [];
 
     const knowledgePromise: Promise<Array<{
       document_name: string; chunk_text: string; source_type?: string; section?: string;
@@ -3497,6 +3526,10 @@ export async function buildAgentContext(
             question_relevant: hasKnowledgeQueryMatch(excerpt, retrievalQuery),
           };
         });
+        if (shadowEnabled) {
+          knowledgePassages = chunks.flatMap((chunk, index) =>
+            shadowPassage('knowledge', kbResponse.results[index]?.id, chunk.chunk_text, index));
+        }
         console.log('[agent/context] knowledge retrieval', {
           isDocumentGroundedQuery,
           hasKnowledgeBaseEvidence: chunks.length > 0,
@@ -3522,7 +3555,7 @@ export async function buildAgentContext(
       const begun = performance.now();
       try {
         const pmgResults = await searchPmgContent(retrievalQuery, 6, retrievalKeywords);
-        return pmgResults.map((r) => ({
+        const records = pmgResults.map((r) => ({
           document_name: (r.title || 'Untitled parliamentary record').slice(0, 200),
           chunk_text: r.body.slice(0, 1200),
           content_type: r.content_type,
@@ -3531,6 +3564,11 @@ export async function buildAgentContext(
           source_url: r.source_url,
           source_attribution: r.source_attribution,
         }));
+        if (shadowEnabled) {
+          pmgPassages = records.flatMap((record, index) =>
+            shadowPassage('pmg', pmgResults[index]?.id, record.chunk_text, index));
+        }
+        return records;
       } catch (err) {
         console.error('[agent/context] pmg retrieval failed', {
           message: err instanceof Error ? err.message : String(err),
@@ -4244,6 +4282,18 @@ export async function buildAgentContext(
     const pmgWaitStart = performance.now();
     const pmg_records = await pmgPromise;
     const pmgWaitMs = elapsed(pmgWaitStart);
+
+    if (shadowEnabled && userQuery) {
+      // I observe only the completed retrieval set, leaving every returned
+      // passage and its metadata in the original arrays and order.
+      const documentOnly = isDocumentGroundedQuery && knowledge_chunks.length > 0;
+      const articlePassages = documentOnly ? [] : [
+        ...top_articles.flatMap((article, index) => shadowPassage('article', article.id, article.excerpt, index)),
+        ...relevant_historical_articles.flatMap((article, index) => shadowPassage('historical', article.id, article.excerpt, index)),
+        ...shadowPassage('pinned', pinned_article?.id, pinned_article?.content_snippet, 0),
+      ];
+      observeRerankShadow(userQuery, [...articlePassages, ...knowledgePassages, ...pmgPassages]).catch(() => {});
+    }
 
     console.log('[agent/context] context stage timings', {
       // SEQUENTIAL stages. These run one after another and may be added.
