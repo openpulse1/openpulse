@@ -11,9 +11,15 @@ import { loadConnectedPassageMentions } from '@/lib/entities/connection-reposito
 import { appointmentHarness, appointmentNow } from './fixtures/entity-appointment-proof/harness';
 import { tenureHarness } from './fixtures/entity-tenure/cases';
 import { ENTITY_ID, identityFixture, sourceFixture } from './fixtures/entity-connections/cases';
+import type { QueryIdentitiesReadResult } from '@/lib/entities/repository';
+import { PersonReadUnavailableError } from '@/lib/entities/person-readiness';
 
 const h = vi.hoisted(() => ({ db: null as unknown,
-  repository: null as unknown as EntityEvidenceRepository & { findQueryIdentities: (query: string) => Promise<string[]> },
+  repository: null as unknown as EntityEvidenceRepository & {
+    findQueryIdentities: (query: string) => Promise<string[]>;
+    prefetchQuery: (query: string, signal?: AbortSignal) => Promise<void>;
+    findQueryIdentitiesResult: (query: string) => Promise<QueryIdentitiesReadResult>;
+  },
   requests: [] as Array<{ system: string; user: string }> }));
 vi.mock('@/lib/entities/repository', async original => ({ ...await original<typeof import('@/lib/entities/repository')>(),
   createEntityEvidenceRepository: () => h.repository }));
@@ -37,6 +43,16 @@ function span(text: string, value: string) {
   const start = Array.from(text.slice(0, text.indexOf(value))).length;
   return { start, end: start + Array.from(value).length, text: value };
 }
+function queryMethods(identityKey: string) {
+  return {
+    findQueryIdentities: vi.fn().mockResolvedValue([identityKey]),
+    prefetchQuery: vi.fn().mockResolvedValue(undefined),
+    async findQueryIdentitiesResult(query: string): Promise<QueryIdentitiesReadResult> {
+      return { identityKeys: await h.repository.findQueryIdentities(query), personDiagnostic: null,
+        personReadiness: { state: 'not_requested', revision: null, reason: null } };
+    },
+  };
+}
 function repository(): typeof h.repository {
   const timestamp = new Date().toISOString();
   const from = '2026-06-01T00:00:00Z';
@@ -53,7 +69,7 @@ function repository(): typeof h.repository {
   const source: IdentitySource = { snapshot, policy, receipt: { registerId: snapshot.registerId, sourceUrl: snapshot.sourceUrl,
     sourceSha256: snapshot.sourceSha256, snapshotSha256: sha256(stableJson(snapshot)), retrievedAt: timestamp, asOf: timestamp, revoked: false },
     existing: [], recordId: 'member-1' };
-  return { findQueryIdentities: vi.fn().mockResolvedValue([authorityKey(policy.registerId, 'member-1')]),
+  return { ...queryMethods(authorityKey(policy.registerId, 'member-1')),
     loadIdentitySource: vi.fn().mockResolvedValue(source),
     loadIdentitySourcesForName: vi.fn().mockResolvedValue({ complete: true, sources: [source] }),
     loadPassageMentions: vi.fn().mockResolvedValue([{ sourceId: 'report-1', sourceUrl, sourceClass: 'document', page: 7,
@@ -96,6 +112,33 @@ describe('validated entity passages delivered to the answer request', () => {
   it('withholds optional evidence when synchronous verification exceeds its allowance', async () => {
     vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValueOnce(251);
     expect(await loadQueryEntityEvidence(h.db as Parameters<typeof loadQueryEntityEvidence>[0], name)).toEqual([]);
+  });
+  it('keeps deadline diagnostics in the result API while the legacy collector withholds optional evidence', async () => {
+    vi.useFakeTimers();
+    h.repository.prefetchQuery = async (_query, signal) => new Promise((_, reject) => {
+      signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+    });
+    const task = startQueryEntityEvidence(h.db as Parameters<typeof loadQueryEntityEvidence>[0], name);
+    const result = task.collectResult();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(await result).toMatchObject({ bundles: [], personDiagnostic: {
+      sqlstate: null, message: 'PERSON_READ_DEADLINE_EXCEEDED', reader: 'loadQueryEntityEvidenceResult',
+    }, personReadiness: { state: 'unavailable', reason: 'PERSON_READ_FAILED' } });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it('preserves real person read errors and their partial results in the legacy collector', async () => {
+    const diagnostic = { sqlstate: '42501', message: 'permission denied', reader: 'find_person_entity_register_names_result' };
+    h.repository.findQueryIdentitiesResult = async () => ({ identityKeys: [], personDiagnostic: diagnostic,
+      personReadiness: { state: 'unavailable', revision: null, reason: 'PERSON_READ_FAILED', operatorDiagnostic: diagnostic } });
+    const result = loadQueryEntityEvidence(h.db as Parameters<typeof loadQueryEntityEvidence>[0], name);
+    await expect(result).rejects.toBeInstanceOf(PersonReadUnavailableError);
+    await expect(result).rejects.toMatchObject({ diagnostic, partialResult: { bundles: [], personDiagnostic: diagnostic } });
+  });
+  it('contains ordinary optional storage failures only in the legacy collector', async () => {
+    h.repository.prefetchQuery = async () => { throw new Error('QUERY_CONTEXT_READ_FAILED'); };
+    expect(await loadQueryEntityEvidence(h.db as Parameters<typeof loadQueryEntityEvidence>[0], name)).toEqual([]);
+    await expect(startQueryEntityEvidence(h.db as Parameters<typeof loadQueryEntityEvidence>[0], name).collectResult())
+      .rejects.toThrow('QUERY_CONTEXT_READ_FAILED');
   });
   it('delivers the accepted text, original page, date and source class with its profile', async () => {
     const result = appendEntityEvidence('existing evidence', 'question', [await bundle()], 4000);
@@ -195,16 +238,19 @@ describe('validated entity passages delivered to the answer request', () => {
       const url = new URL(String(input));
       let data: unknown;
       if (url.pathname.endsWith('/entity_authority_bindings')) data = [{ body: binding }];
-      else if (url.pathname.endsWith('/rpc/lookup_entity_evidence')) data = [{
+      else if (url.pathname.endsWith('/rpc/lookup_nonperson_entity_evidence')) data = [{
         id: connection.id, body: connection, payload: source.observation, published_at: connection.publishedAt,
       }];
+      else if (url.pathname.endsWith('/rpc/lookup_person_entity_evidence_result')) data = {
+        rows: [], readiness: { state: 'not_requested', revision: null, reason: null }, diagnostic: null,
+      };
       else if (url.pathname.endsWith('/knowledge_chunks')) { sourceReads++; data = [current]; }
       else throw new Error('UNEXPECTED_CONNECTION_REQUEST');
       return Response.json(data);
     };
     const db = createClient('https://database.test', 'fixture', { global: { fetch: transport }, auth: { persistSession: false } });
     h.repository = {
-      findQueryIdentities: vi.fn().mockResolvedValue([binding.identityKey]),
+      ...queryMethods(binding.identityKey),
       loadIdentitySource: vi.fn().mockResolvedValue(identity),
       loadIdentitySourcesForName: vi.fn().mockResolvedValue({ complete: true, sources: [identity] }),
       loadPassageMentions: (key, limit, signal) => loadConnectedPassageMentions(db, h.repository, key, ENTITY_ID, limit, signal),

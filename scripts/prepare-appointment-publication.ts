@@ -70,7 +70,8 @@ export function readOnlyAppointmentFetch(databaseUrl: string, transport: typeof 
     throw new Error('INVALID_APPOINTMENT_DATABASE_URL');
   }
   const reads = new Set(['/rest/v1/entity_authority_bindings', '/rest/v1/entity_appointment_claims', '/rest/v1/entity_register_versions']);
-  const rpcs = new Set(['/rest/v1/rpc/find_entity_register_names', '/rest/v1/rpc/find_entity_canonical_identities']);
+  const rpcs = new Set(['/rest/v1/rpc/find_entity_register_names', '/rest/v1/rpc/find_entity_canonical_identities',
+    '/rest/v1/rpc/find_nonperson_entity_register_names', '/rest/v1/rpc/find_person_entity_register_names_result']);
   return async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();

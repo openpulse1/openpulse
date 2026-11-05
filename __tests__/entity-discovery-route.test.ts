@@ -36,17 +36,35 @@ function install(source = collection(), fail = false) {
     if (fail) return new Response('{}', { status: 503 });
     const url = new URL(String(input));
     let data: unknown;
-    if (url.pathname.endsWith('/rpc/search_entity_directory')) {
+    if (url.pathname.endsWith('/rpc/load_entity_query_context_v2')) {
+      const args = JSON.parse(String(init?.body));
+      const matches = source.snapshot.records.filter(record => args.p_names.includes(normalizeEntityName(record.name)));
+      const version = source.receipt.snapshotSha256;
+      data = { version: 'entity-query-context-v1', observedAt: new Date().toISOString(),
+        personReadiness: { state: 'not_requested', revision: null, reason: null },
+        references: matches.length ? source.snapshot.records.map(record => ({
+          identity_key: authorityKey(source.snapshot.registerId, record.authorityId), record_id: record.recordId,
+          normalized_name: normalizeEntityName(record.name), version_id: version, register_id: source.snapshot.registerId,
+        })) : [],
+        heads: matches.length ? [{ register_id: source.snapshot.registerId, version_id: version, revoked: false }] : [],
+        archives: matches.length && !args.p_archive_versions.includes(version) ? [{ id: version, collection: source }] : [],
+        canonicals: matches.map(record => ({ identityKey: authorityKey(source.snapshot.registerId, record.authorityId), rows: [] })),
+        bindings: [], evidence: [], sources: [] };
+    } else if (url.pathname.endsWith('/rpc/search_person_entity_directory_result') || url.pathname.endsWith('/rpc/find_person_entity_register_names_result')) {
+      data = { rows: [], readiness: { state: 'not_requested', revision: null, reason: null }, diagnostic: null };
+    } else if (url.pathname.endsWith('/rpc/search_nonperson_entity_directory')) {
       const args = JSON.parse(String(init?.body));
       data = source.snapshot.records.filter(record => args.p_words.every((word: string) => normalizeEntityName(record.name).split(' ').includes(word)))
         .map(record => ({ identity_key: authorityKey(source.snapshot.registerId, record.authorityId), record_id: record.recordId,
           normalized_name: normalizeEntityName(record.name), version_id: source.receipt.snapshotSha256 }));
-    } else if (url.pathname.endsWith('/rpc/find_entity_register_names')) {
+    } else if (url.pathname.endsWith('/rpc/find_nonperson_entity_register_names')) {
       const args = JSON.parse(String(init?.body));
       data = source.snapshot.records.filter(record => args.p_names.includes(normalizeEntityName(record.name)) || args.p_identity === authorityKey(source.snapshot.registerId, record.authorityId))
         .map(record => ({ identity_key: authorityKey(source.snapshot.registerId, record.authorityId), record_id: record.recordId,
           normalized_name: normalizeEntityName(record.name), version_id: source.receipt.snapshotSha256 }));
-    } else if (url.pathname.endsWith('/entity_register_versions')) data = { collection: source };
+    } else if (url.pathname.endsWith('/entity_register_versions')) {
+      data = url.searchParams.get('select') === 'register_id' ? { register_id: source.snapshot.registerId } : { collection: source };
+    }
     else if (url.pathname.endsWith('/rpc/find_entity_canonical_identities')) data = [];
     else if (url.pathname.endsWith('/entity_discovery_observations')) data = [];
     else throw new Error('UNEXPECTED_ENTITY_REQUEST');

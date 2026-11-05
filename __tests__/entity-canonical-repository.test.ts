@@ -7,7 +7,7 @@ import { createEntityEvidenceRepository } from '@/lib/entities/repository';
 
 const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
 function install(mode: 'bound' | 'name-only' | 'overflow' = 'bound') {
-  const names = ['Zoë Dlamini', 'Alex Dlamini'];
+  const names = ['Zoë Dlamini', 'Zuko Dlamini'];
   const members = JSON.stringify({ members: names.map((full_name, index) => ({ id: index + 1, full_name,
     party: 'Example Party', province: 'Gauteng', national: 1 })) }).replaceAll('"', '&quot;');
   const collection = parseParliamentMembers(`<h1>All Members</h1><group-details member-count="2" members="${members}"></group-details>`, new Date().toISOString());
@@ -18,13 +18,18 @@ function install(mode: 'bound' | 'name-only' | 'overflow' = 'bound') {
     const url = new URL(String(input));
     const args = init?.body ? JSON.parse(String(init.body)) : {};
     let data: unknown;
-    if (url.pathname.endsWith('/rpc/find_entity_register_names') || url.pathname.endsWith('/rpc/search_entity_directory')) {
-      data = records.filter((_, index) => !args.p_identity || args.p_identity === keys[index]).map(record => ({
+    if (url.pathname.endsWith('/rpc/find_person_entity_register_names_result') || url.pathname.endsWith('/rpc/search_person_entity_directory_result')) {
+      data = { rows: [], readiness: { state: 'not_requested', revision: null, reason: null }, diagnostic: null };
+    } else if (url.pathname.endsWith('/rpc/find_nonperson_entity_register_names') || url.pathname.endsWith('/rpc/search_nonperson_entity_directory')) {
+      data = records.filter((record, index) => args.p_words
+        ? args.p_words.every((word: string) => names[index].toLowerCase().split(' ').includes(word))
+        : args.p_identity === keys[index] || args.p_names.includes(record.name.toLowerCase())).map(record => ({
         identity_key: authorityKey(collection.snapshot.registerId, record.authorityId), record_id: record.recordId,
         normalized_name: names[Number(record.recordId) - 1].toLowerCase(), version_id: collection.receipt.snapshotSha256,
       }));
-    } else if (url.pathname.endsWith('/entity_register_versions')) data = { collection };
-    else if (url.pathname.endsWith('/rpc/find_entity_canonical_identities')) {
+    } else if (url.pathname.endsWith('/entity_register_versions')) {
+      data = url.searchParams.get('select') === 'register_id' ? { register_id: collection.snapshot.registerId } : { collection };
+    } else if (url.pathname.endsWith('/rpc/find_entity_canonical_identities')) {
       canonicalReads++;
       const index = keys.indexOf(args.p_identity_key);
       const canonical = { id: ids[index], name: names[index], type: 'person', authority_keys: mode === 'name-only' ? [] : [keys[index]] };

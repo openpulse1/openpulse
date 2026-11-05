@@ -86,13 +86,19 @@ export async function searchDirectoryProfiles(db: SupabaseClient, query: string)
 export function startQueryEntityEvidence(db: SupabaseClient | null, query: string) {
   const controller = new AbortController();
   const absoluteTimer = db && entityDiscoveryEnabled() ? setTimeout(() => controller.abort(), 15000) : undefined;
+  const localDeadlines = new WeakSet<PersonReadDiagnostic>();
+  const localDeadline = (): PersonReadDiagnostic => {
+    const diagnostic = deadlineDiagnostic('loadQueryEntityEvidenceResult');
+    localDeadlines.add(diagnostic);
+    return diagnostic;
+  };
   let progress = emptyQueryResult();
   const completedBundles = new Map<number, EntityEvidenceBundle>();
   const snapshot = (): QueryEntityEvidenceReadResult => ({ ...progress,
     bundles: [...completedBundles.entries()].sort(([left], [right]) => left - right).map(([, bundle]) => bundle) });
   const deadlineResult = (): QueryEntityEvidenceReadResult => {
     const partial = snapshot();
-    const diagnostic = partial.personDiagnostic ?? deadlineDiagnostic('loadQueryEntityEvidenceResult');
+    const diagnostic = partial.personDiagnostic ?? localDeadline();
     return { ...partial, personDiagnostic: diagnostic,
       personReadiness: partial.personDiagnostic ? partial.personReadiness : unavailableReadiness(diagnostic) };
   };
@@ -116,7 +122,7 @@ export function startQueryEntityEvidence(db: SupabaseClient | null, query: strin
   })().catch((error: unknown) => {
     if (progress.personDiagnostic) return snapshot();
     const diagnostic = error instanceof PersonReadUnavailableError ? error.diagnostic
-      : readAborted(error, controller.signal) ? deadlineDiagnostic('loadQueryEntityEvidenceResult') : null;
+      : readAborted(error, controller.signal) ? localDeadline() : null;
     if (!diagnostic) throw error;
     progress = { ...progress, personDiagnostic: diagnostic, personReadiness: unavailableReadiness(diagnostic) };
     return snapshot();
@@ -136,7 +142,14 @@ export function startQueryEntityEvidence(db: SupabaseClient | null, query: strin
     } finally { clearTimeout(timer); cancel(); }
   };
   return { cancel, collectResult, async collect(): Promise<EntityEvidenceBundle[]> {
-    const result = await collectResult();
+    let result: QueryEntityEvidenceReadResult;
+    try { result = await collectResult(); }
+    catch (error) {
+      if (error instanceof PersonReadUnavailableError) throw error;
+      // Optional enrichment failure never discards the caller's original context.
+      return [];
+    }
+    if (result.personDiagnostic && localDeadlines.has(result.personDiagnostic)) return [];
     if (result.personDiagnostic) throw new PersonReadUnavailableError(result.personDiagnostic, result);
     return result.bundles;
   } };
