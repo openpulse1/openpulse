@@ -1,0 +1,333 @@
+{
+  "version": "entity-m1-batch-v2",
+  "batch": "A",
+  "founder_check": "pending",
+  "reviewed_at": "2026-11-05T17:32:00.000Z",
+  "people": [
+    {
+      "id": "fa8a00d6-edc4-4c52-894b-b32101100d9c",
+      "name": "Andrea Johnson",
+      "domain": "madlanga",
+      "anchor": "Madlanga Commission",
+      "roles": [],
+      "sources": [
+        {
+          "capture_id": "c-2a8e029fb4d89f04",
+          "url": "https://www.sanews.gov.za/south-africa/idac-ombud-confirms-receipt-complaints-against-directorate-head-adv-johnson",
+          "raw_sha256": "eb6d2e9ebfe0bd824009d94630c468b5dafa5e986591d312db047d586d984f6f",
+          "text_sha256": "cc0cee6d011a209f359400aa3268afee0cd78f792c315568b9151d45385cf5d5",
+          "span_start": 345,
+          "span_end": 569,
+          "span_sha256": "fcb367d3969b2fe853abd6532c0ae7e1c81d72eaaa74f24df0b940c0a100f600"
+        },
+        {
+          "capture_id": "c-e8573f6736c1c629",
+          "url": "https://www.citizen.co.za/news/parliament-ad-hoc-committee-idac-disbandment/",
+          "raw_sha256": "7b2f0205d614eb4d8cb3b078fce90f82d76eb04bff232dca7db9034d9c85858c",
+          "text_sha256": "104e4cbe2fb8d8847d3f244a94a93df3b2dac778f55bc86e7e3b6bca0b5b45ec",
+          "span_start": 6305,
+          "span_end": 6458,
+          "span_sha256": "1769da3eb446c87dfb8a30d54c2561ad387404f4114f3e8a2770bc361c9bd056"
+        },
+        {
+          "capture_id": "c-e683b5da9aca1f77",
+          "url": "https://mg.co.za/news/south-africa/2026-08-05-ramsamy-tells-madlanga-commission-johnson-held-regular-meetings-with-mchunu/",
+          "raw_sha256": "9228a737b44db662f5140c9c7d96789c6b6d2f4de433640255dada7bff448e67",
+          "text_sha256": "c0cd2be95414c858c73285e522d735429b3a0834ec99d8c7581e3b91ca46488d",
+          "span_start": 667,
+          "span_end": 736,
+          "span_sha256": "7520a3de7e8771bb405a1306f13783f9ac5c900c1b52f573c122af51a697bb3c"
+        }
+      ]
+    },
+    {
+      "id": "53cdacbb-0797-4605-ae51-170ce472ab8e",
+      "name": "Nhlanhla Mkhwanazi",
+      "domain": "madlanga",
+      "anchor": "Madlanga Commission",
+      "roles": [],
+      "sources": [
+        {
+          "capture_id": "c-15d058dcca4d2eee",
+          "url": "https://www.enca.com/opinion-videos/madlanga-commission-year-explosive-testimony-and-allegations",
+          "raw_sha256": "3f7f14b8f2b1adbcca71180b7bda00134da839dda21cd64c30b791f8e3c42a80",
+          "text_sha256": "01adca01019c7a0a4205cb47281e4632cdea8ebab03a513ff0ddfdd819b69ab3",
+          "span_start": 754,
+          "span_end": 972,
+          "span_sha256": "f8897ce3c8836af84abd2fd6fbcade292fc3c27c1b7a4b84fe6865e7cb93ecdb"
+        },
+        {
+          "capture_id": "c-1d084013a5a893b7",
+          "url": "https://www.dailymaverick.co.za/article/2026-09-17-mkhwanazis-too-grave-to-contemplate-allegations-gain-grim-weight/",
+          "raw_sha256": "99c032d3cc2680027073e9a4b20e7036b5576de7a7c2fcd1c1b78686584e1eea",
+          "text_sha256": "c802a08349c79be57e99cf9732c7984ca5bb13e7900932522e15d39962b18115",
+          "span_start": 1570,
+          "span_end": 1681,
+          "span_sha256": "06e66449a51365cb4bab8cadc0c4ecebf375ba49f1588714f07722aab028f18d"
+        },
+        {
+          "capture_id": "c-007a349681617ddf",
+          "url": "https://www.citizen.co.za/news/mchunu-cachalia-salaries-could-have-funded-13-detectives/",
+          "raw_sha256": "77e34c4faec7d4613836d5121ba66eeecf8c3f5e292369a8840953bca7836290",
+          "text_sha256": "9f614a656206026fa11e163a43d9df28839744434f49d0429bb8970ba5536147",
+          "span_start": 3399,
+          "span_end": 3572,
+          "span_sha256": "1098c991e4ab8bcc2773da5a1715336647e1608d281c6a7ec6dd7ae87e3a801e"
+        }
+      ]
+    },
+    {
+      "id": "828019e5-a176-4114-9687-2ffc6c58f94d",
+      "name": "Dumisani Khumalo",
+      "domain": "madlanga",
+      "anchor": "Crime Intelligence",
+      "roles": [],
+      "sources": [
+        {
+          "capture_id": "c-147684cc6dd487f0",
+          "url": "https://www.enca.com/news/sibiyas-list-troubles-keeps-getting-longer",
+          "raw_sha256": "7a93724249a8d1c792287d0ab11fb8b857a3454e9977e0bb128f6a788cf3effc",
+          "text_sha256": "1033a5d56c87efdd0d5e044ae50c9ce4a38f4abf7276953b2675b0817839e4ea",
+          "span_start": 2853,
+          "span_end": 2893,
+          "span_sha256": "7b45d2cd3b9b7c4574a972601e89dddd7a4db593a4bd7b75825cd762dc4da686"
+        },
+        {
+          "capture_id": "c-9a233295b92fbc7c",
+          "url": "https://www.citizen.co.za/news/south-africa/courts/fadiel-adams-fraud-case-security-concerns/",
+          "raw_sha256": "08f16ae6e1142f2b2da7ae45c4d7c8e56e93d8d9c5460e681256d0e6ec06c2e2",
+          "text_sha256": "9efb8c895f17566663ef810f81e3cb3c4dd9072a3ac49a82ea902ec5938137bf",
+          "span_start": 6883,
+          "span_end": 6956,
+          "span_sha256": "6f7bc4c29ea31ef76445be0cb31935b82fdf43d568552681467cf31896c7941a"
+        },
+        {
+          "capture_id": "c-e683b5da9aca1f77",
+          "url": "https://mg.co.za/news/south-africa/2026-08-05-ramsamy-tells-madlanga-commission-johnson-held-regular-meetings-with-mchunu/",
+          "raw_sha256": "9228a737b44db662f5140c9c7d96789c6b6d2f4de433640255dada7bff448e67",
+          "text_sha256": "c0cd2be95414c858c73285e522d735429b3a0834ec99d8c7581e3b91ca46488d",
+          "span_start": 437,
+          "span_end": 496,
+          "span_sha256": "c9b9f0b04c1cac1628307499f4bd684f423292202d59f5e3d30a427dcd5a0a32"
+        }
+      ]
+    },
+    {
+      "id": "d60e540c-5ecb-426c-bf06-6a65758f31b4",
+      "name": "Julius Malema",
+      "domain": "mp",
+      "anchor": "EFF leader",
+      "roles": [],
+      "sources": [
+        {
+          "capture_id": "c-113a769af516bad1",
+          "url": "https://www.enca.com/news-top-stories-videos/malema-brands-eastern-cape-province-zeros",
+          "raw_sha256": "5242a1ddc6fc569e8e74aba81127cfad36d22cd63a35e2d5193871575961e64c",
+          "text_sha256": "bc21fb1a7bf6ba7e53c490c552093ebce75c5fb859c333e7a34e7ceb09cecbc3",
+          "span_start": 792,
+          "span_end": 829,
+          "span_sha256": "f0dd1e465c4b606d1fa5b798f2ef8febeec365f2f4d82758dc14ee99cba1aa34"
+        },
+        {
+          "capture_id": "c-3a30dbc64f1ee2d0",
+          "url": "https://www.citizen.co.za/news/south-africa/elections/local-election-campaigners-accused-of-misleading-voters-on-promises/",
+          "raw_sha256": "cafeb834ae56517234550f2315daa8ce99a88493858af2370846bf7e0d44b455",
+          "text_sha256": "73463192e58b69d30582aad8c806781b0b292f7be0ffe99ccc984d0544f640fa",
+          "span_start": 6399,
+          "span_end": 6439,
+          "span_sha256": "b7aa2f21bf8a68429a8af8ad64a3c8817e33588b4dac482e79c1a0c5bed7e98a"
+        },
+        {
+          "capture_id": "c-b94c4b71dc161c72",
+          "url": "https://www.timeslive.co.za/politics/2026-04-16-news-analysis-julius-malema-keeps-seat-in-parliament-for-now-despite-prison-sentence/",
+          "raw_sha256": "a10779589a8c806c4da2e87b9751d322c8ac1cb382dbedc2e650616ff1c468ae",
+          "text_sha256": "b58a06e8c1666d3a593d300e526cc6f0994185e84b9d09fc857152e34d6fb2dc",
+          "span_start": 1276,
+          "span_end": 1332,
+          "span_sha256": "4ba6106695700c32d612c3f95a1901f6c8ff1aca08030a9db4f463b4a223d8e8"
+        }
+      ]
+    },
+    {
+      "id": "83c6f4ec-3e58-4340-87ff-1085aee436f7",
+      "name": "Ian Cameron",
+      "domain": "mp",
+      "anchor": "Portfolio Committee on Police",
+      "sources": [
+        {
+          "capture_id": "c-e8ba611842670612",
+          "url": "https://www.citizen.co.za/news/something-to-be-afraid-of-sibiya-must-still-face-criminal-investigation-cameron/",
+          "raw_sha256": "bc9615e4fcfeb5af6c2c30df241aa1a352c7cb9e47e4fd448d4a70674a718805",
+          "text_sha256": "768c659b85327d6bacb98f8e7ef7f71e4136af4872171b87bd0cefc37b44bcd0",
+          "span_start": 1959,
+          "span_end": 2020,
+          "span_sha256": "75165b8ffa19cbcb5dcfeaa27e012c8ca174b893d922d26bd7256221dced7b71"
+        },
+        {
+          "capture_id": "c-3eb7281d6363131f",
+          "url": "https://www.enca.com/news/just-start-momentum-cameron-sibiyas-resignation",
+          "raw_sha256": "91f60786c5d11e266bf0770f2e5a4a26769bfeaf6bd4f4e7ffd45820e0f5708a",
+          "text_sha256": "6caba304f98f37e078f8755c80f4720bcc9be18298ef8de8e04f65be8e0c25ab",
+          "span_start": 983,
+          "span_end": 1062,
+          "span_sha256": "96327646118bfac5b0a6fe8065dcecd42318ca8860ce2f0f9fe25e6b3ff26113"
+        },
+        {
+          "capture_id": "c-2bcd00cdee532946",
+          "url": "https://www.pa.org.za/person/ian-cameron/",
+          "raw_sha256": "ace27afe3d54b39016df472cf1c3bd6e02a605667981e16afd7ccbd937c62e29",
+          "text_sha256": "39e6d7901d720ce5b11bb3b079953c010515030909fd5d38e3890ce5655a3c56",
+          "span_start": 1466,
+          "span_end": 1512,
+          "span_sha256": "b4f40cbcdf74281e1d1d8cea9556792e708780f083236a0445fd38df3ce0f7ef"
+        }
+      ],
+      "roles": [
+        {
+          "value": "Chairperson of the Portfolio Committee on Police",
+          "capture_id": "c-e8ba611842670612",
+          "span_start": 1959,
+          "span_end": 2020,
+          "span_sha256": "75165b8ffa19cbcb5dcfeaa27e012c8ca174b893d922d26bd7256221dced7b71"
+        }
+      ]
+    }
+  ],
+  "matters": [
+    {
+      "key": "madlanga-commission",
+      "name": "Judicial Commission of Inquiry (Madlanga Commission)",
+      "issuing_authority": "President of the Republic of South Africa",
+      "jurisdiction": "za",
+      "record_type": "proclamation",
+      "reference": "Proclamation No. 269 of 2025",
+      "authority_span_text": "by the PRESIDENT of the REPUBLIC OF SOUTH AFRICA",
+      "reference_source": {
+        "table": "knowledge_chunks",
+        "id": "3165d500-5f10-4276-bce4-75eaf741902c",
+        "sha256": "678841c5892b7382dd7830cb68e760ff5cdb41aaafad50d3f2ecdaef7697e5dd",
+        "span_start": 394,
+        "span_end": 450,
+        "span_sha256": "d0d6f917d23ae9047e5ba92b1fb58bd779467ed8bcdca981636a39ce6e8d0a8e"
+      },
+      "authority_source": {
+        "table": "knowledge_chunks",
+        "id": "3165d500-5f10-4276-bce4-75eaf741902c",
+        "sha256": "678841c5892b7382dd7830cb68e760ff5cdb41aaafad50d3f2ecdaef7697e5dd",
+        "span_start": 102,
+        "span_end": 150,
+        "span_sha256": "c0196d4d3c27fea8f77f5e8b55ceb90f46e1c97c4f3f9a0b5ac45635f49925ae"
+      },
+      "participants": [
+        {
+          "person_id": "fa8a00d6-edc4-4c52-894b-b32101100d9c",
+          "role": "witness",
+          "source": {
+            "table": "articles",
+            "id": "011cd589-ca1d-494b-9dd8-9ed3bd877ad2",
+            "sha256": "ecd309e374361afefe3f0ee8e3d29e9621b1e3452ddd79cda860e95ff151ea5f",
+            "span_start": 55,
+            "span_end": 148,
+            "span_sha256": "b3c665cbcdef24ce9e07895ab4f48aa80553528ab164aaae40e2dd35f9b27b50"
+          }
+        },
+        {
+          "person_id": "53cdacbb-0797-4605-ae51-170ce472ab8e",
+          "role": "witness",
+          "source": {
+            "table": "knowledge_chunks",
+            "id": "584064ab-16ae-4a8e-b69b-1b6d4cabd647",
+            "sha256": "577457b7902a5bf16962c8bb2e3e420b2e6507f5132dabe4fdc9490dc5688887",
+            "span_start": 266,
+            "span_end": 346,
+            "span_sha256": "9bb76602d614116b52eaa2b14d5de6ec4a0103bde0d0396a5f6c475b66dcca83"
+          }
+        },
+        {
+          "person_id": "828019e5-a176-4114-9687-2ffc6c58f94d",
+          "role": "witness",
+          "source": {
+            "table": "knowledge_chunks",
+            "id": "65025430-b569-43d1-972a-feacdb8409bc",
+            "sha256": "5e978f3c0c570a4aa4558c1815d4700f9faf5b6ef3cbe73c6cd44fdea979446a",
+            "span_start": 2243,
+            "span_end": 2305,
+            "span_sha256": "209939c60d7d1a5ecd767bb6625061af8a3cc1b4012e84662ad61ebb90f9080b"
+          }
+        }
+      ]
+    },
+    {
+      "jurisdiction": "za",
+      "record_type": "oral question 2026",
+      "reference": "Question 101",
+      "participants": [],
+      "key": "na-question-101-2026",
+      "name": "National Assembly oral question 101 (2026)",
+      "issuing_authority": "National Assembly",
+      "authority_span_text": "NA: Unrevised hansard",
+      "reference_source": {
+        "table": "pmg_content",
+        "id": "603fe2e3-2cfe-4508-be0e-4678f39a73b4",
+        "sha256": "fe8e2f22e55f0002454f61d166296c1822a9892ae45a13f0386f695d92eb5e41",
+        "span_start": 973,
+        "span_end": 985,
+        "span_sha256": "abb01abff66bac328fa0962a4ad4137db1f3ab4f13fbe737357bd28b631c8fc3"
+      },
+      "authority_source": {
+        "table": "pmg_content",
+        "id": "603fe2e3-2cfe-4508-be0e-4678f39a73b4",
+        "sha256": "fe8e2f22e55f0002454f61d166296c1822a9892ae45a13f0386f695d92eb5e41",
+        "span_start": 0,
+        "span_end": 21,
+        "span_sha256": "1dc03b8c6ba07d0ac30d56a7f87d38115adb500b4407231d4ee880de8bfb3ad4"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "person_id": "fa8a00d6-edc4-4c52-894b-b32101100d9c",
+      "source": {
+        "table": "articles",
+        "id": "011cd589-ca1d-494b-9dd8-9ed3bd877ad2",
+        "sha256": "ecd309e374361afefe3f0ee8e3d29e9621b1e3452ddd79cda860e95ff151ea5f",
+        "span_start": 55,
+        "span_end": 69,
+        "span_sha256": "af5d1564d03a95fd543d7a8dbc305d6829640185d5ddd529daac5a78edc045e0"
+      }
+    },
+    {
+      "person_id": "53cdacbb-0797-4605-ae51-170ce472ab8e",
+      "source": {
+        "table": "articles",
+        "id": "16ef8da5-307c-4390-8d24-91202128743e",
+        "sha256": "2cf0a999cea6e175025e74a56941ef3fadd8bbc9a1afe2d5b6d668ad24c9ef5d",
+        "span_start": 354,
+        "span_end": 372,
+        "span_sha256": "cfd5a1533fd9379bd571d3f1becb8c2ffd121ef750d1d7861f179c590497e034"
+      }
+    },
+    {
+      "person_id": "828019e5-a176-4114-9687-2ffc6c58f94d",
+      "source": {
+        "table": "articles",
+        "id": "b136b85a-9674-421b-8873-1e06cc05514e",
+        "sha256": "4513d3b95bbc256527e4b6f87f9bf7b1e66a74f09219fccc39793dc70213d8fa",
+        "span_start": 2290,
+        "span_end": 2306,
+        "span_sha256": "d81f1d75b4f8d21b83e0125b103e3e0ace126f26fdf6fb77f3cd965880873c23"
+      }
+    },
+    {
+      "person_id": "d60e540c-5ecb-426c-bf06-6a65758f31b4",
+      "source": {
+        "table": "articles",
+        "id": "65c111c2-1277-4b6f-818e-9eddbef3a51e",
+        "sha256": "602aeb0f2a82538d02a826667e2d904ade002ca5c477de766522797e56bdf008",
+        "span_start": 235,
+        "span_end": 248,
+        "span_sha256": "a9bd79942df0ae8807647ba6a7fd92f2df9c210133f9826a765ba82b0c99162c"
+      }
+    }
+  ]
+}
