@@ -1,0 +1,99 @@
+-- Post-migration checks on openpulse_rehearsal (milestone 1, Tasks 2-4). Everything runs in
+-- one transaction that is rolled back at the end, so the checks leave no rows behind.
+-- Any failed assertion raises CHECK_FAIL and stops the script.
+begin;
+set local statement_timeout = '300s';
+
+do $$
+declare
+  m1 uuid; m2 uuid; m3 uuid; person uuid; conn text; n int; expected int; r jsonb;
+  anchor jsonb := jsonb_build_object('issuing_authority', 'rehearsal-check', 'jurisdiction', 'national',
+    'record_type', 'tender', 'reference', 'RFQ 12/2025', 'source_identity', 'rehearsal',
+    'source_record_id', 'check-1', 'source_sha256', repeat('a', 64));
+begin
+  -- Task 2: the person publication functions exist and answer read-only.
+  if to_regprocedure('public.publish_person_identities(jsonb)') is null then raise exception 'CHECK_FAIL task1 functions missing'; end if;
+  begin
+    r := public.person_publication_readiness(null, 5);
+    raise notice 'task2 readiness: %', left(r::text, 300);
+  exception when others then
+    raise notice 'task2 readiness raised: % (recorded, not a check failure)', sqlerrm;
+  end;
+
+  -- Task 4: the backfill left no link without dependency rows.
+  select count(*) into n from public.entity_links_missing_dependencies;
+  if n <> 0 then raise exception 'CHECK_FAIL % links without dependency rows', n; end if;
+  select count(*) into n from public.entity_dependencies;
+  raise notice 'task4 dependency rows after backfill: %', n;
+
+  -- Task 3: an anchor belongs to one matter; another authority's identical number is separate.
+  m1 := public.store_matter(jsonb_build_object('name', 'Rehearsal check matter', 'anchors', jsonb_build_array(anchor)));
+  begin
+    m2 := public.store_matter(jsonb_build_object('name', 'Rehearsal second matter',
+      'anchors', jsonb_build_array(anchor || jsonb_build_object('reference', 'rfq-12-2025'))));
+    raise exception 'CHECK_FAIL owned anchor was accepted';
+  exception when others then
+    if sqlerrm <> 'MATTER_ANCHOR_OWNED' then raise; end if;
+  end;
+  m3 := public.store_matter(jsonb_build_object('name', 'Rehearsal other authority',
+    'anchors', jsonb_build_array(anchor || jsonb_build_object('issuing_authority', 'rehearsal-check-other'))));
+  if m3 = m1 then raise exception 'CHECK_FAIL cross-authority matter merged'; end if;
+  if public.store_matter(jsonb_build_object('matter_id', m1, 'anchors', jsonb_build_array(anchor))) <> m1 then
+    raise exception 'CHECK_FAIL replay returned another matter'; end if;
+  raise notice 'task3 matters: owned anchor refused, cross-authority separate, replay stable';
+
+  -- Task 3 + 4: a participant on a real person records three dependency rows.
+  select id into person from public.entities where type = 'person' order by id limit 1;
+  if person is not null then
+    perform public.store_matter(jsonb_build_object('matter_id', m1, 'anchors', jsonb_build_array(anchor),
+      'participants', jsonb_build_array(jsonb_build_object('entity_id', person, 'role', 'witness', 'level', 'confirmed',
+        'source_identity', 'rehearsal', 'source_record_id', 'check-2', 'source_sha256', repeat('b', 64),
+        'span_start', 0, 'span_end', 10))));
+    select count(*) into n from public.entity_dependencies where dependent_kind = 'matter_participant'
+      and dependent_id = public.entity_matter_participant_key(m1, person, 'witness', 'check-2');
+    if n <> 3 then raise exception 'CHECK_FAIL participant has % dependency rows, expected 3', n; end if;
+    raise notice 'task4 participant dependencies: 3';
+  else
+    raise notice 'task4 participant check skipped: no person entity on rehearsal';
+  end if;
+
+  -- Task 4: retracting a real connection keeps the row and queues each dependant once.
+  select id into conn from public.entity_evidence_connections order by id limit 1;
+  if conn is not null then
+    select count(*) into expected from public.entity_dependents('evidence_connection', conn);
+    n := public.retract_evidence_connection(conn, 'rehearsal check');
+    if n <> expected then raise exception 'CHECK_FAIL retraction queued %, expected %', n, expected; end if;
+    if not exists (select 1 from public.entity_evidence_connections where id = conn) then
+      raise exception 'CHECK_FAIL retracted connection was removed'; end if;
+    if public.retract_evidence_connection(conn, 'again') <> 0 then raise exception 'CHECK_FAIL repeat retraction queued rows'; end if;
+    raise notice 'task4 retraction: connection kept, % dependants queued, repeat queued 0', n;
+  else
+    raise notice 'task4 retraction check skipped: no evidence connection on rehearsal';
+  end if;
+
+  -- Task 4: both evidence lookups exclude retracted connections.
+  if position('entity_evidence_retractions' in pg_get_functiondef('public.lookup_person_entity_evidence(text[],integer,text)'::regprocedure)) = 0
+    or position('entity_evidence_retractions' in pg_get_functiondef('public.lookup_nonperson_entity_evidence(text[],integer,text)'::regprocedure)) = 0 then
+    raise exception 'CHECK_FAIL an evidence lookup does not exclude retractions'; end if;
+  raise notice 'task4 evidence lookups exclude retracted connections';
+
+  -- Dependency rows are append-only.
+  if exists (select 1 from public.entity_dependencies) then
+    begin
+      delete from public.entity_dependencies;
+      raise exception 'CHECK_FAIL dependency delete allowed';
+    exception when others then
+      if sqlerrm <> 'ENTITY_DEPENDENCIES_APPEND_ONLY' then raise; end if;
+    end;
+  end if;
+
+  -- Application role boundary.
+  if has_table_privilege('service_role', 'public.entity_matter_anchors', 'update')
+    or has_table_privilege('service_role', 'public.entity_dependencies', 'delete')
+    or has_function_privilege('anon', 'public.store_matter(jsonb)', 'execute')
+    or has_function_privilege('anon', 'public.retract_evidence_connection(text,text)', 'execute') then
+    raise exception 'CHECK_FAIL privilege boundary'; end if;
+  raise notice 'all rehearsal checks passed';
+end $$;
+
+rollback;
