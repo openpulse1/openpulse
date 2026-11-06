@@ -42,20 +42,56 @@ begin
     raise exception 'CHECK_FAIL replay returned another matter'; end if;
   raise notice 'task3 matters: owned anchor refused, cross-authority separate, replay stable';
 
-  -- Task 3 + 4: a participant on a real person records three dependency rows.
+  -- Task 3 + 4: a participant on a real person and a real held article records three
+  -- dependency rows; a wrong hash is refused (store_matter checks hash and span).
   select id into person from public.entities where type = 'person' order by id limit 1;
-  if person is not null then
+  select a.id::text into conn from public.articles a
+    where a.platform = 'rss' and char_length(coalesce(a.content, '')) > 20 order by a.id limit 1;
+  if person is not null and conn is not null then
+    begin
+      perform public.store_matter(jsonb_build_object('matter_id', m1, 'anchors', jsonb_build_array(anchor),
+        'participants', jsonb_build_array(jsonb_build_object('entity_id', person, 'role', 'witness', 'level', 'confirmed',
+          'source_identity', 'articles', 'source_record_id', conn, 'source_sha256', repeat('b', 64),
+          'span_start', 0, 'span_end', 10))));
+      raise exception 'CHECK_FAIL wrong participant hash was accepted';
+    exception when others then
+      if sqlerrm <> 'MATTER_PARTICIPANT_SOURCE_MISMATCH' then raise; end if;
+    end;
     perform public.store_matter(jsonb_build_object('matter_id', m1, 'anchors', jsonb_build_array(anchor),
       'participants', jsonb_build_array(jsonb_build_object('entity_id', person, 'role', 'witness', 'level', 'confirmed',
-        'source_identity', 'rehearsal', 'source_record_id', 'check-2', 'source_sha256', repeat('b', 64),
+        'source_identity', 'articles', 'source_record_id', conn,
+        'source_sha256', encode(sha256(convert_to(public.entity_held_source_text('articles', conn), 'UTF8')), 'hex'),
         'span_start', 0, 'span_end', 10))));
     select count(*) into n from public.entity_dependencies where dependent_kind = 'matter_participant'
-      and dependent_id = public.entity_matter_participant_key(m1, person, 'witness', 'check-2');
+      and dependent_id = public.entity_matter_participant_key(m1, person, 'witness', conn);
     if n <> 3 then raise exception 'CHECK_FAIL participant has % dependency rows, expected 3', n; end if;
-    raise notice 'task4 participant dependencies: 3';
+    raise notice 'task4 participant dependencies: 3; wrong hash refused';
   else
-    raise notice 'task4 participant check skipped: no person entity on rehearsal';
+    raise notice 'task4 participant check skipped: no person or rss article on rehearsal';
   end if;
+  conn := null;
+
+  -- Fixes: every binding version has its publication dependency, and every connection
+  -- has the shared source key.
+  select count(*) into n from public.entity_publication_binding_versions v where not exists (
+    select 1 from public.entity_dependencies d where d.dependent_kind = 'authority_binding'
+      and d.dependent_id = v.identity_key and d.depends_on_kind = 'publication' and d.depends_on_id = v.version_id);
+  if n <> 0 then raise exception 'CHECK_FAIL % binding versions without a publication dependency', n; end if;
+  select count(*) into n from public.entity_evidence_connections c where not exists (
+    select 1 from public.entity_dependencies d where d.dependent_kind = 'evidence_connection' and d.dependent_id = c.id
+      and d.depends_on_kind = 'source_record'
+      and d.depends_on_id = public.entity_source_record_key(c.source_identity, c.source_record_id));
+  if n <> 0 then raise exception 'CHECK_FAIL % connections without the shared source key', n; end if;
+  raise notice 'fixes: binding versions and connection source keys complete';
+
+  -- service_role does not bypass RLS on Azure: every RLS table it is granted must have a
+  -- policy for it, or its reads return nothing and its writes fail.
+  select count(*) into n from pg_tables t where t.schemaname = 'public' and t.rowsecurity
+    and has_table_privilege('service_role', format('public.%I', t.tablename), 'select')
+    and not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t.tablename
+      and (p.roles && array['service_role','public']::name[]));
+  if n <> 0 then raise exception 'CHECK_FAIL % service_role tables without a policy', n; end if;
+  raise notice 'every service_role RLS table has a policy';
 
   -- Task 4: retracting a real connection keeps the row and queues each dependant once.
   select id into conn from public.entity_evidence_connections order by id limit 1;

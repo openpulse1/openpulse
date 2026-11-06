@@ -18,6 +18,7 @@ MIGRATIONS=(
   "20261105090000_entity_matters.sql|to_regclass('public.entity_matter_anchors') is not null"
   "20261105100000_entity_dependencies.sql|to_regclass('public.entity_dependencies') is not null"
   "20261105110000_entity_retraction_reads.sql|coalesce(position('entity_evidence_retractions' in pg_get_functiondef(to_regprocedure('public.lookup_person_entity_evidence(text[],integer,text)'))),0)>0"
+  "20261106090000_entity_link_fixes.sql|to_regprocedure('public.entity_held_source_text(text,text)') is not null"
 )
 say() { printf '\n== %s\n' "$*"; }
 token() {

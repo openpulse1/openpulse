@@ -5,15 +5,17 @@ import { resolve,join } from 'node:path';
 import { beforeAll,afterAll,it,expect } from 'vitest';
 import { prepareReconciliation,writeReconciliationPackage } from '@/lib/entities/non-parliament-evidence';
 import { loadInstitutionRegisterCollection } from '@/lib/entities/connectors/institutions';
+// The captured receipts are dated; prepare them at the capture-time clock so the test does not expire.
+import { NOW } from './fixtures/non-parliament-v2/harness';
 const dir=mkdtempSync(join(tmpdir(),'corpus-cli-'));
 const register=join(dir,'register.json'),input=resolve('__tests__/fixtures/institution-corpus/synthetic.jsonl'),output=join(dir,'output');
 function run(...args:string[]) {
-  return spawnSync(process.execPath,['--import','tsx','scripts/prepare-institution-corpus.ts',...args],{encoding:'utf8',timeout:20000});
+  return spawnSync(process.execPath,['--import','tsx','--import',resolve('__tests__/fixtures/non-parliament-v2/fixed-clock.mjs'),'scripts/prepare-institution-corpus.ts',...args],{encoding:'utf8',timeout:20000});
 }
 beforeAll(()=>{
   const base=resolve('__tests__/fixtures/non-parliament-v2'),census=join(base,'canonical-entities.json'),manifest=join(base,'captures.json'),pkg=join(dir,'package.json');
-  writeReconciliationPackage(prepareReconciliation(census,manifest),pkg);
-  writeFileSync(register,JSON.stringify(loadInstitutionRegisterCollection(pkg,census,manifest)));
+  writeReconciliationPackage(prepareReconciliation(census,manifest,NOW),pkg);
+  writeFileSync(register,JSON.stringify(loadInstitutionRegisterCollection(pkg,census,manifest,NOW)));
 });
 afterAll(()=>rmSync(dir,{recursive:true,force:true}));
 it('prepares through a real subprocess',()=>{
