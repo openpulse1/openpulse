@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@azure/functions": "^4.7.0",
-    "@azure/identity": "4.13.1",
+    "@azure/identity": "4.14.1",
     "@azure/service-bus": "7.9.5",
     "@azure/storage-blob": "12.32.0"
   },
