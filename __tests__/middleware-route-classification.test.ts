@@ -479,7 +479,8 @@ describe('real middleware callback and auth.protect() behaviour', () => {
     expect(csp.directives?.['object-src']).toEqual(['none']);
     expect(csp.directives?.['frame-ancestors']).toEqual(['none']);
     expect(csp.directives?.['connect-src']).toContain('https://*.protect.clerk.com');
-    expect(csp.directives?.['connect-src']).toContain('wss://*.supabase.co');
+    // The browser never talks to the database directly.
+    expect(csp.directives?.['connect-src']?.some(src => src.includes('supabase'))).toBe(false);
     expect(csp.directives?.['frame-src']).toContain('https://challenges.cloudflare.com');
   });
 });

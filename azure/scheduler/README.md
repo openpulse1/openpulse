@@ -189,6 +189,21 @@ npm run build                    # emits dist/ (2 JS files)
 func azure functionapp publish func-openpulse-scheduler-prod --javascript
 ```
 
+Basic-auth publishing (SCM and FTP) is disabled on this app and on the backend
+(security audit, 6 November 2026). `az webapp deploy`, `az functionapp deploy` and
+`az functionapp deployment source config-zip` use Microsoft Entra instead. If
+`func ... publish` is refused with 401, deploy the same build as a zip:
+
+```bash
+cd azure/scheduler && npm ci && npm run build && npm prune --omit=dev
+zip -qr /tmp/openpulse-scheduler.zip host.json package.json dist node_modules
+az functionapp deployment source config-zip -g rg-openpulse-scheduler-prod \
+  -n func-openpulse-scheduler-prod --src /tmp/openpulse-scheduler.zip
+```
+
+Do not re-enable basic auth to deploy unless both Entra routes fail; if it is
+re-enabled for a recovery, disable it again straight afterwards.
+
 After deploying, confirm the timer is still disabled and the function registered:
 
 ```bash

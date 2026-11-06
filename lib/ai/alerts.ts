@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
 import { getWeightedSentiment } from '@/lib/ai/sentiment';
 import { acquireCronExecution, completeCronExecution } from '@/lib/cron/execution';
+import { postWebhook } from '@/lib/http/safe-webhook';
 import type {
   Alert,
   AlertEvent,
@@ -381,14 +382,10 @@ export async function deliverAlert(
         articles: [],
       };
 
-      const response = await fetch(alert.delivery_webhook, {
-        method: 'POST',
-        signal: AbortSignal.timeout(15_000),
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      // Public HTTPS only, DNS-pinned, redirects refused (shared remote-URL rules).
+      const response = await postWebhook(alert.delivery_webhook, payload, { timeoutMs: 15_000 });
 
-      if (response.ok) {
+      if (response.status >= 200 && response.status < 300) {
         status = 'sent';
       } else {
         status = 'failed';

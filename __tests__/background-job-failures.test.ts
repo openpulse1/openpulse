@@ -6,6 +6,8 @@ import { deliverAlert, evaluateAlerts } from '@/lib/ai/alerts';
 
 vi.mock('@/lib/ai/sentiment', () => ({ getWeightedSentiment: async () => ({ sample_count: 3, weighted_score: -0.8 }) }));
 vi.mock('@/lib/supabase/server', () => ({ createServiceClient: () => { throw new Error('UNEXPECTED_CLIENT'); } }));
+const webhook = vi.hoisted(() => ({ post: vi.fn(async () => ({ status: 200 })) }));
+vi.mock('@/lib/http/safe-webhook', () => ({ postWebhook: webhook.post }));
 
 function database(results: Record<string, { data?: unknown; error?: unknown; count?: number }>) {
   const writes: unknown[] = [];
@@ -35,13 +37,13 @@ it('failed shift resolution is visible to the execution ledger caller', async ()
 
 it('a successful webhook cannot hide failed email delivery', async () => {
   const db = database({});
-  const send = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('', { status: 503 }))
-    .mockResolvedValueOnce(new Response('', { status: 200 }));
+  const send = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('', { status: 503 }));
   const result = await deliverAlert({ id: 'event' } as AlertEvent,
     { delivery_email: 'fixture@example.test', delivery_webhook: 'https://example.test/hook' } as Alert,
     { id: 'entity', name: 'Fixture' } as Entity, null, db.client);
   expect(result).toBe('failed');
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(webhook.post).toHaveBeenCalledWith('https://example.test/hook', expect.any(Object), { timeoutMs: 15_000 });
   expect(db.writes).toContainEqual(expect.objectContaining({ delivery_status: 'failed' }));
 });
 

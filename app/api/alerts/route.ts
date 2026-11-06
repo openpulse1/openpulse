@@ -3,6 +3,7 @@ import { createAlert, getClientAlerts } from '@/lib/ai/alerts';
 import { createServiceClient } from '@/lib/supabase/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { publicErrorResponse } from '@/lib/http/public-error';
+import { validateWebhookUrl } from '@/lib/http/safe-webhook';
 
 export async function GET(request: NextRequest) {
   if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
@@ -48,6 +49,15 @@ export async function POST(request: NextRequest) {
   for (const field of required) {
     if (!body[field]) {
       return NextResponse.json({ error: `Missing required field: ${field}` }, { status: 400 });
+    }
+  }
+
+  if (body.delivery_webhook !== undefined && body.delivery_webhook !== null && body.delivery_webhook !== '') {
+    try {
+      if (typeof body.delivery_webhook !== 'string') throw new Error('WEBHOOK_URL_INVALID');
+      validateWebhookUrl(body.delivery_webhook);
+    } catch {
+      return NextResponse.json({ error: 'delivery_webhook must be a public https URL' }, { status: 400 });
     }
   }
 

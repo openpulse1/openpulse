@@ -105,6 +105,10 @@ function assertClientAllowed(
     if (client.status !== 'approved' && client.status !== 'active') {
       throw new AuthError(403, 'ACCESS_DENIED');
     }
+    // An explicit deactivation wins over an approved status.
+    if (client.is_active === false) {
+      throw new AuthError(403, 'ACCESS_DENIED');
+    }
   } else {
     if (client.is_active === false) {
       throw new AuthError(403, 'PENDING_APPROVAL');

@@ -26,8 +26,6 @@ export default clerkMiddleware(async (auth, request) => {
       'base-uri': ['self'],
       'connect-src': [
         'https://*.protect.clerk.com',
-        'https://*.supabase.co',
-        'wss://*.supabase.co',
       ],
       'font-src': ['self', 'https://fonts.gstatic.com'],
       'form-action': ['self'],
