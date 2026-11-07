@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createDecisionAssessor } from '../../lib/entities/decision-assessor';
 import { createDecisionClient, type DecisionQuestion } from '../../lib/entities/decision-client';
 import { gateIdentityProposal, gateMatterProposal, type Proposal } from '../../lib/entities/decision-gate';
+import { deterministicIdentity, expectedIdentity, parseIdentityCases, questionCandidates } from '../../lib/entities/decision-golden';
 import { identityMatchQuestion, relationshipStatedQuestion, sameMatterQuestion, type RelationshipType } from '../../lib/entities/decision-questions';
 import { classifyMatterPair, type MatterRecord } from '../../lib/entities/matters';
 
@@ -16,7 +17,6 @@ const MAX_CALLS = 500;
 const WINDOW = 1400;
 type Row = Record<string, string>;
 type Ref = { sourceIdentity: string; sourceRecordId: string; sourceSha256: string; span: { start: number; length: number } };
-type IdentityCase = Ref & { id: string; surface: string; candidates: string[]; candidateEntityIds: Record<string, string>; expected: string };
 type MatterSide = Ref & { summary: string };
 type MatterCase = { id: string; a: MatterSide; b: MatterSide; expected: string };
 type RelationshipCase = Ref & { id: string; subject: string; predicate: RelationshipType; object: string; expected: string };
@@ -58,12 +58,6 @@ const roleOf = (entityId: string) => {
   const metadata = JSON.parse(entityRows.get(entityId)?.metadata || '{}') as { role?: string };
   return metadata.role ? [metadata.role] : [];
 };
-const words = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-function deterministicMatch(item: IdentityCase): string | null {
-  const surface = ` ${words(item.surface)} `;
-  const named = item.candidates.filter(name => surface.includes(` ${words(name)} `));
-  return named.length === 1 ? item.candidateEntityIds[named[0]] : null;
-}
 function matter(side: MatterSide, id: string): MatterRecord & { summary: string } {
   const { passage } = source(side);
   return { id, anchors: [], explicitReferences: [], participantIds: [], departments: [], topics: [],
@@ -71,14 +65,13 @@ function matter(side: MatterSide, id: string): MatterRecord & { summary: string 
 }
 
 const built: Built[] = [];
-for (const item of read<IdentityCase>('identity-cases.json')) {
+// Candidates are records keyed by option and entity ID, so same-name candidates stay distinct.
+for (const item of parseIdentityCases(JSON.parse(readFileSync(join(casesDir, 'identity-cases.json'), 'utf8')))) {
   const { passage, date, publisher } = source(item);
-  const candidates = item.candidates.map(name => ({ entityId: item.candidateEntityIds[name], name, roles: roleOf(item.candidateEntityIds[name]) }));
-  const q = identityMatchQuestion({ surface: item.surface, passage, sourceDate: date, publisher }, candidates);
-  const expectedId = item.candidateEntityIds[item.expected];
-  const deterministicEntityId = deterministicMatch(item);
+  const q = identityMatchQuestion({ surface: item.surface, passage, sourceDate: date, publisher }, questionCandidates(item, roleOf));
+  const deterministicEntityId = deterministicIdentity(item);
   built.push({ id: item.id, kind: 'identity', state: q.state, question: q.question, optionToEntity: q.optionToEntity,
-    expected: expectedId ?? item.expected, deterministicEntityId, exactlyOne: deterministicEntityId !== null, evidenceVersion: sha(q.state) });
+    expected: expectedIdentity(item), deterministicEntityId, exactlyOne: deterministicEntityId !== null, evidenceVersion: sha(q.state) });
 }
 for (const item of read<MatterCase>('matter-cases.json')) {
   const a = matter(item.a, 'a'), b = matter(item.b, 'b');

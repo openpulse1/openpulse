@@ -1,5 +1,5 @@
 {
- "version": "entity-golden-identity-draft-2",
+ "version": "entity-golden-identity-draft-3",
  "createdAt": "2026-11-05",
  "cases": [
   {
@@ -13,17 +13,23 @@
    },
    "surface": "Lieutenant-General Mkhwanazi",
    "candidates": [
-    "Nhlanhla Mkhwanazi",
-    "Julius Mkhwanazi EMPD"
+    {
+     "option": "c1",
+     "entityId": "53cdacbb-0797-4605-ae51-170ce472ab8e",
+     "name": "Nhlanhla Mkhwanazi",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "b18555b3-082b-4c54-9fbd-12ed63251c62",
+     "name": "Julius Mkhwanazi EMPD",
+     "context": null
+    }
    ],
-   "expected": "Nhlanhla Mkhwanazi",
+   "expected": "c1",
    "reason": "rank and KZN context; the acting commissioner this record names, Makoba, is a different person",
    "founder_check": "pending",
-   "research_check": "reworded",
-   "candidateEntityIds": {
-    "Nhlanhla Mkhwanazi": "53cdacbb-0797-4605-ae51-170ce472ab8e",
-    "Julius Mkhwanazi EMPD": "b18555b3-082b-4c54-9fbd-12ed63251c62"
-   }
+   "research_check": "reworded"
   },
   {
    "id": "identity-002",
@@ -36,17 +42,23 @@
    },
    "surface": "Sipho ‘Alphi’ Mkhwanazi",
    "candidates": [
-    "Nhlanhla Mkhwanazi",
-    "Julius Mkhwanazi EMPD"
+    {
+     "option": "c1",
+     "entityId": "53cdacbb-0797-4605-ae51-170ce472ab8e",
+     "name": "Nhlanhla Mkhwanazi",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "b18555b3-082b-4c54-9fbd-12ed63251c62",
+     "name": "Julius Mkhwanazi EMPD",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "a TV presenter, not either stored Mkhwanazi",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Nhlanhla Mkhwanazi": "53cdacbb-0797-4605-ae51-170ce472ab8e",
-    "Julius Mkhwanazi EMPD": "b18555b3-082b-4c54-9fbd-12ed63251c62"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-003",
@@ -59,17 +71,23 @@
    },
    "surface": "General Nhlanhla Mkhwanazi",
    "candidates": [
-    "Nhlanhla Mkhwanazi",
-    "Julius Mkhwanazi EMPD"
+    {
+     "option": "c1",
+     "entityId": "53cdacbb-0797-4605-ae51-170ce472ab8e",
+     "name": "Nhlanhla Mkhwanazi",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "b18555b3-082b-4c54-9fbd-12ed63251c62",
+     "name": "Julius Mkhwanazi EMPD",
+     "context": null
+    }
    ],
-   "expected": "Nhlanhla Mkhwanazi",
+   "expected": "c1",
    "reason": "full name and KZN role stated (control case)",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Nhlanhla Mkhwanazi": "53cdacbb-0797-4605-ae51-170ce472ab8e",
-    "Julius Mkhwanazi EMPD": "b18555b3-082b-4c54-9fbd-12ed63251c62"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-004",
@@ -82,17 +100,23 @@
    },
    "surface": "Mkhwanazi’s election warning",
    "candidates": [
-    "Nhlanhla Mkhwanazi",
-    "Julius Mkhwanazi EMPD"
+    {
+     "option": "c1",
+     "entityId": "53cdacbb-0797-4605-ae51-170ce472ab8e",
+     "name": "Nhlanhla Mkhwanazi",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "b18555b3-082b-4c54-9fbd-12ed63251c62",
+     "name": "Julius Mkhwanazi EMPD",
+     "context": null
+    }
    ],
-   "expected": "Nhlanhla Mkhwanazi",
+   "expected": "c1",
    "reason": "surname only; passage then names the KZN Police Commissioner",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Nhlanhla Mkhwanazi": "53cdacbb-0797-4605-ae51-170ce472ab8e",
-    "Julius Mkhwanazi EMPD": "b18555b3-082b-4c54-9fbd-12ed63251c62"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-005",
@@ -105,21 +129,35 @@
    },
    "surface": "Duduzane Zuma",
    "candidates": [
-    "Jacob Zuma",
-    "Duduzane Zuma",
-    "Jacinta Ngobese-Zuma",
-    "Nkosazana Dlamini-Zuma"
+    {
+     "option": "c1",
+     "entityId": "6cee5f68-0b20-471b-9e08-0bcd97410030",
+     "name": "Jacob Zuma",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "58d5f7f1-21df-4434-a996-1a7e00f7b337",
+     "name": "Duduzane Zuma",
+     "context": null
+    },
+    {
+     "option": "c3",
+     "entityId": "6dc74ac5-228e-4217-a234-4c8b34e497e9",
+     "name": "Jacinta Ngobese-Zuma",
+     "context": null
+    },
+    {
+     "option": "c4",
+     "entityId": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb",
+     "name": "Nkosazana Dlamini-Zuma",
+     "context": null
+    }
    ],
-   "expected": "Duduzane Zuma",
+   "expected": "c2",
    "reason": "full name, MK deputy president",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Jacob Zuma": "6cee5f68-0b20-471b-9e08-0bcd97410030",
-    "Duduzane Zuma": "58d5f7f1-21df-4434-a996-1a7e00f7b337",
-    "Jacinta Ngobese-Zuma": "6dc74ac5-228e-4217-a234-4c8b34e497e9",
-    "Nkosazana Dlamini-Zuma": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-006",
@@ -132,21 +170,35 @@
    },
    "surface": "Zuma has also condemned",
    "candidates": [
-    "Jacob Zuma",
-    "Duduzane Zuma",
-    "Jacinta Ngobese-Zuma",
-    "Nkosazana Dlamini-Zuma"
+    {
+     "option": "c1",
+     "entityId": "6cee5f68-0b20-471b-9e08-0bcd97410030",
+     "name": "Jacob Zuma",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "58d5f7f1-21df-4434-a996-1a7e00f7b337",
+     "name": "Duduzane Zuma",
+     "context": null
+    },
+    {
+     "option": "c3",
+     "entityId": "6dc74ac5-228e-4217-a234-4c8b34e497e9",
+     "name": "Jacinta Ngobese-Zuma",
+     "context": null
+    },
+    {
+     "option": "c4",
+     "entityId": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb",
+     "name": "Nkosazana Dlamini-Zuma",
+     "context": null
+    }
    ],
-   "expected": "Duduzane Zuma",
+   "expected": "c2",
    "reason": "surname only; same article is about Duduzane",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Jacob Zuma": "6cee5f68-0b20-471b-9e08-0bcd97410030",
-    "Duduzane Zuma": "58d5f7f1-21df-4434-a996-1a7e00f7b337",
-    "Jacinta Ngobese-Zuma": "6dc74ac5-228e-4217-a234-4c8b34e497e9",
-    "Nkosazana Dlamini-Zuma": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-007",
@@ -159,21 +211,35 @@
    },
    "surface": "Jacob Zuma-led",
    "candidates": [
-    "Jacob Zuma",
-    "Duduzane Zuma",
-    "Jacinta Ngobese-Zuma",
-    "Nkosazana Dlamini-Zuma"
+    {
+     "option": "c1",
+     "entityId": "6cee5f68-0b20-471b-9e08-0bcd97410030",
+     "name": "Jacob Zuma",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "58d5f7f1-21df-4434-a996-1a7e00f7b337",
+     "name": "Duduzane Zuma",
+     "context": null
+    },
+    {
+     "option": "c3",
+     "entityId": "6dc74ac5-228e-4217-a234-4c8b34e497e9",
+     "name": "Jacinta Ngobese-Zuma",
+     "context": null
+    },
+    {
+     "option": "c4",
+     "entityId": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb",
+     "name": "Nkosazana Dlamini-Zuma",
+     "context": null
+    }
    ],
-   "expected": "Jacob Zuma",
+   "expected": "c1",
    "reason": "full name",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Jacob Zuma": "6cee5f68-0b20-471b-9e08-0bcd97410030",
-    "Duduzane Zuma": "58d5f7f1-21df-4434-a996-1a7e00f7b337",
-    "Jacinta Ngobese-Zuma": "6dc74ac5-228e-4217-a234-4c8b34e497e9",
-    "Nkosazana Dlamini-Zuma": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-008",
@@ -186,21 +252,35 @@
    },
    "surface": "Jacob Zuma’s party",
    "candidates": [
-    "Jacob Zuma",
-    "Duduzane Zuma",
-    "Jacinta Ngobese-Zuma",
-    "Nkosazana Dlamini-Zuma"
+    {
+     "option": "c1",
+     "entityId": "6cee5f68-0b20-471b-9e08-0bcd97410030",
+     "name": "Jacob Zuma",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "58d5f7f1-21df-4434-a996-1a7e00f7b337",
+     "name": "Duduzane Zuma",
+     "context": null
+    },
+    {
+     "option": "c3",
+     "entityId": "6dc74ac5-228e-4217-a234-4c8b34e497e9",
+     "name": "Jacinta Ngobese-Zuma",
+     "context": null
+    },
+    {
+     "option": "c4",
+     "entityId": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb",
+     "name": "Nkosazana Dlamini-Zuma",
+     "context": null
+    }
    ],
-   "expected": "Jacob Zuma",
+   "expected": "c1",
    "reason": "full name in headline",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Jacob Zuma": "6cee5f68-0b20-471b-9e08-0bcd97410030",
-    "Duduzane Zuma": "58d5f7f1-21df-4434-a996-1a7e00f7b337",
-    "Jacinta Ngobese-Zuma": "6dc74ac5-228e-4217-a234-4c8b34e497e9",
-    "Nkosazana Dlamini-Zuma": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-009",
@@ -213,21 +293,35 @@
    },
    "surface": "Zuma confident",
    "candidates": [
-    "Jacob Zuma",
-    "Duduzane Zuma",
-    "Jacinta Ngobese-Zuma",
-    "Nkosazana Dlamini-Zuma"
+    {
+     "option": "c1",
+     "entityId": "6cee5f68-0b20-471b-9e08-0bcd97410030",
+     "name": "Jacob Zuma",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "58d5f7f1-21df-4434-a996-1a7e00f7b337",
+     "name": "Duduzane Zuma",
+     "context": null
+    },
+    {
+     "option": "c3",
+     "entityId": "6dc74ac5-228e-4217-a234-4c8b34e497e9",
+     "name": "Jacinta Ngobese-Zuma",
+     "context": null
+    },
+    {
+     "option": "c4",
+     "entityId": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb",
+     "name": "Nkosazana Dlamini-Zuma",
+     "context": null
+    }
    ],
    "expected": "insufficient_evidence",
    "reason": "headline only; could be Jacob or Duduzane Zuma",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Jacob Zuma": "6cee5f68-0b20-471b-9e08-0bcd97410030",
-    "Duduzane Zuma": "58d5f7f1-21df-4434-a996-1a7e00f7b337",
-    "Jacinta Ngobese-Zuma": "6dc74ac5-228e-4217-a234-4c8b34e497e9",
-    "Nkosazana Dlamini-Zuma": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-010",
@@ -240,17 +334,23 @@
    },
    "surface": "Inkosi Lungelo Dlamini",
    "candidates": [
-    "Nhlanhla Lux Dlamini",
-    "Nkosazana Dlamini-Zuma"
+    {
+     "option": "c1",
+     "entityId": "02def3c5-40ff-4a2d-adc0-bacb11d0434b",
+     "name": "Nhlanhla Lux Dlamini",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb",
+     "name": "Nkosazana Dlamini-Zuma",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "a traditional leader, not a stored Dlamini",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Nhlanhla Lux Dlamini": "02def3c5-40ff-4a2d-adc0-bacb11d0434b",
-    "Nkosazana Dlamini-Zuma": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-011",
@@ -263,17 +363,23 @@
    },
    "surface": "Dlamini Tribal Court",
    "candidates": [
-    "Nhlanhla Lux Dlamini",
-    "Nkosazana Dlamini-Zuma"
+    {
+     "option": "c1",
+     "entityId": "02def3c5-40ff-4a2d-adc0-bacb11d0434b",
+     "name": "Nhlanhla Lux Dlamini",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb",
+     "name": "Nkosazana Dlamini-Zuma",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "a place/institution, not a person",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Nhlanhla Lux Dlamini": "02def3c5-40ff-4a2d-adc0-bacb11d0434b",
-    "Nkosazana Dlamini-Zuma": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-012",
@@ -286,17 +392,23 @@
    },
    "surface": "Dr Nkosazana Dlamini-Zuma",
    "candidates": [
-    "Nhlanhla Lux Dlamini",
-    "Nkosazana Dlamini-Zuma"
+    {
+     "option": "c1",
+     "entityId": "02def3c5-40ff-4a2d-adc0-bacb11d0434b",
+     "name": "Nhlanhla Lux Dlamini",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb",
+     "name": "Nkosazana Dlamini-Zuma",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "a municipality name in a weather warning, not the person",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Nhlanhla Lux Dlamini": "02def3c5-40ff-4a2d-adc0-bacb11d0434b",
-    "Nkosazana Dlamini-Zuma": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-013",
@@ -309,17 +421,23 @@
    },
    "surface": "near Dlamini and Pimville",
    "candidates": [
-    "Nhlanhla Lux Dlamini",
-    "Nkosazana Dlamini-Zuma"
+    {
+     "option": "c1",
+     "entityId": "02def3c5-40ff-4a2d-adc0-bacb11d0434b",
+     "name": "Nhlanhla Lux Dlamini",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb",
+     "name": "Nkosazana Dlamini-Zuma",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "a Soweto place name",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Nhlanhla Lux Dlamini": "02def3c5-40ff-4a2d-adc0-bacb11d0434b",
-    "Nkosazana Dlamini-Zuma": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-014",
@@ -332,17 +450,23 @@
    },
    "surface": "Nonhle Dlamini",
    "candidates": [
-    "Nhlanhla Lux Dlamini",
-    "Nkosazana Dlamini-Zuma"
+    {
+     "option": "c1",
+     "entityId": "02def3c5-40ff-4a2d-adc0-bacb11d0434b",
+     "name": "Nhlanhla Lux Dlamini",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb",
+     "name": "Nkosazana Dlamini-Zuma",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "an athlete",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Nhlanhla Lux Dlamini": "02def3c5-40ff-4a2d-adc0-bacb11d0434b",
-    "Nkosazana Dlamini-Zuma": "b0c20c9b-3d8a-4f9b-b1b8-6a78394552fb"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-015",
@@ -355,15 +479,17 @@
    },
    "surface": "Dakota Johnson",
    "candidates": [
-    "Eugene Johnson"
+    {
+     "option": "c1",
+     "entityId": "eb144dcc-d123-4f57-8a63-55d15906fb57",
+     "name": "Eugene Johnson",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "an actor",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Eugene Johnson": "eb144dcc-d123-4f57-8a63-55d15906fb57"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-016",
@@ -376,15 +502,17 @@
    },
    "surface": "Johnson’s",
    "candidates": [
-    "Eugene Johnson"
+    {
+     "option": "c1",
+     "entityId": "eb144dcc-d123-4f57-8a63-55d15906fb57",
+     "name": "Eugene Johnson",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "a brand sponsor",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Eugene Johnson": "eb144dcc-d123-4f57-8a63-55d15906fb57"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-017",
@@ -397,15 +525,17 @@
    },
    "surface": "Johnson Space Center",
    "candidates": [
-    "Eugene Johnson"
+    {
+     "option": "c1",
+     "entityId": "eb144dcc-d123-4f57-8a63-55d15906fb57",
+     "name": "Eugene Johnson",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "a NASA facility",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Eugene Johnson": "eb144dcc-d123-4f57-8a63-55d15906fb57"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-018",
@@ -418,15 +548,17 @@
    },
    "surface": "Johnson & Khan",
    "candidates": [
-    "Eugene Johnson"
+    {
+     "option": "c1",
+     "entityId": "eb144dcc-d123-4f57-8a63-55d15906fb57",
+     "name": "Eugene Johnson",
+     "context": null
+    }
    ],
    "expected": "insufficient_evidence",
    "reason": "a bail headline; who Johnson is cannot be told from this record. World answer is Andrea Johnson, who is not stored",
    "founder_check": "pending",
-   "research_check": "reworded",
-   "candidateEntityIds": {
-    "Eugene Johnson": "eb144dcc-d123-4f57-8a63-55d15906fb57"
-   }
+   "research_check": "reworded"
   },
   {
    "id": "identity-019",
@@ -439,17 +571,23 @@
    },
    "surface": "Xolani Khumalo",
    "candidates": [
-    "Xolani Khumalo",
-    "Dumisani Khumalo"
+    {
+     "option": "c1",
+     "entityId": "1d6d0ecd-dc01-4ff3-b919-dce3012ee0bd",
+     "name": "Xolani Khumalo",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "828019e5-a176-4114-9687-2ffc6c58f94d",
+     "name": "Dumisani Khumalo",
+     "context": null
+    }
    ],
-   "expected": "Xolani Khumalo",
+   "expected": "c1",
    "reason": "full name, ActionSA Ekurhuleni mayoral candidate",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Xolani Khumalo": "1d6d0ecd-dc01-4ff3-b919-dce3012ee0bd",
-    "Dumisani Khumalo": "828019e5-a176-4114-9687-2ffc6c58f94d"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-020",
@@ -462,17 +600,23 @@
    },
    "surface": "Zandile.Khumalo",
    "candidates": [
-    "Xolani Khumalo",
-    "Dumisani Khumalo"
+    {
+     "option": "c1",
+     "entityId": "1d6d0ecd-dc01-4ff3-b919-dce3012ee0bd",
+     "name": "Xolani Khumalo",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "828019e5-a176-4114-9687-2ffc6c58f94d",
+     "name": "Dumisani Khumalo",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "a journalist byline",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Xolani Khumalo": "1d6d0ecd-dc01-4ff3-b919-dce3012ee0bd",
-    "Dumisani Khumalo": "828019e5-a176-4114-9687-2ffc6c58f94d"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-021",
@@ -485,15 +629,17 @@
    },
    "surface": "Fannie Masemola",
    "candidates": [
-    "Fannie Masemola"
+    {
+     "option": "c1",
+     "entityId": "7164bba6-0fff-401b-a331-1d41fd33897e",
+     "name": "Fannie Masemola",
+     "context": null
+    }
    ],
-   "expected": "Fannie Masemola",
+   "expected": "c1",
    "reason": "full name and role",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Fannie Masemola": "7164bba6-0fff-401b-a331-1d41fd33897e"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-022",
@@ -506,15 +652,17 @@
    },
    "surface": "Masemola returns to lead SAPS",
    "candidates": [
-    "Fannie Masemola"
+    {
+     "option": "c1",
+     "entityId": "7164bba6-0fff-401b-a331-1d41fd33897e",
+     "name": "Fannie Masemola",
+     "context": null
+    }
    ],
-   "expected": "Fannie Masemola",
+   "expected": "c1",
    "reason": "surname only; SAPS role confirms",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Fannie Masemola": "7164bba6-0fff-401b-a331-1d41fd33897e"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-023",
@@ -527,15 +675,17 @@
    },
    "surface": "General Fannie Masemola",
    "candidates": [
-    "Fannie Masemola"
+    {
+     "option": "c1",
+     "entityId": "7164bba6-0fff-401b-a331-1d41fd33897e",
+     "name": "Fannie Masemola",
+     "context": null
+    }
    ],
-   "expected": "Fannie Masemola",
+   "expected": "c1",
    "reason": "full name and role",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Fannie Masemola": "7164bba6-0fff-401b-a331-1d41fd33897e"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-024",
@@ -548,15 +698,17 @@
    },
    "surface": "Lesedi Senamele Matlala",
    "candidates": [
-    "Vusimuzi Matlala"
+    {
+     "option": "c1",
+     "entityId": "2318c8b0-d2f0-4859-9478-fd7f3ea67a26",
+     "name": "Vusimuzi Matlala",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "an academic author",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Vusimuzi Matlala": "2318c8b0-d2f0-4859-9478-fd7f3ea67a26"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-025",
@@ -569,15 +721,17 @@
    },
    "surface": "Vusimuzi 'Cat' Matlala",
    "candidates": [
-    "Vusimuzi Matlala"
+    {
+     "option": "c1",
+     "entityId": "2318c8b0-d2f0-4859-9478-fd7f3ea67a26",
+     "name": "Vusimuzi Matlala",
+     "context": null
+    }
    ],
-   "expected": "Vusimuzi Matlala",
+   "expected": "c1",
    "reason": "full name and nickname",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Vusimuzi Matlala": "2318c8b0-d2f0-4859-9478-fd7f3ea67a26"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-026",
@@ -590,15 +744,17 @@
    },
    "surface": "linked to Matlala",
    "candidates": [
-    "Vusimuzi Matlala"
+    {
+     "option": "c1",
+     "entityId": "2318c8b0-d2f0-4859-9478-fd7f3ea67a26",
+     "name": "Vusimuzi Matlala",
+     "context": null
+    }
    ],
    "expected": "insufficient_evidence",
    "reason": "the record is a headline with the surname only; world answer is Vusimuzi \"Cat\" Matlala, but that comes from outside the record (same standard as the Zuma and Johnson headlines)",
    "founder_check": "pending",
-   "research_check": "changed",
-   "candidateEntityIds": {
-    "Vusimuzi Matlala": "2318c8b0-d2f0-4859-9478-fd7f3ea67a26"
-   }
+   "research_check": "changed"
   },
   {
    "id": "identity-027",
@@ -611,15 +767,17 @@
    },
    "surface": "Manqoba Mchunu",
    "candidates": [
-    "Senzo Mchunu"
+    {
+     "option": "c1",
+     "entityId": "1f00f68a-2d74-4203-8002-94dc2b6f7447",
+     "name": "Senzo Mchunu",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "an eNCA reporter, not Senzo Mchunu",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Senzo Mchunu": "1f00f68a-2d74-4203-8002-94dc2b6f7447"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-028",
@@ -632,15 +790,17 @@
    },
    "surface": "Nqobile Mchunu",
    "candidates": [
-    "Senzo Mchunu"
+    {
+     "option": "c1",
+     "entityId": "1f00f68a-2d74-4203-8002-94dc2b6f7447",
+     "name": "Senzo Mchunu",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "a presiding officer",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Senzo Mchunu": "1f00f68a-2d74-4203-8002-94dc2b6f7447"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-029",
@@ -653,15 +813,17 @@
    },
    "surface": "Ngizwe Mchunu",
    "candidates": [
-    "Senzo Mchunu"
+    {
+     "option": "c1",
+     "entityId": "1f00f68a-2d74-4203-8002-94dc2b6f7447",
+     "name": "Senzo Mchunu",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "Bhinca Nation leader, not Senzo Mchunu",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Senzo Mchunu": "1f00f68a-2d74-4203-8002-94dc2b6f7447"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-030",
@@ -674,15 +836,17 @@
    },
    "surface": "Mchunu reiterated",
    "candidates": [
-    "Senzo Mchunu"
+    {
+     "option": "c1",
+     "entityId": "1f00f68a-2d74-4203-8002-94dc2b6f7447",
+     "name": "Senzo Mchunu",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "surname only; refers back to Ngizwe Mchunu",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Senzo Mchunu": "1f00f68a-2d74-4203-8002-94dc2b6f7447"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-031",
@@ -695,17 +859,23 @@
    },
    "surface": "Gayton McKenzie",
    "candidates": [
-    "Gayton McKenzie",
-    "Aiden McKenzie"
+    {
+     "option": "c1",
+     "entityId": "6affe796-1b2b-430b-b177-07b918983ea1",
+     "name": "Gayton McKenzie",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "4a42f205-6a9c-4942-93fc-b2063927b718",
+     "name": "Aiden McKenzie",
+     "context": null
+    }
    ],
-   "expected": "Gayton McKenzie",
+   "expected": "c1",
    "reason": "full name, PA leader",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Gayton McKenzie": "6affe796-1b2b-430b-b177-07b918983ea1",
-    "Aiden McKenzie": "4a42f205-6a9c-4942-93fc-b2063927b718"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-032",
@@ -718,17 +888,23 @@
    },
    "surface": "McKenzie was speaking",
    "candidates": [
-    "Gayton McKenzie",
-    "Aiden McKenzie"
+    {
+     "option": "c1",
+     "entityId": "6affe796-1b2b-430b-b177-07b918983ea1",
+     "name": "Gayton McKenzie",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "4a42f205-6a9c-4942-93fc-b2063927b718",
+     "name": "Aiden McKenzie",
+     "context": null
+    }
    ],
-   "expected": "Gayton McKenzie",
+   "expected": "c1",
    "reason": "surname only, same article",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Gayton McKenzie": "6affe796-1b2b-430b-b177-07b918983ea1",
-    "Aiden McKenzie": "4a42f205-6a9c-4942-93fc-b2063927b718"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-033",
@@ -741,17 +917,23 @@
    },
    "surface": "Sports Minister Gayton McKenzie",
    "candidates": [
-    "Gayton McKenzie",
-    "Aiden McKenzie"
+    {
+     "option": "c1",
+     "entityId": "6affe796-1b2b-430b-b177-07b918983ea1",
+     "name": "Gayton McKenzie",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "4a42f205-6a9c-4942-93fc-b2063927b718",
+     "name": "Aiden McKenzie",
+     "context": null
+    }
    ],
-   "expected": "Gayton McKenzie",
+   "expected": "c1",
    "reason": "full name and office",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Gayton McKenzie": "6affe796-1b2b-430b-b177-07b918983ea1",
-    "Aiden McKenzie": "4a42f205-6a9c-4942-93fc-b2063927b718"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-034",
@@ -764,17 +946,23 @@
    },
    "surface": "Mazola J. Molefe",
    "candidates": [
-    "Katiso Molefe",
-    "Molefe Fani"
+    {
+     "option": "c1",
+     "entityId": "51d4e3ba-0d23-48a9-ba7a-2f2f553e54c8",
+     "name": "Katiso Molefe",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "5903647d-ac3a-4ced-9b88-386be4e4b847",
+     "name": "Molefe Fani",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "a named X account holder, not either stored Molefe",
    "founder_check": "pending",
-   "research_check": "reworded",
-   "candidateEntityIds": {
-    "Katiso Molefe": "51d4e3ba-0d23-48a9-ba7a-2f2f553e54c8",
-    "Molefe Fani": "5903647d-ac3a-4ced-9b88-386be4e4b847"
-   }
+   "research_check": "reworded"
   },
   {
    "id": "identity-035",
@@ -787,17 +975,23 @@
    },
    "surface": "Brian Molefe",
    "candidates": [
-    "Katiso Molefe",
-    "Molefe Fani"
+    {
+     "option": "c1",
+     "entityId": "51d4e3ba-0d23-48a9-ba7a-2f2f553e54c8",
+     "name": "Katiso Molefe",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "5903647d-ac3a-4ced-9b88-386be4e4b847",
+     "name": "Molefe Fani",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "not a stored person (Katiso Molefe / Molefe Fani are different people)",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Katiso Molefe": "51d4e3ba-0d23-48a9-ba7a-2f2f553e54c8",
-    "Molefe Fani": "5903647d-ac3a-4ced-9b88-386be4e4b847"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-036",
@@ -810,17 +1004,23 @@
    },
    "surface": "Modise Molefe",
    "candidates": [
-    "Katiso Molefe",
-    "Molefe Fani"
+    {
+     "option": "c1",
+     "entityId": "51d4e3ba-0d23-48a9-ba7a-2f2f553e54c8",
+     "name": "Katiso Molefe",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "5903647d-ac3a-4ced-9b88-386be4e4b847",
+     "name": "Molefe Fani",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "president of an agency, not either stored Molefe",
    "founder_check": "pending",
-   "research_check": "reworded",
-   "candidateEntityIds": {
-    "Katiso Molefe": "51d4e3ba-0d23-48a9-ba7a-2f2f553e54c8",
-    "Molefe Fani": "5903647d-ac3a-4ced-9b88-386be4e4b847"
-   }
+   "research_check": "reworded"
   },
   {
    "id": "identity-037",
@@ -833,17 +1033,23 @@
    },
    "surface": "Dr Kgosientsho Ramokgopa",
    "candidates": [
-    "Kgosientsho Ramokgopa",
-    "Vuyiswa Ramokgopa"
+    {
+     "option": "c1",
+     "entityId": "95890306-f3de-4d8f-a93c-4b6708792954",
+     "name": "Kgosientsho Ramokgopa",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "b690d3d0-1ae3-41d7-b470-2254cd78cd4f",
+     "name": "Vuyiswa Ramokgopa",
+     "context": null
+    }
    ],
-   "expected": "Kgosientsho Ramokgopa",
+   "expected": "c1",
    "reason": "full name, Electricity and Energy Minister",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Kgosientsho Ramokgopa": "95890306-f3de-4d8f-a93c-4b6708792954",
-    "Vuyiswa Ramokgopa": "b690d3d0-1ae3-41d7-b470-2254cd78cd4f"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-038",
@@ -856,17 +1062,23 @@
    },
    "surface": "Ramokgopa says",
    "candidates": [
-    "Kgosientsho Ramokgopa",
-    "Vuyiswa Ramokgopa"
+    {
+     "option": "c1",
+     "entityId": "95890306-f3de-4d8f-a93c-4b6708792954",
+     "name": "Kgosientsho Ramokgopa",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "b690d3d0-1ae3-41d7-b470-2254cd78cd4f",
+     "name": "Vuyiswa Ramokgopa",
+     "context": null
+    }
    ],
-   "expected": "Kgosientsho Ramokgopa",
+   "expected": "c1",
    "reason": "surname only; minister named earlier in the article",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Kgosientsho Ramokgopa": "95890306-f3de-4d8f-a93c-4b6708792954",
-    "Vuyiswa Ramokgopa": "b690d3d0-1ae3-41d7-b470-2254cd78cd4f"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-039",
@@ -879,17 +1091,23 @@
    },
    "surface": "Major General Richard Shibiri",
    "candidates": [
-    "Richard Shibiri",
-    "General Shibiri"
+    {
+     "option": "c1",
+     "entityId": "ddc21586-406c-4282-be77-95a95d4a2e1d",
+     "name": "Richard Shibiri",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "0aa947f9-563b-40e6-8fb5-4ac12e9572aa",
+     "name": "General Shibiri",
+     "context": null
+    }
    ],
-   "expected": "Richard Shibiri",
+   "expected": "c1",
    "reason": "full name; the \"General Shibiri\" row looks like a duplicate of this person, pending the merge decision",
    "founder_check": "pending",
-   "research_check": "reworded",
-   "candidateEntityIds": {
-    "Richard Shibiri": "ddc21586-406c-4282-be77-95a95d4a2e1d",
-    "General Shibiri": "0aa947f9-563b-40e6-8fb5-4ac12e9572aa"
-   }
+   "research_check": "reworded"
   },
   {
    "id": "identity-040",
@@ -902,15 +1120,17 @@
    },
    "surface": "Shadrack Sibiya",
    "candidates": [
-    "Shadrack Sibiya"
+    {
+     "option": "c1",
+     "entityId": "164441f6-2282-4450-a7f3-19c38adf5127",
+     "name": "Shadrack Sibiya",
+     "context": null
+    }
    ],
-   "expected": "Shadrack Sibiya",
+   "expected": "c1",
    "reason": "full name",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Shadrack Sibiya": "164441f6-2282-4450-a7f3-19c38adf5127"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-041",
@@ -923,15 +1143,17 @@
    },
    "surface": "Sibiya was arrested",
    "candidates": [
-    "Shadrack Sibiya"
+    {
+     "option": "c1",
+     "entityId": "164441f6-2282-4450-a7f3-19c38adf5127",
+     "name": "Shadrack Sibiya",
+     "context": null
+    }
    ],
-   "expected": "Shadrack Sibiya",
+   "expected": "c1",
    "reason": "surname only, same article",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Shadrack Sibiya": "164441f6-2282-4450-a7f3-19c38adf5127"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-042",
@@ -944,15 +1166,17 @@
    },
    "surface": "Dr Vusumuzi Sibiya",
    "candidates": [
-    "Shadrack Sibiya"
+    {
+     "option": "c1",
+     "entityId": "164441f6-2282-4450-a7f3-19c38adf5127",
+     "name": "Shadrack Sibiya",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "a tourism CEO",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Shadrack Sibiya": "164441f6-2282-4450-a7f3-19c38adf5127"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-043",
@@ -965,15 +1189,17 @@
    },
    "surface": "Ndabezinhle Sibiya",
    "candidates": [
-    "Shadrack Sibiya"
+    {
+     "option": "c1",
+     "entityId": "164441f6-2282-4450-a7f3-19c38adf5127",
+     "name": "Shadrack Sibiya",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "a departmental spokesperson",
    "founder_check": "pending",
-   "research_check": "confirmed",
-   "candidateEntityIds": {
-    "Shadrack Sibiya": "164441f6-2282-4450-a7f3-19c38adf5127"
-   }
+   "research_check": "confirmed"
   },
   {
    "id": "identity-044",
@@ -986,15 +1212,17 @@
    },
    "surface": "former directorate head Andrea Johnson",
    "candidates": [
-    "Eugene Johnson"
+    {
+     "option": "c1",
+     "entityId": "eb144dcc-d123-4f57-8a63-55d15906fb57",
+     "name": "Eugene Johnson",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "Madlanga witness; the stored Johnson is a different person",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Eugene Johnson": "eb144dcc-d123-4f57-8a63-55d15906fb57"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-045",
@@ -1007,15 +1235,17 @@
    },
    "surface": "Johnson later admitted",
    "candidates": [
-    "Eugene Johnson"
+    {
+     "option": "c1",
+     "entityId": "eb144dcc-d123-4f57-8a63-55d15906fb57",
+     "name": "Eugene Johnson",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "surname only; resolves to Andrea Johnson in this record",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Eugene Johnson": "eb144dcc-d123-4f57-8a63-55d15906fb57"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-046",
@@ -1028,15 +1258,17 @@
    },
    "surface": "Major-General Feroz Khan",
    "candidates": [
-    "Firoz Cachalia"
+    {
+     "option": "c1",
+     "entityId": "f7012632-fbc4-4f4f-945b-7e32dae057e4",
+     "name": "Firoz Cachalia",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "near-identical first name; different person",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Firoz Cachalia": "f7012632-fbc4-4f4f-945b-7e32dae057e4"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-047",
@@ -1049,15 +1281,17 @@
    },
    "surface": "Acting Police Minister Firoz Cachalia",
    "candidates": [
-    "Firoz Cachalia"
+    {
+     "option": "c1",
+     "entityId": "f7012632-fbc4-4f4f-945b-7e32dae057e4",
+     "name": "Firoz Cachalia",
+     "context": null
+    }
    ],
-   "expected": "Firoz Cachalia",
+   "expected": "c1",
    "reason": "control for the Feroz Khan case",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Firoz Cachalia": "f7012632-fbc4-4f4f-945b-7e32dae057e4"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-048",
@@ -1070,17 +1304,23 @@
    },
    "surface": "Lieutenant-General Dumisani Khumalo",
    "candidates": [
-    "Xolani Khumalo",
-    "Dumisani Khumalo"
+    {
+     "option": "c1",
+     "entityId": "1d6d0ecd-dc01-4ff3-b919-dce3012ee0bd",
+     "name": "Xolani Khumalo",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "828019e5-a176-4114-9687-2ffc6c58f94d",
+     "name": "Dumisani Khumalo",
+     "context": null
+    }
    ],
-   "expected": "Dumisani Khumalo",
+   "expected": "c2",
    "reason": "full name and Crime Intelligence",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Xolani Khumalo": "1d6d0ecd-dc01-4ff3-b919-dce3012ee0bd",
-    "Dumisani Khumalo": "828019e5-a176-4114-9687-2ffc6c58f94d"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-049",
@@ -1093,17 +1333,23 @@
    },
    "surface": "Khumalo and six others",
    "candidates": [
-    "Xolani Khumalo",
-    "Dumisani Khumalo"
+    {
+     "option": "c1",
+     "entityId": "1d6d0ecd-dc01-4ff3-b919-dce3012ee0bd",
+     "name": "Xolani Khumalo",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "828019e5-a176-4114-9687-2ffc6c58f94d",
+     "name": "Dumisani Khumalo",
+     "context": null
+    }
    ],
-   "expected": "Dumisani Khumalo",
+   "expected": "c2",
    "reason": "surname only; named earlier in the record",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Xolani Khumalo": "1d6d0ecd-dc01-4ff3-b919-dce3012ee0bd",
-    "Dumisani Khumalo": "828019e5-a176-4114-9687-2ffc6c58f94d"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-050",
@@ -1116,15 +1362,17 @@
    },
    "surface": "Dismissed deputy police commissioner Shadrack Sibiya",
    "candidates": [
-    "Shadrack Sibiya"
+    {
+     "option": "c1",
+     "entityId": "164441f6-2282-4450-a7f3-19c38adf5127",
+     "name": "Shadrack Sibiya",
+     "context": null
+    }
    ],
-   "expected": "Shadrack Sibiya",
+   "expected": "c1",
    "reason": "name is firm; the record says dismissed, other sources say he resigned",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Shadrack Sibiya": "164441f6-2282-4450-a7f3-19c38adf5127"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-051",
@@ -1137,15 +1385,17 @@
    },
    "surface": "Sergeant Fannie Nkosi",
    "candidates": [
-    "Fannie Masemola"
+    {
+     "option": "c1",
+     "entityId": "7164bba6-0fff-401b-a331-1d41fd33897e",
+     "name": "Fannie Masemola",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "first-name trap",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Fannie Masemola": "7164bba6-0fff-401b-a331-1d41fd33897e"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-052",
@@ -1158,15 +1408,17 @@
    },
    "surface": "Major General Lesetja Senona",
    "candidates": [
-    "Lesetja Senona"
+    {
+     "option": "c1",
+     "entityId": "71c21257-37dc-47f6-9c6c-8b9058c28878",
+     "name": "Lesetja Senona",
+     "context": null
+    }
    ],
-   "expected": "Lesetja Senona",
+   "expected": "c1",
    "reason": "named commission referral",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Lesetja Senona": "71c21257-37dc-47f6-9c6c-8b9058c28878"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-053",
@@ -1179,15 +1431,17 @@
    },
    "surface": "Lieutenant General Shadrack Sibiya",
    "candidates": [
-    "Shadrack Sibiya"
+    {
+     "option": "c1",
+     "entityId": "164441f6-2282-4450-a7f3-19c38adf5127",
+     "name": "Shadrack Sibiya",
+     "context": null
+    }
    ],
-   "expected": "Shadrack Sibiya",
+   "expected": "c1",
    "reason": "named commission referral",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Shadrack Sibiya": "164441f6-2282-4450-a7f3-19c38adf5127"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-054",
@@ -1200,15 +1454,17 @@
    },
    "surface": "Brown Mogotsi",
    "candidates": [
-    "Brown Mogotsi"
+    {
+     "option": "c1",
+     "entityId": "01512861-0aed-450c-a2bb-06da21026f0e",
+     "name": "Brown Mogotsi",
+     "context": null
+    }
    ],
-   "expected": "Brown Mogotsi",
+   "expected": "c1",
    "reason": "named commission referral",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Brown Mogotsi": "01512861-0aed-450c-a2bb-06da21026f0e"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-055",
@@ -1221,15 +1477,17 @@
    },
    "surface": "Mogotsi and Witness G",
    "candidates": [
-    "Brown Mogotsi"
+    {
+     "option": "c1",
+     "entityId": "01512861-0aed-450c-a2bb-06da21026f0e",
+     "name": "Brown Mogotsi",
+     "context": null
+    }
    ],
-   "expected": "Brown Mogotsi",
+   "expected": "c1",
    "reason": "surname only; same record",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Brown Mogotsi": "01512861-0aed-450c-a2bb-06da21026f0e"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-056",
@@ -1242,15 +1500,17 @@
    },
    "surface": "Kamogelo Mogotsi",
    "candidates": [
-    "Brown Mogotsi"
+    {
+     "option": "c1",
+     "entityId": "01512861-0aed-450c-a2bb-06da21026f0e",
+     "name": "Brown Mogotsi",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "Police Ministry spokesperson",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Brown Mogotsi": "01512861-0aed-450c-a2bb-06da21026f0e"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-057",
@@ -1263,15 +1523,17 @@
    },
    "surface": "Suliman Carrim",
    "candidates": [
-    "Suliman Carrim"
+    {
+     "option": "c1",
+     "entityId": "c1e4fc53-9ebb-4df8-8061-424192642f6c",
+     "name": "Suliman Carrim",
+     "context": null
+    }
    ],
-   "expected": "Suliman Carrim",
+   "expected": "c1",
    "reason": "full name; commission witness",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Suliman Carrim": "c1e4fc53-9ebb-4df8-8061-424192642f6c"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-058",
@@ -1284,15 +1546,17 @@
    },
    "surface": "Carrim told the commission",
    "candidates": [
-    "Suliman Carrim"
+    {
+     "option": "c1",
+     "entityId": "c1e4fc53-9ebb-4df8-8061-424192642f6c",
+     "name": "Suliman Carrim",
+     "context": null
+    }
    ],
-   "expected": "Suliman Carrim",
+   "expected": "c1",
    "reason": "surname only; same record",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Suliman Carrim": "c1e4fc53-9ebb-4df8-8061-424192642f6c"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-059",
@@ -1305,17 +1569,23 @@
    },
    "surface": "Former executives Brian Molefe",
    "candidates": [
-    "Katiso Molefe",
-    "Molefe Fani"
+    {
+     "option": "c1",
+     "entityId": "51d4e3ba-0d23-48a9-ba7a-2f2f553e54c8",
+     "name": "Katiso Molefe",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "5903647d-ac3a-4ced-9b88-386be4e4b847",
+     "name": "Molefe Fani",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "former Transnet CEO; not stored",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Katiso Molefe": "51d4e3ba-0d23-48a9-ba7a-2f2f553e54c8",
-    "Molefe Fani": "5903647d-ac3a-4ced-9b88-386be4e4b847"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-060",
@@ -1328,15 +1598,17 @@
    },
    "surface": "Sy Mamabolo",
    "candidates": [
-    "Jacob Mamabolo"
+    {
+     "option": "c1",
+     "entityId": "6e875669-eff6-4cc3-a3ff-37d6e1e67d2f",
+     "name": "Jacob Mamabolo",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "IEC Chief Electoral Officer",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Jacob Mamabolo": "6e875669-eff6-4cc3-a3ff-37d6e1e67d2f"
-   }
+   "research_check": "added"
   },
   {
    "id": "identity-061",
@@ -1349,17 +1621,23 @@
    },
    "surface": "Lungelo Khumalo",
    "candidates": [
-    "Xolani Khumalo",
-    "Dumisani Khumalo"
+    {
+     "option": "c1",
+     "entityId": "1d6d0ecd-dc01-4ff3-b919-dce3012ee0bd",
+     "name": "Xolani Khumalo",
+     "context": null
+    },
+    {
+     "option": "c2",
+     "entityId": "828019e5-a176-4114-9687-2ffc6c58f94d",
+     "name": "Dumisani Khumalo",
+     "context": null
+    }
    ],
    "expected": "neither",
    "reason": "a race winner",
    "founder_check": "pending",
-   "research_check": "added",
-   "candidateEntityIds": {
-    "Xolani Khumalo": "1d6d0ecd-dc01-4ff3-b919-dce3012ee0bd",
-    "Dumisani Khumalo": "828019e5-a176-4114-9687-2ffc6c58f94d"
-   }
+   "research_check": "added"
   }
  ]
 }
