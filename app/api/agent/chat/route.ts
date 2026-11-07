@@ -17,7 +17,7 @@ import { catalogueRequest, sharedCatalogueResponse } from '@/lib/knowledge/catal
 import { agentErrorResponse, parseChatRequest, readLimitedJsonBody } from '@/lib/ai/agent-request';
 import { persistGroundedMemories } from '@/lib/ai/agent-data-lifecycle';
 import { acquirePaidUsage, releasePaidUsage } from '@/lib/redis/paid-usage-guard';
-import { appendEntityEvidence, startQueryEntityEvidence } from '@/lib/entities/runtime';
+import { appendEntityEvidence, appendPersonEvidenceStatus, startQueryEntityEvidence } from '@/lib/entities/runtime';
 export const maxDuration = 300;
 
 function escapeRegExp(value: string): string {
@@ -585,8 +585,16 @@ export async function POST(request: NextRequest) {
       chosen, dropped: historyDroppedForBudget, reason: historyDropReason,
     } = selectConversationForBudget(messages, attempt);
     const userMessageText = chosen.user;
-    const directoryEvidence = await entityEvidence?.collect() ?? [];
-    const systemPrompt = appendEntityEvidence(chosen.system, userMessageText, directoryEvidence, FINAL_INPUT_TOKEN_BUDGET, isDocumentGroundedQuery);
+    // A person-read failure keeps the institution and other verified evidence and answers with a
+    // controlled status; it never fails the answer or lets the model claim unread person facts.
+    const entityRead = entityEvidence ? await entityEvidence.collectForConsumer() : null;
+    const directoryEvidence = entityRead?.bundles ?? [];
+    let systemPrompt = appendEntityEvidence(chosen.system, userMessageText, directoryEvidence, FINAL_INPUT_TOKEN_BUDGET, isDocumentGroundedQuery);
+    if (entityRead?.status === 'person_evidence_unavailable') {
+      systemPrompt = appendPersonEvidenceStatus(systemPrompt, userMessageText, FINAL_INPUT_TOKEN_BUDGET);
+      console.warn('[agent/chat] person evidence unavailable', JSON.stringify({ event: 'person_evidence_unavailable',
+        ...entityRead.personDiagnostic, retained_entity_bundles: directoryEvidence.length }));
+    }
 
     const finalEstimatedTokens = estimateTokens(systemPrompt) + estimateTokens(userMessageText);
     console.log('[agent/chat] prompt diagnostics', {
@@ -594,6 +602,7 @@ export async function POST(request: NextRequest) {
       hasKnowledgeBaseEvidence,
       knowledge_chunk_count: context.knowledge_chunks?.length ?? 0,
       entity_evidence_available: directoryEvidence.length,
+      entity_evidence_status: entityRead?.status ?? 'not_requested',
       entity_evidence_added_chars: systemPrompt.length - chosen.system.length,
       final_estimated_tokens: finalEstimatedTokens,
       final_input_token_budget: FINAL_INPUT_TOKEN_BUDGET,
