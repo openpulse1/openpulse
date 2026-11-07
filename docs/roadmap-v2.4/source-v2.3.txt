@@ -1,0 +1,751 @@
+Political Intelligence Platform
+Strategic Roadmap
+Living Architecture Document — Canonical Consolidated Edition
+Version
+2.3
+Status
+Current · Authoritative
+Entity
+OPENPULSE (Pty) Ltd
+Registration
+2026/254815/07
+Classification
+Confidential
+00
+Document Changelog
+Version Control
+2.0
+Superseded
+Integrated the corrected living roadmap, Phase 0.5, Phase 3.5 Twitter/X, Phase 3.6 Party Statements, permanent Election Intelligence, revised model routing, five competitive moats, and the pricing strategy.
+2.1
+Superseded
+Increased Analyst deep analyses from 3 to 6 per month; expanded white-label strategy; strengthened tier segmentation; added usage dashboards and model-usage visibility; added platform capabilities covering onboarding, organisations, preferences, billing, saved intelligence, reports, notifications, developer access, administration, support, and release communication.
+2.2
+Superseded
+Standardised Deep Analysis as Verified Deep Analysis through a shared evidence bundle, primary analysis, verification, escalation, and deterministic adjudication. Established that tier differences concern scope and scale rather than weaker or stronger trust guarantees.
+2.3
+Current
+Current canonical edition. Consolidated the verified-intelligence design into one authoritative Phase 7 section and supersedes all earlier v2.3 drafts. Established Retrieval Assurance as the heart of Phase 7; added the Trust Invariant, two-dimensional domain state, typed readiness vetoes, multi-domain and mixed-provenance rules, conservative query-to-domain classification, Controlled Evidence Acquisition, claim-level adjudication states, final-writer restrictions, golden-set governance, conceptual module boundaries, Phase 3.7 Entity Discovery and Enrichment, and evidence-support states. Updated the live platform snapshot and retained the existing security programme without expanding its scope.
+→
+Contents
+Navigation
+01Executive Summary
+02Current Platform State
+03Model Roles and Retrieval Stack
+04The Four Generations
+05Phased Build Order
+06Pre-Phase · Security & Architecture
+07Phase 0.5 · Intelligence Infrastructure
+08Phase 1 · Knowledge Migration
+09Phase 2 · Spatial Foundation
+10Phase 3 · Canonical Ingestion
+11Phase 3.5 · Twitter/X Ingestion
+12Phase 3.6 · Party Statements
+12.1Phase 3.7 · Entity Discovery & Enrichment
+13Phase 4 · Election Intelligence
+14Phase 5 · Analytical Memory
+15Phase 6 · Political Event Memory
+16Phase 7 · Verified Intelligence
+17Phases 8–10 · Layer, Reports, Dashboards
+18AI Safety Architecture · Cross-Phase View
+19Data Source Map
+20Risk Register
+21Pricing Strategy
+22Platform Capabilities
+23Roadmap Governance
+AAppendix · Future Considerations
+BAppendix · Implementation Reference
+CAppendix · Telemetry & Evaluation Fields
+24Strategic Moat Summary
+01
+Executive Summary
+Overview
+OpenPulse is a South African political intelligence platform. It accumulates structured political memory across institutions, political parties, policy documents, parliamentary activity, elections, news, social discourse, geography, and governance data to produce intelligence that compounds in value over time.
+
+Generation 1 is operational. This document defines the phased architecture and build structure of OpenPulse as a living platform. Development is feature-driven rather than tied to a fixed launch date, and each phase is completed as quickly as practical without compromising production readiness, security, evidence quality, or architectural coherence.
+
+The Five Competitive Moats
+Asset	Why It Compounds
+Analytical Memory	Accumulates daily and answers questions about change over time. Irreplaceable without rebuilding.
+Political Event Memory	Unique structured South African political history that competitors cannot recreate retroactively.
+Electoral Intelligence	National, provincial, local, and by-election results joined to spatial boundaries. Value compounds through historical comparison and repeated election cycles.
+Spatial Political Intelligence	Joins intelligence layers to South African geography and enables province-, municipality-, and ward-level analysis.
+Political Relationship Graph	A continuously evolving graph connecting actors, institutions, sources, events, documents, discourse, and amplification patterns.
+Verified Intelligence Thesis
+OpenPulse does not claim that every question is equally verifiable. The Phase 7 architecture determines whether the relevant evidence domains are ready, healthy, complete, and sufficient before permitting a strong claim. See Section 16 for the authoritative definition.
+
+02
+Current Platform State
+Snapshot · 06 Aug 2026
+This table uses the latest live-database discovery figures available during the v2.3 consolidation. Counts change continuously and should be refreshed before external circulation.
+
+Asset	Details	Status
+Articles	101,447 ingested	Live
+PMG Content	36,835 records	Live
+knowledge_chunks	609 enriched chunks	Live
+Narrative Shifts	912 detected	Live
+Entities	176 tracked entities	Live
+Entity Co-occurrences	12,000+ relationship observations	Live
+Clients	4 onboarded	Live
+Social Posts	50,000+ historical posts retained; 62 current records in the latest live discovery snapshot	Live / Historical
+Sentiment Scores	Approximately 6,695 records in the latest live discovery snapshot	Live
+knowledge_base	961 legacy chunks retained for migration traceability	Legacy
+03
+Model Roles and Retrieval Stack
+Role-Abstracted
+Stable application roles are separated from concrete provider names. A provider or model change should be a versioned configuration change, not a rewrite of the pipeline or roadmap.
+
+Layer	Responsibility	Current Configuration
+Standard Query and Routing	Classification, routing, extraction, preprocessing, lightweight summarisation, and ordinary Pulse queries	Groq-hosted models
+Embedding	Semantic retrieval across approved OpenPulse evidence stores	OpenAI text embeddings
+Retrieval Quality	Selective reranking for evidence-heavy workflows; does not create claims	Cohere Rerank
+Primary Analyst	Structured analysis, synthesis, political reasoning, historical interpretation, and long-form output	Claude Sonnet 4.6 · AWS Bedrock
+Verifier	Claim checking, contradiction detection, citation sanity, uncertainty review, and escalation recommendation	GPT-5.6 Luna · AWS Bedrock
+Escalation Analyst	Independent analysis of material disputes, high-risk questions, weak evidence, complex reasoning, and election-critical issues	GPT-5.6 Terra · AWS Bedrock
+Tier rule: Every tier receives the same verification and adjudication standard. Tiers differ in scope and scale, not in trust guarantees. The authoritative Verified Deep Analysis architecture is defined once in Section 16.
+
+04
+The Four Generations
+Evolution
+Generation	Description	Status
+Generation 1	Monitoring — articles, posts, alerts, sentiment	Complete
+Generation 2	Knowledge + Elections — Phases 1–4	Active
+Generation 3	Memory — Phases 5–6	Pending
+Generation 4	Reasoning — Phases 7–10	Pending
+05
+Phased Build Order
+Sequence
+OpenPulse is built in sequential phases, but the roadmap does not impose a fixed public launch date. Later phases may be designed in advance, but implementation must not disrupt the active phase unless an explicit dependency requires it.
+
+PRE
+Security & Architecture Baseline
+Active programme
+0.5
+Intelligence Infrastructure
+Progressive
+1
+Knowledge Architecture Migration & Harness Validation
+Complete
+2
+Spatial Foundation
+Complete
+3
+Canonical Intelligence Ingestion
+Active
+3.5
+Twitter/X Curated Account Ingestion
+Future
+3.6
+Party Statements
+Future
+3.7
+Entity Discovery & Enrichment
+Future
+4
+Election Intelligence
+Pending
+5
+Analytical Memory
+Pending
+6
+Political Event Memory
+Pending
+7
+Verified Intelligence — Retrieval Assurance + Cognitive Infrastructure
+Target architecture
+8
+Intelligence Layer
+Pending
+9
+Institutional Reports
+Pending
+10
+Dashboards
+Pending
+There is no fixed launch date attached to this sequence.
+
+06
+Pre-Phase · Security & Architecture Baseline
+No Gate · Execute Now
+Schema additions to knowledge_chunks
+embedding_model_version text
+content_hash text
+source_document_version text
+Security baseline
+MFA on all provider accounts
+Rotate all API keys
+Service-role browser exposure audit
+RLS policies on knowledge_chunks
+Tenant isolation audit
+Cross-tenant penetration testing
+P0 audit: auth fail-open, CRON_SECRET, UUID sentinel, Next.js surface
+Observability — wire before any primary-analyst calls
+Model used, token count, latency, cost, task type — every call, every provider.
+
+07
+Phase 0.5 · Intelligence Infrastructure
+Internal · Progressive
+Internal infrastructure layer — not a customer-facing feature and not an immediate build interruption. Introduced progressively as the number of ingestion providers grows, with fuller standardisation expected as OpenPulse approaches Generation 4.
+
+Purpose: Standardise recurring ingestion and operational concerns across RSS, PMG, Twitter/X, Firecrawl, government gazettes, ACLED, EskomSePush, Municipal Money, SARB, eTenders, and future providers.
+
+Provider abstraction
+Ingestion orchestration and scheduling
+Fetcher, normaliser, validator, enrichment, and storage stages
+Retry policies and dead-letter handling
+Provider health, quotas, rate limiting, and circuit breakers
+Per-provider cost accounting and telemetry
+Pipeline monitoring and operational alerts
+Event-driven handoff between ingestion, enrichment, storage, and downstream analysis
+Provider → Scheduler → Fetcher → Normaliser → Validator → Enrichment → Storage → Events → Monitoring
+Cross-reference · v2.3
+Provider health, circuit-breaker state, and last-successful-ingestion signals produced here are consumed directly by the Phase 7 Retrieval Assurance Layer as inputs to Operational Health. The same telemetry serves ingestion operations and domain-readiness computation.
+
+08
+Phase 1 · Knowledge Architecture Migration & Harness Validation
+Complete
+Gate: harness pass rate at defined threshold.
+
+knowledge_base (961 rows) migrated to knowledge_chunks
+28 harness queries run (25 inserted + 3 for Zondo, Madlanga documents)
+Deep-analysis model checks: routing determinism, grounding tests, Groq boundary test, hallucination boundary, uncertainty language, prompt-injection isolation
+09
+Phase 2 · Spatial Foundation
+Complete · Customer-Visible
+Ingest MDB ArcGIS ward, municipality, province boundaries into PostGIS
+Spatial query layer validated
+Geographic tagging pipeline for knowledge_chunks
+10
+Phase 3 · Canonical Intelligence Ingestion
+Active
+Entry gate: PII controls, POPIA analysis complete.
+
+Full re-ingestion of all 24 Drive documents with enrichment
+Entity extraction, topic_tags, province_tags, reliability scores
+PMG API, government gazettes, commission announcements ingested ongoing
+11
+Phase 3.5 · Twitter/X Curated Account Ingestion
+Future Build
+OpenPulse will monitor a bounded network of 150 curated South African political accounts through TwitterAPI.io rather than attempting to represent general Twitter activity. The account list is founder-curated and remains the production-entry blocker. The normal monthly operating target is US$13 or below, with an absolute provider ceiling of US$15.
+
+Scope and account categories
+Category	Role in OpenPulse	Evidence Treatment
+Official party accounts	All 14 parties; primary-source party communication	High source authority for what the party officially said, but not automatic factual truth
+Party leaders & senior politicians	Direct political-actor statements and behaviour	High source authority for the actor's own position
+Political journalists	Reporting, breaking developments, leading indicators	Moderate source authority with high early-warning value
+Commentators & analysts	Framing, interpretation, influential discourse	Lower authority weight; useful for narrative and amplification analysis
+The account category is not a single truth score. OpenPulse separates source authority, factual reliability, and leading-indicator value. An official account is authoritative evidence that a statement was issued, not proof that every claim inside the statement is true.
+
+Core ingestion
+Fetch each tracked account's own timeline incrementally using provider pagination plus a locally stored tweet watermark.
+Use overlap fetching and database uniqueness on tweet_id so provider behaviour cannot create gaps or duplicates.
+Land posts into the existing social-content processing pipeline while preserving Twitter-native metadata.
+Map each account to an existing OpenPulse entity where applicable.
+Store immutable Twitter user IDs as durable identity; handles remain mutable metadata.
+Estimated baseline volume: approximately 22,500 posts per month across 150 accounts.
+Required tables
+twitter_accounts — registry & governance
+twitter_user_id, handle, display_name; entity_id FK
+account_category, analytical_role
+source_authority_weight, factual_reliability_weight, leading_indicator_weight
+is_official, is_verified, monitoring_priority
+follower_count, following_count, bio, profile_image_url, account_created_at
+last_tweet_id, last_timeline_cursor, last_ingested_at, last_profile_refresh_at
+status: active, renamed, suspended, deleted, protected, unavailable, paused
+is_active, metadata, created_at, updated_at
+twitter_posts — native source record
+tweet_id, author_account_id; text, created_at, language
+conversation_id, root_tweet_id, parent_tweet_id, in_reply_to_tweet_id, in_reply_to_user_id
+quoted_tweet_id, retweeted_tweet_id
+reply_count, retweet_count, quote_count, like_count, view_count
+hashtags, mentioned_user_ids, URLs, media metadata; raw_payload_version, ingested_at
+twitter_interactions — directed interaction store
+source_tweet_id; actor_account_id, target_account_id; actor_entity_id, target_entity_id
+interaction_type: reply, quote, quote_chain, retweet, mention
+root_tweet_id, parent_tweet_id, quoted_tweet_id
+source_created_at, observed_at, latency_seconds; timing_precision: exact, observed_interval, unknown
+chain_completeness: complete, partial, unavailable, deleted, protected; metadata, created_at
+twitter_profile_snapshots · twitter_account_candidates · twitter_engagement_snapshots · twitter_trend_signals
+Append-only profile history to detect change without overwriting evidence.
+Review queue for influential untracked accounts; candidates are never auto-added.
+Time-series engagement measurements and derived velocity for tracked posts.
+Potential SA narrative signals cross-referenced against OpenPulse entities and aliases.
+Approved analytical capabilities
+Inter-account discourse detection. When both actor and target are in the tracked network, record replies, quotes, mentions, and retweets as directed interaction edges without first inferring agreement or hostility.
+Quote-tweet chain walking. Resolve one additional level. Missing, deleted, protected, or unavailable posts remain explicitly partial.
+Engagement-triggered sampling. At 100 replies or 100 retweets, a bounded enrichment job samples engagement. Untracked accounts >10,000 followers may enter the candidate queue on political relevance. No auto-promotion.
+Amplification network mapping. Track who retweets whom, reciprocity, frequency, and observation latency. An amplification signal, not automatic evidence of alliance.
+Monthly profile metadata refresh. Append snapshots; flag follower change only when both relative (≥20%) and absolute (≥1,000) thresholds are meaningful. Flags are administrative signals, never automatic political conclusions.
+South Africa trend cross-reference. Poll SA trends on a controlled schedule; compare against entity names, aliases, abbreviations, surnames, hashtags, and spelling variants. Matches are logged as potential signals, not proof.
+Explicit analytical boundaries
+Not Public Opinion
+General public replies are not scored as sentiment or treated as public opinion. South African political Twitter is not demographically representative of the electorate. OpenPulse measures the information environment, not voter opinion. Reply volume may be retained as engagement, but untracked reply content is not semantically analysed for public sentiment.
+
+A reply does not automatically mean support or opposition.
+A quote does not automatically mean criticism.
+A retweet does not automatically prove alliance.
+An official statement proves the account made the statement, not that every factual claim is true.
+Trends are potential signals, not validated narratives.
+Untracked-user data is minimised and retained only when required for tracked-account matching or candidate review.
+Bluesky is deprecated entirely because of insufficient SA political presence. The Social page is Twitter/X-only.
+Operational architecture & cost control
+The Twitter ingester follows existing RSS and PMG conventions while preserving provider-specific metadata.
+Main timeline ingestion runs frequently in bounded batches; profile refresh monthly; trend checks daily initially.
+Quote-chain and engagement enrichment run separately so a viral post cannot block core ingestion.
+All routes use verifyCronSecret, request timeouts, bounded retries, response validation, circuit breakers, partial-failure reporting, and run-level metrics.
+Required environment variable: TWITTERAPI_IO_KEY.
+Threshold	Action
+US$13 or below	Normal monthly operating target
+US$14	Cost intervention: reduce or stop optional enrichment while preserving core timeline ingestion
+US$15	Absolute provider ceiling; no further provider spend
+Core timeline ingestion is preserved longest; trends, engagement sampling, and quote enrichment are disabled first as the ceiling approaches.
+
+Strategic Value
+Twitter/X contributes three capabilities news ingestion cannot provide alone: leading-indicator detection, primary-source attribution, and discourse-versus-coverage divergence. The most important first asset is a reliable directed discourse and amplification graph across the curated political network.
+
+12
+Phase 3.6 · Party Statements
+Ongoing Communication
+Party statements are structurally different from every other content type OpenPulse ingests. News articles are third-party observations. Parliamentary records are institutional proceedings. Manifestos are formal position documents published once per cycle. Party press statements are none of these: they are ongoing, self-authored promotional communication, published continuously, and structurally positive about their own author by design.
+
+Primary Analytical Hazard
+If party statements flow through the normal ingestion path into articles or knowledge_chunks, they enter the sentiment-scoring pipeline. Every party's own press output would then inflate that party's sentiment score, measuring public-relations output volume rather than political reality. That would corrupt the exact signal the product sells.
+
+Rejected alternative: ingest party statements normally and add a special-case exclusion inside the sentiment scorer. Rejected because a scattered exclusion rule is fragile, easy to forget when the scorer is later modified, and hides an architectural distinction inside conditional logic. The chosen approach solves the issue structurally: a separate table that the sentiment pipeline simply never reads.
+
+Database architecture
+party_statements
+party_name; party_entity_id FK to entities; source_url; title; content
+published_at, ingested_at; ingestion_method: rss | firecrawl | manual
+content_hash for deduplication; unique constraint on source_url
+party_feed_sources
+party reference; feed_url where one exists; has_working_feed boolean
+firecrawl_target_url for parties without feeds; notes
+Hard Architectural Rule
+party_statements is never joined into sentiment_scores computation or narrative_shifts detection. It is retrieval-only. That constraint is the entire point of the phase.
+
+Application surfaces
+Primary home — Elections page. A dedicated Party Statements section sits alongside the electoral data, presented as a chronological feed grouped by party: what each party has actually said, in its own words, dated and sourced. Design v2 conventions — plain rows, no cards, source attribution as metadata. The page becomes comparative: third-party sentiment on one side, first-party positioning on the other.
+
+Secondary surface — Pulse retrieval. Pulse retrieves and cites party statements through a dedicated path that activates only when a query is specifically about party positioning (a party name combined with language such as "said," "position," "statement," or "announced"). Party public-relations content never becomes ambient context that pollutes general political queries.
+
+Not surfaced on: Dashboard, Entities page, Narratives page — those are built on sentiment and narrative detection, from which party statements are deliberately excluded.
+
+Sourcing reality
+Eight confirmed working RSS feeds
+ActionSA · FF Plus · IFP · EFF
+MK Party · BOSA · Al Jama-ah · ACDP
+Six require Firecrawl
+ANC · DA · Rise Mzansi
+GOOD · UDM · Patriotic Alliance
+The ANC and DA are both in the Firecrawl group, which is the phase's main practical constraint. Build the complete 14-party schema immediately, populate the eight working feeds immediately, and leave the remaining six structurally present but empty until Firecrawl ingestion fills them.
+
+Cross-reference · v2.3
+Party-statement freshness in the Retrieval Assurance Layer uses the limited rule latest known statement per party and topic. True semantic supersession — determining whether a newer statement modifies, replaces, narrows, or contradicts an earlier one — is deferred to a later subsystem and is not claimed in Phase A.
+
+12.1
+Phase 3.7 · Entity Discovery and Enrichment
+Controlled Firecrawl Search
+OpenPulse must remain useful when a newly relevant politician, official, candidate, adviser, municipal actor, or institutional figure appears before the platform has a complete profile. Firecrawl Search is used only after OpenPulse has searched its internal entities, aliases, articles, knowledge stores, PMG records, party statements, and event data.
+
+Architectural Rule
+Firecrawl discovers and retrieves evidence. OpenPulse decides whether the evidence is reliable enough to enter institutional memory. Search results never write directly into the canonical entities table.
+
+Shared Live-Web Safety Model
+Firecrawl entity discovery treats all retrieved material as untrusted external content and inherits the source-allowlist discipline, prompt-injection isolation, provenance preservation, evidence-sufficiency checks, and non-direct-write controls defined for Controlled Evidence Acquisition in Section 16.
+
+Operating modes
+Just-in-time research: triggered by an explicit Pulse query where internal evidence is missing, weak, or materially stale.
+Background enrichment: triggered only when an unknown entity meets a significance threshold, such as repeated appearances, an official appointment, recognised institutional association, material mention growth, or watchlist relevance.
+Required staging structures
+entity_enrichment_jobs — trigger, query plan, status, provider use, failures, and outcome.
+entity_candidates — unresolved entities that have not passed canonical identity rules.
+entity_source_evidence — URLs, domains, source types, extracted claims, hashes, and authority classifications.
+entity_profile_versions — append-only history of roles, affiliations, biography, and relevance.
+Verification states
+established · provisional · live_researched · unresolved
+
+Matching names alone is insufficient. Resolution compares aliases, role, party, institution, geography, dates, related people, official profiles, and source consistency. Advanced background automation and memory integration mature further during Phases 5–7.
+
+13
+Phase 4 · Election Intelligence
+Permanent Subsystem
+Build a permanent structured election-intelligence capability covering South African national, provincial, and local government elections, by-elections, and future election cycles. Election data does not go into knowledge_chunks as unstructured text; it requires a purpose-built electoral schema that preserves structured results, geographic units, contests, parties, candidates, and election events.
+
+Core tables
+electoral_results — official vote results by election, contest, party or candidate, and geographic unit.
+ward_parties — ward-level party and candidate participation, incumbency, and representation.
+election_events — election dates, by-elections, candidate changes, objections, recounts, coalition developments.
+Core capabilities
+Ingest official national, provincial, and local results; ingest by-elections as an ongoing process.
+Preserve historical results for comparison; join results to PostGIS ward, municipality, district, and province boundaries.
+Produce ward- and municipality-level vote maps; compare across cycles; track turnout, party gains and losses.
+Support coalition and balance-of-power analysis; candidate-level analysis where official data is available.
+Use the IEC public website through an approved collection method where commercial API use is prohibited.
+Validate election data against official sources before customer-facing use.
+Operating model
+Election Intelligence is an ongoing subsystem, not a once-off local-government-election project. It remains active between cycles through by-election ingestion, historical comparison, candidate and party changes, coalition developments, and geographic analysis. During result publication OpenPulse may temporarily enter Election Collection Mode — an operating state of Phase 4, not a separate phase, build pause, or fixed 2026 event — with more frequent collection, figure validation, live-condition testing, correction monitoring, boundary linkage, and coalition-event capture.
+
+14
+Phase 5 · Analytical Memory
+Highest-Value Feature
+New table: intelligence_summaries — period_type, period_start, period_end, entity_id, summary_text, narrative_tags, sentiment_delta, grounding_score.
+
+Daily summaries per entity generated by the primary analyst nightly.
+Stored permanently; never recomputed unless source data changes.
+Customer facing: "How has ANC sentiment changed over 90 days?"
+15
+Phase 6 · Political Event Memory
+Structured SA History
+New table: political_events — event_type, date_range, parties_involved, key_figures, significance_score, related_chunk_ids.
+
+Seed events: Marikana, Nkandla, State Capture, Zondo Commission, July 2021 unrest, GNU formation, 2024 election, Mkhwanazi, Madlanga, and major national, provincial, and local elections including politically significant by-elections.
+Event ingestion: ACLED, EskomSePush API, eTenders OCDS API, PMG API.
+16
+Phase 7 · Verified Intelligence
+Target Architecture
+The Retrieval Assurance Layer is the heart of Phase 7. The adjudicator decides what to do with available evidence; Retrieval Assurance decides whether OpenPulse has earned the right to make a strong claim in the first place.
+
+Trust Invariant
+Where multiple signals gate a stronger claim, OpenPulse uses the weakest qualifying signal and honours hard vetoes. It never averages strong and weak signals into confidence. A strong source, healthy domain, or high model agreement cannot compensate for a fatal gap in another material domain, provenance class, freshness requirement, or readiness gate.
+
+Dependency order
+Retrieval quality → retrieval evaluation → evidence assurance → structured claims → verification → escalation → adjudication → evidence-support state
+Evidence domains and two-dimensional state
+Evidence maturity is evaluated per domain, not globally. Initial domains include current news, PMG and parliamentary records, canonical documents, party statements, election data, entity data, geography, political-event memory, and analytical memory.
+
+Architecture Readiness
+not_ingested
+ingesting
+retrieval_passing
+verification_eligible
+Permanent property: has the domain architecture passed?
+
+Operational Health
+healthy
+degraded
+unavailable
+Transient property: is the domain healthy now?
+
+Architecture	Health	Response Posture
+verification_eligible	healthy	Full Verified Deep Analysis posture
+verification_eligible	degraded	Limited evidence; domain currently updating. Strong evidence language is blocked unless the claim can be independently supported without the degraded domain.
+verification_eligible	unavailable	Block, or use Controlled Evidence Acquisition where policy permits
+not verification_eligible	any	Domain not ready, limited evidence, or refusal
+Readiness uses vetoes, not averages
+Contributory metrics may be scored, but a hard veto is independently sufficient to block or degrade a stronger claim. Each veto returns a typed reason that drives response policy, operations alerting, recovery logic, customer messaging, and audit.
+
+Typed Veto Reason	System Response	Customer Posture
+freshness_horizon_exceeded	Degrade or block affected domain	Domain currently updating / evidence may be stale
+circuit_breaker_open	Degrade or block; suppress dependent calls	Source temporarily unavailable
+no_recent_successful_ingestion	Block full posture	Evidence not current enough to verify
+known_ingestion_gap	Block affected claim	Insufficient evidence
+critical_harness_regression	Remove verification eligibility	Verification temporarily unavailable
+coverage_below_threshold	Degrade or refuse	Limited evidence
+negative_case_failure	Block strong posture	OpenPulse cannot reliably detect absence in this domain
+source_authority_failure	Remove unsupported source path	Insufficient authoritative evidence
+Additional typed reasons include critical_source_unavailable, domain_not_ingested, and domain_still_ingesting. Contributory metrics include decisive-source recall, coverage, source diversity, error rate, freshness margin, and negative-case accuracy.
+
+Multi-domain rule
+Architecture eligibility is conjunctive. Every material domain must be verification_eligible before the query receives the full posture.
+Operational health is weakest-link. Once all material domains are eligible, the least healthy material domain determines the operational posture.
+Query-to-domain classifier — Phase B safety boundary
+The automated classifier is introduced only after Phase A Retrieval Assurance is trusted. It labels each domain material, possibly_material, or not_material. When uncertain, OpenPulse includes the domain. Under-classification is the unsafe error; conservative over-classification is preferred.
+
+Classifier Acceptance Gate
+The primary metric is material-domain omission rate, with near-zero tolerance for omitting a known-material domain and substantially higher tolerance for including an unnecessary domain. The classifier does not decompose questions or act as a general query planner.
+
+Controlled Evidence Acquisition
+Controlled Evidence Acquisition is a stricter, allowlisted, non-corpus-writing path for a required domain that is unavailable or not yet ready. It does not bypass Retrieval Assurance and must clear a higher sufficiency threshold than institutional evidence. Claim-level provenance survives into the response.
+
+Acquisition request → allowlist validation → authority scoring → evidence extraction → live-evidence sufficiency → temporary evidence bundle
+Mixed-provenance sufficiency
+Provenance	Treatment
+structured_data	Official election, geographic, and entity records; evaluated independently
+institutional_memory	Curated OpenPulse corpus; evaluated independently
+live_acquisition	Controlled Evidence Acquisition; higher threshold and claim-level stamp
+Each material provenance class must independently pass. A strong institutional or structured-data portion cannot carry a thin live-acquired claim over the threshold. The overall posture inherits the weakest material provenance result.
+
+Freshness and evidence-support states
+Freshness is domain-specific: news may expire within 24–72 hours; election results may remain decisive for years; canonical documents change when amended; PMG freshness depends on parliamentary activity; party statements initially use a limited latest-per-party-per-topic rule until semantic supersession exists.
+
+Strong evidence · Moderate evidence · Limited evidence · Insufficient evidence · Domain not ready · Live evidence used
+OpenPulse does not present a general truth-like percentage. Stronger evidence language is permitted only when all material domain and provenance gates pass.
+
+Verified Deep Analysis pipeline
+User query → query-to-domain classifier → domain eligibility and health → typed veto evaluation → hybrid retrieval → retrieval assurance → controlled acquisition where permitted → per-provenance sufficiency → shared evidence bundle → primary analyst → verifier → escalation analyst where triggered → deterministic adjudication → final writer → evidence-support state and response
+Escalation and claim adjudication
+The escalation analyst is invoked only for material factual disagreement, unsupported major claims, conflicting authoritative sources, low retrieval confidence, high-stakes or election-critical analysis, complex reasoning, material interpretive disagreement, or mandatory policy escalation. Missing evidence should trigger retrieval expansion before model escalation.
+
+Each material claim receives one deterministic state:
+
+accepted · accepted_with_lower_confidence · softened · disputed · escalate_to_escalation_analyst · rejected_unsupported · insufficient_evidence
+Final-writer restriction
+The final response generator may organise, summarise, explain, and format the approved claim set. It may not introduce a new factual claim, restore a rejected claim, increase evidence support, remove material uncertainty, hide unresolved disagreement, or attach an unsupported citation.
+
+Golden-set governance and implementation sequence
+The golden set is a governed production asset, not a one-time fixture. It must include positive, negative, stale-versus-current, conflicting-source, alias, geography, and source-authority cases. The compact record schema and evaluation fields are defined in Appendix C.
+
+Phase A — deterministic assurance
+Manual domain labels
+Per-domain readiness and health
+Golden sets and negative cases
+Recall, freshness, absence, and authority tests
+Verification eligibility and response policy
+Phase B — automated classifier
+Enabled only after Phase A passes
+Evaluated independently
+Near-zero material-domain omission tolerance
+No general decomposition or planning
+Known Limitation — Golden Set Dependence
+A weak, narrow, outdated, or unrepresentative golden set can produce misleading assurance even when every gate operates exactly as designed. It must be versioned, reviewed, and expanded using real customer query patterns.
+
+Conceptual module boundaries and complete telemetry fields are maintained in Appendices B and C rather than repeated in the main roadmap.
+
+17
+Phases 8–10 · Intelligence Layer, Reports, Dashboards
+Feature-Driven
+Phase 8 — Intelligence Layer. Narrative timelines, entity timelines, policy timelines, province intelligence, historical pattern matching.
+Phase 9 — Institutional Reports. Event-triggered briefs, weekly digests, entity risk reports with grounding verification.
+Phase 10 — Dashboards. Province maps, party positioning, narrative charts, election overlays, watchlists.
+18
+AI Safety Architecture
+Cross-Phase Summary
+This table preserves the cross-phase safety view. Phase 7 components are defined in Section 16 and are not repeated here. The active security programme remains separately governed.
+
+Component	Function	Phase
+Query Classification Foundation	Basic route metadata; automated material-domain classification is enabled only after Phase A Retrieval Assurance passes	Foundation in Phase 1; automated classifier in Phase 7, Phase B, gated behind Phase A
+Retrieval Confidence Layer	Low-confidence retrieval reduces certainty or refuses analysis	1
+Prompt-Injection Firewall	Structural boundaries and active scanning of retrieved content	1
+Circuit Breakers	Retriever or provider failure blocks model guessing and contributes typed operational-health vetoes	2
+Defamation Classifier	South-African-jurisdiction-aware checks; uncertainty language must survive the pipeline	3 gate
+Hallucination and Claim Grounding	Extract claims and verify support against retrieved evidence	Foundation in Phase 4; extended through Phase 7 adjudication
+Immutable Audit Log	Timestamped records across retrieval, provider calls, vetoes, escalation, adjudication, and response state	Foundation in Phase 4; extended across the Phase 7 trust pipeline
+Retrieval Assurance Layer	Determines whether the system has earned the right to make a strong claim	7 · see Section 16
+Verification and Escalation	Verifier checks every eligible analysis; escalation analyst resolves triggered material issues	7 · see Section 16
+Deterministic Adjudication	Produces the approved claim set; evidence and policy outrank model agreement	7 · see Section 16
+Evidence-Support State	Customer-facing posture constrained by domain readiness, health, sufficiency, provenance, and adjudication	Defined in Phase 7; surfaced systematically in Phase 9 reports
+19
+Data Source Map
+Ingestion Estate
+Domain	Source	Access
+Parliamentary	PMG API	Free / token auth
+Electoral	IEC website via Firecrawl	Commercial API prohibited
+Electoral	MDB ArcGIS portal	Public REST API
+Government	eTenders OCDS API	Free
+Economic	SARBWeb API + Municipal Money API	Free
+Conflict	ACLED	Already active
+Energy / Political	EskomSePush API	API key
+20
+Risk Register
+Failure Mechanisms & Controls
+Risk	Failure Mechanism	Control
+Hallucination	A model creates a claim with no source support	Retrieval-first evidence, verifier checks, claim adjudication, and final-writer restriction
+Incomplete evidence	The decisive source is missed or absent from the corpus	Per-domain Retrieval Assurance, negative cases, typed sufficiency states, and Controlled Evidence Acquisition where permitted
+Model agreement over weak evidence	Correlated models agree despite incomplete or unsuitable evidence	Trust Invariant: evidence gates outrank agreement
+Under-classification	A material domain is omitted, enabling an unsupported strong posture	Conservative over-inclusion and near-zero omission tolerance
+Stale readiness	A once-passing domain silently degrades	Independent operational-health state, freshness vetoes, circuit breakers, and last-successful-ingestion checks
+Mixed-provenance laundering	Strong institutional evidence hides a thin live-acquired claim	Independent sufficiency tests per material provenance class
+Adjudication bypass	The final writer restores or invents unsupported claims	Approved-claim-only input and post-generation claim/citation validation
+Golden-set weakness	An unrepresentative evaluation set certifies poor behaviour	Versioned governance, real-customer expansion, negatives, stale cases, and review
+Defamation	Uncertainty is removed or an unsupported allegation is stated strongly	Evidence posture, claim softening, defamation controls, and refusal
+POPIA cross-border	South African data is sent to external providers without an appropriate basis	Active security and legal programme
+Prompt injection	Retrieved content contains malicious instructions	Structural boundaries, scanning, and untrusted-content treatment
+Silent model degradation	A provider changes behaviour or weights	Scheduled harnesses and role-based swappable configuration
+21
+Pricing Strategy
+Three Tiers · API · Elections
+Founder Pricing
+First 10 clients locked at 30% off permanently. Current 4 testers qualify for Professional at R8,750/month as their founder rate.
+
+Tiers are segmented by workflow and organisational capability. Every tier receives the same verification and adjudication standard. Tiers differ in scope and scale, not in trust guarantees. Analyst is designed for individual professional intelligence work, Professional for collaborative team intelligence, and Enterprise for organisation-wide deployment, integration, governance, and branded delivery.
+
+Subscription tiers
+Capability	Analyst · R4,500	Professional · R12,500	Enterprise · R35,000
+Primary user model	Individual professional	Collaborative team	Institution-wide
+Seats	1	3 included	Up to 10 included
+Pulse queries	100 / month	500 / month	Unlimited
+Verified Deep Analyses	7 / month	25 / month	Unlimited, subject to fair use
+Elections	National & provincial 2009–2024; read-only	Ward-level, all 4,468 wards; coalition analysis; live workflows	Full comparison, modelling, API, institutional analysis
+Sentiment & entities	Up to 5 entities; 30-day window	All parties; unlimited standard entities; 90-day trajectory	Custom entity universe; full available history
+Reports	Morning brief; 2 standard reports / month	Daily & weekly team intelligence; on-demand	Bespoke, scheduled, branded, institution-specific
+Administration	Personal account settings	Workspace admin & seat management	Org governance, advanced security, SSO roadmap, audit & retention
+Integration	None	No general API access	Full API, webhooks, white-labelling, custom integration
+Support	Email, 48-hour	Email, 24-hour; priority onboarding	Dedicated WhatsApp/Slack, 4-hour SLA; early feature access
+Each tier unlocks a distinct operating model, which prevents the product from becoming the same package with only higher limits and makes the upgrade path commercially clear.
+
+Verified Deep Analysis across tiers
+Analytical Integrity
+Verified Deep Analysis follows the authoritative Phase 7 Retrieval Assurance, verification, escalation, and adjudication architecture. Every tier receives the same verification and adjudication standard. Higher tiers expand scope and scale through allowance, context, evidence breadth, history, execution priority, reporting, organisational memory, API access, and support.
+
+Add-ons
+Add-on	Price
+Extra user seats	R1,500 / seat / month
+Query top-up (200 queries)	R800
+Verified Deep Analysis top-up	Provisional beta price: R60 / analysis
+API-only access	From R8,000 / month
+Annual billing	2 months free (~17% off)
+White-label licence	R50,000+ / month, custom
+The R60 top-up is provisional and is not approved for permanent commercial use until beta telemetry confirms that the price sits above the validated end-to-end P95 cost of an escalated analysis, with sufficient operating margin. Validation must include retrieval, reranking, primary analysis, mandatory verification, escalation-model usage, retries, and final response generation. Average-cost viability is insufficient: if escalation-heavy usage can make the top-up loss-making, the price or entitlement must change before paid rollout.
+
+API access tiers
+For technical teams integrating OpenPulse data into their own systems. API-key authentication, rate limiting via Upstash Redis, tier-based access control, and full request logging.
+
+Tier	Price	Allowance
+API Starter	R8,000 / month	500 calls/day · 3 Verified Deep Analyses/day · no webhooks
+API Professional	R18,000 / month	5,000 calls/day · 25 Verified Deep Analyses/day · 5 webhooks
+API Enterprise	R40,000 / month	Unlimited calls · unlimited deep analyses · unlimited webhooks · raw exports
+Path to R400,000 / month
+Clients	Price	Monthly Revenue
+5 Enterprise	R35,000 each	R175,000
+16 Professional	R12,500 each	R200,000
+6 Analyst	R4,500 each	R27,000
+27 clients	—	R402,000 / month
+Market comparison
+Product	Pricing	Notes
+Bloomberg Terminal	R48,000+/user/mo	Financial data only. No SA political intelligence, AI agent, or ward-level data.
+Meltwater Enterprise	R60,000–225,000/mo	Generic global tool. No SA ward-level focus or political AI agent.
+Brandwatch Enterprise	R54,000–225,000/mo	Discontinued SMB tier 2026. Enterprise-only. Shallow SA coverage.
+Talkwalker	R13,500–90,000/mo	No SA electoral data or political AI agent. Generic sentiment only.
+Oxford Analytica	Custom, advisory	Human analysts, not real-time. No SA-specific data moat. Not scalable.
+OpenPulse Analyst	R4,500/mo	SA-specific AI agent. 100,000+ articles. Elections. Verified Deep Analysis.
+OpenPulse Professional	R12,500/mo	Full sentiment stack. Ward-level elections. 14 parties.
+OpenPulse Enterprise	R35,000/mo	Full API. Unlimited Verified Deep Analysis. White-label.
+Commercial Positioning
+OpenPulse sells specialist South African political intelligence infrastructure, not access to a particular model. Its trust guarantees are defined in Phase 7; commercial differentiation comes from scope, scale, workflow, integration, governance, and support.
+
+22
+Platform Capabilities
+Commercial Operability
+These capabilities make OpenPulse operable as a professional commercial platform. They are not separate intelligence roadmap phases and should be implemented progressively alongside the relevant product, billing, security, reporting, and Enterprise-readiness work.
+
+Capability Group	Where It Belongs
+Onboarding & basic preferences	Alongside commercial onboarding, before broad paid rollout
+Organisation, invitations, roles	Professional readiness; expanded during Enterprise readiness
+Billing, entitlements, usage dashboards	Commercial foundation; required before scalable self-service sales
+Saved intelligence & report management	Alongside Phase 5 memory and Phase 9 reports; customer-saved data kept distinct from platform analytical memory
+Notifications	Extend existing alert infrastructure; richer scheduling follows reports & memory
+API & developer portal	Aligned with Phase 7 infrastructure and Enterprise readiness
+Advanced administration, audit, retention, SSO	Enterprise readiness, with security-critical foundations earlier
+White-label administration	Only for a contracted white-label customer; documented in advance, not built speculatively
+Customer onboarding
+Move a new customer from account creation to a useful personalised workspace without manual explanation of every screen. Allow skip-and-return, avoid a long forced product tour, use progressive in-product guidance, seed editable defaults, and provide different paths for Analyst, Professional, Enterprise, and API-only customers.
+
+Organisation & role. Capture organisation, customer type, role, intended use. Analyst may create a personal workspace; Professional and Enterprise create an organisation workspace.
+Intelligence interests. Select parties, politicians, institutions, provinces, municipalities, policy topics, election interests — preconfiguring the first dashboard and suggested watchlists.
+Watchlist setup. Create an initial watchlist; explain alert triggers; choose urgency and delivery channels.
+Notification preferences. In-app alerts, email alerts, morning briefs, weekly digests, event-triggered notifications per entitlement.
+Pulse orientation. Role-relevant example questions; explain standard query vs Verified Deep Analysis.
+First useful output. Onboarding completes only after the user reaches a real intelligence result.
+Team invitation. Professional and Enterprise admins invite colleagues, assign roles, allocate seats.
+Completion state. Store completion, skipped steps, selected interests, and time-to-first-result to improve the flow.
+Workspace & organisation management
+Professional and Enterprise accounts require an organisation workspace rather than a collection of unrelated individual accounts. Roles are Owner, Administrator, Analyst, and Viewer, enforced server-side, not only hidden in the interface. Invitations carry expiry, revocation, reissue, seat validation, and audit records. Shared resources include organisation watchlists, saved reports, shared Pulse sessions where permitted, custom entities, notification channels, and scheduled reports.
+
+Billing & subscription management
+Plan visibility: tier, seats, allowances, deep-analysis allowance, API entitlement, renewal date, founder-pricing status.
+Self-service upgrades where safe; downgrades show feature, seat, history, and retention consequences before confirmation.
+Payment method, invoice history, downloadable tax invoices, failed-payment state, billing contact.
+Server-side entitlement checks with clear in-product messages and no surprise overage billing unless contractually approved.
+Founder pricing attached permanently to the qualifying account and visible in billing records.
+API & developer portal
+API keys: create, name, rotate, revoke, scope, audit. Secret value shown only when created.
+Documentation: OpenAPI reference, authentication examples, endpoint definitions, errors, pagination, rate limits.
+Usage: calls by endpoint, remaining allowance, errors, latency, deep-analysis consumption, billing period.
+Webhooks: create, test, pause, rotate secrets, view deliveries, inspect failures, retry.
+Playground: authenticated request testing with safe limits. SDKs: examples first; formal SDKs only when demand justifies maintenance.
+Reports, saved intelligence & notifications
+Report library, standard and Enterprise custom templates, daily/weekly/monthly/event-triggered scheduling, in-app/email/PDF/API delivery, controlled sharing, full history.
+Saved Pulse conversations, named research sessions, saved searches, bookmarks across articles, documents, entities, narratives, election comparisons, and party statements. Private and shared collections; retention governed by plan.
+In-app notification centre with read/unread/archive/source-link states; email alerts for watchlists and severity thresholds; briefs and digests; cooldowns, deduplication, quiet hours, delivery-failure monitoring. The system avoids turning every article into an alert.
+Administration, security & audit
+Organisation activity log: sign-in, invitations, role changes, API keys, exports, billing changes, administrative actions.
+Security settings: MFA status, active sessions, session revocation, password/identity-provider controls, future SSO configuration.
+Data-retention settings for eligible Enterprise customers, subject to legal and contractual limits.
+Customer data exports and deletion workflows with approval, audit, and preservation requirements.
+Internal support access controlled, time-limited where possible, and auditable.
+Observability & usage visibility
+Customer-facing usage dashboards show plan-relevant consumption, evidence-support state, whether verification occurred, whether escalation occurred, and evidence sufficiency. Internal prompts, hidden reasoning, provider credentials, private adjudication internals, and infrastructure-sensitive details are never exposed. The complete internal telemetry schema is maintained in Appendix C.
+
+Support, feedback & product communication
+Help centre and concise in-product documentation; plan-specific support channels and response targets.
+Bug-report and feature-request forms with relevant technical context attached.
+Release notes for material product, source, methodology, and pricing changes; service-status communication for material outages.
+Customer feedback linked to organisation, tier, product surface, and outcome — without automatically adding requested features to the roadmap.
+23
+Roadmap Governance
+Living Document
+This document is the living architecture and phased build reference for OpenPulse. It defines build order, subsystem boundaries, and architectural intent, but it does not impose a fixed launch date. Features are implemented as quickly as possible while protecting security, evidence quality, production stability, and product coherence. New ideas are evaluated separately and are not added to this roadmap unless explicitly approved.
+
+Amendment Discipline
+Version 2.3 is the canonical consolidated roadmap. Future substantive changes are folded into a clean canonical revision with the changelog updated, not maintained as a base document plus amendment layers. Detailed runbooks and implementation data remain in separate specifications or appendices.
+
+A
+Appendix · Future Considerations
+Not Commitments
+This appendix records concepts that may be useful later but are not approved implementation commitments. Inclusion here does not create a roadmap phase, customer promise, or delivery obligation.
+
+Single sign-on beyond the initial Enterprise roadmap.
+Additional language interfaces.
+Formal client SDKs beyond examples and OpenAPI documentation.
+Customer-configurable roles beyond the core role model.
+Dedicated infrastructure isolation for selected Enterprise or white-label customers.
+Additional external delivery channels beyond email, in-app, Slack, and WhatsApp where commercially justified.
+A broader query planner for complex multi-part questions, designed and evaluated separately from and downstream of the safety-critical classifier.
+True semantic supersession for party statements — determining whether a newer statement modifies, replaces, narrows, or contradicts an earlier one.
+B
+Appendix · Implementation Reference
+Conceptual Boundaries
+These are conceptual module boundaries, not mandatory file paths. Implementation begins by inspecting the existing repository and mapping responsibilities onto existing routing, retrieval, provider, API, and telemetry modules. Duplicate subsystems must not be created merely to match this diagram.
+
+Boundary	Responsibility
+orchestrator	Controls the complete Verified Deep Analysis workflow and state transitions
+retrieval-assurance	Domain readiness, health, vetoes, recall, freshness, absence, and sufficiency
+evidence-bundle	Creates the shared evidence bundle with provenance, source authority, dates, and evidence IDs
+primary-analysis	Enforces structured primary-analyst output contracts
+verification	Claim support, contradiction, citation, and uncertainty checks
+escalation-policy	Deterministic and verifier-generated escalation triggers
+adjudicator	Assigns claim states and produces the approved claim set
+final-response	Writes only from approved claims and validates citations after generation
+telemetry	Records provider use, trust states, vetoes, escalation, adjudication, and costs
+Concrete models remain versioned configuration behind the stable roles of Standard Query Layer, Primary Analyst, Verifier, and Escalation Analyst.
+
+C
+Appendix · Telemetry and Evaluation Fields
+Internal Reference
+Internal telemetry
+user_id · client_id · tier · route · task_type · mode · provider · model · input_tokens · output_tokens · cached_tokens · embedding_tokens · rerank_units · latency · estimated_cost · success_status · fallback_used · retrieval_state · evidence_bundle_size · model_agreement · escalation_triggered · escalation_reason · veto_reason · adjudication_result · evidence_support_state · created_at
+Customer dashboards expose only plan-relevant usage and high-level trust posture. Internal prompts, chain-of-thought, provider credentials, raw model internals, and private adjudication details remain internal.
+
+Golden-set record schema
+Field	Purpose
+query	Labelled evaluation question
+evidence_domain	Primary domain under evaluation
+material_domains	All domains required for a full answer
+decisive_source_ids	Sources that must surface for the case to pass
+acceptable_alternative_sources	Valid substitutes that support the same decisive fact
+expected_absence	Whether the correct response is that OpenPulse lacks sufficient evidence
+freshness_requirement	Domain-specific recency or supersession rule
+required_source_types	Authority requirements for the question type
+expected_result_state	Expected strong, moderate, limited, insufficient, or not-ready posture
+Phase A acceptance categories
+Decisive-source recall
+Negative-case accuracy
+Freshness correctness
+Source-authority correctness
+Material-domain omission rate
+Unresolved critical retrieval defects
+Exact thresholds live in versioned evaluation configuration and reports rather than being permanently hard-coded into the strategic roadmap.
+
+24
+Strategic Moat Summary
+Thesis
+The Transition
+OpenPulse has stopped trying to acquire information. It already has information. The next challenge is remembering information, comparing information across time, and generating intelligence from accumulated information. That is the transition from a monitoring platform to a political intelligence platform.
+
+The competitive advantage is not access to one model. It is the accumulated South African evidence estate, structured memory, retrieval evaluation, domain readiness, provenance, verification policy, and refusal discipline described in Phase 7.
+
+OPENPULSE (Pty) Ltd
+Reg. 2026/254815/07
+Confidential
+Version 2.3 — Canonical Living Architecture

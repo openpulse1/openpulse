@@ -1,0 +1,14 @@
+{
+  "edition": "2.4",
+  "date": "2026-09-19",
+  "source_sha256": "aae1ca6983b75824b5c38f67a89dbdd184407dc42907d210ef6b90b1b6af074c",
+  "source_session": "01a08eeb-a013-7101-9939-1e0b24cb0adc",
+  "source_line_at_recovery": 16302,
+  "sections": 25,
+  "files": {
+    "OpenPulse-Roadmap-v2.4.html": "def53eef9badf6ebd8a644fd6a67c745badac0c7d97b3f171ab00933e3450fc3",
+    "OpenPulse-Roadmap-v2.4.txt": "30e151958d8a0bdb046625d929ce77f0f2221868a7cf6d1a3f17f21835cc557e",
+    "v2.4-reading-text.txt": "48b2fffb130965d912fc6af7442cea954827a28fc3d8fcbeacef68316bae0832",
+    "source-v2.3.txt": "aae1ca6983b75824b5c38f67a89dbdd184407dc42907d210ef6b90b1b6af074c"
+  }
+}
