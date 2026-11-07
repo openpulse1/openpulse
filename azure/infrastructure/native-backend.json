@@ -121,6 +121,10 @@
           {
             "category": "AppServicePlatformLogs",
             "enabled": true
+          },
+          {
+            "category": "AppServiceHTTPLogs",
+            "enabled": true
           }
         ],
         "metrics": [

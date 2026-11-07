@@ -8,7 +8,13 @@
       }
     },
     "logLevel": {
-      "default": "Information"
+      "default": "Information",
+      "Function": "Information",
+      "Azure.Core": "Warning",
+      "Azure.Identity": "Warning",
+      "Host.Startup": "Warning",
+      "Microsoft.Azure.WebJobs.Hosting.OptionsLoggingService": "Warning",
+      "Microsoft.Azure.WebJobs.Script.Description.FunctionGroupListenerDecorator": "Warning"
     }
   },
   "extensionBundle": {
