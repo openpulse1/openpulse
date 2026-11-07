@@ -31,7 +31,7 @@ token() {
   export PGPASSWORD=$t; }
 trap 'unset PGPASSWORD' EXIT
 docker image inspect $IMG >/dev/null
-pg() { docker run --rm -i -e PGPASSWORD -v "$REPO":/repo:ro $IMG psql \
+pg() { docker run --rm -e PGPASSWORD -v "$REPO":/repo:ro $IMG psql \
   "host=$HOST dbname=$DB user=$ME sslmode=require connect_timeout=15 keepalives=1 keepalives_idle=30 keepalives_interval=10 keepalives_count=6 options='-c statement_timeout=900000'" \
   -X -v ON_ERROR_STOP=1 "$@"; }
 counts() { pg -At -c "begin read only; select 'entities=' || (select count(*) from public.entities)
