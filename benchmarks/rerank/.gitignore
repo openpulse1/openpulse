@@ -1,0 +1,32 @@
+# Reranking benchmark data stays outside Git: frozen inputs and outputs hold article text.
+# Archive with checksums: ~/openpulse-evidence-private/rerank-benchmark-20261107/ (see DATA.md).
+node_modules/
+frozen/
+out/
+experiments/dateline-lead-v1/new-data/snapshot-2026-09-13T123715992Z.json
+prospective-v1/corpora/eligible-rows.json
+prospective-v1/pools/P-eastern_cape-20260912T2311Z.json
+prospective-v1/pools/P-free_state-20260912T2311Z.json
+prospective-v1/pools/P-gauteng-20260912T2311Z.json
+prospective-v1/pools/P-kwazulu_natal-20260912T2311Z.json
+prospective-v1/pools/P-limpopo-20260912T2311Z.json
+prospective-v1/pools/P-mpumalanga-20260912T2311Z.json
+prospective-v1/pools/P-northern_cape-20260912T2311Z.json
+prospective-v1/pools/P-western_cape-20260912T2311Z.json
+# Label files that carry article openings (first 280 characters of source text) stay outside Git too.
+labels/J1-q1-fixture.json
+labels/G1-gauteng-snapshot.json
+labels/H1-broad-western-cape.json
+labels/K1-q2-message.json
+labels/J2-q1-with-distractors.json
+labels/K2-q2-with_previous.json
+labels/R1-q3r1-frozen.json
+labels/R2b-wc-snapshot-0945.json
+labels/S1-synthetic-western_cape.json
+labels/S3-synthetic-kwazulu_natal.json
+labels/R2a-wc-snapshot-0730.json
+labels/R2c-wc-snapshot-1200.json
+labels/S5-synthetic-beyond-cap.json
+labels/N1-no-province.json
+labels/S2-synthetic-gauteng.json
+labels/S4-synthetic-wrong-province.json

@@ -1,0 +1,46 @@
+{
+ "checked_against": [
+  "frozen/pools/* (16 original)",
+  "frozen/wc-2026-09-11.json",
+  "frozen/gauteng-2026-09-11.json",
+  "__tests__/fixtures/q3r1-candidates.json",
+  "__tests__/fixtures/q1-articles.json",
+  "out/calibration.json R1 rendered selection (the only Cohere output)"
+ ],
+ "keys": "id, url, normalised title",
+ "overlapping_candidates": {},
+ "per_case_pool_and_overlap": {
+  "P-western_cape-20260912T2311Z": [
+   30,
+   0
+  ],
+  "P-gauteng-20260912T2311Z": [
+   40,
+   0
+  ],
+  "P-kwazulu_natal-20260912T2311Z": [
+   23,
+   0
+  ],
+  "P-eastern_cape-20260912T2311Z": [
+   13,
+   0
+  ],
+  "P-free_state-20260912T2311Z": [
+   7,
+   0
+  ],
+  "P-limpopo-20260912T2311Z": [
+   11,
+   0
+  ],
+  "P-mpumalanga-20260912T2311Z": [
+   5,
+   0
+  ],
+  "P-northern_cape-20260912T2311Z": [
+   11,
+   0
+  ]
+ }
+}

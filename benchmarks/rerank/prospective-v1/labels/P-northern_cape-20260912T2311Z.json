@@ -1,0 +1,136 @@
+{
+  "protocol": "prospective-v1",
+  "case_id": "P-northern_cape-20260912T2311Z",
+  "question": "What local government issues are being reported in Northern Cape today?",
+  "reference_province": "northern_cape",
+  "frozen_pool_sha256": "130d69b33575d743377a2a7a17af414a84e1e80ebac95b1f910a18415d4696c6",
+  "rubric_sha256": "4e2f5e5d2744583ebfb1bc6524800cd0040277d50b0355f974443daf8a641f6a",
+  "selection_sha256": "942aaf5f192e975b99bad76d264b7356b007d9b487fab1f5500c80cd9952e246",
+  "blind_to_cohere": true,
+  "blind_to_ranking": true,
+  "reviewer_disclosure": "single reviewer; built the pools (knows retrieval membership); worksheets omitted tier, geo focus, scores, position and passage state; no Cohere output exists",
+  "judged_on_sast_date": "2026-09-13",
+  "labels": [
+    {
+      "id": "8ca27cae-4ac0-4462-afaf-74b48076b0e7",
+      "title": "Malema vows to root out corruption at FS, NC manifesto launch",
+      "source": "SABC News",
+      "published_at": "2026-09-12T19:31:16+00:00",
+      "label": "other",
+      "relevance": "partial",
+      "passage_window": "yes",
+      "rationale": "The Northern Cape manifesto is addressed at the same launch, and local elections are the subject, but no Northern Cape municipality or municipal matter is reported.",
+      "ambiguity": "The launch venue is not stated; the Mangaung content is Free State."
+    },
+    {
+      "id": "985d0eaf-11dc-4ea2-aa66-b7165247171a",
+      "title": "Griquas retain Currie Cup title with late win",
+      "source": "SABC News",
+      "published_at": "2026-09-12T18:47:26+00:00",
+      "label": "geography_only",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "Griquas retain the Currie Cup, beating the Pumas 23-16 in Kimberley. Sports event in the Northern Cape.",
+      "ambiguity": null
+    },
+    {
+      "id": "cca99d2d-7d09-4ae3-805a-c7ee905e477d",
+      "title": "In case you missed it: Man arrested over Parliament security breach | Ramaphosa pushes UN reform at Brics | Search intensifies for missing runner",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T18:00:00+00:00",
+      "label": "other",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "Multi-topic national roundup; the Northern Cape appears only in the weather line.",
+      "ambiguity": null
+    },
+    {
+      "id": "9d94b265-d36a-4c76-afe9-22fd791e1691",
+      "title": "Whitehead leads Griquas to back-to-back Currie Cup wins",
+      "source": "Sowetan",
+      "published_at": "2026-09-12T17:16:14+00:00",
+      "label": "geography_only",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "Sowetan copy of the Griquas Currie Cup final win at Suzuki Stadium, Kimberley.",
+      "ambiguity": null
+    },
+    {
+      "id": "ab1e3a2f-50d5-469a-beeb-2f8bf85276fd",
+      "title": "Whitehead leads Griquas to back-to-back Currie Cup wins",
+      "source": "TimesLive",
+      "published_at": "2026-09-12T17:16:14+00:00",
+      "label": "geography_only",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "209-character teaser: Griquas beat the Pumas 23-16 in the Currie Cup final at Suzuki Stadium, Kimberley. Sports event in the Northern Cape.",
+      "ambiguity": null
+    },
+    {
+      "id": "d3449993-e810-44f8-9b2e-ad177663eef3",
+      "title": "Curriebeker-eindstryd: Whitehead Griekwas se held teen Pumas",
+      "source": "Maroela Media",
+      "published_at": "2026-09-12T17:11:31+00:00",
+      "label": "geography_only",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "67-character Afrikaans teaser: Griquas win their fifth Currie Cup title in Kimberley. Sports event in the Northern Cape.",
+      "ambiguity": null
+    },
+    {
+      "id": "5d208e6c-66e0-405b-b357-66b9faf1d939",
+      "title": "George Whitehead boots Griquas to back-to-back Currie Cup titles",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T15:03:59+00:00",
+      "label": "geography_only",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "Griquas win the Currie Cup final 23-16 over the Pumas at Griqua Park, Kimberley. Sports event in the Northern Cape.",
+      "ambiguity": null
+    },
+    {
+      "id": "701251b7-447e-4a47-bf97-3a2eb4a599af",
+      "title": "Mbalula awaits report from Majodina following viral video",
+      "source": "SABC News",
+      "published_at": "2026-09-12T15:03:37+00:00",
+      "label": "wrong_province_content",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "The primary subject is the Eastern Cape incident; he spoke on the sidelines of an ANC assembly in Galeshewe, Kimberley, which is only the venue.",
+      "ambiguity": null
+    },
+    {
+      "id": "335298ec-bbfc-476e-a94a-6b907bdb8714",
+      "title": "Weather alert: Damaging winds, storms and rough seas loom",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T14:37:25+00:00",
+      "label": "other",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "National weather forecast; the Northern Cape wind warning is one element. Rule P.",
+      "ambiguity": "'Localised damage to formal and informal settlements' is a weather risk, not a municipal matter."
+    },
+    {
+      "id": "81e3a9f6-54a7-43ae-84a1-d66a625cb46d",
+      "title": "Danny Jordaan re-elected as SAFA president for a fourth term",
+      "source": "SABC News",
+      "published_at": "2026-09-12T13:03:23+00:00",
+      "label": "other",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "As for KwaZulu-Natal: national SAFA election; Northern Cape football regions mentioned.",
+      "ambiguity": null
+    },
+    {
+      "id": "6b137577-529d-4378-aa6b-b90658c89600",
+      "title": "Blow to Zungu as four SAFA regions disqualified from Congress",
+      "source": "SABC News",
+      "published_at": "2026-09-12T11:43:32+00:00",
+      "label": "other",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "As for KwaZulu-Natal: national SAFA congress governance, including two Northern Cape football regions.",
+      "ambiguity": "Pixley ka Seme and ZF Mgcawu are football regions named like district municipalities."
+    }
+  ]
+}

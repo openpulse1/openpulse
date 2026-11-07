@@ -1,0 +1,136 @@
+{
+  "protocol": "prospective-v1",
+  "case_id": "P-limpopo-20260912T2311Z",
+  "question": "What local government issues are being reported in Limpopo today?",
+  "reference_province": "limpopo",
+  "frozen_pool_sha256": "10b762b92583c70ea47050516c7015b95ff3297e278a4b554f9c3240f662838d",
+  "rubric_sha256": "4e2f5e5d2744583ebfb1bc6524800cd0040277d50b0355f974443daf8a641f6a",
+  "selection_sha256": "942aaf5f192e975b99bad76d264b7356b007d9b487fab1f5500c80cd9952e246",
+  "blind_to_cohere": true,
+  "blind_to_ranking": true,
+  "reviewer_disclosure": "single reviewer; built the pools (knows retrieval membership); worksheets omitted tier, geo focus, scores, position and passage state; no Cohere output exists",
+  "judged_on_sast_date": "2026-09-13",
+  "labels": [
+    {
+      "id": "4ebd6e72-814e-4d44-b164-dccd0ac08954",
+      "title": "Kaizer Chiefs drops down one place on Betway Premiership log",
+      "source": "SABC News",
+      "published_at": "2026-09-12T19:01:50+00:00",
+      "label": "other",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "As for KwaZulu-Natal: a league roundup. The Limpopo element is the Polokwane City match, whose stadium's city is not named in the text.",
+      "ambiguity": null
+    },
+    {
+      "id": "40c7cbe8-faa5-4541-b477-e13afc04879b",
+      "title": "Van Wyk rescues Sundowns with stoppage-time equaliser, Chiefs held by Polokwane",
+      "source": "TimesLive",
+      "published_at": "2026-09-12T18:11:08+00:00",
+      "label": "wrong_province_content",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "224-character teaser: Sundowns rescue a draw against Chippa United at Buffalo City Stadium, which is in the Eastern Cape. Limpopo appears only in the headline, via the Polokwane club.",
+      "ambiguity": "The Chiefs–Polokwane match is headline-only, so it gives no located Limpopo event."
+    },
+    {
+      "id": "47e9f759-eea8-4c7f-a7ba-438f9d57d2d2",
+      "title": "Van Wyk rescues Sundowns with stoppage-time equaliser, Chiefs held by Polokwane",
+      "source": "Sowetan",
+      "published_at": "2026-09-12T18:11:08+00:00",
+      "label": "wrong_province_content",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "Sowetan copy: Sundowns draw with Chippa United at Buffalo City Stadium (Eastern Cape); the Polokwane element is headline-only.",
+      "ambiguity": "Duplicate of 40c7cbe8."
+    },
+    {
+      "id": "19b7aee2-bd13-4452-bbfd-e5ae0b99b9df",
+      "title": "Petersen error lets City back in as Chiefs are held",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T15:01:07+00:00",
+      "label": "geography_only",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "Polokwane City hold Kaizer Chiefs 1-1 at Peter Mokaba Stadium. Home match of a Limpopo club.",
+      "ambiguity": "The stadium's city is not stated; the location rests on the home club's name."
+    },
+    {
+      "id": "335298ec-bbfc-476e-a94a-6b907bdb8714",
+      "title": "Weather alert: Damaging winds, storms and rough seas loom",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T14:37:25+00:00",
+      "label": "other",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "National weather forecast; rule P.",
+      "ambiguity": null
+    },
+    {
+      "id": "9241ddd5-7150-4009-a9fc-3b378eb1b856",
+      "title": "Maimane unveils BOSA’s local election push in LP",
+      "source": "SABC News",
+      "published_at": "2026-09-12T14:32:40+00:00",
+      "label": "municipal_in_province",
+      "relevance": "relevant",
+      "passage_window": "yes",
+      "rationale": "BOSA launches its local-election campaign at Botlokwa near Polokwane: nine candidates for nine Limpopo municipalities, and a promise to build municipalities' capacity to deliver services. Municipal elections and service delivery in Limpopo, within the window.",
+      "ambiguity": "Party campaign reporting."
+    },
+    {
+      "id": "6d3f92ee-47c4-4f4d-96c4-be6883464ae3",
+      "title": "SA urged to unlock battery mineral value",
+      "source": "SA News Agency",
+      "published_at": "2026-09-12T11:06:48+00:00",
+      "label": "other",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "As for the Western Cape; a University of Limpopo professor is the speaker, in Shanghai.",
+      "ambiguity": null
+    },
+    {
+      "id": "3104600e-392d-48c3-8a07-3ec0fa35e48b",
+      "title": "Four arrested for driver’s licence fraud ",
+      "source": "eNCA",
+      "published_at": "2026-09-12T07:59:20+00:00",
+      "label": "geography_only",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "Police arrest four people over a cash-for-licences scheme at the Marble Hall Licence Testing Centre in Limpopo. Crime in Limpopo.",
+      "ambiguity": "Licence testing centres are sometimes municipally run; the stored text does not say who operates this one, so the item is not treated as local government."
+    },
+    {
+      "id": "20fddc6d-45e7-4434-9c92-14c64562b403",
+      "title": "Sundowns’ spending is no surprise, it is up to Chiefs and Pirates to compete",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T07:02:07+00:00",
+      "label": "wrong_province_content",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "The primary subject is a Tshwane club; Polokwane City appears only in transfer mentions.",
+      "ambiguity": null
+    },
+    {
+      "id": "752d571c-6479-4729-84b7-fa63be6018ca",
+      "title": "Elections on water: Another ‘decade of decline’ in Limpopo as water access tightens",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T07:00:00+00:00",
+      "label": "municipal_in_province",
+      "relevance": "relevant",
+      "passage_window": "partial",
+      "rationale": "Stats SA reports Limpopo water access falling from 79% to 63%. All 10 Water Services Authorities are rated poor or critical by DWS; the DA links this to failing municipalities ahead of the local elections. Municipal water service delivery failure in Limpopo.",
+      "ambiguity": "Within the first 1,000 characters the text says 'Water Services Authorities', 'basic services' and 'local government elections'; the explicit 'failing municipalities' comes at 1,090–1,114. Window partial. Provincial politics is also part of the subject."
+    },
+    {
+      "id": "14607849-3b5d-4cb5-b627-95989b738dcc",
+      "title": "The Ford Territory made our family glamping getaway a breeze",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T06:30:00+00:00",
+      "label": "other",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "As for Gauteng: a motoring review with a Waterberg, Limpopo setting.",
+      "ambiguity": "geography_only is arguable because the trip is to Limpopo; under rule P the primary subject is the vehicle."
+    }
+  ]
+}

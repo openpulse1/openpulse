@@ -1,0 +1,70 @@
+{
+  "protocol": "prospective-v1",
+  "case_id": "P-mpumalanga-20260912T2311Z",
+  "question": "What local government issues are being reported in Mpumalanga today?",
+  "reference_province": "mpumalanga",
+  "frozen_pool_sha256": "992d98f718cb509405e531d75bc110db47de8d617ad0341d57a22e4e7005be87",
+  "rubric_sha256": "4e2f5e5d2744583ebfb1bc6524800cd0040277d50b0355f974443daf8a641f6a",
+  "selection_sha256": "942aaf5f192e975b99bad76d264b7356b007d9b487fab1f5500c80cd9952e246",
+  "blind_to_cohere": true,
+  "blind_to_ranking": true,
+  "reviewer_disclosure": "single reviewer; built the pools (knows retrieval membership); worksheets omitted tier, geo focus, scores, position and passage state; no Cohere output exists",
+  "judged_on_sast_date": "2026-09-13",
+  "labels": [
+    {
+      "id": "cca99d2d-7d09-4ae3-805a-c7ee905e477d",
+      "title": "In case you missed it: Man arrested over Parliament security breach | Ramaphosa pushes UN reform at Brics | Search intensifies for missing runner",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T18:00:00+00:00",
+      "label": "other",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "Multi-topic national roundup; the Mpumalanga dagga bust is one item past character 3,300.",
+      "ambiguity": null
+    },
+    {
+      "id": "36c88147-ac6d-447a-a35d-6c2b8d0c31be",
+      "title": "High‑speed chase ends in R2 million dagga bust on N4",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T16:15:11+00:00",
+      "label": "geography_only",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "Police seize R2m of dagga after a high-speed chase on the N4 near Malelane. Crime in Mpumalanga.",
+      "ambiguity": null
+    },
+    {
+      "id": "87022114-854e-4604-aa00-0965ef1f9c70",
+      "title": "Over 1000 runners hit the Makhonjwa mountains",
+      "source": "SABC News",
+      "published_at": "2026-09-12T15:50:16+00:00",
+      "label": "geography_only",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "More than 1,000 runners in the Mpumalanga Tourism and Parks Agency's Makhonjwa 4-in-1 marathon in Barberton. Sports and tourism event in Mpumalanga.",
+      "ambiguity": "The organiser is a provincial agency, not a municipality."
+    },
+    {
+      "id": "335298ec-bbfc-476e-a94a-6b907bdb8714",
+      "title": "Weather alert: Damaging winds, storms and rough seas loom",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T14:37:25+00:00",
+      "label": "other",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "National weather forecast; rule P.",
+      "ambiguity": null
+    },
+    {
+      "id": "b0dfadff-cced-446e-a9bc-4dc7a22c5cb1",
+      "title": "Participants gather for Barberton Makhonjwa 4-in-1 Marathon in Mpumalanga",
+      "source": "SABC News",
+      "published_at": "2026-09-12T09:30:04+00:00",
+      "label": "geography_only",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "128-character teaser: the Makhonjwa marathon takes place in Barberton, Mpumalanga. Sports event.",
+      "ambiguity": null
+    }
+  ]
+}

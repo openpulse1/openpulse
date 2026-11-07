@@ -1,0 +1,22 @@
+{
+  "note": "Hashes of the sixteen original (pre-registered) label files. They equal the values first recorded on 2026-09-13 in labels/extension-v1/manifest.json (label_files_sha256_before_live). The original protocol live gate refuses if any file differs.",
+  "first_recorded_in": "labels/extension-v1/manifest.json",
+  "sha256": {
+    "G1-gauteng-snapshot": "2f31b6fddad67a0bdf7c94d3ed0d201ff52317532f64e224e94d9fd935788dca",
+    "H1-broad-western-cape": "5fb24bab909a045c4dc59caca75a0410c08dc68e03c25d4513516b0997e5ea3e",
+    "J1-q1-fixture": "1f2b07065ee2f4b01d25ea33c982938598486fa367c9bcfe434bf88eb7148bda",
+    "J2-q1-with-distractors": "677110fe9fc32b324423610489f11ba9a01c1bcc8872e68aa0308097ab46c509",
+    "K1-q2-message": "29e0f5a0ad1cbb6c7c47b16781757e7d59aa7c1e131548fb00eaf0e2cc5f2357",
+    "K2-q2-with_previous": "80a20532ecb38e4348b8bda4f20bc609544c70086598c4e2edcbd1973af70111",
+    "N1-no-province": "25cb927e5570c0580da190c26eda15b77132d4fb31de301ce81ddca465f9ad5f",
+    "R1-q3r1-frozen": "0305538dce4ec3a2e431f7745db3ffdc5f4ef1a84e67cfb8cee84f6b08b7e83b",
+    "R2a-wc-snapshot-0730": "f4a5160c8463b7e5eed704a230aba5bcb1529a2d21c5934ad03490ff7139f861",
+    "R2b-wc-snapshot-0945": "55f043793411263502e257b79f2b1a28e0b6eda85ac52cb30114479a3cc82e21",
+    "R2c-wc-snapshot-1200": "70b630547cdf7c8e9824ce5106f231a404eafbadb03452affca22c35ccfafbf7",
+    "S1-synthetic-western_cape": "33b736b68fa7fb5f832f01e74712cf650e9fadf69b76a9bfc6de9343fdc4f481",
+    "S2-synthetic-gauteng": "dfbb9efc6c34d012062ecdf9c03a8e8d54d7d9afd6da180f5b9696dc574ea05b",
+    "S3-synthetic-kwazulu_natal": "1b417db3d87871bf398aed039d94ed5a7d2073f271bc72571b005429296fee0f",
+    "S4-synthetic-wrong-province": "af9bc643e140db5ebf4caa4c6dc9a188ce9ea538e5856490fa095536b2d8bfcc",
+    "S5-synthetic-beyond-cap": "e09e94cd24c9b7a503b6d0c79644d9f1f7ba3f323ee1e2e87b83636d5d55f2e0"
+  }
+}

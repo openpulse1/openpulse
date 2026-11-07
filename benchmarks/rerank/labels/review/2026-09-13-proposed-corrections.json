@@ -1,0 +1,97 @@
+{
+  "review": "labels/review/2026-09-13-g1-extension-disagreements.md",
+  "status": "proposed; not applied to any label file; never applied to the original protocol",
+  "applies_to_on_approval": "prospective-v1 evaluation only, as an overlay over the files hashed below",
+  "base_files_sha256": {
+    "labels/G1-gauteng-snapshot.json": "2f31b6fddad67a0bdf7c94d3ed0d201ff52317532f64e224e94d9fd935788dca",
+    "labels/extension-v1/H1-broad-western-cape.json": "05e4e798e7267e6cec993b8b83dff2e7e5fceadcda3873fd256a69666bf9ec57",
+    "labels/extension-v1/R2a-wc-snapshot-0730.json": "59ad0bfe3aae686c3387d432b64b3304283674f5523e8c1355ff12c62714a580",
+    "labels/extension-v1/R2b-wc-snapshot-0945.json": "4227bc7e75c4249e08a18fe2bfa38909a154fd229fab479389e45b1c4a26d4e0",
+    "labels/extension-v1/N1-no-province.json": "82922fa334d91bdd45c3f5b4fb6dfa0c313bac4af8704a76efe61f9e624622f5",
+    "labels/extension-v1/J2-q1-with-distractors.json": "5ba8296ec0a09afba7f6cb9f2f4fb7b975837a15974b3b98ff94ad15c99058c7",
+    "labels/extension-v1/K1-q2-message.json": "95395ef7d32807e6c4c8221beec748f30d060349238b14e01e1afae2d91801ed",
+    "labels/extension-v1/K2-q2-with_previous.json": "d343ef86b5ac92573b02e8ea0a7b56a10ca0b39c92432a10373d67711bb41e22",
+    "labels/extension-v1/R2c-wc-snapshot-1200.json": "0fb1630e595122e0dd421109260ed17c9c56e274766856a676e07c153dad0d4e"
+  },
+  "rule_p": "Content class follows the primary subject's location. National, international or multi-province subjects are `other` even with an in-province element; that element bears on question-specific relevance, not on the content class.",
+  "corrections": [
+    {
+      "id": "69a8f9b6-",
+      "file": "labels/G1-gauteng-snapshot.json",
+      "current": "municipal_in_province",
+      "proposed": "headline_only",
+      "reason": "G1's own limitation: sparse teasers support only their literal content. Johannesburg and any municipal subject appear only in the title; precedent 70994f3d.",
+      "wrong_province_family_changes": false
+    },
+    {
+      "id": "9030e7fe-",
+      "file": "labels/G1-gauteng-snapshot.json",
+      "current": "municipal_in_province",
+      "proposed": "headline_only",
+      "reason": "As 69a8f9b6 (duplicate body).",
+      "wrong_province_family_changes": false
+    },
+    {
+      "id": "35b62127-",
+      "file": "labels/G1-gauteng-snapshot.json",
+      "current": "geography_only",
+      "proposed": "other",
+      "reason": "Rule P: national forecast; the Gauteng line is one of nine.",
+      "wrong_province_family_changes": false
+    },
+    {
+      "id": "c39b154c-",
+      "file": "labels/G1-gauteng-snapshot.json",
+      "current": "geography_only",
+      "proposed": "other",
+      "reason": "Rule P: three-city national tour.",
+      "wrong_province_family_changes": false
+    },
+    {
+      "id": "c3e48509-",
+      "file": "labels/extension-v1/{N1,J2,K1,K2}",
+      "current": "other",
+      "proposed": "geography_only",
+      "reason": "Inconsistent application: transfer between two Gauteng clubs, JOHANNESBURG dateline; v1 labels the Loftus match 92f78299 geography_only.",
+      "wrong_province_family_changes": false
+    },
+    {
+      "id": "f4b4cad5-",
+      "file": "labels/extension-v1/{N1,J2,K1,K2}",
+      "current": "geography_only",
+      "proposed": "other",
+      "reason": "Rule P: national survey; Gauteng sites only from character 2,735, consistent with v1's treatment of b43695ce.",
+      "wrong_province_family_changes": false
+    },
+    {
+      "id": "8a2ceff2-",
+      "file": "labels/extension-v1/{N1,J2,K1,K2}",
+      "current": "geography_only",
+      "proposed": "other",
+      "reason": "Rule P: primary subject is a national call for support; the Johannesburg show (character 443) is secondary.",
+      "wrong_province_family_changes": false
+    },
+    {
+      "id": "c39b154c-",
+      "file": "labels/extension-v1/{N1,J2,K1,K2,H1,R2a,R2b,R2c}",
+      "current": "geography_only",
+      "proposed": "other",
+      "reason": "Rule P: three-city national tour (Western Cape and Gauteng reference alike). H1 relevance stays partial.",
+      "wrong_province_family_changes": false
+    }
+  ],
+  "not_corrected": [
+    {
+      "id": "6adde58c-, b062c1cd-, a7161c86-",
+      "reason": "Definition difference only; each label is consistent with its own scheme."
+    },
+    {
+      "id": "f7b95bb5-",
+      "reason": "Question-dependent emphasis; both labels are in the wrong-province family, so no decision is affected."
+    },
+    {
+      "id": "f4b4cad5- (Western Cape rows)",
+      "reason": "Pre-registered designated label wrong_province_content in cases.ts; designated labels are outside this review and are never overridden."
+    }
+  ]
+}

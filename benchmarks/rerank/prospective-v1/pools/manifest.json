@@ -1,0 +1,94 @@
+{
+  "T_utc": "2026-09-12T23:11:21.077Z",
+  "corpus_sha256": "384bc964bca5b2480444d915c93a8e71892ecfa7f7d288e7a3486203c068bfbc",
+  "defining_sources_sha256": {
+    "lib/ai/agent-context.ts": "5b3820f67739cf19b568049e86e81a84dc3ae31a9b974964c3de6648ff468028",
+    "lib/ai/agent-prompt.ts": "0efaf00575524cc72566e16553deb2fa9169e49cc2b5a1a78ebcf61f7d5f10e0",
+    "lib/geo/tagger.ts": "9e1dc0bfa6df07bbb9139407f315294f9421d62f3a153b90bc59ee560bc79571",
+    "__tests__/agent-eval/harness.ts": "c177622a2dc8f000b705b2a2a189d0b33eef9f8b9f8c2f6cfc9c0e532371055d"
+  },
+  "d0_agent_context_verified_by": "vitest.config.mts D0 hash check",
+  "pools_sha256": {
+    "P-western_cape-20260912T2311Z": "258c4c3356be1bf828bd6db7ddd3b9a2721f2a90f0c69f36a5ddd4ca6ba96ae4",
+    "P-gauteng-20260912T2311Z": "c31b54a75b29530b25dcdab38524e7053f6fb545c68cbb1d2e02840bd03e6e9e",
+    "P-kwazulu_natal-20260912T2311Z": "6f90f9d4213fea22ef0caa012c31e7ff5822529b54abe44986227898aef346f9",
+    "P-eastern_cape-20260912T2311Z": "58908a8d4c62fd47d391dbcebd1c1127cf7edfa78317a710d1c416eb60f2a45a",
+    "P-free_state-20260912T2311Z": "9b9343736912a86a81f3e8c5bb3e85d9463cdeb2274e5c1124134848605468ef",
+    "P-limpopo-20260912T2311Z": "10b762b92583c70ea47050516c7015b95ff3297e278a4b554f9c3240f662838d",
+    "P-mpumalanga-20260912T2311Z": "992d98f718cb509405e531d75bc110db47de8d617ad0341d57a22e4e7005be87",
+    "P-northern_cape-20260912T2311Z": "130d69b33575d743377a2a7a17af414a84e1e80ebac95b1f910a18415d4696c6"
+  },
+  "exclusions_and_sizes": {
+    "P-western_cape-20260912T2311Z": {
+      "province": "western_cape",
+      "rows": 30,
+      "excluded": [],
+      "pool_size": 30,
+      "d0": 30,
+      "d1": 30
+    },
+    "P-gauteng-20260912T2311Z": {
+      "province": "gauteng",
+      "rows": 40,
+      "excluded": [],
+      "pool_size": 40,
+      "d0": 40,
+      "d1": 40
+    },
+    "P-kwazulu_natal-20260912T2311Z": {
+      "province": "kwazulu_natal",
+      "rows": 23,
+      "excluded": [],
+      "pool_size": 23,
+      "d0": 23,
+      "d1": 23
+    },
+    "P-eastern_cape-20260912T2311Z": {
+      "province": "eastern_cape",
+      "rows": 13,
+      "excluded": [],
+      "pool_size": 13,
+      "d0": 13,
+      "d1": 13
+    },
+    "P-free_state-20260912T2311Z": {
+      "province": "free_state",
+      "rows": 7,
+      "excluded": [],
+      "pool_size": 7,
+      "d0": 7,
+      "d1": 7
+    },
+    "P-limpopo-20260912T2311Z": {
+      "province": "limpopo",
+      "rows": 11,
+      "excluded": [],
+      "pool_size": 11,
+      "d0": 11,
+      "d1": 11
+    },
+    "P-mpumalanga-20260912T2311Z": {
+      "province": "mpumalanga",
+      "rows": 5,
+      "excluded": [],
+      "pool_size": 5,
+      "d0": 5,
+      "d1": 5
+    },
+    "P-north_west-20260912T2311Z": {
+      "province": "north_west",
+      "rows": 3,
+      "excluded": [
+        "X2"
+      ]
+    },
+    "P-northern_cape-20260912T2311Z": {
+      "province": "northern_cape",
+      "rows": 11,
+      "excluded": [],
+      "pool_size": 11,
+      "d0": 11,
+      "d1": 11
+    }
+  }
+}

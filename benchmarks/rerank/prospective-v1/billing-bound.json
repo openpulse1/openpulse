@@ -1,0 +1,47 @@
+{
+  "generated_at_utc": "2026-09-13T03:59:01.315Z",
+  "basis": "as out/billing-bound.json: documented chunk rules plus the unverified tokens <= UTF-8 bytes assumption; every attempt counted",
+  "repetitions": 5,
+  "new_cases": [
+    {
+      "case": "P-western_cape-20260912T2311Z",
+      "role": "non_regression",
+      "documents": 30,
+      "bound_chunks": 82,
+      "bound_units_per_attempt": 1,
+      "bound_units_planned": 5
+    },
+    {
+      "case": "P-gauteng-20260912T2311Z",
+      "role": "non_regression",
+      "documents": 40,
+      "bound_chunks": 98,
+      "bound_units_per_attempt": 1,
+      "bound_units_planned": 5
+    },
+    {
+      "case": "P-kwazulu_natal-20260912T2311Z",
+      "role": "non_regression",
+      "documents": 23,
+      "bound_chunks": 56,
+      "bound_units_per_attempt": 1,
+      "bound_units_planned": 5
+    },
+    {
+      "case": "P-eastern_cape-20260912T2311Z",
+      "role": "non_regression",
+      "documents": 13,
+      "bound_chunks": 30,
+      "bound_units_per_attempt": 1,
+      "bound_units_planned": 5
+    }
+  ],
+  "already_reserved_calibration_units": 2,
+  "original_protocol_run_units": 130,
+  "new_cases_units": 20,
+  "cumulative_units_upper_bound": 152,
+  "cumulative_usd_upper_bound": 0.304,
+  "suggested_cap_units": 160,
+  "hard_cap_units": 500,
+  "tax": "excluded; not verified"
+}

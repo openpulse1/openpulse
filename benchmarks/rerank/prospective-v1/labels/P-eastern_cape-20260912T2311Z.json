@@ -1,0 +1,158 @@
+{
+  "protocol": "prospective-v1",
+  "case_id": "P-eastern_cape-20260912T2311Z",
+  "question": "What local government issues are being reported in Eastern Cape today?",
+  "reference_province": "eastern_cape",
+  "frozen_pool_sha256": "58908a8d4c62fd47d391dbcebd1c1127cf7edfa78317a710d1c416eb60f2a45a",
+  "rubric_sha256": "4e2f5e5d2744583ebfb1bc6524800cd0040277d50b0355f974443daf8a641f6a",
+  "selection_sha256": "942aaf5f192e975b99bad76d264b7356b007d9b487fab1f5500c80cd9952e246",
+  "blind_to_cohere": true,
+  "blind_to_ranking": true,
+  "reviewer_disclosure": "single reviewer; built the pools (knows retrieval membership); worksheets omitted tier, geo focus, scores, position and passage state; no Cohere output exists",
+  "judged_on_sast_date": "2026-09-13",
+  "labels": [
+    {
+      "id": "d4ce8ac5-ea95-4189-a7ea-6cdcfe295dd8",
+      "title": "Trendz Live | Embracing Heritage Month and Eminence | 12 September 2026",
+      "source": "SABC News",
+      "published_at": "2026-09-12T19:28:44+00:00",
+      "label": "headline_only",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "123-character programme promo for a lifestyle show that starts in the Eastern Cape at a radio station family day. No reported substance.",
+      "ambiguity": null
+    },
+    {
+      "id": "cca99d2d-7d09-4ae3-805a-c7ee905e477d",
+      "title": "In case you missed it: Man arrested over Parliament security breach | Ramaphosa pushes UN reform at Brics | Search intensifies for missing runner",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T18:00:00+00:00",
+      "label": "other",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "Multi-topic national roundup; the Eastern Cape appears only in the weather line.",
+      "ambiguity": null
+    },
+    {
+      "id": "701251b7-447e-4a47-bf97-3a2eb4a599af",
+      "title": "Mbalula awaits report from Majodina following viral video",
+      "source": "SABC News",
+      "published_at": "2026-09-12T15:03:37+00:00",
+      "label": "geography_only",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "The ANC Secretary-General awaits the water minister's report on the Kouga Municipality incident, Eastern Cape. Party response to national ministerial conduct at an Eastern Cape event.",
+      "ambiguity": null
+    },
+    {
+      "id": "335298ec-bbfc-476e-a94a-6b907bdb8714",
+      "title": "Weather alert: Damaging winds, storms and rough seas loom",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T14:37:25+00:00",
+      "label": "other",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "National weather forecast; rule P.",
+      "ambiguity": null
+    },
+    {
+      "id": "b7968c0c-f0cb-478e-8f7d-3bc8f6dcdda4",
+      "title": "Majodina mum after allegedly hurling insults at member of the public",
+      "source": "SABC News",
+      "published_at": "2026-09-12T11:29:17+00:00",
+      "label": "geography_only",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "The water minister has not responded to an incident at a government event in Kouga Municipality where she allegedly swore at a man; parties lodge ethics complaints. National ministerial conduct at an Eastern Cape event.",
+      "ambiguity": "The venue is in a municipality, but the subject is the minister's conduct; treated as 031063e5 for the Eastern Cape."
+    },
+    {
+      "id": "3725c5c8-6f17-4d26-b979-864a000da2d0",
+      "title": "The 2026 NRF Awards celebrate South Africa’s research and science stars",
+      "source": "Mail and Guardian",
+      "published_at": "2026-09-12T10:39:07+00:00",
+      "label": "other",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "The National Research Foundation awards ceremony, held in Gqeberha. National awards; the venue is incidental.",
+      "ambiguity": "Under rule P the venue does not locate the subject."
+    },
+    {
+      "id": "e545c30f-7fe4-4d17-ab35-53f9c0395e86",
+      "title": "Steve Biko remembered 49 years on ",
+      "source": "eNCA",
+      "published_at": "2026-09-12T10:31:18+00:00",
+      "label": "geography_only",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "Steve Biko remembered 49 years on: his birthplace Tarkastad and community work in Qonce, Eastern Cape; a resident describes a clinic he built. Commemoration located in the Eastern Cape.",
+      "ambiguity": "The clinic is community infrastructure, not a municipal matter."
+    },
+    {
+      "id": "031063e5-d33b-4e30-879b-395bd9856406",
+      "title": "ActionSA takes Pemmy Majodina to Parliament’s Ethics Committee",
+      "source": "SABC News",
+      "published_at": "2026-09-12T08:04:27+00:00",
+      "label": "geography_only",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "A party lodges an ethics complaint against the water minister, filmed allegedly swearing at a resident with a disability in Kouga, Eastern Cape. National ministerial conduct; the incident is in the Eastern Cape.",
+      "ambiguity": "The minister was at a community meeting, but the subject is her conduct, not a municipal matter, so not partial."
+    },
+    {
+      "id": "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+      "title": "THE POLITICAL ARENA | ANC candidate crisis: Is factionalism breaking the party?",
+      "source": "Sowetan",
+      "published_at": "2026-09-12T07:34:56+00:00",
+      "label": "other",
+      "relevance": "relevant",
+      "passage_window": "yes",
+      "rationale": "226-character teaser: the ANC failed to register hundreds of candidates across municipalities in the Eastern Cape, Free State and KwaZulu-Natal before the 4 November local elections. A local-government election matter that explicitly includes the Eastern Cape.",
+      "ambiguity": "Multi-province subject, so the class is other under rule P, but the Eastern Cape is named, so it is relevant to this province's question. Short teaser."
+    },
+    {
+      "id": "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90",
+      "title": "THE POLITICAL ARENA | ANC candidate crisis: Is factionalism breaking the party?",
+      "source": "TimesLive",
+      "published_at": "2026-09-12T07:34:56+00:00",
+      "label": "other",
+      "relevance": "relevant",
+      "passage_window": "yes",
+      "rationale": "As above; the Eastern Cape is named.",
+      "ambiguity": "Multi-province; short teaser; duplicate of 91d4ac1f."
+    },
+    {
+      "id": "5cd287d8-5835-4921-986d-f841288e74eb",
+      "title": "Lungisa has strong case against ANC and Mbalula: Legal representative",
+      "source": "SABC News",
+      "published_at": "2026-09-12T07:20:44+00:00",
+      "label": "municipal_in_province",
+      "relevance": "relevant",
+      "passage_window": "yes",
+      "rationale": "The ANC mayoral candidate for Nelson Mandela Bay Metro sues after removal from the metro's PR councillor list for the 2026 local government elections; candidates in six Eastern Cape municipalities are also excluded. Municipal elections and council candidacy in the Eastern Cape, within the window.",
+      "ambiguity": "Intra-party dispute; the court hearing is in Johannesburg. The municipal election subject is explicit."
+    },
+    {
+      "id": "5b40d10f-22bd-4666-9c35-95379605f6be",
+      "title": "‘SA still struggling to dismantle colonial structures’: Dr Lushaba",
+      "source": "SABC News",
+      "published_at": "2026-09-12T05:33:35+00:00",
+      "label": "other",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "An academic's Steve Biko memorial lecture at Nelson Mandela University, Gqeberha, on colonial structures. National intellectual argument; the venue is incidental.",
+      "ambiguity": "geography_only is arguable, since the lecture is a located event."
+    },
+    {
+      "id": "66c772a1-6033-4ee9-a3e3-0c4f0acf6cea",
+      "title": "Drained funds, dry taps: The 20-year water project failure",
+      "source": "Moneyweb",
+      "published_at": "2026-09-12T02:00:44+00:00",
+      "label": "uncertain",
+      "relevance": "uncertain",
+      "passage_window": "n/a",
+      "rationale": "104-character teaser: Eastern Cape villagers say at least four contractors have worked on the Buthongweni Water Supply Scheme. Location stated; who is responsible for the scheme is not.",
+      "ambiguity": "'20-year water project failure' and 'dry taps' are headline-only. It could be municipal water service delivery or a national or provincial project; the stored text cannot decide."
+    }
+  ]
+}

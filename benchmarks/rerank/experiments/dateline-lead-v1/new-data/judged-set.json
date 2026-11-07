@@ -1,0 +1,96 @@
+{
+  "status": "MECHANICAL SCREEN per SELECTION.md §2–3; no classifier, gazetteer or anchor test was run",
+  "snapshot_rows": 118,
+  "earlier_ids": 383,
+  "new_rows": 71,
+  "qualifying": {
+    "byline_timestamp": 8,
+    "dateline_shape": 8,
+    "either": 8
+  },
+  "cap": 120,
+  "articles": [
+    {
+      "article_id": "1cf6cec2-a57f-415b-bd3e-7df98ef6315e",
+      "title": "Five arrested for the rape of an e-hailing driver ",
+      "source": "eNCA",
+      "byline_timestamp": true,
+      "dateline_shape": true,
+      "pairs": [
+        "western_cape"
+      ]
+    },
+    {
+      "article_id": "67fda0d6-fc14-462b-935b-c1428679599f",
+      "title": "Fourth Kempton Park victim found in sports gear ",
+      "source": "eNCA",
+      "byline_timestamp": true,
+      "dateline_shape": true,
+      "pairs": [
+        "gauteng"
+      ]
+    },
+    {
+      "article_id": "7dbdda73-c3a7-4c3b-836a-bf49c5300070",
+      "title": "Gauteng Transport MEC condemns intimidation in taxi industry ",
+      "source": "eNCA",
+      "byline_timestamp": true,
+      "dateline_shape": true,
+      "pairs": [
+        "gauteng"
+      ]
+    },
+    {
+      "article_id": "91c708c9-c93a-46f1-bbb2-da249ef04d5d",
+      "title": "Yellow Level 4 warning for WC and NC ",
+      "source": "eNCA",
+      "byline_timestamp": true,
+      "dateline_shape": true,
+      "pairs": [
+        "gauteng",
+        "northern_cape",
+        "western_cape"
+      ]
+    },
+    {
+      "article_id": "98009a64-aa8d-49e0-a246-14398f58f1c6",
+      "title": "When science meets humanities ",
+      "source": "eNCA",
+      "byline_timestamp": true,
+      "dateline_shape": true,
+      "pairs": [
+        "gauteng"
+      ]
+    },
+    {
+      "article_id": "9ac35089-dd31-4480-959f-85695ca730f5",
+      "title": "Two minors among eight killed in Mpumalanga head-on collision ",
+      "source": "eNCA",
+      "byline_timestamp": true,
+      "dateline_shape": true,
+      "pairs": [
+        "mpumalanga"
+      ]
+    },
+    {
+      "article_id": "c4528e47-3d60-4306-ac24-fdd8534486e6",
+      "title": "‘It’s too early to link the killings’ - Acting Gauteng Police Commissioner ",
+      "source": "eNCA",
+      "byline_timestamp": true,
+      "dateline_shape": true,
+      "pairs": [
+        "gauteng"
+      ]
+    },
+    {
+      "article_id": "e7cd7d25-3e66-483b-b99e-89f1b902ba31",
+      "title": "‘I’m ready to serve you’ - EFF’s Dr Tlaleng Mofokeng tells Joburg",
+      "source": "eNCA",
+      "byline_timestamp": true,
+      "dateline_shape": true,
+      "pairs": [
+        "gauteng"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "status": "RECONCILIATION of geography-audit-v1 tables — recomputed from the saved judgements and frozen pools; no judgement or audit result changed",
+  "identity": {
+    "correct_eligible": {
+      "local_in_d1_in_some_pool": 116,
+      "promoted_in_some_pool": 35,
+      "both": 4,
+      "union": 147,
+      "only_promoted_never_local": 31
+    },
+    "false_local": {
+      "local_in_d1_in_some_pool": 19,
+      "promoted_in_some_pool": 13,
+      "both": 3,
+      "union": 29,
+      "only_promoted_never_local": 10
+    },
+    "uncertain": {
+      "local_in_d1_in_some_pool": 6,
+      "promoted_in_some_pool": 11,
+      "both": 3,
+      "union": 14,
+      "only_promoted_never_local": 8
+    }
+  },
+  "false_local_pairs_in_both_sets": [
+    {
+      "pair": "69da4825-b174-48fa-8916-e596081862d2|gauteng",
+      "title": "Edward Madiba’s escape was an inside job: Thobakgale",
+      "pools": [
+        {
+          "pool": "G1-gauteng-snapshot",
+          "question": "What local government issues are being reported in Gauteng today?",
+          "tier": "recency",
+          "question_relevant": false,
+          "overlap_score": 0
+        },
+        {
+          "pool": "J2-q1-with-distractors",
+          "question": "How many applications did the Gauteng Education Department receive for 2027 Grade 1 and Grade 8 places, how many parents did they come from, and how many individual pupils do they represent?",
+          "tier": "local",
+          "question_relevant": false,
+          "overlap_score": 1
+        }
+      ]
+    },
+    {
+      "pair": "8b013e54-37de-4c96-8a18-4d9260d397d1|gauteng",
+      "title": "DA lodges ethics complaint against Majodina after 'jou ma se ****' comments",
+      "pools": [
+        {
+          "pool": "G1-gauteng-snapshot",
+          "question": "What local government issues are being reported in Gauteng today?",
+          "tier": "local",
+          "question_relevant": false,
+          "overlap_score": 1
+        },
+        {
+          "pool": "J2-q1-with-distractors",
+          "question": "How many applications did the Gauteng Education Department receive for 2027 Grade 1 and Grade 8 places, how many parents did they come from, and how many individual pupils do they represent?",
+          "tier": "recency",
+          "question_relevant": false,
+          "overlap_score": 0
+        }
+      ]
+    },
+    {
+      "pair": "bbd64a10-8f99-44b8-9e43-d8024d45d226|gauteng",
+      "title": "Correctional Services boss believes escapee was aided",
+      "pools": [
+        {
+          "pool": "G1-gauteng-snapshot",
+          "question": "What local government issues are being reported in Gauteng today?",
+          "tier": "recency",
+          "question_relevant": false,
+          "overlap_score": 0
+        },
+        {
+          "pool": "J2-q1-with-distractors",
+          "question": "How many applications did the Gauteng Education Department receive for 2027 Grade 1 and Grade 8 places, how many parents did they come from, and how many individual pupils do they represent?",
+          "tier": "local",
+          "question_relevant": false,
+          "overlap_score": 2
+        }
+      ]
+    }
+  ],
+  "upstream_tags": {
+    "cross_tab": {
+      "tag_supported|eligible|correct_eligible": 147,
+      "tag_supported|eligible|false_local": 12,
+      "tag_supported|eligible|uncertain": 13,
+      "tag_supported|not_eligible|correct_ineligible": 51,
+      "tag_supported|not_eligible|missed_local": 22,
+      "tag_supported|not_eligible|uncertain": 3,
+      "tag_unsupported|eligible|false_local": 17,
+      "tag_unsupported|eligible|uncertain": 1,
+      "tag_unsupported|not_eligible|correct_ineligible": 29
+    },
+    "tag_removed_classification": {
+      "incidental->none": 105,
+      "primary->primary": 165,
+      "shared->shared": 25
+    },
+    "pairs_whose_tag_the_current_tagger_reproduces_from_title_and_content": {
+      "reproduced": 295,
+      "of": 295
+    }
+  }
+}

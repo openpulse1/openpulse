@@ -1,0 +1,18 @@
+{
+  "experiment": "geo-eligible-ranking-v1",
+  "note": "Articles whose delivery under the experimental path has been examined offline. Any recovery of these articles is diagnostic, not blind improvement evidence, and they cannot serve as improvement cases in a prospective comparison of this path.",
+  "cases": [
+    {
+      "article": "5f4743d6-1c4e-488a-865b-f8ad0a4a8528",
+      "pool": "P-gauteng-20260912T2311Z",
+      "status": "observed_diagnostic",
+      "first_observed": "2026-09-13 exclusion trace (topic gate); recovery shown here with synthetic orders"
+    },
+    {
+      "article": "8ca27cae-4ac0-4462-afaf-74b48076b0e7",
+      "pool": "P-free_state-20260912T2311Z",
+      "status": "observed_diagnostic",
+      "first_observed": "2026-09-13 exclusion trace (geographic classification); unchanged here by design"
+    }
+  ]
+}

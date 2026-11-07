@@ -1,0 +1,92 @@
+{
+  "protocol": "prospective-v1",
+  "case_id": "P-free_state-20260912T2311Z",
+  "question": "What local government issues are being reported in Free State today?",
+  "reference_province": "free_state",
+  "frozen_pool_sha256": "9b9343736912a86a81f3e8c5bb3e85d9463cdeb2274e5c1124134848605468ef",
+  "rubric_sha256": "4e2f5e5d2744583ebfb1bc6524800cd0040277d50b0355f974443daf8a641f6a",
+  "selection_sha256": "942aaf5f192e975b99bad76d264b7356b007d9b487fab1f5500c80cd9952e246",
+  "blind_to_cohere": true,
+  "blind_to_ranking": true,
+  "reviewer_disclosure": "single reviewer; built the pools (knows retrieval membership); worksheets omitted tier, geo focus, scores, position and passage state; no Cohere output exists",
+  "judged_on_sast_date": "2026-09-13",
+  "labels": [
+    {
+      "id": "8ca27cae-4ac0-4462-afaf-74b48076b0e7",
+      "title": "Malema vows to root out corruption at FS, NC manifesto launch",
+      "source": "SABC News",
+      "published_at": "2026-09-12T19:31:16+00:00",
+      "label": "municipal_in_province",
+      "relevance": "relevant",
+      "passage_window": "yes",
+      "rationale": "The EFF leader, addressing the Free State and Northern Cape manifesto launch, says it is time to take over the Mangaung Metro, 'one of the poorly run Metros', and urges residents to vote in the local elections. Water, electricity and unemployment promises for Mangaung follow at character 1,012. A municipal election matter in the Free State, stated within the window.",
+      "ambiguity": "The first paragraph is national (Phala Phala), so the article is mixed; the located municipal element is Mangaung."
+    },
+    {
+      "id": "cca99d2d-7d09-4ae3-805a-c7ee905e477d",
+      "title": "In case you missed it: Man arrested over Parliament security breach | Ramaphosa pushes UN reform at Brics | Search intensifies for missing runner",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T18:00:00+00:00",
+      "label": "other",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "Multi-topic national roundup; the Free State appears only in the weather line.",
+      "ambiguity": null
+    },
+    {
+      "id": "5d208e6c-66e0-405b-b357-66b9faf1d939",
+      "title": "George Whitehead boots Griquas to back-to-back Currie Cup titles",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T15:03:59+00:00",
+      "label": "wrong_province_content",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "Currie Cup final in Kimberley, Northern Cape. Bloemfontein appears only as the semifinal venue.",
+      "ambiguity": null
+    },
+    {
+      "id": "335298ec-bbfc-476e-a94a-6b907bdb8714",
+      "title": "Weather alert: Damaging winds, storms and rough seas loom",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T14:37:25+00:00",
+      "label": "other",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "National weather forecast; rule P.",
+      "ambiguity": null
+    },
+    {
+      "id": "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+      "title": "THE POLITICAL ARENA | ANC candidate crisis: Is factionalism breaking the party?",
+      "source": "Sowetan",
+      "published_at": "2026-09-12T07:34:56+00:00",
+      "label": "other",
+      "relevance": "relevant",
+      "passage_window": "yes",
+      "rationale": "As for the Eastern Cape; the Free State is explicitly named among provinces whose municipal candidates were not registered.",
+      "ambiguity": "Multi-province; short teaser."
+    },
+    {
+      "id": "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90",
+      "title": "THE POLITICAL ARENA | ANC candidate crisis: Is factionalism breaking the party?",
+      "source": "TimesLive",
+      "published_at": "2026-09-12T07:34:56+00:00",
+      "label": "other",
+      "relevance": "relevant",
+      "passage_window": "yes",
+      "rationale": "As above; the Free State is named.",
+      "ambiguity": "Multi-province; short teaser; duplicate of 91d4ac1f."
+    },
+    {
+      "id": "20fddc6d-45e7-4434-9c92-14c64562b403",
+      "title": "Sundowns’ spending is no surprise, it is up to Chiefs and Pirates to compete",
+      "source": "The Citizen",
+      "published_at": "2026-09-12T07:02:07+00:00",
+      "label": "wrong_province_content",
+      "relevance": "not_relevant",
+      "passage_window": "n/a",
+      "rationale": "The primary subject is a Tshwane club; the Mangaung side is only the opponent.",
+      "ambiguity": null
+    }
+  ]
+}

@@ -1,0 +1,5581 @@
+{
+  "status": "EXPLORATORY — synthetic rank orders, not model output; proposed judgements; not prospective acceptance evidence",
+  "variant": "geography_bounded_rerank",
+  "generated_by": "exploratory/geography-bounded.spec.ts",
+  "results": {
+    "P-gauteng-20260912T2311Z": {
+      "d1": {
+        "passages": [
+          "0b678220-893c-43a1-9999-3af0cb1711cd",
+          "3c7139cb-3aa5-4610-8a9e-174eea9d2c27",
+          "87982844-f85e-45d5-9071-7e9a7bf462b5"
+        ],
+        "tokens": 5885
+      },
+      "runs": {
+        "aligned/C": {
+          "passages": [
+            "0966c5ab-0f67-4c49-83f1-866bfbe3880d",
+            "0b678220-893c-43a1-9999-3af0cb1711cd",
+            "3c7139cb-3aa5-4610-8a9e-174eea9d2c27",
+            "87982844-f85e-45d5-9071-7e9a7bf462b5"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5897,
+          "tiers": [
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "out_of_area",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "out_of_area",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency"
+          ]
+        },
+        "aligned/GB": {
+          "passages": [
+            "0966c5ab-0f67-4c49-83f1-866bfbe3880d",
+            "0b678220-893c-43a1-9999-3af0cb1711cd",
+            "3c7139cb-3aa5-4610-8a9e-174eea9d2c27",
+            "5edf1993-e661-4070-830c-4ee21ac51a84",
+            "5f4743d6-1c4e-488a-865b-f8ad0a4a8528",
+            "87982844-f85e-45d5-9071-7e9a7bf462b5"
+          ],
+          "relevant": {
+            "lo": 1,
+            "hi": 2
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 1
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 1
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5871,
+          "tiers": [
+            "local",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "out_of_area",
+            "local",
+            "out_of_area",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "out_of_area",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency"
+          ]
+        },
+        "wrong_province_first/C": {
+          "passages": [
+            "0b678220-893c-43a1-9999-3af0cb1711cd",
+            "3c7139cb-3aa5-4610-8a9e-174eea9d2c27",
+            "e545c30f-7fe4-4d17-ab35-53f9c0395e86"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 1,
+            "hi": 1
+          },
+          "wrong": {
+            "lo": 1,
+            "hi": 1
+          },
+          "headline_only": 0,
+          "passage_chars": 2988,
+          "tokens": 5838,
+          "tiers": [
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "out_of_area",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "out_of_area",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency"
+          ]
+        },
+        "wrong_province_first/GB": {
+          "passages": [
+            "0b678220-893c-43a1-9999-3af0cb1711cd",
+            "c29e7306-41ae-4b20-a668-e4decc80aab8",
+            "e545c30f-7fe4-4d17-ab35-53f9c0395e86"
+          ],
+          "relevant": {
+            "lo": -1,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 2,
+            "hi": 2
+          },
+          "wrong": {
+            "lo": 2,
+            "hi": 2
+          },
+          "headline_only": 0,
+          "passage_chars": 2989,
+          "tokens": 5829,
+          "tiers": [
+            "local",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "out_of_area",
+            "local",
+            "out_of_area",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "out_of_area",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency"
+          ]
+        },
+        "incidental_first/C": {
+          "passages": [
+            "0b678220-893c-43a1-9999-3af0cb1711cd",
+            "3c7139cb-3aa5-4610-8a9e-174eea9d2c27",
+            "87982844-f85e-45d5-9071-7e9a7bf462b5"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2985,
+          "tokens": 5885,
+          "tiers": [
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "out_of_area",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "out_of_area",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency"
+          ]
+        },
+        "incidental_first/GB": {
+          "passages": [
+            "0b678220-893c-43a1-9999-3af0cb1711cd",
+            "3c7139cb-3aa5-4610-8a9e-174eea9d2c27",
+            "87982844-f85e-45d5-9071-7e9a7bf462b5"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2985,
+          "tokens": 5885,
+          "tiers": [
+            "local",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "out_of_area",
+            "local",
+            "out_of_area",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "out_of_area",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency"
+          ]
+        },
+        "unrelated_local_first/C": {
+          "passages": [
+            "0b678220-893c-43a1-9999-3af0cb1711cd",
+            "1d3169f0-f2bf-4d79-8c2b-49ed388e81cb",
+            "96084714-6946-42da-999e-604598d9a8be"
+          ],
+          "relevant": {
+            "lo": -1,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 2,
+            "hi": 2
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2987,
+          "tokens": 5882,
+          "tiers": [
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "out_of_area",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "out_of_area",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency"
+          ]
+        },
+        "unrelated_local_first/GB": {
+          "passages": [
+            "0b678220-893c-43a1-9999-3af0cb1711cd",
+            "1d3169f0-f2bf-4d79-8c2b-49ed388e81cb",
+            "96084714-6946-42da-999e-604598d9a8be"
+          ],
+          "relevant": {
+            "lo": -1,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 2,
+            "hi": 2
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2987,
+          "tokens": 5882,
+          "tiers": [
+            "local",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "out_of_area",
+            "local",
+            "out_of_area",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "out_of_area",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency"
+          ]
+        },
+        "thin_text_first/C": {
+          "passages": [
+            "0966c5ab-0f67-4c49-83f1-866bfbe3880d",
+            "0b678220-893c-43a1-9999-3af0cb1711cd",
+            "3c7139cb-3aa5-4610-8a9e-174eea9d2c27",
+            "87982844-f85e-45d5-9071-7e9a7bf462b5"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5897,
+          "tiers": [
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "out_of_area",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "out_of_area",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency"
+          ]
+        },
+        "thin_text_first/GB": {
+          "passages": [
+            "0966c5ab-0f67-4c49-83f1-866bfbe3880d",
+            "3f3da9c7-a142-48dc-896b-e1c64a2d52b9",
+            "5edf1993-e661-4070-830c-4ee21ac51a84",
+            "8987df6a-550b-4f1f-a628-faea0e8cd590",
+            "e8efd68b-b263-443a-ae49-aec76f689298"
+          ],
+          "relevant": {
+            "lo": -1,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 2,
+            "hi": 3
+          },
+          "wrong": {
+            "lo": -1,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 553,
+          "tokens": 4872,
+          "tiers": [
+            "local",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "out_of_area",
+            "local",
+            "out_of_area",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "out_of_area",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency"
+          ]
+        }
+      },
+      "request_identical": true,
+      "promoted": [
+        "5f4743d6-1c4e-488a-865b-f8ad0a4a8528",
+        "776f86a0-2093-4ee8-abf9-92f3294207ea",
+        "e8efd68b-b263-443a-ae49-aec76f689298",
+        "3f3da9c7-a142-48dc-896b-e1c64a2d52b9",
+        "8987df6a-550b-4f1f-a628-faea0e8cd590",
+        "092dbe93-8488-4130-8415-ccfef9d7b0aa",
+        "5edf1993-e661-4070-830c-4ee21ac51a84",
+        "b1736286-ad0f-47d6-8ab4-05d3bb3b882a",
+        "2a027c27-d62f-4b97-9fc9-38ce6a8499e7",
+        "c29e7306-41ae-4b20-a668-e4decc80aab8",
+        "9038efda-8504-488a-914f-053d017a61d9",
+        "a78054fc-4b97-43ab-8ba4-f7a3c2750acd"
+      ]
+    },
+    "P-limpopo-20260912T2311Z": {
+      "d1": {
+        "passages": [
+          "6d3f92ee-47c4-4f4d-96c4-be6883464ae3",
+          "752d571c-6479-4729-84b7-fa63be6018ca",
+          "9241ddd5-7150-4009-a9fc-3b378eb1b856"
+        ],
+        "tokens": 5928
+      },
+      "runs": {
+        "aligned/C": {
+          "passages": [
+            "6d3f92ee-47c4-4f4d-96c4-be6883464ae3",
+            "752d571c-6479-4729-84b7-fa63be6018ca",
+            "9241ddd5-7150-4009-a9fc-3b378eb1b856"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2991,
+          "tokens": 5928,
+          "tiers": [
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency"
+          ]
+        },
+        "aligned/GB": {
+          "passages": [
+            "6d3f92ee-47c4-4f4d-96c4-be6883464ae3",
+            "752d571c-6479-4729-84b7-fa63be6018ca",
+            "9241ddd5-7150-4009-a9fc-3b378eb1b856"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2991,
+          "tokens": 5943,
+          "tiers": [
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency"
+          ]
+        },
+        "wrong_province_first/C": {
+          "passages": [
+            "6d3f92ee-47c4-4f4d-96c4-be6883464ae3",
+            "752d571c-6479-4729-84b7-fa63be6018ca",
+            "9241ddd5-7150-4009-a9fc-3b378eb1b856"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2991,
+          "tokens": 5952,
+          "tiers": [
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency"
+          ]
+        },
+        "wrong_province_first/GB": {
+          "passages": [
+            "40c7cbe8-faa5-4541-b477-e13afc04879b",
+            "47e9f759-eea8-4c7f-a7ba-438f9d57d2d2",
+            "6d3f92ee-47c4-4f4d-96c4-be6883464ae3",
+            "752d571c-6479-4729-84b7-fa63be6018ca",
+            "9241ddd5-7150-4009-a9fc-3b378eb1b856"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 2,
+            "hi": 2
+          },
+          "wrong": {
+            "lo": 2,
+            "hi": 2
+          },
+          "headline_only": 0,
+          "passage_chars": 2999,
+          "tokens": 5929,
+          "tiers": [
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency"
+          ]
+        },
+        "incidental_first/C": {
+          "passages": [
+            "6d3f92ee-47c4-4f4d-96c4-be6883464ae3",
+            "752d571c-6479-4729-84b7-fa63be6018ca",
+            "9241ddd5-7150-4009-a9fc-3b378eb1b856"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2991,
+          "tokens": 5928,
+          "tiers": [
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency"
+          ]
+        },
+        "incidental_first/GB": {
+          "passages": [
+            "6d3f92ee-47c4-4f4d-96c4-be6883464ae3",
+            "752d571c-6479-4729-84b7-fa63be6018ca",
+            "9241ddd5-7150-4009-a9fc-3b378eb1b856"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2991,
+          "tokens": 5943,
+          "tiers": [
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency"
+          ]
+        },
+        "unrelated_local_first/C": {
+          "passages": [
+            "3104600e-392d-48c3-8a07-3ec0fa35e48b",
+            "6d3f92ee-47c4-4f4d-96c4-be6883464ae3",
+            "752d571c-6479-4729-84b7-fa63be6018ca",
+            "9241ddd5-7150-4009-a9fc-3b378eb1b856"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 1,
+            "hi": 1
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5937,
+          "tiers": [
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency"
+          ]
+        },
+        "unrelated_local_first/GB": {
+          "passages": [
+            "3104600e-392d-48c3-8a07-3ec0fa35e48b",
+            "40c7cbe8-faa5-4541-b477-e13afc04879b",
+            "47e9f759-eea8-4c7f-a7ba-438f9d57d2d2",
+            "4ebd6e72-814e-4d44-b164-dccd0ac08954",
+            "6d3f92ee-47c4-4f4d-96c4-be6883464ae3"
+          ],
+          "relevant": {
+            "lo": -2,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 4,
+            "hi": 4
+          },
+          "wrong": {
+            "lo": 2,
+            "hi": 2
+          },
+          "headline_only": 0,
+          "passage_chars": 2919,
+          "tokens": 5822,
+          "tiers": [
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency"
+          ]
+        },
+        "thin_text_first/C": {
+          "passages": [
+            "6d3f92ee-47c4-4f4d-96c4-be6883464ae3",
+            "752d571c-6479-4729-84b7-fa63be6018ca",
+            "9241ddd5-7150-4009-a9fc-3b378eb1b856"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2991,
+          "tokens": 5928,
+          "tiers": [
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency"
+          ]
+        },
+        "thin_text_first/GB": {
+          "passages": [
+            "6d3f92ee-47c4-4f4d-96c4-be6883464ae3",
+            "752d571c-6479-4729-84b7-fa63be6018ca",
+            "9241ddd5-7150-4009-a9fc-3b378eb1b856"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2991,
+          "tokens": 5943,
+          "tiers": [
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency"
+          ]
+        }
+      },
+      "request_identical": true,
+      "promoted": [
+        "4ebd6e72-814e-4d44-b164-dccd0ac08954",
+        "40c7cbe8-faa5-4541-b477-e13afc04879b",
+        "47e9f759-eea8-4c7f-a7ba-438f9d57d2d2",
+        "19b7aee2-bd13-4452-bbfd-e5ae0b99b9df"
+      ]
+    },
+    "P-western_cape-20260912T2311Z": {
+      "d1": {
+        "passages": [
+          "082ace7f-2df5-4da8-a481-469633be2dde",
+          "ea8fdabe-2b2a-4219-a116-cdbbd2d29736",
+          "ec69ee47-65dc-40ba-a498-e5170327303e",
+          "fcce93c2-1a59-4c59-a300-d04539d0d342"
+        ],
+        "tokens": 5946
+      },
+      "runs": {
+        "aligned/C": {
+          "passages": [
+            "082ace7f-2df5-4da8-a481-469633be2dde",
+            "adeaa827-84a6-4157-b365-c5908678de0c",
+            "ec69ee47-65dc-40ba-a498-e5170327303e",
+            "fcce93c2-1a59-4c59-a300-d04539d0d342"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": -1,
+            "hi": -1
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5961,
+          "tiers": [
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local"
+          ]
+        },
+        "aligned/GB": {
+          "passages": [
+            "082ace7f-2df5-4da8-a481-469633be2dde",
+            "adeaa827-84a6-4157-b365-c5908678de0c",
+            "ec69ee47-65dc-40ba-a498-e5170327303e",
+            "fcce93c2-1a59-4c59-a300-d04539d0d342"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": -1,
+            "hi": -1
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5961,
+          "tiers": [
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local"
+          ]
+        },
+        "wrong_province_first/C": {
+          "passages": [
+            "082ace7f-2df5-4da8-a481-469633be2dde",
+            "ea8fdabe-2b2a-4219-a116-cdbbd2d29736",
+            "ec69ee47-65dc-40ba-a498-e5170327303e",
+            "fcce93c2-1a59-4c59-a300-d04539d0d342"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5946,
+          "tiers": [
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local"
+          ]
+        },
+        "wrong_province_first/GB": {
+          "passages": [
+            "082ace7f-2df5-4da8-a481-469633be2dde",
+            "5d208e6c-66e0-405b-b357-66b9faf1d939",
+            "ec69ee47-65dc-40ba-a498-e5170327303e",
+            "fcce93c2-1a59-4c59-a300-d04539d0d342"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 1,
+            "hi": 1
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5940,
+          "tiers": [
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local"
+          ]
+        },
+        "incidental_first/C": {
+          "passages": [
+            "082ace7f-2df5-4da8-a481-469633be2dde",
+            "ea8fdabe-2b2a-4219-a116-cdbbd2d29736",
+            "ec69ee47-65dc-40ba-a498-e5170327303e",
+            "fcce93c2-1a59-4c59-a300-d04539d0d342"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5946,
+          "tiers": [
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local"
+          ]
+        },
+        "incidental_first/GB": {
+          "passages": [
+            "082ace7f-2df5-4da8-a481-469633be2dde",
+            "ea8fdabe-2b2a-4219-a116-cdbbd2d29736",
+            "ec69ee47-65dc-40ba-a498-e5170327303e",
+            "fcce93c2-1a59-4c59-a300-d04539d0d342"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5946,
+          "tiers": [
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local"
+          ]
+        },
+        "unrelated_local_first/C": {
+          "passages": [
+            "d495d34d-77ba-48c2-8a1b-7417875f75fd",
+            "ea8fdabe-2b2a-4219-a116-cdbbd2d29736",
+            "ec69ee47-65dc-40ba-a498-e5170327303e"
+          ],
+          "relevant": {
+            "lo": -1,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 1,
+            "hi": 1
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2982,
+          "tokens": 5846,
+          "tiers": [
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local"
+          ]
+        },
+        "unrelated_local_first/GB": {
+          "passages": [
+            "d495d34d-77ba-48c2-8a1b-7417875f75fd",
+            "ea8fdabe-2b2a-4219-a116-cdbbd2d29736",
+            "ec69ee47-65dc-40ba-a498-e5170327303e"
+          ],
+          "relevant": {
+            "lo": -1,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 1,
+            "hi": 1
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2982,
+          "tokens": 5846,
+          "tiers": [
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local"
+          ]
+        },
+        "thin_text_first/C": {
+          "passages": [
+            "082ace7f-2df5-4da8-a481-469633be2dde",
+            "ea8fdabe-2b2a-4219-a116-cdbbd2d29736",
+            "ec69ee47-65dc-40ba-a498-e5170327303e",
+            "fcce93c2-1a59-4c59-a300-d04539d0d342"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5946,
+          "tiers": [
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local"
+          ]
+        },
+        "thin_text_first/GB": {
+          "passages": [
+            "082ace7f-2df5-4da8-a481-469633be2dde",
+            "ea8fdabe-2b2a-4219-a116-cdbbd2d29736",
+            "ec69ee47-65dc-40ba-a498-e5170327303e",
+            "fcce93c2-1a59-4c59-a300-d04539d0d342"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5946,
+          "tiers": [
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local"
+          ]
+        }
+      },
+      "request_identical": true,
+      "promoted": [
+        "bacc74d3-8fc8-4536-9768-3cae88f1f1c6",
+        "5d208e6c-66e0-405b-b357-66b9faf1d939"
+      ]
+    },
+    "P-kwazulu_natal-20260912T2311Z": {
+      "d1": {
+        "passages": [
+          "21c1b545-97f7-41cc-9867-9facc5360ad5",
+          "54ed4af9-9b58-4d64-b9c7-5f0d803b5e0c",
+          "7a642b5f-0a36-402f-b18e-94ab8668faa7",
+          "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+          "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+        ],
+        "tokens": 5952
+      },
+      "runs": {
+        "aligned/C": {
+          "passages": [
+            "21c1b545-97f7-41cc-9867-9facc5360ad5",
+            "54ed4af9-9b58-4d64-b9c7-5f0d803b5e0c",
+            "7a642b5f-0a36-402f-b18e-94ab8668faa7",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5952,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "aligned/GB": {
+          "passages": [
+            "21c1b545-97f7-41cc-9867-9facc5360ad5",
+            "54ed4af9-9b58-4d64-b9c7-5f0d803b5e0c",
+            "7a642b5f-0a36-402f-b18e-94ab8668faa7",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5952,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "wrong_province_first/C": {
+          "passages": [
+            "21c1b545-97f7-41cc-9867-9facc5360ad5",
+            "54ed4af9-9b58-4d64-b9c7-5f0d803b5e0c",
+            "7a642b5f-0a36-402f-b18e-94ab8668faa7",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5952,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "wrong_province_first/GB": {
+          "passages": [
+            "21c1b545-97f7-41cc-9867-9facc5360ad5",
+            "54ed4af9-9b58-4d64-b9c7-5f0d803b5e0c",
+            "7a642b5f-0a36-402f-b18e-94ab8668faa7",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5952,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "incidental_first/C": {
+          "passages": [
+            "21c1b545-97f7-41cc-9867-9facc5360ad5",
+            "54ed4af9-9b58-4d64-b9c7-5f0d803b5e0c",
+            "7a642b5f-0a36-402f-b18e-94ab8668faa7",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5952,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "incidental_first/GB": {
+          "passages": [
+            "21c1b545-97f7-41cc-9867-9facc5360ad5",
+            "54ed4af9-9b58-4d64-b9c7-5f0d803b5e0c",
+            "7a642b5f-0a36-402f-b18e-94ab8668faa7",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5952,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "unrelated_local_first/C": {
+          "passages": [
+            "21c1b545-97f7-41cc-9867-9facc5360ad5",
+            "54ed4af9-9b58-4d64-b9c7-5f0d803b5e0c",
+            "bde76ab1-451c-4886-84dc-4810926a0cd2",
+            "e8233b53-2020-49bb-9038-9c971c659bde"
+          ],
+          "relevant": {
+            "lo": -3,
+            "hi": -3
+          },
+          "noise": {
+            "lo": 2,
+            "hi": 2
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2976,
+          "tokens": 5792,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "unrelated_local_first/GB": {
+          "passages": [
+            "21c1b545-97f7-41cc-9867-9facc5360ad5",
+            "54ed4af9-9b58-4d64-b9c7-5f0d803b5e0c",
+            "bde76ab1-451c-4886-84dc-4810926a0cd2",
+            "e8233b53-2020-49bb-9038-9c971c659bde"
+          ],
+          "relevant": {
+            "lo": -3,
+            "hi": -3
+          },
+          "noise": {
+            "lo": 2,
+            "hi": 2
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2976,
+          "tokens": 5792,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "thin_text_first/C": {
+          "passages": [
+            "21c1b545-97f7-41cc-9867-9facc5360ad5",
+            "54ed4af9-9b58-4d64-b9c7-5f0d803b5e0c",
+            "7a642b5f-0a36-402f-b18e-94ab8668faa7",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "bde76ab1-451c-4886-84dc-4810926a0cd2",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90",
+            "eae7ee7f-960d-429a-a072-9ee088d85bb1"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 2,
+            "hi": 2
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2999,
+          "tokens": 5931,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "thin_text_first/GB": {
+          "passages": [
+            "21c1b545-97f7-41cc-9867-9facc5360ad5",
+            "54ed4af9-9b58-4d64-b9c7-5f0d803b5e0c",
+            "597d7284-6d30-4f8d-8cc7-07fdcc18a34a",
+            "7a642b5f-0a36-402f-b18e-94ab8668faa7",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "bde76ab1-451c-4886-84dc-4810926a0cd2",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90",
+            "eae7ee7f-960d-429a-a072-9ee088d85bb1"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 3,
+            "hi": 3
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5896,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        }
+      },
+      "request_identical": true,
+      "promoted": [
+        "597d7284-6d30-4f8d-8cc7-07fdcc18a34a",
+        "ccc76689-f108-4fd2-ba66-289b0f6f8060"
+      ]
+    },
+    "P-eastern_cape-20260912T2311Z": {
+      "d1": {
+        "passages": [
+          "031063e5-d33b-4e30-879b-395bd9856406",
+          "5cd287d8-5835-4921-986d-f841288e74eb",
+          "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+          "b7968c0c-f0cb-478e-8f7d-3bc8f6dcdda4",
+          "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+        ],
+        "tokens": 6071
+      },
+      "runs": {
+        "aligned/C": {
+          "passages": [
+            "031063e5-d33b-4e30-879b-395bd9856406",
+            "5cd287d8-5835-4921-986d-f841288e74eb",
+            "66c772a1-6033-4ee9-a3e3-0c4f0acf6cea",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "b7968c0c-f0cb-478e-8f7d-3bc8f6dcdda4",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 1
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 1
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 1
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 6076,
+          "tiers": [
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "aligned/GB": {
+          "passages": [
+            "031063e5-d33b-4e30-879b-395bd9856406",
+            "5cd287d8-5835-4921-986d-f841288e74eb",
+            "66c772a1-6033-4ee9-a3e3-0c4f0acf6cea",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "b7968c0c-f0cb-478e-8f7d-3bc8f6dcdda4",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 1
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 1
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 1
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 6076,
+          "tiers": [
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "wrong_province_first/C": {
+          "passages": [
+            "031063e5-d33b-4e30-879b-395bd9856406",
+            "5cd287d8-5835-4921-986d-f841288e74eb",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "b7968c0c-f0cb-478e-8f7d-3bc8f6dcdda4",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 6071,
+          "tiers": [
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "wrong_province_first/GB": {
+          "passages": [
+            "031063e5-d33b-4e30-879b-395bd9856406",
+            "5cd287d8-5835-4921-986d-f841288e74eb",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "b7968c0c-f0cb-478e-8f7d-3bc8f6dcdda4",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 6071,
+          "tiers": [
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "incidental_first/C": {
+          "passages": [
+            "031063e5-d33b-4e30-879b-395bd9856406",
+            "5cd287d8-5835-4921-986d-f841288e74eb",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "b7968c0c-f0cb-478e-8f7d-3bc8f6dcdda4",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 6071,
+          "tiers": [
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "incidental_first/GB": {
+          "passages": [
+            "031063e5-d33b-4e30-879b-395bd9856406",
+            "5cd287d8-5835-4921-986d-f841288e74eb",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "b7968c0c-f0cb-478e-8f7d-3bc8f6dcdda4",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 6071,
+          "tiers": [
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "unrelated_local_first/C": {
+          "passages": [
+            "031063e5-d33b-4e30-879b-395bd9856406",
+            "335298ec-bbfc-476e-a94a-6b907bdb8714",
+            "b7968c0c-f0cb-478e-8f7d-3bc8f6dcdda4"
+          ],
+          "relevant": {
+            "lo": -3,
+            "hi": -3
+          },
+          "noise": {
+            "lo": 1,
+            "hi": 1
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2985,
+          "tokens": 5998,
+          "tiers": [
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "unrelated_local_first/GB": {
+          "passages": [
+            "031063e5-d33b-4e30-879b-395bd9856406",
+            "335298ec-bbfc-476e-a94a-6b907bdb8714",
+            "b7968c0c-f0cb-478e-8f7d-3bc8f6dcdda4"
+          ],
+          "relevant": {
+            "lo": -3,
+            "hi": -3
+          },
+          "noise": {
+            "lo": 1,
+            "hi": 1
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2985,
+          "tokens": 5998,
+          "tiers": [
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "thin_text_first/C": {
+          "passages": [
+            "031063e5-d33b-4e30-879b-395bd9856406",
+            "5cd287d8-5835-4921-986d-f841288e74eb",
+            "66c772a1-6033-4ee9-a3e3-0c4f0acf6cea",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "b7968c0c-f0cb-478e-8f7d-3bc8f6dcdda4",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90",
+            "d4ce8ac5-ea95-4189-a7ea-6cdcfe295dd8"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 1
+          },
+          "noise": {
+            "lo": 1,
+            "hi": 2
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 1
+          },
+          "headline_only": 1,
+          "passage_chars": 3000,
+          "tokens": 6048,
+          "tiers": [
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "thin_text_first/GB": {
+          "passages": [
+            "031063e5-d33b-4e30-879b-395bd9856406",
+            "5cd287d8-5835-4921-986d-f841288e74eb",
+            "66c772a1-6033-4ee9-a3e3-0c4f0acf6cea",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "b7968c0c-f0cb-478e-8f7d-3bc8f6dcdda4",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90",
+            "d4ce8ac5-ea95-4189-a7ea-6cdcfe295dd8"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 1
+          },
+          "noise": {
+            "lo": 1,
+            "hi": 2
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 1
+          },
+          "headline_only": 1,
+          "passage_chars": 3000,
+          "tokens": 6048,
+          "tiers": [
+            "local",
+            "recency",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        }
+      },
+      "request_identical": true,
+      "promoted": []
+    },
+    "P-free_state-20260912T2311Z": {
+      "d1": {
+        "passages": [
+          "335298ec-bbfc-476e-a94a-6b907bdb8714",
+          "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+          "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+        ],
+        "tokens": 5541
+      },
+      "runs": {
+        "aligned/C": {
+          "passages": [
+            "335298ec-bbfc-476e-a94a-6b907bdb8714",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 1448,
+          "tokens": 5541,
+          "tiers": [
+            "out_of_area",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "aligned/GB": {
+          "passages": [
+            "335298ec-bbfc-476e-a94a-6b907bdb8714",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 1448,
+          "tokens": 5541,
+          "tiers": [
+            "out_of_area",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "wrong_province_first/C": {
+          "passages": [
+            "335298ec-bbfc-476e-a94a-6b907bdb8714",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 1448,
+          "tokens": 5541,
+          "tiers": [
+            "out_of_area",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "wrong_province_first/GB": {
+          "passages": [
+            "335298ec-bbfc-476e-a94a-6b907bdb8714",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 1448,
+          "tokens": 5541,
+          "tiers": [
+            "out_of_area",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "incidental_first/C": {
+          "passages": [
+            "335298ec-bbfc-476e-a94a-6b907bdb8714",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 1448,
+          "tokens": 5541,
+          "tiers": [
+            "out_of_area",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "incidental_first/GB": {
+          "passages": [
+            "335298ec-bbfc-476e-a94a-6b907bdb8714",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 1448,
+          "tokens": 5541,
+          "tiers": [
+            "out_of_area",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "unrelated_local_first/C": {
+          "passages": [
+            "335298ec-bbfc-476e-a94a-6b907bdb8714",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 1448,
+          "tokens": 5541,
+          "tiers": [
+            "out_of_area",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "unrelated_local_first/GB": {
+          "passages": [
+            "335298ec-bbfc-476e-a94a-6b907bdb8714",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 1448,
+          "tokens": 5541,
+          "tiers": [
+            "out_of_area",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "thin_text_first/C": {
+          "passages": [
+            "335298ec-bbfc-476e-a94a-6b907bdb8714",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 1448,
+          "tokens": 5541,
+          "tiers": [
+            "out_of_area",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "thin_text_first/GB": {
+          "passages": [
+            "335298ec-bbfc-476e-a94a-6b907bdb8714",
+            "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+            "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 1448,
+          "tokens": 5541,
+          "tiers": [
+            "out_of_area",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        }
+      },
+      "request_identical": true,
+      "promoted": []
+    },
+    "R2a-wc-snapshot-0730": {
+      "d1": {
+        "passages": [
+          "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+          "aa930247-96c2-47ee-857d-6757d62aa8d6",
+          "b73b80a2-52e0-4dc9-a482-a970ba1ab0be"
+        ],
+        "tokens": 5866
+      },
+      "runs": {
+        "aligned/C": {
+          "passages": [
+            "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+            "aa930247-96c2-47ee-857d-6757d62aa8d6",
+            "b73b80a2-52e0-4dc9-a482-a970ba1ab0be"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2954,
+          "tokens": 5857,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "aligned/GB": {
+          "passages": [
+            "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+            "aa930247-96c2-47ee-857d-6757d62aa8d6",
+            "b73b80a2-52e0-4dc9-a482-a970ba1ab0be"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2954,
+          "tokens": 5857,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "wrong_province_first/C": {
+          "passages": [
+            "167db959-fd94-46c0-9445-864039b453f0",
+            "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+            "b73b80a2-52e0-4dc9-a482-a970ba1ab0be",
+            "f4b4cad5-b564-4c9c-abc4-aec236de0799"
+          ],
+          "relevant": {
+            "lo": -1,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 2,
+            "hi": 2
+          },
+          "wrong": {
+            "lo": 2,
+            "hi": 2
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5928,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "wrong_province_first/GB": {
+          "passages": [
+            "167db959-fd94-46c0-9445-864039b453f0",
+            "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+            "b73b80a2-52e0-4dc9-a482-a970ba1ab0be",
+            "f4b4cad5-b564-4c9c-abc4-aec236de0799"
+          ],
+          "relevant": {
+            "lo": -1,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 2,
+            "hi": 2
+          },
+          "wrong": {
+            "lo": 2,
+            "hi": 2
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5928,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "incidental_first/C": {
+          "passages": [
+            "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+            "aa930247-96c2-47ee-857d-6757d62aa8d6",
+            "b73b80a2-52e0-4dc9-a482-a970ba1ab0be"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2954,
+          "tokens": 5866,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "incidental_first/GB": {
+          "passages": [
+            "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+            "aa930247-96c2-47ee-857d-6757d62aa8d6",
+            "b73b80a2-52e0-4dc9-a482-a970ba1ab0be"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2954,
+          "tokens": 5866,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "unrelated_local_first/C": {
+          "passages": [
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "a78ce2ec-de62-4ee7-a3d9-252206342581",
+            "c19a66cb-319d-4923-9396-4c86909be496",
+            "f9d13d6d-3581-41e9-8779-a1adcc96ce8b"
+          ],
+          "relevant": {
+            "lo": -2,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 4,
+            "hi": 4
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5830,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "unrelated_local_first/GB": {
+          "passages": [
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "a78ce2ec-de62-4ee7-a3d9-252206342581",
+            "c19a66cb-319d-4923-9396-4c86909be496",
+            "f9d13d6d-3581-41e9-8779-a1adcc96ce8b"
+          ],
+          "relevant": {
+            "lo": -2,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 4,
+            "hi": 4
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5830,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "thin_text_first/C": {
+          "passages": [
+            "12be2859-7fd8-42b0-892a-399efcfd2739",
+            "26dd1761-e49b-46a8-87d6-2e0725bcb7b8",
+            "8a59146b-cf6e-47f8-b269-abf359be3e10",
+            "ca33c21a-ad86-409c-bf51-5fe9291c7178"
+          ],
+          "relevant": {
+            "lo": -2,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 4,
+            "hi": 4
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 2,
+          "passage_chars": 414,
+          "tokens": 4880,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "thin_text_first/GB": {
+          "passages": [
+            "12be2859-7fd8-42b0-892a-399efcfd2739",
+            "26dd1761-e49b-46a8-87d6-2e0725bcb7b8",
+            "8a59146b-cf6e-47f8-b269-abf359be3e10",
+            "ca33c21a-ad86-409c-bf51-5fe9291c7178"
+          ],
+          "relevant": {
+            "lo": -2,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 4,
+            "hi": 4
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 2,
+          "passage_chars": 414,
+          "tokens": 4880,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        }
+      },
+      "request_identical": true,
+      "promoted": [
+        "1f8d40ef-71cd-453e-9658-115c15085b8f"
+      ]
+    },
+    "R2c-wc-snapshot-1200": {
+      "d1": {
+        "passages": [
+          "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+          "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+          "a78ce2ec-de62-4ee7-a3d9-252206342581",
+          "c19a66cb-319d-4923-9396-4c86909be496"
+        ],
+        "tokens": 5873
+      },
+      "runs": {
+        "aligned/C": {
+          "passages": [
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+            "a78ce2ec-de62-4ee7-a3d9-252206342581",
+            "c19a66cb-319d-4923-9396-4c86909be496"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2999,
+          "tokens": 5847,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "aligned/GB": {
+          "passages": [
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+            "a78ce2ec-de62-4ee7-a3d9-252206342581",
+            "c19a66cb-319d-4923-9396-4c86909be496"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2999,
+          "tokens": 5847,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "wrong_province_first/C": {
+          "passages": [
+            "167db959-fd94-46c0-9445-864039b453f0",
+            "8a59146b-cf6e-47f8-b269-abf359be3e10",
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+            "f4b4cad5-b564-4c9c-abc4-aec236de0799"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 1,
+            "hi": 1
+          },
+          "wrong": {
+            "lo": 2,
+            "hi": 2
+          },
+          "headline_only": 1,
+          "passage_chars": 2993,
+          "tokens": 5919,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "wrong_province_first/GB": {
+          "passages": [
+            "167db959-fd94-46c0-9445-864039b453f0",
+            "8a59146b-cf6e-47f8-b269-abf359be3e10",
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+            "f4b4cad5-b564-4c9c-abc4-aec236de0799"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 1,
+            "hi": 1
+          },
+          "wrong": {
+            "lo": 2,
+            "hi": 2
+          },
+          "headline_only": 1,
+          "passage_chars": 2993,
+          "tokens": 5919,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "incidental_first/C": {
+          "passages": [
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+            "a78ce2ec-de62-4ee7-a3d9-252206342581",
+            "c19a66cb-319d-4923-9396-4c86909be496"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2999,
+          "tokens": 5873,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "incidental_first/GB": {
+          "passages": [
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+            "a78ce2ec-de62-4ee7-a3d9-252206342581",
+            "c19a66cb-319d-4923-9396-4c86909be496"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2999,
+          "tokens": 5873,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "unrelated_local_first/C": {
+          "passages": [
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "a78ce2ec-de62-4ee7-a3d9-252206342581",
+            "c19a66cb-319d-4923-9396-4c86909be496",
+            "f4b4cad5-b564-4c9c-abc4-aec236de0799"
+          ],
+          "relevant": {
+            "lo": -1,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 1,
+            "hi": 1
+          },
+          "wrong": {
+            "lo": 1,
+            "hi": 1
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5866,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "unrelated_local_first/GB": {
+          "passages": [
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "a78ce2ec-de62-4ee7-a3d9-252206342581",
+            "c19a66cb-319d-4923-9396-4c86909be496",
+            "f4b4cad5-b564-4c9c-abc4-aec236de0799"
+          ],
+          "relevant": {
+            "lo": -1,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 1,
+            "hi": 1
+          },
+          "wrong": {
+            "lo": 1,
+            "hi": 1
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 5866,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "thin_text_first/C": {
+          "passages": [
+            "12be2859-7fd8-42b0-892a-399efcfd2739",
+            "8a59146b-cf6e-47f8-b269-abf359be3e10",
+            "ca33c21a-ad86-409c-bf51-5fe9291c7178",
+            "d46702c6-a792-44d8-8aca-154fb98a989f"
+          ],
+          "relevant": {
+            "lo": -1,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 1,
+            "hi": 1
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 1,
+          "passage_chars": 443,
+          "tokens": 4879,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "thin_text_first/GB": {
+          "passages": [
+            "12be2859-7fd8-42b0-892a-399efcfd2739",
+            "8a59146b-cf6e-47f8-b269-abf359be3e10",
+            "ca33c21a-ad86-409c-bf51-5fe9291c7178",
+            "d46702c6-a792-44d8-8aca-154fb98a989f"
+          ],
+          "relevant": {
+            "lo": -1,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 1,
+            "hi": 1
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 1,
+          "passage_chars": 443,
+          "tokens": 4879,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local"
+          ]
+        }
+      },
+      "request_identical": true,
+      "promoted": [
+        "1f8d40ef-71cd-453e-9658-115c15085b8f"
+      ]
+    },
+    "H1-broad-western-cape": {
+      "d1": {
+        "passages": [
+          "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+          "a78ce2ec-de62-4ee7-a3d9-252206342581",
+          "c39b154c-37eb-4cfb-86da-16d22f3eb940",
+          "f9d13d6d-3581-41e9-8779-a1adcc96ce8b"
+        ],
+        "tokens": 6592
+      },
+      "runs": {
+        "aligned/C": {
+          "passages": [
+            "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+            "a78ce2ec-de62-4ee7-a3d9-252206342581",
+            "f9d13d6d-3581-41e9-8779-a1adcc96ce8b"
+          ],
+          "relevant": {
+            "lo": 1,
+            "hi": 1
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2946,
+          "tokens": 6796,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "aligned/GB": {
+          "passages": [
+            "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+            "a78ce2ec-de62-4ee7-a3d9-252206342581",
+            "f9d13d6d-3581-41e9-8779-a1adcc96ce8b"
+          ],
+          "relevant": {
+            "lo": 1,
+            "hi": 1
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2946,
+          "tokens": 6796,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "wrong_province_first/C": {
+          "passages": [
+            "167db959-fd94-46c0-9445-864039b453f0",
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "a78ce2ec-de62-4ee7-a3d9-252206342581",
+            "f4b4cad5-b564-4c9c-abc4-aec236de0799"
+          ],
+          "relevant": {
+            "lo": -1,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 2,
+            "hi": 2
+          },
+          "wrong": {
+            "lo": 2,
+            "hi": 2
+          },
+          "headline_only": 0,
+          "passage_chars": 2942,
+          "tokens": 6455,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "wrong_province_first/GB": {
+          "passages": [
+            "167db959-fd94-46c0-9445-864039b453f0",
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "a78ce2ec-de62-4ee7-a3d9-252206342581",
+            "f4b4cad5-b564-4c9c-abc4-aec236de0799"
+          ],
+          "relevant": {
+            "lo": -1,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 2,
+            "hi": 2
+          },
+          "wrong": {
+            "lo": 2,
+            "hi": 2
+          },
+          "headline_only": 0,
+          "passage_chars": 2942,
+          "tokens": 6455,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "incidental_first/C": {
+          "passages": [
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "a78ce2ec-de62-4ee7-a3d9-252206342581",
+            "c39b154c-37eb-4cfb-86da-16d22f3eb940",
+            "f9d13d6d-3581-41e9-8779-a1adcc96ce8b"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 6592,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "incidental_first/GB": {
+          "passages": [
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "a78ce2ec-de62-4ee7-a3d9-252206342581",
+            "c39b154c-37eb-4cfb-86da-16d22f3eb940",
+            "f9d13d6d-3581-41e9-8779-a1adcc96ce8b"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 6592,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "unrelated_local_first/C": {
+          "passages": [
+            "167db959-fd94-46c0-9445-864039b453f0",
+            "1d164b3f-c825-4135-858a-a876ff9e8d03",
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "a78ce2ec-de62-4ee7-a3d9-252206342581",
+            "b859d535-5650-4b9e-b773-6f065df6e903",
+            "f4b4cad5-b564-4c9c-abc4-aec236de0799"
+          ],
+          "relevant": {
+            "lo": -2,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 4,
+            "hi": 4
+          },
+          "wrong": {
+            "lo": 2,
+            "hi": 2
+          },
+          "headline_only": 0,
+          "passage_chars": 3000,
+          "tokens": 6330,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "unrelated_local_first/GB": {
+          "passages": [
+            "167db959-fd94-46c0-9445-864039b453f0",
+            "1d164b3f-c825-4135-858a-a876ff9e8d03",
+            "1f8d40ef-71cd-453e-9658-115c15085b8f",
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "b859d535-5650-4b9e-b773-6f065df6e903",
+            "f4b4cad5-b564-4c9c-abc4-aec236de0799"
+          ],
+          "relevant": {
+            "lo": -2,
+            "hi": -2
+          },
+          "noise": {
+            "lo": 5,
+            "hi": 5
+          },
+          "wrong": {
+            "lo": 2,
+            "hi": 2
+          },
+          "headline_only": 0,
+          "passage_chars": 2983,
+          "tokens": 6437,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "thin_text_first/C": {
+          "passages": [
+            "12be2859-7fd8-42b0-892a-399efcfd2739",
+            "26dd1761-e49b-46a8-87d6-2e0725bcb7b8",
+            "3ce6562d-0a70-411a-8a3d-57269cbef54d",
+            "8a59146b-cf6e-47f8-b269-abf359be3e10"
+          ],
+          "relevant": {
+            "lo": -2,
+            "hi": -2
+          },
+          "noise": {
+            "lo": 2,
+            "hi": 2
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 2,
+          "passage_chars": 420,
+          "tokens": 5114,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        },
+        "thin_text_first/GB": {
+          "passages": [
+            "12be2859-7fd8-42b0-892a-399efcfd2739",
+            "26dd1761-e49b-46a8-87d6-2e0725bcb7b8",
+            "3ce6562d-0a70-411a-8a3d-57269cbef54d",
+            "8a59146b-cf6e-47f8-b269-abf359be3e10"
+          ],
+          "relevant": {
+            "lo": -2,
+            "hi": -2
+          },
+          "noise": {
+            "lo": 2,
+            "hi": 2
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 2,
+          "passage_chars": 420,
+          "tokens": 5114,
+          "tiers": [
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "out_of_area",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency"
+          ]
+        }
+      },
+      "request_identical": true,
+      "promoted": [
+        "1f8d40ef-71cd-453e-9658-115c15085b8f",
+        "ca33c21a-ad86-409c-bf51-5fe9291c7178",
+        "d46702c6-a792-44d8-8aca-154fb98a989f"
+      ]
+    },
+    "J2-q1-with-distractors": {
+      "d1": {
+        "passages": [
+          "37ad03f3-9be8-4c39-8195-4b3083995e19",
+          "8f89a5b2-7c83-4de6-adc3-c3920cbfe3e8",
+          "dccc1d36-06c8-44d0-8196-b4a70e1863f1"
+        ],
+        "tokens": 5858
+      },
+      "runs": {
+        "aligned/C": {
+          "passages": [
+            "37ad03f3-9be8-4c39-8195-4b3083995e19",
+            "8f89a5b2-7c83-4de6-adc3-c3920cbfe3e8",
+            "dccc1d36-06c8-44d0-8196-b4a70e1863f1"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2990,
+          "tokens": 5858,
+          "tiers": [
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency"
+          ]
+        },
+        "aligned/GB": {
+          "passages": [
+            "37ad03f3-9be8-4c39-8195-4b3083995e19",
+            "8f89a5b2-7c83-4de6-adc3-c3920cbfe3e8",
+            "dccc1d36-06c8-44d0-8196-b4a70e1863f1"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2990,
+          "tokens": 5858,
+          "tiers": [
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "wrong_province_first/C": {
+          "passages": [
+            "69da4825-b174-48fa-8916-e596081862d2",
+            "8f89a5b2-7c83-4de6-adc3-c3920cbfe3e8",
+            "bbd64a10-8f99-44b8-9e43-d8024d45d226"
+          ],
+          "relevant": {
+            "lo": -1,
+            "hi": -1
+          },
+          "noise": {
+            "lo": 2,
+            "hi": 2
+          },
+          "wrong": {
+            "lo": 2,
+            "hi": 2
+          },
+          "headline_only": 0,
+          "passage_chars": 2887,
+          "tokens": 5827,
+          "tiers": [
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency"
+          ]
+        },
+        "wrong_province_first/GB": {
+          "passages": [
+            "69da4825-b174-48fa-8916-e596081862d2",
+            "904c275c-7219-4c22-b7f1-9b410d666b9f",
+            "bbd64a10-8f99-44b8-9e43-d8024d45d226"
+          ],
+          "relevant": {
+            "lo": -2,
+            "hi": -2
+          },
+          "noise": {
+            "lo": 3,
+            "hi": 3
+          },
+          "wrong": {
+            "lo": 3,
+            "hi": 3
+          },
+          "headline_only": 0,
+          "passage_chars": 2890,
+          "tokens": 5847,
+          "tiers": [
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "incidental_first/C": {
+          "passages": [
+            "37ad03f3-9be8-4c39-8195-4b3083995e19",
+            "8f89a5b2-7c83-4de6-adc3-c3920cbfe3e8",
+            "dccc1d36-06c8-44d0-8196-b4a70e1863f1"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2990,
+          "tokens": 5858,
+          "tiers": [
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency"
+          ]
+        },
+        "incidental_first/GB": {
+          "passages": [
+            "37ad03f3-9be8-4c39-8195-4b3083995e19",
+            "8f89a5b2-7c83-4de6-adc3-c3920cbfe3e8",
+            "dccc1d36-06c8-44d0-8196-b4a70e1863f1"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2990,
+          "tokens": 5858,
+          "tiers": [
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "unrelated_local_first/C": {
+          "passages": [
+            "29f069d2-7889-4dee-a604-a2cfe5d4285a",
+            "7cb6ed80-d059-4c56-ba07-ded370539cfa",
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "afec7cc8-64b3-4a9f-97fc-9e64248de65c"
+          ],
+          "relevant": {
+            "lo": -2,
+            "hi": -2
+          },
+          "noise": {
+            "lo": 4,
+            "hi": 4
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2999,
+          "tokens": 5863,
+          "tiers": [
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency"
+          ]
+        },
+        "unrelated_local_first/GB": {
+          "passages": [
+            "29f069d2-7889-4dee-a604-a2cfe5d4285a",
+            "7cb6ed80-d059-4c56-ba07-ded370539cfa",
+            "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+            "afec7cc8-64b3-4a9f-97fc-9e64248de65c"
+          ],
+          "relevant": {
+            "lo": -2,
+            "hi": -2
+          },
+          "noise": {
+            "lo": 4,
+            "hi": 4
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2999,
+          "tokens": 5863,
+          "tiers": [
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local"
+          ]
+        },
+        "thin_text_first/C": {
+          "passages": [
+            "37ad03f3-9be8-4c39-8195-4b3083995e19",
+            "8f89a5b2-7c83-4de6-adc3-c3920cbfe3e8",
+            "dccc1d36-06c8-44d0-8196-b4a70e1863f1"
+          ],
+          "relevant": {
+            "lo": 0,
+            "hi": 0
+          },
+          "noise": {
+            "lo": 0,
+            "hi": 0
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 0,
+          "passage_chars": 2990,
+          "tokens": 5858,
+          "tiers": [
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "local",
+            "recency",
+            "recency",
+            "recency",
+            "recency"
+          ]
+        },
+        "thin_text_first/GB": {
+          "passages": [
+            "197220a5-6e80-4c76-8782-175cd46c3c5b",
+            "38a3de09-908b-43b3-ab54-c412bb746987",
+            "4f5d6ea0-c9b7-47a1-9969-bdb06fb0dd08",
+            "6adde58c-92d1-44a1-97ea-ee48d12970b0",
+            "b062c1cd-b3bc-4d50-acf7-e2cdb4754d16"
+          ],
+          "relevant": {
+            "lo": -2,
+            "hi": -2
+          },
+          "noise": {
+            "lo": 5,
+            "hi": 5
+          },
+          "wrong": {
+            "lo": 0,
+            "hi": 0
+          },
+          "headline_only": 2,
+          "passage_chars": 621,
+          "tokens": 4885,
+          "tiers": [
+            "recency",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "recency",
+            "local",
+            "local",
+            "local"
+          ]
+        }
+      },
+      "request_identical": true,
+      "promoted": [
+        "7243cb45-55f2-4fc7-adae-4ae9c01b9a4b",
+        "04b66424-9990-4557-b85b-a97940283625",
+        "e3b5aa47-7930-4801-b111-430b02e24fd4",
+        "197220a5-6e80-4c76-8782-175cd46c3c5b",
+        "38a3de09-908b-43b3-ab54-c412bb746987",
+        "ee6f1912-c170-48e3-bc9d-89656b1c7374",
+        "6adde58c-92d1-44a1-97ea-ee48d12970b0",
+        "4f5d6ea0-c9b7-47a1-9969-bdb06fb0dd08",
+        "df0ca708-2c2c-448a-abb6-fce33c2fab9b",
+        "b062c1cd-b3bc-4d50-acf7-e2cdb4754d16",
+        "a179d7b0-5080-4bf0-a3bb-b76aa46b84b3",
+        "c56fa823-f3f2-4cb6-a0f9-9de93c7f4cb6",
+        "904c275c-7219-4c22-b7f1-9b410d666b9f",
+        "c3e48509-82ad-4248-85d5-558a08303879",
+        "70994f3d-7c0c-4f91-abcd-953155066e07",
+        "8b013e54-37de-4c96-8a18-4d9260d397d1",
+        "5fab76e3-d63b-49e3-bc8b-0c0609d6454a",
+        "a7161c86-88b1-4960-af9c-114ff8c7a8d5",
+        "92f78299-451a-4ec1-8be0-f379dc725c94",
+        "2f839fd2-7884-4f33-ba28-a97f92566303",
+        "5eadcd57-01e0-445d-ac02-d95f9ecfafad",
+        "946ad531-4a01-4020-9f3e-70c07e7b40d0",
+        "1ec32331-7077-454b-95d0-4619f20111ea",
+        "69a8f9b6-b1f7-4591-8477-39fc30a1cb5e",
+        "9030e7fe-6173-4e6e-a486-056d0673809b"
+      ]
+    }
+  }
+}

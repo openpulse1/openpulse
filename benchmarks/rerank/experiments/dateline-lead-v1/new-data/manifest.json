@@ -1,0 +1,65 @@
+{
+  "check": "dateline-lead-v1 new-data",
+  "selection_sha256": "a27afbba64b601038363aca0aa8e2431109dc47b3aca79bcb897ce265a73145e",
+  "selection_recorded_utc": "2026-09-13T12:36:48Z",
+  "runner": "snapshot.live.test.ts via npm run capture:dateline:live",
+  "status": "evaluated after judgements were hashed; see FINDINGS.md and evaluation.json",
+  "snapshot_file": "snapshot-2026-09-13T123715992Z.json",
+  "snapshot_sha256": "0ed42dbbc182080bfecf0a84811b3b469bf9beb452bf461ad7c2be3901eb5c12",
+  "T_utc": "2026-09-13T12:37:15.992Z",
+  "window_start_utc": "2026-09-12T12:37:15.992Z",
+  "read_finished_utc": "2026-09-13T12:37:25.177Z",
+  "frozen_recorded_utc": "2026-09-13T12:37:43Z",
+  "per_province": {
+    "western_cape": {
+      "published_rows": 39,
+      "unpublished_rows": 0,
+      "saturated": false
+    },
+    "gauteng": {
+      "published_rows": 47,
+      "unpublished_rows": 0,
+      "saturated": false
+    },
+    "kwazulu_natal": {
+      "published_rows": 20,
+      "unpublished_rows": 0,
+      "saturated": false
+    },
+    "eastern_cape": {
+      "published_rows": 9,
+      "unpublished_rows": 0,
+      "saturated": false
+    },
+    "free_state": {
+      "published_rows": 7,
+      "unpublished_rows": 0,
+      "saturated": false
+    },
+    "limpopo": {
+      "published_rows": 11,
+      "unpublished_rows": 0,
+      "saturated": false
+    },
+    "mpumalanga": {
+      "published_rows": 9,
+      "unpublished_rows": 0,
+      "saturated": false
+    },
+    "north_west": {
+      "published_rows": 3,
+      "unpublished_rows": 0,
+      "saturated": false
+    },
+    "northern_cape": {
+      "published_rows": 17,
+      "unpublished_rows": 0,
+      "saturated": false
+    }
+  },
+  "judgements_sha256": "8a75b82c6850180dbdf514828b0707faca3ca005447795ca835c748a90ae147f",
+  "judgements_recorded_utc": "2026-09-13T12:40:00Z",
+  "judged_set_sha256": "19ce3dccf543bf7c98477c54e2fef21207ac0b7da8f6a829f1e5e562cf1e784e",
+  "capture_command_used": "RERANK_PRODUCTION_READ=1 RERANK_PRODUCTION_READ_SCOPE=articles:select npm run -s capture:dateline:live",
+  "capture_script_removed_after_use": "The package script was removed after the single capture so validate/capture-boundaries.spec.ts (only the prospective live runner may have a package script) holds again. The runner and its config remain, gated and refusing a second snapshot."
+}

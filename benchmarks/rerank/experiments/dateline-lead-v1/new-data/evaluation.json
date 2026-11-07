@@ -1,0 +1,271 @@
+{
+  "status": "NEW-DATA EVALUATION of the dateline correction on a select-only snapshot frozen before evaluation; judgements hashed before classification; not blind (the reviewer knows the grammar); sample is small",
+  "snapshot_rows": 118,
+  "new_rows": 71,
+  "judged_articles": 8,
+  "judged_pairs": 10,
+  "changes": {
+    "unchanged": 8,
+    "supported_correction": 1,
+    "regression": 1
+  },
+  "outcomes_before": {
+    "correct_eligible": 8,
+    "missed_local": 1,
+    "false_local": 1
+  },
+  "outcomes_after": {
+    "correct_eligible": 7,
+    "missed_local": 2,
+    "correct_ineligible": 1
+  },
+  "recognised_datelines_all_snapshot_rows": 10,
+  "recognised_gazetteer_datelines_all_snapshot_rows": 6,
+  "ambiguous_formats_all_snapshot_rows": [],
+  "informative": true,
+  "pairs": [
+    {
+      "pair": "1cf6cec2-a57f-415b-bd3e-7df98ef6315e|western_cape",
+      "title": "Five arrested for the rape of an e-hailing driver ",
+      "lead_view": "supports_local",
+      "event_provinces": [
+        "western_cape"
+      ],
+      "scope": "single_province",
+      "before": "primary",
+      "after": "primary",
+      "outcome_before": "correct_eligible",
+      "outcome_after": "correct_eligible",
+      "change": "unchanged",
+      "dateline": {
+        "place": "CAPE TOWN",
+        "start": 85,
+        "end": 94,
+        "dash": "-",
+        "caption_chars": 0,
+        "place_has_gazetteer_alias": true
+      },
+      "ambiguous": [],
+      "rationale": "Steenberg police in Cape Town arrest five suspects; the body names Cape Town outside the dateline, inside the classifier input."
+    },
+    {
+      "pair": "67fda0d6-fc14-462b-935b-c1428679599f|gauteng",
+      "title": "Fourth Kempton Park victim found in sports gear ",
+      "lead_view": "supports_local",
+      "event_provinces": [
+        "gauteng"
+      ],
+      "scope": "single_province",
+      "before": "incidental",
+      "after": "incidental",
+      "outcome_before": "missed_local",
+      "outcome_after": "missed_local",
+      "change": "unchanged",
+      "dateline": {
+        "place": "KEMPTON PARK",
+        "start": 119,
+        "end": 131,
+        "dash": "-",
+        "caption_chars": 36,
+        "place_has_gazetteer_alias": false
+      },
+      "ambiguous": [],
+      "rationale": "Bodies of four women found around Rhodesfield, Kempton Park; the Gauteng Provincial Commissioner is directed to form a task team (named after character 400)."
+    },
+    {
+      "pair": "7dbdda73-c3a7-4c3b-836a-bf49c5300070|gauteng",
+      "title": "Gauteng Transport MEC condemns intimidation in taxi industry ",
+      "lead_view": "supports_local",
+      "event_provinces": [
+        "gauteng"
+      ],
+      "scope": "single_province",
+      "before": "primary",
+      "after": "primary",
+      "outcome_before": "correct_eligible",
+      "outcome_after": "correct_eligible",
+      "change": "unchanged",
+      "dateline": {
+        "place": "JOHANNESBURG",
+        "start": 96,
+        "end": 108,
+        "dash": "-",
+        "caption_chars": 0,
+        "place_has_gazetteer_alias": true
+      },
+      "ambiguous": [],
+      "rationale": "The Gauteng transport MEC condemns intimidation in Gauteng's taxi industry; Gauteng is in the title and body."
+    },
+    {
+      "pair": "91c708c9-c93a-46f1-bbb2-da249ef04d5d|gauteng",
+      "title": "Yellow Level 4 warning for WC and NC ",
+      "lead_view": "does_not_support",
+      "event_provinces": [
+        "northern_cape",
+        "western_cape"
+      ],
+      "scope": "multi_province",
+      "before": "shared",
+      "after": "incidental",
+      "outcome_before": "false_local",
+      "outcome_after": "correct_ineligible",
+      "change": "supported_correction",
+      "dateline": {
+        "place": "JOHANNESBURG",
+        "start": 72,
+        "end": 84,
+        "dash": "-",
+        "caption_chars": 0,
+        "place_has_gazetteer_alias": true
+      },
+      "ambiguous": [],
+      "rationale": "A Yellow Level 4 disruptive-rain warning for parts of the Western Cape and Northern Cape. Johannesburg appears only in the dateline."
+    },
+    {
+      "pair": "91c708c9-c93a-46f1-bbb2-da249ef04d5d|northern_cape",
+      "title": "Yellow Level 4 warning for WC and NC ",
+      "lead_view": "supports_local",
+      "event_provinces": [
+        "northern_cape",
+        "western_cape"
+      ],
+      "scope": "multi_province",
+      "before": "shared",
+      "after": "shared",
+      "outcome_before": "correct_eligible",
+      "outcome_after": "correct_eligible",
+      "change": "unchanged",
+      "dateline": {
+        "place": "JOHANNESBURG",
+        "start": 72,
+        "end": 84,
+        "dash": "-",
+        "caption_chars": 0,
+        "place_has_gazetteer_alias": true
+      },
+      "ambiguous": [],
+      "rationale": "A Yellow Level 4 disruptive-rain warning for parts of the Western Cape and Northern Cape. Johannesburg appears only in the dateline."
+    },
+    {
+      "pair": "91c708c9-c93a-46f1-bbb2-da249ef04d5d|western_cape",
+      "title": "Yellow Level 4 warning for WC and NC ",
+      "lead_view": "supports_local",
+      "event_provinces": [
+        "northern_cape",
+        "western_cape"
+      ],
+      "scope": "multi_province",
+      "before": "shared",
+      "after": "shared",
+      "outcome_before": "correct_eligible",
+      "outcome_after": "correct_eligible",
+      "change": "unchanged",
+      "dateline": {
+        "place": "JOHANNESBURG",
+        "start": 72,
+        "end": 84,
+        "dash": "-",
+        "caption_chars": 0,
+        "place_has_gazetteer_alias": true
+      },
+      "ambiguous": [],
+      "rationale": "A Yellow Level 4 disruptive-rain warning for parts of the Western Cape and Northern Cape. Johannesburg appears only in the dateline."
+    },
+    {
+      "pair": "98009a64-aa8d-49e0-a246-14398f58f1c6|gauteng",
+      "title": "When science meets humanities ",
+      "lead_view": "uncertain",
+      "event_provinces": [
+        "gauteng"
+      ],
+      "scope": "single_province",
+      "before": "primary",
+      "after": "incidental",
+      "outcome_before": "correct_eligible",
+      "outcome_after": "missed_local",
+      "change": "regression",
+      "dateline": {
+        "place": "PRETORIA",
+        "start": 65,
+        "end": 73,
+        "dash": "-",
+        "caption_chars": 0,
+        "place_has_gazetteer_alias": true
+      },
+      "ambiguous": [],
+      "rationale": "Roboticon: 450 school children gathered at Pretoria's Heartfelt Arena. The venue sentence begins at the very end of the 400-character classifier input, so the input itself names Pretoria only in the dateline."
+    },
+    {
+      "pair": "9ac35089-dd31-4480-959f-85695ca730f5|mpumalanga",
+      "title": "Two minors among eight killed in Mpumalanga head-on collision ",
+      "lead_view": "supports_local",
+      "event_provinces": [
+        "mpumalanga"
+      ],
+      "scope": "single_province",
+      "before": "primary",
+      "after": "primary",
+      "outcome_before": "correct_eligible",
+      "outcome_after": "correct_eligible",
+      "change": "unchanged",
+      "dateline": {
+        "place": "ERMELO",
+        "start": 97,
+        "end": 103,
+        "dash": "-",
+        "caption_chars": 0,
+        "place_has_gazetteer_alias": false
+      },
+      "ambiguous": [],
+      "rationale": "Eight killed in a collision on the N17 near Ermelo; Mpumalanga is in the title and the MEC comments."
+    },
+    {
+      "pair": "c4528e47-3d60-4306-ac24-fdd8534486e6|gauteng",
+      "title": "‘It’s too early to link the killings’ - Acting Gauteng Police Commissioner ",
+      "lead_view": "supports_local",
+      "event_provinces": [
+        "gauteng"
+      ],
+      "scope": "single_province",
+      "before": "primary",
+      "after": "primary",
+      "outcome_before": "correct_eligible",
+      "outcome_after": "correct_eligible",
+      "change": "unchanged",
+      "dateline": {
+        "place": "KEMPTON PARK",
+        "start": 175,
+        "end": 187,
+        "dash": "-",
+        "caption_chars": 65,
+        "place_has_gazetteer_alias": false
+      },
+      "ambiguous": [],
+      "rationale": "The Acting Gauteng Police Commissioner on four deaths around Rhodesfield, Kempton Park; Gauteng is in the title."
+    },
+    {
+      "pair": "e7cd7d25-3e66-483b-b99e-89f1b902ba31|gauteng",
+      "title": "‘I’m ready to serve you’ - EFF’s Dr Tlaleng Mofokeng tells Joburg",
+      "lead_view": "supports_local",
+      "event_provinces": [
+        "gauteng"
+      ],
+      "scope": "single_province",
+      "before": "primary",
+      "after": "primary",
+      "outcome_before": "correct_eligible",
+      "outcome_after": "correct_eligible",
+      "change": "unchanged",
+      "dateline": {
+        "place": "JOHANNESBURG",
+        "start": 101,
+        "end": 113,
+        "dash": "-",
+        "caption_chars": 0,
+        "place_has_gazetteer_alias": true
+      },
+      "ambiguous": [],
+      "rationale": "The EFF's Johannesburg mayoral candidate speaks at the party's rally; Joburg is in the title and Johannesburg in the body."
+    }
+  ]
+}

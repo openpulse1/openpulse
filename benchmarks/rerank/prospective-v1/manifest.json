@@ -1,0 +1,31 @@
+{
+  "protocol": "prospective-v1",
+  "status": "proposed; not approved; not active in any live run",
+  "selection_sha256": "942aaf5f192e975b99bad76d264b7356b007d9b487fab1f5500c80cd9952e246",
+  "rubric_sha256": "4e2f5e5d2744583ebfb1bc6524800cd0040277d50b0355f974443daf8a641f6a",
+  "recorded_before_production_read_utc": "2026-09-12T23:11:00.144197Z",
+  "labels_sha256": {
+    "P-western_cape-20260912T2311Z": "09be1007e676d766ca3fb937c8901a0c2541a6c71bf0b3f3ba297cf66eea609c",
+    "P-gauteng-20260912T2311Z": "a7cfbbc464ed1ce968a0c0d42ae34d23f4c1ee032b4a39a34a085ac146be4eb1",
+    "P-kwazulu_natal-20260912T2311Z": "aa5c32dd4a4368dbd96c2297d9ab806c0d9dbd644be503b84a29521f07a2efc6",
+    "P-eastern_cape-20260912T2311Z": "af171f982336bd7411dd5f9abcc025d430a96435adbd662d15adcdabf396fdba",
+    "P-free_state-20260912T2311Z": "c9b2d6acace632f47e1e32531c1439a361af1813588891548f29711cf01c4d88",
+    "P-limpopo-20260912T2311Z": "4c2029f7bc72a7b580e0ab307af3ab2b4820d08372d3d2f9e1f99adb10c082f9",
+    "P-mpumalanga-20260912T2311Z": "7459ea9427e0e569ef6f700bf699e743c5a4a4ae8f687157d1916479b3952acc",
+    "P-northern_cape-20260912T2311Z": "50386d26adcd12501fa39f11cb2c918ae9ac0f08b6427d78f09f2fdbad1db620"
+  },
+  "labels_recorded_utc": "2026-09-12T23:20:05.470990Z",
+  "labels_recorded_before_d1_delivery_computed": true,
+  "pools_manifest_sha256": "8a2ac30a4815b8206b85c30c6a4f7c1317c80ca1be5e36c4cfeda3f0003bf72a",
+  "corpus_sha256": "384bc964bca5b2480444d915c93a8e71892ecfa7f7d288e7a3486203c068bfbc",
+  "overlap_sha256": "167cc5ef6c9c962ea2a5724b401dace986caa62c5322e1bfc7747b8210937ea5",
+  "protocol_sha256": "9568b3ffd12d3ffe2c7088cd1e5cb4cbe5fde3448f1d16b8cf1c6d4fa8d46c86",
+  "selection_record_sha256": "8783d74d374716473a21e80cd0a8cf8a50aec589e4852770b85d47e119cbefc4",
+  "billing_bound_sha256": "68f72d87404920a21e21616e5b22edbc09dd0e35aa2d21f930db2b6e6c8541a3",
+  "label_review": {
+    "review_sha256": "75e57e2f1d970befe2f5eb32c000d24d6bf12395c9aa046704e9e7706c38f356",
+    "proposed_corrections_sha256": "ad2c94c3f41b0898a54856204e0f633a0f135ac53c9e600f5f51f133137d83f5"
+  },
+  "protocol_recorded_utc": "2026-09-13T04:03:00Z",
+  "approval": "none; prospective-v1/APPROVAL.json does not exist"
+}

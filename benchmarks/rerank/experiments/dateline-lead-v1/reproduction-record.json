@@ -1,0 +1,141 @@
+{
+  "status": "REPRODUCTION against the existing production classifier, recorded before the dateline-lead-v1 variant was written. Observed cases, not blind evidence.",
+  "production_classifier": {
+    "file": "lib/ai/agent-context.ts",
+    "sha256": "5b3820f67739cf19b568049e86e81a84dc3ae31a9b974964c3de6648ff468028"
+  },
+  "dateline_only_pairs": [
+    {
+      "pair": "0b678220-893c-43a1-9999-3af0cb1711cd|gauteng",
+      "audit_outcome": "false_local",
+      "classification": "primary"
+    },
+    {
+      "pair": "1d3169f0-f2bf-4d79-8c2b-49ed388e81cb|gauteng",
+      "audit_outcome": "false_local",
+      "classification": "primary"
+    },
+    {
+      "pair": "56d0f0a3-8e73-4528-b535-7f353043e244|gauteng",
+      "audit_outcome": "uncertain",
+      "classification": "primary"
+    },
+    {
+      "pair": "5fab76e3-d63b-49e3-bc8b-0c0609d6454a|gauteng",
+      "audit_outcome": "uncertain",
+      "classification": "primary"
+    },
+    {
+      "pair": "8b013e54-37de-4c96-8a18-4d9260d397d1|gauteng",
+      "audit_outcome": "false_local",
+      "classification": "shared"
+    },
+    {
+      "pair": "904c275c-7219-4c22-b7f1-9b410d666b9f|gauteng",
+      "audit_outcome": "false_local",
+      "classification": "shared"
+    },
+    {
+      "pair": "9da49cd2-cb8b-4049-b455-d9e59c8a353c|gauteng",
+      "audit_outcome": "false_local",
+      "classification": "primary"
+    },
+    {
+      "pair": "b1736286-ad0f-47d6-8ab4-05d3bb3b882a|gauteng",
+      "audit_outcome": "false_local",
+      "classification": "primary"
+    },
+    {
+      "pair": "b859d535-5650-4b9e-b773-6f065df6e903|western_cape",
+      "audit_outcome": "false_local",
+      "classification": "primary"
+    },
+    {
+      "pair": "bbd64a10-8f99-44b8-9e43-d8024d45d226|gauteng",
+      "audit_outcome": "false_local",
+      "classification": "shared"
+    },
+    {
+      "pair": "c3e48509-82ad-4248-85d5-558a08303879|gauteng",
+      "audit_outcome": "uncertain",
+      "classification": "primary"
+    },
+    {
+      "pair": "c56fa823-f3f2-4cb6-a0f9-9de93c7f4cb6|gauteng",
+      "audit_outcome": "uncertain",
+      "classification": "primary"
+    },
+    {
+      "pair": "e545c30f-7fe4-4d17-ab35-53f9c0395e86|gauteng",
+      "audit_outcome": "false_local",
+      "classification": "primary"
+    }
+  ],
+  "counterfactual_edit": [
+    {
+      "article": "0b678220",
+      "existing": "primary",
+      "with_dateline_word_replaced": "incidental"
+    },
+    {
+      "article": "1d3169f0",
+      "existing": "primary",
+      "with_dateline_word_replaced": "incidental"
+    },
+    {
+      "article": "56d0f0a3",
+      "existing": "primary",
+      "with_dateline_word_replaced": "incidental"
+    },
+    {
+      "article": "5fab76e3",
+      "existing": "primary",
+      "with_dateline_word_replaced": "incidental"
+    },
+    {
+      "article": "8b013e54",
+      "existing": "shared",
+      "with_dateline_word_replaced": "incidental"
+    },
+    {
+      "article": "904c275c",
+      "existing": "shared",
+      "with_dateline_word_replaced": "incidental"
+    },
+    {
+      "article": "9da49cd2",
+      "existing": "primary",
+      "with_dateline_word_replaced": "incidental"
+    },
+    {
+      "article": "b1736286",
+      "existing": "primary",
+      "with_dateline_word_replaced": "incidental"
+    },
+    {
+      "article": "b859d535",
+      "existing": "primary",
+      "with_dateline_word_replaced": "incidental"
+    },
+    {
+      "article": "bbd64a10",
+      "existing": "shared",
+      "with_dateline_word_replaced": "incidental"
+    },
+    {
+      "article": "c3e48509",
+      "existing": "primary",
+      "with_dateline_word_replaced": "incidental"
+    },
+    {
+      "article": "c56fa823",
+      "existing": "primary",
+      "with_dateline_word_replaced": "incidental"
+    },
+    {
+      "article": "e545c30f",
+      "existing": "primary",
+      "with_dateline_word_replaced": "incidental"
+    }
+  ]
+}

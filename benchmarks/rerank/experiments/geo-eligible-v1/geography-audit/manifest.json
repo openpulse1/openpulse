@@ -1,0 +1,38 @@
+{
+  "audit": "geography-audit-v1",
+  "experiment": "geo-eligible-ranking-v1",
+  "rubric_sha256": "a560f7bde9f0d1d3c13ea904c5c90deccda5f8e938d6ab7600ee3d9f917a6c2b",
+  "rubric_recorded_utc": "2026-09-13T05:33:26Z",
+  "status": "complete; offline audit and recommendation recorded (FINDINGS.md); not approval of any change",
+  "inventory": {
+    "unique_articles": 251,
+    "unique_pairs": 295,
+    "classifier_input_replication_mismatches": 0
+  },
+  "rubric_addenda": [
+    {
+      "addendum": 1,
+      "rubric_sha256_after": "c7195f9d608e6859a033582799db1845f35dfa11ead4a7a129478cee82f14286",
+      "recorded_utc": "2026-09-13T05:36:11Z",
+      "judgements_recorded_before": 14,
+      "judgements_affected": 0
+    },
+    {
+      "addendum": 2,
+      "rubric_sha256_after": "34ae4404d1981cebc4a7260ad0c93240c81eb6ec921f6c0b9a59c4fee7432298",
+      "recorded_utc": "2026-09-13T05:54:13Z",
+      "judgements_recorded_before": 208,
+      "judgements_affected": 0
+    }
+  ],
+  "judgements_sha256": "5dc194f585736aff807e1e0daa8ab4343993c9cdf6d922d4755ad539c3d994b8",
+  "judgements_recorded": {
+    "articles": 251,
+    "pairs": 295
+  },
+  "outputs": {
+    "findings": "FINDINGS.md",
+    "report": "audit-report.json (written by audit.spec.ts)",
+    "spec": "audit.spec.ts"
+  }
+}

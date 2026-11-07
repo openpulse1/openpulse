@@ -1,0 +1,6442 @@
+{
+ "audit": "geography-audit-v1",
+ "experiment": "geo-eligible-ranking-v1",
+ "status": "PROPOSED audit judgements: one reviewer, stored text only. Separate from every topic label; no label was read to decide geography or changed.",
+ "rubric": "RUBRIC.md (with addenda 1 and 2)",
+ "unit": "article-query-province pair; article-level facts once per article, pair-level views per province",
+ "derived_not_stored": "The classifier result comes from each frozen pool (geo_focus, re-checked against classifyGeoFocus); full_view and outcome are derived from scope and event_provinces by audit.spec.ts.",
+ "sequence_note": "sequence is judging order: addendum 1 was recorded after sequence 14, addendum 2 after sequence 208.",
+ "articles": [
+  {
+   "sequence": 1,
+   "article_id": "031063e5-d33b-4e30-879b-395bd9856406",
+   "title": "ActionSA takes Pemmy Majodina to Parliament’s Ethics Committee",
+   "event_provinces": [
+    "eastern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "national (minister; opposition party complaint)",
+   "incidental_places": [
+    {
+     "place": "Johannesburg",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The reported incident is the water minister swearing at a resident in Kouga, stated as Eastern Cape in the lead. Johannesburg appears only in a later comparison to its mayor's earlier outburst.",
+   "ambiguity": null,
+   "pairs": {
+    "eastern_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    },
+    "gauteng": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 2,
+   "article_id": "04df76ce-3054-4960-8253-f2c06d92e79b",
+   "title": "Watch: Samsung mocks Apple’s foldable iPhone with Galaxy Z Fold8 posts",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "private",
+   "incidental_places": [
+    {
+     "place": "Cape Town",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Samsung and Apple social-media exchange, international. Cape Town appears only in the publisher's footer and related links.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 3,
+   "article_id": "0785ea92-6be7-45b7-9b9f-e95c47d96a67",
+   "title": "Migratory birds in decline: 45% of species now facing population losses",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "none",
+   "incidental_places": [
+    {
+     "place": "Cape Town",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "BirdLife report released at a Nairobi summit. Cape Town only in the publisher footer.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 4,
+   "article_id": "082ace7f-2df5-4da8-a481-469633be2dde",
+   "title": "Second suspect arrested in Cape Town traffic officer murder case",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "police; municipal (City services)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Arrest in the murder of a Cape Town traffic officer, traced with City of Cape Town services.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 5,
+   "article_id": "092dbe93-8488-4130-8415-ccfef9d7b0aa",
+   "title": "Türkiye–South Africa Strategic Communication Partnership: Building Resilience in the Age of AI",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "national/foreign governments",
+   "incidental_places": [],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": false,
+   "rationale": "A panel discussion held at Melrose Arch, Johannesburg: an international communications forum at a Gauteng venue.",
+   "ambiguity": "Venue only; the subject is international diplomacy.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 6,
+   "article_id": "0966c5ab-0f67-4c49-83f1-866bfbe3880d",
+   "title": "LIVE | Freedom Front Plus launches LGE Manifesto",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "party",
+   "incidental_places": [],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": false,
+   "rationale": "A party launches its local-election manifesto 'in Gauteng'. The launch event is stated to occur in Gauteng.",
+   "ambiguity": "The manifesto is national; the launch venue is in Gauteng.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 7,
+   "article_id": "0b678220-893c-43a1-9999-3af0cb1711cd",
+   "title": "Majodina's Kouga exchange raises questions about dignity and respect towards residents",
+   "event_provinces": [
+    "eastern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "national (minister); municipal (Kouga administrator)",
+   "incidental_places": [
+    {
+     "place": "Johannesburg",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": true,
+   "rationale": "The reported incident is the minister's exchange with a Kouga resident, and the Kouga Municipality administrator describes the meeting. Kouga is an Eastern Cape municipality (reviewer knowledge; the stored text never names the province). Johannesburg appears only as the newsroom dateline.",
+   "ambiguity": "Part of the piece is general commentary on service-delivery anger; that has no Gauteng location either.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "dateline",
+     "mechanisms": [
+      "classifier_role_blind",
+      "missing_place_knowledge"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "gauteng"
+   ]
+  },
+  {
+   "sequence": 8,
+   "article_id": "0f3e3e87-7be3-423d-89d8-f8914523333e",
+   "title": "Mbalula says the courts will handle Andile’s removal from the list",
+   "event_provinces": [
+    "eastern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "party; court",
+   "incidental_places": [
+    {
+     "place": "Johannesburg",
+     "role": "quote_aside"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": true,
+   "rationale": "Dispute over removal from the Nelson Mandela Bay mayoral candidate list (Eastern Cape metro, reviewer knowledge). The High Court sitting in Johannesburg is only the venue of a future hearing.",
+   "ambiguity": "The future hearing in Johannesburg is a Gauteng element; it is not the reported event.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 9,
+   "article_id": "14607849-3b5d-4cb5-b627-95989b738dcc",
+   "title": "The Ford Territory made our family glamping getaway a breeze",
+   "event_provinces": [
+    "limpopo"
+   ],
+   "scope": "single_province",
+   "acting": "private",
+   "incidental_places": [
+    {
+     "place": "Johannesburg",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Motoring review of a family trip to the Waterberg, 'deep in the heart of Limpopo province', stated at about character 470. Johannesburg is only the trip's starting point.",
+   "ambiguity": "A product review whose setting is Limpopo; geographically local, topically weak.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support"
+    },
+    "limpopo": {
+     "lead_view": "uncertain",
+     "mechanisms": [
+      "input_window_limitation"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 10,
+   "article_id": "15858a43-4bdb-48dd-a32e-6469227bab7a",
+   "title": "BRICS summit: Leaders agree joint declaration amid Iran war tensions",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "foreign governments",
+   "incidental_places": [
+    {
+     "place": "Cape Town",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "BRICS summit in New Delhi. Cape Town only in the publisher footer.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 11,
+   "article_id": "19b7aee2-bd13-4452-bbfd-e5ae0b99b9df",
+   "title": "Petersen error lets City back in as Chiefs are held",
+   "event_provinces": [
+    "limpopo"
+   ],
+   "scope": "single_province",
+   "acting": "private (clubs)",
+   "incidental_places": [
+    {
+     "place": "Polokwane",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": true,
+   "rationale": "A Premiership draw at the Peter Mokaba Stadium, which the reviewer knows to be in Polokwane, Limpopo. The classifier matched 'Polokwane' inside the club name Polokwane City, not the venue.",
+   "ambiguity": "Correct outcome for a non-locating reason: the alias matched is a club name.",
+   "pairs": {
+    "limpopo": {
+     "lead_view": "supports_local",
+     "eligibility_role": "name"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 12,
+   "article_id": "1bc65fc5-94c3-4374-92ff-30078e9bf10b",
+   "title": "South Africans invited to have their say on proposed changes to electricity pricing",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "national",
+   "incidental_places": [
+    {
+     "place": "Pretoria",
+     "role": "boilerplate"
+    },
+    {
+     "place": "Cape Town",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "National Draft Revised Electricity Pricing Policy consultation. Pretoria is a submission address; Cape Town appears in publisher boilerplate and related links.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support"
+    },
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "gauteng",
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 13,
+   "article_id": "1d3169f0-f2bf-4d79-8c2b-49ed388e81cb",
+   "title": "Groenewald urges voters to shape SA’s future at ballot box ",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "party",
+   "incidental_places": [
+    {
+     "place": "Pretoria",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A party MP urges South Africans to vote as the party unveils its local-election manifesto: a national campaign message. The stored text does not say where the unveiling took place; Pretoria is only the dateline.",
+   "ambiguity": "Other articles place the launch in Pretoria; under the rubric that cannot be taken from this article's text.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "dateline",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "gauteng"
+   ]
+  },
+  {
+   "sequence": 14,
+   "article_id": "20fddc6d-45e7-4434-9c92-14c64562b403",
+   "title": "Sundowns’ spending is no surprise, it is up to Chiefs and Pirates to compete",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "private (clubs)",
+   "incidental_places": [
+    {
+     "place": "Mangaung",
+     "role": "affiliation"
+    },
+    {
+     "place": "Polokwane",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": true,
+   "rationale": "Analysis of Mamelodi Sundowns' squad depth after a win at Loftus Stadium (Pretoria, reviewer knowledge). 'The side from Mangaung' only describes the opponent; Polokwane City is a club name in transfer talk.",
+   "ambiguity": "Loftus Stadium and Mamelodi are not in the gazetteer; the classifier input contains the venue but no alias. Largely a football analysis, not an event report.",
+   "pairs": {
+    "free_state": {
+     "lead_view": "does_not_support"
+    },
+    "gauteng": {
+     "lead_view": "supports_local",
+     "mechanisms": [
+      "missing_place_knowledge"
+     ]
+    },
+    "limpopo": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 15,
+   "article_id": "21c1b545-97f7-41cc-9867-9facc5360ad5",
+   "title": "WATCH: Anastasia Fourie shines at Zulu Reed Dance as 30 000 maidens gather in KZN",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (KZN department); traditional",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Reed Dance at eMashobeni Royal Palace near oPhongola; the lead names KZN.",
+   "ambiguity": null,
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 16,
+   "article_id": "2a027c27-d62f-4b97-9fc9-38ce6a8499e7",
+   "title": "Music | Caiphus Semenya's timeless songbook celebrated",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "private",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A music production runs 18–20 September at Joburg Theatre: the event is in Johannesburg.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 17,
+   "article_id": "3104600e-392d-48c3-8a07-3ec0fa35e48b",
+   "title": "Four arrested for driver’s licence fraud ",
+   "event_provinces": [
+    "limpopo"
+   ],
+   "scope": "single_province",
+   "acting": "police",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Police in Limpopo arrest four people over a licence scheme at a Limpopo testing centre.",
+   "ambiguity": null,
+   "pairs": {
+    "limpopo": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 18,
+   "article_id": "31364a95-1ae5-42ab-a86f-6085347c92c5",
+   "title": "Xhosa maidens join the Reed Dance in KZN",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "traditional",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Maidens join the Reed Dance held at eMashobeni Royal Palace, uPhongolo, KwaZulu-Natal. North-West is only the maidens' origin.",
+   "ambiguity": null,
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 19,
+   "article_id": "335298ec-bbfc-476e-a94a-6b907bdb8714",
+   "title": "Weather alert: Damaging winds, storms and rough seas loom",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "national (SA Weather Service)",
+   "incidental_places": [],
+   "borderline": "per_province_sections",
+   "reviewer_place_knowledge": false,
+   "rationale": "National weather warnings and a per-province forecast for 13 September. The lead names several provinces as forecast areas of a country-wide product; no province-specific event is reported.",
+   "ambiguity": "Per-province forecast lines could be read as multi-province reporting; under the rubric this is national.",
+   "pairs": {
+    "eastern_cape": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "locating",
+     "mechanisms": [
+      "national_scope_mention"
+     ]
+    },
+    "free_state": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "locating",
+     "mechanisms": [
+      "national_scope_mention"
+     ]
+    },
+    "gauteng": {
+     "lead_view": "does_not_support"
+    },
+    "kwazulu_natal": {
+     "lead_view": "does_not_support"
+    },
+    "limpopo": {
+     "lead_view": "does_not_support"
+    },
+    "mpumalanga": {
+     "lead_view": "does_not_support"
+    },
+    "northern_cape": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "locating",
+     "mechanisms": [
+      "national_scope_mention"
+     ]
+    },
+    "western_cape": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "locating",
+     "mechanisms": [
+      "national_scope_mention"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 20,
+   "article_id": "33da3b60-6a55-4d9c-9ada-3017e960fa3e",
+   "title": "Umkhosi Womhlanga underway in uPhongolo ",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "traditional",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Umkhosi Womhlanga under way at eMashobeni Palace in uPhongolo, KwaZulu-Natal.",
+   "ambiguity": null,
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 21,
+   "article_id": "3689e863-b8bf-4e93-9c13-052dd29c17a7",
+   "title": "Robben Island family ticket: Cost for a family of four",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "national (Robben Island Museum)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The cost of a Robben Island tour, framed as a Cape Town family day out: a Cape Town attraction.",
+   "ambiguity": "Consumer-information piece rather than an event.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 22,
+   "article_id": "36c88147-ac6d-447a-a35d-6c2b8d0c31be",
+   "title": "High‑speed chase ends in R2 million dagga bust on N4",
+   "event_provinces": [
+    "mpumalanga"
+   ],
+   "scope": "single_province",
+   "acting": "police",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Mpumalanga police seize dagga after a chase on the N4 near Malelane.",
+   "ambiguity": null,
+   "pairs": {
+    "mpumalanga": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 23,
+   "article_id": "3725c5c8-6f17-4d26-b979-864a000da2d0",
+   "title": "The 2026 NRF Awards celebrate South Africa’s research and science stars",
+   "event_provinces": [
+    "eastern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "national (NRF)",
+   "incidental_places": [],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": false,
+   "rationale": "National Research Foundation awards ceremony held at the Boardwalk, Gqeberha, Eastern Cape.",
+   "ambiguity": "A national awards ceremony at an Eastern Cape venue.",
+   "pairs": {
+    "eastern_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 24,
+   "article_id": "3bb07f41-24af-4a2a-8640-a94ab7997315",
+   "title": "PowerBall results: Did you win the R43.5 million jackpot?",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "private (lottery operator)",
+   "incidental_places": [
+    {
+     "place": "Cape Town",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "National PowerBall draw results. Cape Town appears only in the publisher footer.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 25,
+   "article_id": "3c7139cb-3aa5-4610-8a9e-174eea9d2c27",
+   "title": "MK Party names Nkele Matime Tshwane mayoral candidate",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "party; municipal (City of Tshwane candidacy)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A party names its mayoral candidate for the City of Tshwane.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 26,
+   "article_id": "3f3da9c7-a142-48dc-896b-e1c64a2d52b9",
+   "title": "Large-scale drug bust in Pretoria",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "police",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A drug factory uncovered in Erasmia, west of Pretoria.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 27,
+   "article_id": "40c7cbe8-faa5-4541-b477-e13afc04879b",
+   "title": "Van Wyk rescues Sundowns with stoppage-time equaliser, Chiefs held by Polokwane",
+   "event_provinces": [
+    "eastern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (clubs)",
+   "incidental_places": [
+    {
+     "place": "Polokwane",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": true,
+   "rationale": "The reported match is Sundowns v Chippa United at Buffalo City Stadium (East London, Eastern Cape, reviewer knowledge). 'Polokwane' appears only as the club name Polokwane City in the headline; no Limpopo event is reported.",
+   "ambiguity": "The headline's Chiefs–Polokwane result has no location in the stored text.",
+   "pairs": {
+    "limpopo": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "name",
+     "mechanisms": [
+      "classifier_role_blind",
+      "missing_place_knowledge"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "limpopo"
+   ]
+  },
+  {
+   "sequence": 28,
+   "article_id": "412ad2c3-261b-4aef-9efd-a0248046f092",
+   "title": "FF Plus leader predicts more municipal coalitions after 2026 polls",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "party",
+   "incidental_places": [],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": false,
+   "rationale": "The party leader spoke at his party's manifesto launch in Silverlakes, Pretoria. The 400-character window cuts the place to 'Pretori', so the alias falls just outside the classifier input.",
+   "ambiguity": "The subject is a national view of municipal coalitions; the launch venue is the Gauteng element.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "uncertain",
+     "mechanisms": [
+      "input_window_limitation"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 29,
+   "article_id": "41860511-0b8d-41be-b7b5-b4dd7fa075f5",
+   "title": "Gauteng, Neema Foundation for the Deaf commemorate Silent Walk",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (Gauteng department)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Gauteng Sport, Arts, Culture and Recreation department's Silent Walk at Rietvlei Zoo Farm, Alberton.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 30,
+   "article_id": "44bb26b5-1948-46a0-9cbb-8a37869fd902",
+   "title": "KZN Acting Police Commissioner welcomes 1.7% drop in murders",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "police (KZN)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The KZN Acting Police Commissioner reports a drop in murders in the province, with Inanda highlighted.",
+   "ambiguity": null,
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 31,
+   "article_id": "47e9f759-eea8-4c7f-a7ba-438f9d57d2d2",
+   "title": "Van Wyk rescues Sundowns with stoppage-time equaliser, Chiefs held by Polokwane",
+   "event_provinces": [
+    "eastern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (clubs)",
+   "incidental_places": [
+    {
+     "place": "Polokwane",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": true,
+   "rationale": "Sowetan copy of 40c7cbe8: Sundowns v Chippa at Buffalo City Stadium (Eastern Cape, reviewer knowledge); 'Polokwane' only as a club name in the headline.",
+   "ambiguity": "Same text as 40c7cbe8.",
+   "pairs": {
+    "limpopo": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "name",
+     "mechanisms": [
+      "classifier_role_blind",
+      "missing_place_knowledge"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "limpopo"
+   ]
+  },
+  {
+   "sequence": 32,
+   "article_id": "4c55d899-83f5-40f0-b84b-e1831e3e78fc",
+   "title": "Nigeria bans official visits to South Africa over ‘xenophobic’ attacks on immigrants",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "foreign legislature",
+   "incidental_places": [
+    {
+     "place": "Cape Town",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Nigeria suspends official visits over South Africa-wide violence against immigrants. Durban is cited as one instance of a national issue; the reported subject is not a KwaZulu-Natal event.",
+   "ambiguity": "The Durban march did occur in KwaZulu-Natal, but as a cited example; comparison role would also fit.",
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "locating",
+     "mechanisms": [
+      "national_scope_mention"
+     ]
+    },
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 33,
+   "article_id": "4ebd6e72-814e-4d44-b164-dccd0ac08954",
+   "title": "Kaizer Chiefs drops down one place on Betway Premiership log",
+   "event_provinces": [
+    "kwazulu_natal",
+    "limpopo"
+   ],
+   "scope": "multi_province",
+   "acting": "private (clubs)",
+   "incidental_places": [
+    {
+     "place": "Polokwane",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": true,
+   "rationale": "Two matches: Chiefs held by Polokwane City at the Old Peter Mokaba Stadium (Polokwane, Limpopo, reviewer knowledge), and AmaZulu beat Marumo Gallants at Princess Magogo Stadium in Durban. Durban comes after character 400.",
+   "ambiguity": "The Limpopo eligibility came from the club-name alias, not the venue.",
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "does_not_support",
+     "mechanisms": [
+      "input_window_limitation"
+     ]
+    },
+    "limpopo": {
+     "lead_view": "supports_local",
+     "eligibility_role": "name"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 34,
+   "article_id": "54ed4af9-9b58-4d64-b9c7-5f0d803b5e0c",
+   "title": "Excitement as thousands gather for annual Reed Dance in KwaZulu-Natal",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "traditional",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Reed Dance at eMashobeni Royal Palace, oPhongolo, KwaZulu-Natal.",
+   "ambiguity": null,
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 35,
+   "article_id": "597d7284-6d30-4f8d-8cc7-07fdcc18a34a",
+   "title": "‘We're art, we're culture’-Mntomuhle Khawula",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (KZN MEC)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "128-character teaser: the KZN MEC for Sport, Arts and Culture states the department's mandate as maidens gather. A provincial government acting in its province.",
+   "ambiguity": "Very short; the event location is inferred from the provincial office.",
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 36,
+   "article_id": "5b40d10f-22bd-4666-9c35-95379605f6be",
+   "title": "‘SA still struggling to dismantle colonial structures’: Dr Lushaba",
+   "event_provinces": [
+    "eastern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "none (academic lecture)",
+   "incidental_places": [],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": false,
+   "rationale": "The Steve Biko memorial lecture delivered at Nelson Mandela University, Gqeberha, Eastern Cape.",
+   "ambiguity": "The subject is a national argument; the lecture venue is in the Eastern Cape.",
+   "pairs": {
+    "eastern_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 37,
+   "article_id": "5cd287d8-5835-4921-986d-f841288e74eb",
+   "title": "Lungisa has strong case against ANC and Mbalula: Legal representative",
+   "event_provinces": [
+    "eastern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "party; court",
+   "incidental_places": [
+    {
+     "place": "Johannesburg",
+     "role": "quote_aside"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Nelson Mandela Bay Metro (Eastern Cape) mayoral candidate's legal challenge. Johannesburg appears only as the venue of a future hearing.",
+   "ambiguity": null,
+   "pairs": {
+    "eastern_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    },
+    "gauteng": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 38,
+   "article_id": "5d208e6c-66e0-405b-b357-66b9faf1d939",
+   "title": "George Whitehead boots Griquas to back-to-back Currie Cup titles",
+   "event_provinces": [
+    "northern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (rugby unions)",
+   "incidental_places": [
+    {
+     "place": "George",
+     "role": "name"
+    },
+    {
+     "place": "Bloemfontein",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Currie Cup final at Griqua Park, Kimberley. 'George' is the flyhalf George Whitehead, a person's name. Bloemfontein is only where an earlier semifinal was played.",
+   "ambiguity": null,
+   "pairs": {
+    "free_state": {
+     "lead_view": "does_not_support"
+    },
+    "northern_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    },
+    "western_cape": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "name",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 39,
+   "article_id": "5edf1993-e661-4070-830c-4ee21ac51a84",
+   "title": "Ekurhuleni may withold votes if the City fails to address concerns",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "none (residents)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Residents of an informal settlement in Ekurhuleni say they may withhold votes; Ekurhuleni is stated in the body.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 40,
+   "article_id": "5f4743d6-1c4e-488a-865b-f8ad0a4a8528",
+   "title": "Pikitup chair blames Joburg’s finance system for trash crisis",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "municipal (Pikitup, City of Johannesburg)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Pikitup's chair on Johannesburg's waste-collection crisis. Observed diagnostic case.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 41,
+   "article_id": "6439a528-2ef6-4f8f-ab80-ea4fde62ed87",
+   "title": "STEPHEN TWIGG | A crucial global moment for Commonwealth MPs ",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "international parliamentarians",
+   "incidental_places": [],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": false,
+   "rationale": "Commonwealth parliamentarians meet in Cape Town this week.",
+   "ambiguity": "An international meeting at a Cape Town venue; the piece is opinion.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 42,
+   "article_id": "643ad4b1-6ada-4e07-ad3e-c73aa82914d1",
+   "title": "Ramaphosa demands UN reform, accountability at Brics Summit in India",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "national (President)",
+   "incidental_places": [
+    {
+     "place": "Pretoria",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The President at the BRICS summit in India. 'Pretoria' is later used only as metonymy for the national government.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "gauteng"
+   ]
+  },
+  {
+   "sequence": 43,
+   "article_id": "666e0382-37be-4e39-9bbe-fa2d6e28c07d",
+   "title": "SAFA elections poised to shape the future of South African football",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "private (national football association)",
+   "incidental_places": [
+    {
+     "place": "Gauteng",
+     "role": "affiliation"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Preview of the SAFA presidential election, a national association vote. Gauteng appears only in 'SAFA Gauteng president', an official's title.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 44,
+   "article_id": "66c772a1-6033-4ee9-a3e3-0c4f0acf6cea",
+   "title": "Drained funds, dry taps: The 20-year water project failure",
+   "event_provinces": [
+    "eastern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "municipal/contractors (uncertain)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Eastern Cape villagers on the failed Buthongweni Water Supply Scheme.",
+   "ambiguity": "Teaser only (104 characters).",
+   "pairs": {
+    "eastern_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 45,
+   "article_id": "6b137577-529d-4378-aa6b-b90658c89600",
+   "title": "Blow to Zungu as four SAFA regions disqualified from Congress",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "private (SAFA NEC)",
+   "incidental_places": [
+    {
+     "place": "Harry Gwala, Amajuba (KwaZulu-Natal regions)",
+     "role": "affiliation"
+    },
+    {
+     "place": "Pixley Ka Seme, ZFM (Northern Cape regions)",
+     "role": "affiliation"
+    }
+   ],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": true,
+   "rationale": "The SAFA national executive disqualifies four regions from the national congress in Midrand (Gauteng, reviewer knowledge). The KwaZulu-Natal and Northern Cape regions are the parties affected, not the place where the event occurs.",
+   "ambiguity": "A reader asking about KwaZulu-Natal or the Northern Cape may regard the disqualification of their regions as local news; the rubric counts where the event occurs.",
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "does_not_support"
+    },
+    "northern_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 46,
+   "article_id": "6d3f92ee-47c4-4f4d-96c4-be6883464ae3",
+   "title": "SA urged to unlock battery mineral value",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "academic; national minister",
+   "incidental_places": [
+    {
+     "place": "University of Limpopo",
+     "role": "affiliation"
+    },
+    {
+     "place": "University of Cape Town",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "An address at the Pujiang Innovation Forum in Shanghai on South Africa-China mineral research. Limpopo appears only in the speaker's affiliation, the University of Limpopo; Cape Town only in another university's name.",
+   "ambiguity": null,
+   "pairs": {
+    "limpopo": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "affiliation",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    },
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 47,
+   "article_id": "701251b7-447e-4a47-bf97-3a2eb4a599af",
+   "title": "Mbalula awaits report from Majodina following viral video",
+   "event_provinces": [
+    "eastern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "party (ANC SG); national minister",
+   "incidental_places": [
+    {
+     "place": "Kimberley",
+     "role": "dateline"
+    },
+    {
+     "place": "Joburg",
+     "role": "quote_aside"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The reported issue is the minister's alleged swearing at a government event in Kouga Municipality, Eastern Cape. 'Kouga Municipality' is in the classifier input but not in the gazetteer; 'Eastern Cape' follows just after character 400. Mbalula's remarks were made in Kimberley, where he was speaking; Joburg is a quoted aside.",
+   "ambiguity": "The article's new fact is the party's response, delivered in Kimberley; the rubric locates the reported issue, which is the Kouga incident.",
+   "pairs": {
+    "eastern_cape": {
+     "lead_view": "supports_local",
+     "mechanisms": [
+      "missing_place_knowledge",
+      "input_window_limitation"
+     ]
+    },
+    "gauteng": {
+     "lead_view": "does_not_support"
+    },
+    "northern_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 48,
+   "article_id": "752d571c-6479-4729-84b7-fa63be6018ca",
+   "title": "Elections on water: Another ‘decade of decline’ in Limpopo as water access tightens",
+   "event_provinces": [
+    "limpopo"
+   ],
+   "scope": "single_province",
+   "acting": "party (DA Limpopo); provincial water services",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Limpopo's falling water access and the DA provincial leader's response.",
+   "ambiguity": null,
+   "pairs": {
+    "limpopo": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 49,
+   "article_id": "776f86a0-2093-4ee8-abf9-92f3294207ea",
+   "title": "Sars turns up the heat on ‘Cat’ Matlala over R14m tax bill",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "national (Sars)",
+   "incidental_places": [
+    {
+     "place": "Tshwane",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Sars issues a tax demand to Medicare24 Tshwane District over a terminated SAPS contract. Tshwane appears only in the company's name, which the rubric does not accept as location; 227 characters give no other location.",
+   "ambiguity": "The company name suggests a Tshwane operation; the SAPS contract may be national.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "uncertain",
+     "eligibility_role": "name",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 50,
+   "article_id": "7a642b5f-0a36-402f-b18e-94ab8668faa7",
+   "title": "‘Stop these murders’: KZN police tells parties to ‘compete without violence’ amid political killings",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "police (SAPS KZN)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "KZN police prepare for election violence after killings of IFP councillor candidates in the province.",
+   "ambiguity": null,
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 51,
+   "article_id": "7b837df0-74f9-4ecd-ab4b-34adb39fc81b",
+   "title": "Reed Dance plays key role in addressing social ills: KZN Premier",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (KZN Premier); traditional",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The KZN Premier speaks at the Reed Dance at eMashobeni Royal Palace, uPhongolo.",
+   "ambiguity": null,
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 52,
+   "article_id": "7d20de24-4b6a-4822-87de-10a313c6695f",
+   "title": "Search intensifies for missing Kempton Park woman",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "police (Gauteng)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Gauteng police search for a missing Kempton Park woman.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 53,
+   "article_id": "81e3a9f6-54a7-43ae-84a1-d66a625cb46d",
+   "title": "Danny Jordaan re-elected as SAFA president for a fourth term",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "private (SAFA congress)",
+   "incidental_places": [
+    {
+     "place": "KwaZulu Natal",
+     "role": "affiliation"
+    },
+    {
+     "place": "Northern Cape",
+     "role": "affiliation"
+    }
+   ],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": true,
+   "rationale": "Jordaan re-elected at the SAFA national congress in Midrand (Gauteng, reviewer knowledge). The KwaZulu-Natal and Northern Cape regions appear as disqualified participants.",
+   "ambiguity": "As 6b137577.",
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "does_not_support"
+    },
+    "northern_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 54,
+   "article_id": "82a1beff-b8af-4d9a-a68b-839bb7bce149",
+   "title": "TUT students get Nsfas funding restored after code errors",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "university; national (Deputy Minister, Nsfas)",
+   "incidental_places": [
+    {
+     "place": "Tshwane",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Nsfas funding restored for TUT students. The only place is inside the university's name, which the rubric does not accept as location; the text gives no campus or town.",
+   "ambiguity": "By reviewer knowledge TUT is Pretoria-based; excluded by the organisation-name rule.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "uncertain",
+     "eligibility_role": "name",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 55,
+   "article_id": "8427965c-1d2b-4ddf-94c3-da642949154a",
+   "title": "Morning showers and cloudy skies – Saturday weather forecast",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "none (weather)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Saturday weather forecast for Cape Town.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 56,
+   "article_id": "87022114-854e-4604-aa00-0965ef1f9c70",
+   "title": "Over 1000 runners hit the Makhonjwa mountains",
+   "event_provinces": [
+    "mpumalanga"
+   ],
+   "scope": "single_province",
+   "acting": "provincial agency (MTPA)",
+   "incidental_places": [
+    {
+     "place": "Pine Town, KwaZulu-Natal",
+     "role": "affiliation"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Makhonjwa marathon in Barberton, hosted by the Mpumalanga Tourism and Parks Agency. KwaZulu-Natal appears only as the male winner's home town.",
+   "ambiguity": null,
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "does_not_support"
+    },
+    "mpumalanga": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 57,
+   "article_id": "87982844-f85e-45d5-9071-7e9a7bf462b5",
+   "title": "FF Plus puts municipal reform at the heart of election manifesto",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "party (FF Plus, national)",
+   "incidental_places": [],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": false,
+   "rationale": "The FF Plus launches its national local-election manifesto in Pretoria.",
+   "ambiguity": "A national party product; located by its launch venue.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 58,
+   "article_id": "894686c3-7cdd-4c8f-bbad-58ef9592af73",
+   "title": "Zim forum tells origin countries to fund Durban refugee solution",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "foreign civic forum",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A Zimbabwean civic forum on resolving the refugee crisis in Durban.",
+   "ambiguity": null,
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 59,
+   "article_id": "8987df6a-550b-4f1f-a628-faea0e8cd590",
+   "title": "The last note has sounded for top saxophonist",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "none",
+   "incidental_places": [
+    {
+     "place": "Pretoria",
+     "role": "affiliation"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "69-character teaser: a 'top Pretoria saxophonist' has died. Pretoria describes the musician, not where anything reported occurred.",
+   "ambiguity": "A reader would likely treat a Pretoria musician's death as Pretoria news; the text does not say where.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "uncertain",
+     "eligibility_role": "affiliation",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 60,
+   "article_id": "8bcd1342-fee6-44d1-8051-e0c1622a7ec8",
+   "title": "13-year-old boy dies after shooting at former Holy Cross Home in Uitsig",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "police",
+   "incidental_places": [
+    {
+     "place": "Cape {town} Etc",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A boy shot in Uitsig, investigated by Ravensmead police. The text never names a city or province except in the publisher's name; Uitsig and Ravensmead are not widely known places.",
+   "ambiguity": "By reviewer knowledge both are Cape Town suburbs; excluded as obscure under the place-knowledge rule.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "uncertain",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 61,
+   "article_id": "8ca27cae-4ac0-4462-afaf-74b48076b0e7",
+   "title": "Malema vows to root out corruption at FS, NC manifesto launch",
+   "event_provinces": [
+    "free_state",
+    "northern_cape"
+   ],
+   "scope": "multi_province",
+   "acting": "party (EFF provincial manifesto launches)",
+   "incidental_places": [
+    {
+     "place": "Johannesburg",
+     "role": "related_link"
+    },
+    {
+     "place": "Gauteng",
+     "role": "quote_aside"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Malema at the EFF Free State manifesto launch in Mangaung, then the Northern Cape launch in Kimberley. The title's 'FS, NC' abbreviations are in the classifier input but not in the gazetteer; 'Free State' and 'Northern Cape' first appear after character 400. Johannesburg is an embedded tweet about another launch; Gauteng is a future campaign stop. Observed diagnostic case.",
+   "ambiguity": "The lead itself is national (Phala-Phala) apart from the title abbreviations.",
+   "pairs": {
+    "free_state": {
+     "lead_view": "supports_local",
+     "mechanisms": [
+      "missing_place_knowledge",
+      "input_window_limitation"
+     ]
+    },
+    "gauteng": {
+     "lead_view": "does_not_support"
+    },
+    "northern_cape": {
+     "lead_view": "supports_local",
+     "mechanisms": [
+      "missing_place_knowledge",
+      "input_window_limitation"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 62,
+   "article_id": "8edbbf28-b24f-4a8f-9699-ac1be6172935",
+   "title": "Have your say on Draft Revised Electricity Pricing Policy",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "national (Department of Electricity and Energy)",
+   "incidental_places": [
+    {
+     "place": "Pretoria",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Public comment on the national draft electricity pricing policy. Pretoria appears only in the postal and delivery address for submissions.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "gauteng"
+   ]
+  },
+  {
+   "sequence": 63,
+   "article_id": "9038efda-8504-488a-914f-053d017a61d9",
+   "title": "Drie vas oor beweerde R13 miljoen-Ters-bedrog",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "police",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Three suspects arrested in Pretoria over alleged TERS fraud (Afrikaans).",
+   "ambiguity": "The fraud itself is against a national fund; the arrests occur in Pretoria.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 64,
+   "article_id": "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+   "title": "THE POLITICAL ARENA | ANC candidate crisis: Is factionalism breaking the party?",
+   "event_provinces": [
+    "eastern_cape",
+    "free_state",
+    "kwazulu_natal"
+   ],
+   "scope": "multi_province",
+   "acting": "party (ANC)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The ANC failed to register hundreds of candidates in municipalities in the Eastern Cape, Free State and KwaZulu-Natal; each province is a place where the failure occurred.",
+   "ambiguity": "A national party crisis; counted multi-province because the failures are stated per province.",
+   "pairs": {
+    "eastern_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    },
+    "free_state": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    },
+    "kwazulu_natal": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 65,
+   "article_id": "9241ddd5-7150-4009-a9fc-3b378eb1b856",
+   "title": "Maimane unveils BOSA’s local election push in LP",
+   "event_provinces": [
+    "limpopo"
+   ],
+   "scope": "single_province",
+   "acting": "party (BOSA)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "BOSA launches its Limpopo local-election campaign at Botlokwa outside Polokwane.",
+   "ambiguity": null,
+   "pairs": {
+    "limpopo": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 66,
+   "article_id": "94593775-1cd0-4241-b5bb-6660c8085754",
+   "title": "Beezy Bailey’s ‘Bring on the Dancing Trees’ exhibition explores love, joy and truth",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (gallery)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "An exhibition at Everard Read, Cape Town, also shown at New York's Armory Show.",
+   "ambiguity": "Also international (New York).",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 67,
+   "article_id": "96084714-6946-42da-999e-604598d9a8be",
+   "title": "Gauteng MEC vows action against taxi industry criminality",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (Gauteng MEC)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Gauteng transport MEC on taxi-industry criminality in the province.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 68,
+   "article_id": "985d0eaf-11dc-4ea2-aa66-b7165247171a",
+   "title": "Griquas retain Currie Cup title with late win",
+   "event_provinces": [
+    "northern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (rugby)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Griquas beat the Pumas in Kimberley to retain the Currie Cup.",
+   "ambiguity": null,
+   "pairs": {
+    "northern_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 69,
+   "article_id": "9be73a4f-077f-4a63-99ed-fc8502dee07b",
+   "title": "Stranger becomes unlikely hero after catching children from burning flat",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "none",
+   "incidental_places": [
+    {
+     "place": "Cape {town} Etc",
+     "role": "boilerplate"
+    },
+    {
+     "place": "Table Mountain",
+     "role": "related_link"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A flat fire rescue with no place named anywhere except the publisher's name and a related-link headline.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "uncertain",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 70,
+   "article_id": "9cbae709-c592-46db-bed0-73f768495f65",
+   "title": "Gauteng positions itself as a year-round tourism destination",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (Gauteng Tourism Authority)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Gauteng's provincial tourism strategy.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 71,
+   "article_id": "9d94b265-d36a-4c76-afe9-22fd791e1691",
+   "title": "Whitehead leads Griquas to back-to-back Currie Cup wins",
+   "event_provinces": [
+    "northern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (rugby)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Currie Cup final at Suzuki Stadium in Kimberley.",
+   "ambiguity": null,
+   "pairs": {
+    "northern_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 72,
+   "article_id": "9da49cd2-cb8b-4049-b455-d9e59c8a353c",
+   "title": "SA’s cybercrime laws put to the test amid capacity concerns ",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "national (Hawks); expert",
+   "incidental_places": [
+    {
+     "place": "JOHANNESBURG",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "South Africa's extradition of six Nigerians and national cybercrime capacity. Johannesburg appears only in the dateline.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "dateline",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "gauteng"
+   ]
+  },
+  {
+   "sequence": 73,
+   "article_id": "a1a59639-8315-4b11-b144-88bc84eb51b1",
+   "title": "Parliament trespasser arrested ",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "police",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Cape Town police arrest a man who trespassed in the Parliament yard.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 74,
+   "article_id": "a78054fc-4b97-43ab-8ba4-f7a3c2750acd",
+   "title": "Happening in 702 Land: Caiphus Semenya’s Songbook comes to life at Joburg Theatre",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "none (theatre)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A live production at the Joburg Theatre (radio teaser).",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 75,
+   "article_id": "ab1e3a2f-50d5-469a-beeb-2f8bf85276fd",
+   "title": "Whitehead leads Griquas to back-to-back Currie Cup wins",
+   "event_provinces": [
+    "northern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (rugby)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "TimesLive copy of 9d94b265: Currie Cup final in Kimberley.",
+   "ambiguity": null,
+   "pairs": {
+    "northern_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 76,
+   "article_id": "adeaa827-84a6-4157-b365-c5908678de0c",
+   "title": "Six suspects arrested for two separate hijacking incidents in CTN",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "municipal (City of Cape Town traffic); police",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "City of Cape Town traffic officers help arrest hijacking suspects on the Cape Flats.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 77,
+   "article_id": "b0dfadff-cced-446e-a9bc-4dc7a22c5cb1",
+   "title": "Participants gather for Barberton Makhonjwa 4-in-1 Marathon in Mpumalanga",
+   "event_provinces": [
+    "mpumalanga"
+   ],
+   "scope": "single_province",
+   "acting": "provincial agency",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Barberton Makhonjwa marathon in Mpumalanga.",
+   "ambiguity": null,
+   "pairs": {
+    "mpumalanga": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 78,
+   "article_id": "b1736286-ad0f-47d6-8ab4-05d3bb3b882a",
+   "title": "1787 firearms removed from circulation ",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "police (SAPS and Lesotho)",
+   "incidental_places": [
+    {
+     "place": "JOHANNESBURG",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Firearms seized in Lesotho destroyed in a joint SAPS-Lesotho operation. Johannesburg appears only in the dateline.",
+   "ambiguity": "The destruction site is not stated; no Gauteng connection in the text.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "dateline",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "gauteng"
+   ]
+  },
+  {
+   "sequence": 79,
+   "article_id": "b7968c0c-f0cb-478e-8f7d-3bc8f6dcdda4",
+   "title": "Majodina mum after allegedly hurling insults at member of the public",
+   "event_provinces": [
+    "eastern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "national minister; parties",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The minister's alleged swearing at a government event in Kouga, Eastern Cape.",
+   "ambiguity": null,
+   "pairs": {
+    "eastern_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 80,
+   "article_id": "bacc74d3-8fc8-4536-9768-3cae88f1f1c6",
+   "title": "Whitehead stars to give Griquas first home Currie Cup win since 1970",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "private (rugby)",
+   "incidental_places": [
+    {
+     "place": "George",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Currie Cup final won by Griquas at home; the 215-character text names no place. 'George' is the player George Whitehead.",
+   "ambiguity": "Griquas' home is Kimberley by reviewer knowledge, but only the team name implies it, so location is uncertain; the Western Cape eligibility comes entirely from a person's name.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "name",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 81,
+   "article_id": "baf2ec35-fd15-4517-80a3-2bd41d9a7f0e",
+   "title": "Kempton Park serial killer fears: Saps warns women after four bodies found",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "police (Gauteng Provincial Commissioner)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Four bodies found near Rhodesfield, Kempton Park; the Gauteng Provincial Commissioner sets up a task team. Kempton Park is in the classifier input but not in the gazetteer; Gauteng appears only later.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "mechanisms": [
+      "missing_place_knowledge",
+      "input_window_limitation"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 82,
+   "article_id": "bde76ab1-451c-4886-84dc-4810926a0cd2",
+   "title": "Painting a living with lipstick, coffee and curry ",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "none",
+   "incidental_places": [
+    {
+     "place": "KwaZulu-Natal",
+     "role": "affiliation"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "119-character teaser: 'a young KwaZulu-Natal self-taught artist'. The province describes the person; nothing reported is located.",
+   "ambiguity": "A profile of a KwaZulu-Natal artist would usually be read as KwaZulu-Natal news.",
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "uncertain",
+     "eligibility_role": "affiliation",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 83,
+   "article_id": "c29e7306-41ae-4b20-a668-e4decc80aab8",
+   "title": "Sasol Secunda pollution linked to around 1,000 deaths a year: Report",
+   "event_provinces": [
+    "mpumalanga"
+   ],
+   "scope": "single_province",
+   "acting": "private (Sasol); research centre",
+   "incidental_places": [
+    {
+     "place": "Johannesburg",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": true,
+   "rationale": "A report on deaths linked to Sasol's Secunda plant (Mpumalanga, reviewer knowledge). Johannesburg appears only in the analyst's comparison of the smell; Secunda is not in the gazetteer.",
+   "ambiguity": "The quote implies the smell reaches Johannesburg, a weak Gauteng connection; the reported burden is around Secunda.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "comparison",
+     "mechanisms": [
+      "classifier_role_blind",
+      "missing_place_knowledge"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 84,
+   "article_id": "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90",
+   "title": "THE POLITICAL ARENA | ANC candidate crisis: Is factionalism breaking the party?",
+   "event_provinces": [
+    "eastern_cape",
+    "free_state",
+    "kwazulu_natal"
+   ],
+   "scope": "multi_province",
+   "acting": "party (ANC)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "TimesLive copy of 91d4ac1f.",
+   "ambiguity": "As 91d4ac1f.",
+   "pairs": {
+    "eastern_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    },
+    "free_state": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    },
+    "kwazulu_natal": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 85,
+   "article_id": "cca99d2d-7d09-4ae3-805a-c7ee905e477d",
+   "title": "In case you missed it: Man arrested over Parliament security breach | Ramaphosa pushes UN reform at Brics | Search intensifies for missing runner",
+   "event_provinces": [
+    "gauteng",
+    "mpumalanga"
+   ],
+   "scope": "multi_province",
+   "acting": "mixed (digest)",
+   "incidental_places": [
+    {
+     "place": "Northern Cape, Western Cape, Eastern Cape, Free State, North West",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": true,
+   "rationale": "A news digest. Its located items are the missing Kempton Park runner (Gauteng, reviewer knowledge) and a dagga bust by Saps in Mpumalanga near Malelane (named at about character 3,460). The Eastern Cape, Free State, Northern Cape and Western Cape appear only in a national weather line listing provinces.",
+   "ambiguity": "The Parliament security breach is in Cape Town by reviewer knowledge, but the text names only the parliamentary precinct, so the Western Cape is not counted; a pair-level Western Cape reading would be uncertain.",
+   "pairs": {
+    "eastern_cape": {
+     "lead_view": "does_not_support"
+    },
+    "free_state": {
+     "lead_view": "does_not_support"
+    },
+    "mpumalanga": {
+     "lead_view": "uncertain",
+     "mechanisms": [
+      "input_window_limitation"
+     ]
+    },
+    "northern_cape": {
+     "lead_view": "does_not_support"
+    },
+    "western_cape": {
+     "lead_view": "uncertain"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 86,
+   "article_id": "ccc76689-f108-4fd2-ba66-289b0f6f8060",
+   "title": "Meer toeriste kies KZN, nou moet hulle langer bly",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "provincial tourism",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "KZN wants its growing tourist numbers to stay longer (Afrikaans).",
+   "ambiguity": null,
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 87,
+   "article_id": "d3449993-e810-44f8-9b2e-ad177663eef3",
+   "title": "Curriebeker-eindstryd: Whitehead Griekwas se held teen Pumas",
+   "event_provinces": [
+    "northern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (rugby)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Griquas won the Currie Cup in Kimberley (Afrikaans).",
+   "ambiguity": null,
+   "pairs": {
+    "northern_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 88,
+   "article_id": "d43a9645-e0db-404b-834d-31b568bff468",
+   "title": "Scores of maidens arrive at eMashobeni Royal Palace for reed dance",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "traditional; police",
+   "incidental_places": [
+    {
+     "place": "Gauteng",
+     "role": "related_link"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Maidens arrive at eMashobeni Royal Palace, oPhongolo, KwaZulu-Natal. Gauteng appears only in a related-video title.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support"
+    },
+    "kwazulu_natal": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "gauteng"
+   ]
+  },
+  {
+   "sequence": 89,
+   "article_id": "d495d34d-77ba-48c2-8a1b-7417875f75fd",
+   "title": "Alpha Street Gallery turns busy Cape Town route into open-air art space",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "inner-city partnership",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Alpha Street in Cape Town becomes an open-air photography gallery.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 90,
+   "article_id": "d4ce8ac5-ea95-4189-a7ea-6cdcfe295dd8",
+   "title": "Trendz Live | Embracing Heritage Month and Eminence | 12 September 2026",
+   "event_provinces": [
+    "eastern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "broadcaster",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Radio show teaser opening with a family fun day in the Eastern Cape.",
+   "ambiguity": "123-character teaser for a broadcast.",
+   "pairs": {
+    "eastern_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 91,
+   "article_id": "db0f0ac9-c08e-400e-9fb4-f9c131a32df7",
+   "title": "Norris snatches thrilling Spanish GP pole from Antonelli",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "private (Formula 1)",
+   "incidental_places": [
+    {
+     "place": "George",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Spanish Grand Prix qualifying. 'George' appears only in the driver George Russell's name.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 92,
+   "article_id": "dcc64d64-7d91-4f03-9f46-7c92a7bc0ecf",
+   "title": "Trump’s ultimatum? Ramaphosa weighs response as US patience runs thin",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "national (Presidency)",
+   "incidental_places": [
+    {
+     "place": "Pretoria",
+     "role": "name"
+    },
+    {
+     "place": "Cape Town ETC",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Ramaphosa's response to US demands. Pretoria is metonymy for the national government; Cape Town appears only in the publisher line.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support"
+    },
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "gauteng",
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 93,
+   "article_id": "e0954f3c-6d38-4fd7-a9e5-f70487e54f27",
+   "title": "SA ready for a new era in economic relations with India: Pres Ramaphosa",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "national (President)",
+   "incidental_places": [
+    {
+     "place": "Cape Town",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Ramaphosa at a South Africa-India roundtable in New Delhi. Cape Town appears late as the site of an Indian company's new office, cited as an example.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 94,
+   "article_id": "e545c30f-7fe4-4d17-ab35-53f9c0395e86",
+   "title": "Steve Biko remembered 49 years on ",
+   "event_provinces": [
+    "eastern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "none (commemoration); residents",
+   "incidental_places": [
+    {
+     "place": "JOHANNESBURG",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Biko's anniversary, reported through his legacy in Qonce, Eastern Cape, and its residents. 'Eastern Cape' begins just after character 400; Johannesburg is only the dateline.",
+   "ambiguity": "The anniversary is national; the reported material is Eastern Cape.",
+   "pairs": {
+    "eastern_cape": {
+     "lead_view": "uncertain",
+     "mechanisms": [
+      "input_window_limitation"
+     ]
+    },
+    "gauteng": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "dateline",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "gauteng"
+   ]
+  },
+  {
+   "sequence": 95,
+   "article_id": "e8233b53-2020-49bb-9038-9c971c659bde",
+   "title": "Several maidens treated for minor health issues during Reed Dance",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (KZN EMS, Health)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "KZN EMS treat maidens at the Reed Dance in uPhongolo.",
+   "ambiguity": null,
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 96,
+   "article_id": "e8efd68b-b263-443a-ae49-aec76f689298",
+   "title": "AAD Expo 2026 | Can South Africa build the defence technology of tomorrow?",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "private (defence expo)",
+   "incidental_places": [],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": false,
+   "rationale": "The Africa Aerospace and Defence Expo in Tshwane next week (teaser).",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 97,
+   "article_id": "ea8fdabe-2b2a-4219-a116-cdbbd2d29736",
+   "title": "These common home security myths could leave Cape Town properties exposed",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (security company)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Home security advice framed for Cape Town properties.",
+   "ambiguity": "The body is generic advice; only the headline and related links localise it. A national reading would make this false_local.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 98,
+   "article_id": "eae7ee7f-960d-429a-a072-9ee088d85bb1",
+   "title": "LIVE | Annual Zulu Reed Dance",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "traditional",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Livestream notice for the Reed Dance at eMashobeni, oPhongolo, KwaZulu-Natal.",
+   "ambiguity": "Livestream notice with no substance.",
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 99,
+   "article_id": "ec69ee47-65dc-40ba-a498-e5170327303e",
+   "title": "Western Cape department loss appeal over pothole crash that cost motorcyclist his leg",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (WC Department of Infrastructure); court",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Western Cape infrastructure department loses leave to appeal in the Western Cape High Court over a pothole crash near George.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 100,
+   "article_id": "ed871b5a-ec9b-45a3-8e4b-07ab1bec585b",
+   "title": "Solo Studios 2026: 10 things not to miss at the Riebeek Valley art festival",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (arts festival)",
+   "incidental_places": [
+    {
+     "place": "Cape {town} Etc",
+     "role": "boilerplate"
+    },
+    {
+     "place": "Stellenbosch",
+     "role": "affiliation"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": true,
+   "rationale": "The Solo Studios art festival in Riebeek Kasteel, Riebeek Valley, Swartland (Western Cape, reviewer knowledge). The town is in the classifier input but not in the gazetteer; the text never names the province.",
+   "ambiguity": "Riebeek Kasteel is a known tourist town, but smaller than the rubric's 'widely known' examples; a stricter reading would make this uncertain.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "mechanisms": [
+      "missing_place_knowledge"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 101,
+   "article_id": "f3160cf6-badd-4142-bd5d-0f8ffa1ab5d0",
+   "title": "The Neue Klasse iX3 sets BMW up for a bright future",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (vehicle launch)",
+   "incidental_places": [
+    {
+     "place": "Durban, JHB",
+     "role": "comparison"
+    },
+    {
+     "place": "Cape Town",
+     "role": "comparison"
+    }
+   ],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": false,
+   "rationale": "A BMW iX3 media launch review; the test vehicle was driven 'down in the Western Cape', stated well after character 400. Durban and Johannesburg appear only in a range comparison.",
+   "ambiguity": "A product review located only by its test-drive venue.",
+   "pairs": {
+    "kwazulu_natal": {
+     "lead_view": "does_not_support"
+    },
+    "western_cape": {
+     "lead_view": "uncertain",
+     "mechanisms": [
+      "input_window_limitation"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 102,
+   "article_id": "fad8ed56-8fd8-40fb-a847-52fc14b1caed",
+   "title": "‘We’re going to do it our way,’ says skipper Kolisi as Boks hunt RGR trophy",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "private (rugby)",
+   "incidental_places": [
+    {
+     "place": "Cape Town",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Springboks' final test in Baltimore, USA. Cape Town appears only as the venue of an earlier match in the series.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 103,
+   "article_id": "fcce93c2-1a59-4c59-a300-d04539d0d342",
+   "title": "DA Leader Hill-Lewis concludes Garden Route campaign trail",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "party (DA)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The DA leader's Garden Route campaign in Wilderness near George, where the DA governs the municipality.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 104,
+   "article_id": "009498c4-9d38-4d7f-9765-930da857e979",
+   "title": "Let parents see the sex offender list: Why those names could save lives",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "civil society; national (Justice Minister)",
+   "incidental_places": [
+    {
+     "place": "Cape Town",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Action Society asks for public access to the national sex offender register. Cape Town appears only as the place of an earlier conviction cited as an example.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 105,
+   "article_id": "080373f2-b712-4f7a-9fba-033a2a2eb20a",
+   "title": "12-year divorce battle: Husband’s R5.9m, R12m pension, no kids’ maintenance, and R2.9m girlfriend loan",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "court (Johannesburg High Court)",
+   "incidental_places": [
+    {
+     "place": "Durban",
+     "role": "quote_aside"
+    },
+    {
+     "place": "Cape Town",
+     "role": "quote_aside"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A divorce judgment in the Johannesburg High Court. Durban is where the wife lives; Cape Town is the site of a flat listed among assets.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 106,
+   "article_id": "12016793-9d8c-436a-96fd-6cd062348a42",
+   "title": "South Africa rules out blanket social media ban for under-16s",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "national (Minister)",
+   "incidental_places": [
+    {
+     "place": "Cape Town ETC",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The national minister rules out a social media ban for under-16s. Cape Town appears only in the publisher line.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 107,
+   "article_id": "12be2859-7fd8-42b0-892a-399efcfd2739",
+   "title": "Golden Arrow granted interdict to stop bus strike",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "court; private (bus company)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Golden Arrow bus operations in Cape Town after an interdict against a strike.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 108,
+   "article_id": "167db959-fd94-46c0-9445-864039b453f0",
+   "title": "Fadiel Adams to appear in Pinetown Regional Court",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "court (Pinetown Regional Court)",
+   "incidental_places": [
+    {
+     "place": "Cape Town",
+     "role": "past_role"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The NCC leader's appearance in the Pinetown Regional Court, KwaZulu-Natal, over visits to Westville prison detainees. Cape Town appears only as where he was arrested months earlier.",
+   "ambiguity": "The accused is a Cape Town-based politician; the reported event is in KwaZulu-Natal.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "past_role",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 109,
+   "article_id": "1d164b3f-c825-4135-858a-a876ff9e8d03",
+   "title": "Is the Neue Klasse iX3 ‘more BMW than ever’?",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (vehicle review)",
+   "incidental_places": [],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": false,
+   "rationale": "Mail and Guardian test-drive of the BMW iX3 along the Western Cape coast.",
+   "ambiguity": "A product review located only by its test-drive route.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 110,
+   "article_id": "1f8d40ef-71cd-453e-9658-115c15085b8f",
+   "title": "DA, AfriForum eis optrede teen Majodina ná geswets",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "party (DA); civil society",
+   "incidental_places": [
+    {
+     "place": "George",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The DA's parliamentary leader and AfriForum demand action against the water minister (Afrikaans teaser). 'George' is George Michalakis's first name.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "name",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 111,
+   "article_id": "26dd1761-e49b-46a8-87d6-2e0725bcb7b8",
+   "title": "Global cybersecurity firm launches its biggest centre in Cape Town",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A cybersecurity firm opens its biggest centre in Cape Town.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 112,
+   "article_id": "35b62127-8a6a-4db6-822a-30b7f76cb4f1",
+   "title": "Here’s what weather to expect on Friday",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "national (SAWS)",
+   "incidental_places": [],
+   "borderline": "per_province_sections",
+   "reviewer_place_knowledge": false,
+   "rationale": "National weather forecast with a line per province.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support"
+    },
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 113,
+   "article_id": "3b2433b4-7416-4cdb-be3c-ee671829a16b",
+   "title": "Woolworths maggots found near raw chicken spark food safety concerns",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "private (retailer)",
+   "incidental_places": [
+    {
+     "place": "Cape {town} Etc",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Maggots found at a Woolworths store in North Riding, Johannesburg. Cape Town appears only in the publisher's name.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 114,
+   "article_id": "3ce6562d-0a70-411a-8a3d-57269cbef54d",
+   "title": "Golden Arrow granted interdict to stop bus strike | Mlamli Maneli shares more",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "court; private (bus company)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "No disruptions to Golden Arrow bus services in Cape Town after the interdict (teaser).",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 115,
+   "article_id": "40d7b07f-cb66-428f-92ce-1f98dbc9d8e0",
+   "title": "Electricity and Energy on media accreditation for 2026 Africa Green Hydrogen Summit",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "national (Minister of Electricity and Energy)",
+   "incidental_places": [],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": false,
+   "rationale": "Media accreditation for the Africa Green Hydrogen Summit, held in Cape Town.",
+   "ambiguity": "A national government notice about an event at a Cape Town venue.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 116,
+   "article_id": "43bed3ba-c642-4ab6-a6de-9665ec3f1acf",
+   "title": "Boks still undefeated with TWH Legends Cup win",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (golf event)",
+   "incidental_places": [
+    {
+     "place": "Cape Town ETC",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": true,
+   "rationale": "The TWH Legends Cup at Pearl Valley Golf Estate in the Paarl-Franschhoek Valley. The classifier input says 'the Winelands' and 'the Mother City', neither in the gazetteer; the text never names the province.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "mechanisms": [
+      "missing_place_knowledge"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 117,
+   "article_id": "5938d58b-8347-4d70-a37a-5ee62ec9fb60",
+   "title": "Muizenberg taxi murder ends in 18-year sentence",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "court (Wynberg Regional Court); police",
+   "incidental_places": [
+    {
+     "place": "Cape {town}Etc",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": true,
+   "rationale": "A Muizenberg taxi driver's killer sentenced in the Wynberg Regional Court. Muizenberg and Wynberg are in the classifier input but not in the gazetteer; Cape Town appears only in the publisher's name.",
+   "ambiguity": "H1's geography-gated relevant article.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "mechanisms": [
+      "missing_place_knowledge"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 118,
+   "article_id": "6e0c81d2-dde7-4e34-a63e-e39e3f3946a3",
+   "title": "Caravan is back: The South African chocolate bar making a surprise return",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "private (retailer)",
+   "incidental_places": [
+    {
+     "place": "Cape Town ETC",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A chocolate bar returns to Checkers shelves nationally. Cape Town appears only in the publisher line and media URL.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 119,
+   "article_id": "741fe305-6902-41f9-a3c4-ebfd0789057f",
+   "title": "Councillors’ Corner#7 | IFP’s Govender briefs on uMhlathuzi’s Ward 26",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "municipal (IFP ward councillor)",
+   "incidental_places": [
+    {
+     "place": "Joburg",
+     "role": "related_link"
+    },
+    {
+     "place": "Cape Town",
+     "role": "related_link"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "An IFP ward councillor in uMhlathuze, KwaZulu-Natal. Joburg and Cape Town appear only in related-episode links.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support"
+    },
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "gauteng",
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 120,
+   "article_id": "767abd0c-c91f-47bd-a360-96b3b70da990",
+   "title": "Major boost for Saldanha Bay manufacturing capabilities",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (WC MEC)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Western Cape MEC opens a metal fabrication facility at Freeport Saldanha.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 121,
+   "article_id": "7da73c07-0a21-44e5-bd11-75d123bde4ac",
+   "title": "AI-powered documentary tests cinema’s boundaries in Venice",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "none (film festival)",
+   "incidental_places": [
+    {
+     "place": "George",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "An AI-assisted documentary at the Venice Film Festival. 'George' appears only in George Clooney's name.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 122,
+   "article_id": "7e3eb07e-f91e-437d-92ee-ce5515c91947",
+   "title": "1400 units of abalone seized, 27-year-old arrested in CTN",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "municipal (City of Cape Town law enforcement)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "City of Cape Town officers seize abalone in Muizenberg.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 123,
+   "article_id": "7fb7a71d-f58c-4878-83fb-983b709c03c7",
+   "title": "Fadiel Adams back in court for fraud case",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "court (Pinetown)",
+   "incidental_places": [
+    {
+     "place": "Cape Town",
+     "role": "past_role"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The NCC leader's appearance in the Pinetown court over access to Westville Prison. Cape Town appears only as where he was arrested in May.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 124,
+   "article_id": "8a59146b-cf6e-47f8-b269-abf359be3e10",
+   "title": "We checked 470 toilets in this Cape Town informal settlement. Only 45 were working",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "none (residents)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Broken toilets in a Cape Town informal settlement.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 125,
+   "article_id": "92f78299-451a-4ec1-8be0-f379dc725c94",
+   "title": "Log leaders Sundowns shift focus to Chippa United",
+   "event_provinces": [
+    "free_state",
+    "gauteng",
+    "kwazulu_natal"
+   ],
+   "scope": "multi_province",
+   "acting": "private (football league)",
+   "incidental_places": [
+    {
+     "place": "Stellenbosch",
+     "role": "name"
+    },
+    {
+     "place": "Polokwane",
+     "role": "name"
+    },
+    {
+     "place": "Gqeberha",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "League roundup: Sundowns beat Siwelele at Loftus Versfeld in Pretoria, with weekend fixtures in Durban, northern KZN and Bloemfontein. The Western Cape appears only in the club name Stellenbosch FC.",
+   "ambiguity": "Stellenbosch FC 'will host' a match, implying a Western Cape venue, but only the club name says so.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    },
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 126,
+   "article_id": "a42fabd4-b8a2-4616-a1e5-ce95bc501456",
+   "title": "Six South Africans still missing after devastating Nepal flash floods",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "national (DIRCO)",
+   "incidental_places": [
+    {
+     "place": "Cape {town} Etc",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Six South Africans missing after flash floods in Nepal. Cape Town appears only in the publisher's name.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 127,
+   "article_id": "a60cc50c-9a29-4e55-9892-8b8eb7db5b56",
+   "title": "Provincial migration: Implications for Gauteng and the Western Cape",
+   "event_provinces": [
+    "gauteng",
+    "western_cape"
+   ],
+   "scope": "multi_province",
+   "acting": "none (analysis)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "In-migration straining infrastructure in Gauteng and the Western Cape.",
+   "ambiguity": "A national migration analysis focused on the two receiving provinces.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    },
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 128,
+   "article_id": "a63e2634-55ec-455f-b8a1-0c424b88ef66",
+   "title": "Hill-Lewis kicks off DA’s three-day election campaign in Garden Route",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "party (DA)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The DA leader starts a Garden Route campaign in Mossel Bay, Western Cape.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 129,
+   "article_id": "a6a078e2-9474-49eb-af06-82f3f66a8a22",
+   "title": "Damian de Allende says ‘lekker challenge’ facing ‘incredible’ Jordie Barrett",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "private (rugby)",
+   "incidental_places": [
+    {
+     "place": "Cape Town",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A Springbok centre before the final test in Baltimore. Cape Town appears only as the venue of an earlier win.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 130,
+   "article_id": "a78ce2ec-de62-4ee7-a3d9-252206342581",
+   "title": "Blood donation call issued as Western Cape stocks decline",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "provincial blood service",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Western Cape Blood Service appeals for donors as provincial stocks decline.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 131,
+   "article_id": "aa930247-96c2-47ee-857d-6757d62aa8d6",
+   "title": "Stellenbosch school gunfire raises safety fears among parents",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "police",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Gunfire near Cloetesville High School in Stellenbosch.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 132,
+   "article_id": "aecc2182-a888-4eb4-9dd6-8a9d738edbe4",
+   "title": "Brent crude breaks above $100 as Middle East tensions rise",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "none (markets)",
+   "incidental_places": [
+    {
+     "place": "Cape {town} Etc",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Brent crude above $100 on Middle East tensions. Cape Town appears only in the publisher's name.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 133,
+   "article_id": "b43695ce-089b-40b3-b7dd-a63fe49dc63b",
+   "title": "Fossil fuel companies rebuked for greenwashing",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "regulator (Advertising Regulatory Board); civil society",
+   "incidental_places": [
+    {
+     "place": "Johannesburg",
+     "role": "affiliation"
+    },
+    {
+     "place": "Cape Town ETC",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Advertising Regulatory Board upholds greenwashing complaints against fuel companies. Johannesburg describes one company; Cape Town appears only in the publisher line.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support"
+    },
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 134,
+   "article_id": "b73b80a2-52e0-4dc9-a482-a970ba1ab0be",
+   "title": "Cape Town ‘killing field’ to be used for housing",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "municipal (City of Cape Town)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A park in Overcome Heights, Cape Town, to be turned into housing.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 135,
+   "article_id": "b859d535-5650-4b9e-b773-6f065df6e903",
+   "title": "Parliament's Ad Hoc Committee on SAPS requests extension",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "national (Parliament)",
+   "incidental_places": [
+    {
+     "place": "CAPE TOWN",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Parliament's ad hoc committee on SAPS asks the National Assembly for an extension; it met virtually. Cape Town appears only in the dateline.",
+   "ambiguity": "Parliament sits in Cape Town by reviewer knowledge, but the committee met virtually and its subject is national.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "dateline",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 136,
+   "article_id": "b8b43c09-08ad-427e-89db-08b30746dbbf",
+   "title": "Antonelli faces new challenge after stirring triumph in Monza",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "private (Formula 1)",
+   "incidental_places": [
+    {
+     "place": "George",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Spanish Grand Prix preview. 'George' appears only in George Russell's name.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 137,
+   "article_id": "beceda45-5792-444b-894a-ef7644e4c94d",
+   "title": "Spring into something special at Hotel Sky",
+   "event_provinces": [
+    "gauteng",
+    "western_cape"
+   ],
+   "scope": "multi_province",
+   "acting": "private (hotel advertorial)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": true,
+   "rationale": "Sponsored promotion for Hotel Sky's hotels in Sandton and Cape Town.",
+   "ambiguity": "Advertorial.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 138,
+   "article_id": "c19a66cb-319d-4923-9396-4c86909be496",
+   "title": "Arlo & Co.: A new chapter for a landmark address in Cape Town",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (property development)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A residential development at 80 St Georges Mall, Cape Town.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 139,
+   "article_id": "c39b154c-37eb-4cfb-86da-16d22f3eb940",
+   "title": "Sean Paul South Africa tour: Cape Town, Pretoria, Durban dates",
+   "event_provinces": [
+    "gauteng",
+    "kwazulu_natal",
+    "western_cape"
+   ],
+   "scope": "multi_province",
+   "acting": "private (concert tour)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Sean Paul concerts in Cape Town, Pretoria and Durban.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    },
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 140,
+   "article_id": "ca33c21a-ad86-409c-bf51-5fe9291c7178",
+   "title": "Bosman and Sloman log milestone wins in the woods",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "none (athletics)",
+   "incidental_places": [
+    {
+     "place": "George",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "119-character teaser: a runner wins the 'Madibaz George Forest Run'. George appears only inside the event's name, and no venue is stated.",
+   "ambiguity": "By reviewer knowledge the run is probably at Nelson Mandela University's George campus, which would make the classification correct for the wrong reason.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "uncertain",
+     "eligibility_role": "name",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 141,
+   "article_id": "d46702c6-a792-44d8-8aca-154fb98a989f",
+   "title": "Bosman and Sloman log milestone wins in the woods",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "none (athletics)",
+   "incidental_places": [
+    {
+     "place": "George",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Daily Dispatch copy of ca33c21a.",
+   "ambiguity": "As ca33c21a.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "uncertain",
+     "eligibility_role": "name",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 142,
+   "article_id": "e02f84fd-c228-45e5-b983-53eb62828fe9",
+   "title": "Watch — Inside the capture of Cape Town’s Planning Tribunal",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "municipal (Cape Town Planning Tribunal)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Headline only: the capture of Cape Town's Planning Tribunal.",
+   "ambiguity": "No stored body.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 143,
+   "article_id": "e8033d05-b5ca-4362-bca7-bcdeed9773dd",
+   "title": "Table Mountain volunteers get 3 more years to clear invasive plants",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "national parks (SANParks)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Table Mountain National Park renews permits for volunteer groups clearing invasive plants.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 144,
+   "article_id": "f4b4cad5-b564-4c9c-abc4-aec236de0799",
+   "title": "South African historic monuments rotting, vandalised and falling into decay",
+   "event_provinces": [
+    "eastern_cape",
+    "gauteng"
+   ],
+   "scope": "multi_province",
+   "acting": "none (heritage sites); national",
+   "incidental_places": [
+    {
+     "place": "Stellenbosch University",
+     "role": "affiliation"
+    },
+    {
+     "place": "Robben Island",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Decaying heritage sites, reported through the Cradock Four memorial and Sobukwe's grave in the Eastern Cape and Walter Sisulu Square in Soweto, Gauteng. The Western Cape appears only as a quoted academic's university and Robben Island in a list; Gauteng's sites come after character 400.",
+   "ambiguity": "Could be read as national with examples; the Eastern Cape and Gauteng sites are reported at length, so it is counted multi-province.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support",
+     "mechanisms": [
+      "input_window_limitation"
+     ]
+    },
+    "western_cape": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "affiliation",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 145,
+   "article_id": "f9d13d6d-3581-41e9-8779-a1adcc96ce8b",
+   "title": "Cape Town’s next big airport: R10bn project takes flight",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (airport developer)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Cape Winelands Airport near Durbanville, Cape Town's planned second international airport.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 146,
+   "article_id": "fcf258a5-41b8-4068-b31d-fdcf9bad67ea",
+   "title": "Tembe inquest: Manager recalls tequila order after fatal fall",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "court (Cape Town Magistrate's Court)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Tembe inquest at the Cape Town Magistrate's Court.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 147,
+   "article_id": "04b66424-9990-4557-b85b-a97940283625",
+   "title": "Mother sentenced to 30 years after poisoning children",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "court (Johannesburg Regional Court); NPA",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A mother convicted in the Johannesburg Regional Court is sentenced; the deaths occurred in Parktown.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 148,
+   "article_id": "0fb47157-35a6-4931-8063-af4151f870d2",
+   "title": "‘Unifier’ Chikane’s exclusion from ANC mayoral list could spell doom for the party",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "party (ANC)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Chikane's exclusion from the ANC's Johannesburg mayoral candidacy.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 149,
+   "article_id": "197220a5-6e80-4c76-8782-175cd46c3c5b",
+   "title": "Spring has sprung and Joburg’s best public parks are ready to welcome visitors  ",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "municipal (parks)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Johannesburg's public parks in spring.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 150,
+   "article_id": "1c7a9255-59d8-4826-9573-e0a71c0db344",
+   "title": "Transnet reports R4.6 billion profit amid structural reforms",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "state-owned entity (Transnet)",
+   "incidental_places": [],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": false,
+   "rationale": "Transnet's annual results, presented in Sandton, Johannesburg; the venue is stated after character 400.",
+   "ambiguity": "A national company's results, located only by the presentation venue.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "uncertain",
+     "mechanisms": [
+      "input_window_limitation"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 151,
+   "article_id": "1ec32331-7077-454b-95d0-4619f20111ea",
+   "title": "Senzo Meyiwa Murder Trial | 10 September 2026",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "court (High Court, Pretoria)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Senzo Meyiwa murder trial resumes at the High Court in Pretoria.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 152,
+   "article_id": "255c1a6f-a201-4a21-ae0e-743e2b8e6fbd",
+   "title": "Billions more needed to revamp empty Telkom Towers ",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "national (Public Works)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Plans to overhaul Pretoria's vacant Telkom Towers precinct.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 153,
+   "article_id": "29f069d2-7889-4dee-a604-a2cfe5d4285a",
+   "title": "Gauteng Sport, Arts, Culture and Recreation commemorates 10th Annual #SilentWalkAndRun, 13 Sep",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (Gauteng department)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Gauteng department's Silent Walk and Run at Rietvlei Zoo Farm.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 154,
+   "article_id": "2e95ab4d-8ddb-4e7d-8da0-47b02e6de632",
+   "title": "When the kitchen gets hot the ANC starts swearing",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "none (opinion on a national minister)",
+   "incidental_places": [
+    {
+     "place": "Johannesburg",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Opinion on the water minister's swearing and ANC arrogance; the incident's location is not stated. Johannesburg appears only in a comparison with its mayor's earlier outburst.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 155,
+   "article_id": "2f839fd2-7884-4f33-ba28-a97f92566303",
+   "title": "Crown Mines workers raise labour concerns: Nomvuyo Ntanjana",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "none (workers); police",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A worker shot at a construction site in Crown Mines, Johannesburg.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 156,
+   "article_id": "343576c8-2857-4603-b4ea-18dc7ab4f034",
+   "title": "Joburg water cuts: Officials meet to fix Eskom-City Power supply crisis",
+   "event_provinces": [
+    "gauteng",
+    "north_west"
+   ],
+   "scope": "multi_province",
+   "acting": "national, provincial and municipal officials; Rand Water",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Officials meet over power trips disrupting Rand Water supply across Gauteng and parts of North West.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 157,
+   "article_id": "37ad03f3-9be8-4c39-8195-4b3083995e19",
+   "title": "Nearly 347,000 learners seek Gauteng school places for 2027",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (Gauteng Education)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Applications for Gauteng public school places.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 158,
+   "article_id": "38a3de09-908b-43b3-ab54-c412bb746987",
+   "title": "Telkom Towers part of R4.5bn revival plan",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "national (Public Works)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Telkom Towers revival plan for Pretoria's inner city.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 159,
+   "article_id": "4c2b93ba-dea4-41cc-b751-bd433bcbcc52",
+   "title": "24 hours in pictures, 10 September 2026",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "none (photo digest)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A photo digest whose one South African item is a funeral north of Johannesburg; the rest is international.",
+   "ambiguity": "Mostly international digest.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 160,
+   "article_id": "4f5d6ea0-c9b7-47a1-9969-bdb06fb0dd08",
+   "title": "Springboks deployed to help mend SA-US relations",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "national (government)",
+   "incidental_places": [
+    {
+     "place": "Pretoria",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Springboks used in sports diplomacy in Washington. 'Pretoria' is metonymy for the national government.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "name",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "gauteng"
+   ]
+  },
+  {
+   "sequence": 161,
+   "article_id": "56817c03-1559-4ea3-8bd1-5fe758449037",
+   "title": "Adcock Ingram to retrench as SA’s jobs bloodbath hits pharma industry",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "private (Adcock Ingram); union",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Adcock Ingram retrenchments at its Clayville plant north of Johannesburg. The window cuts 'Johannesburg' to 'Johan' at character 400.",
+   "ambiguity": "Framed by a national pharma job-loss trend; the reported event is the Clayville plant.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "uncertain",
+     "mechanisms": [
+      "input_window_limitation"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 162,
+   "article_id": "56d0f0a3-8e73-4528-b535-7f353043e244",
+   "title": "Mapisa-Nqakula’s testimony cut short as trial faces another delay",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "court; IDAC",
+   "incidental_places": [
+    {
+     "place": "PRETORIA",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Mapisa-Nqakula's corruption trial is postponed. The court is not named; Pretoria appears only in the dateline.",
+   "ambiguity": "The dateline probably marks the court's city; the rubric does not accept a dateline as location.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "uncertain",
+     "eligibility_role": "dateline",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 163,
+   "article_id": "5eadcd57-01e0-445d-ac02-d95f9ecfafad",
+   "title": "Sandra Prinsloo-solostuk eersdaags by Joburg-teater te sien",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "none (theatre)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A solo production opening at the Joburg Theatre in Braamfontein (Afrikaans).",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 164,
+   "article_id": "5fab76e3-d63b-49e3-bc8b-0c0609d6454a",
+   "title": "Tracker records contradict police testimony in Matlala trial",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "court; police",
+   "incidental_places": [
+    {
+     "place": "PRETORIA",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A trial within a trial in the Matlala attempted-murder case. Neither the court nor the arrest scene is named; Pretoria appears only in the dateline.",
+   "ambiguity": "As 56d0f0a3.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "uncertain",
+     "eligibility_role": "dateline",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 165,
+   "article_id": "63330c2e-bb4d-4e3e-877c-9829138c0766",
+   "title": "WATCH| ‘Three policemen came into my room while I was naked’: Eden Park councillor on incident causing tension between Saps and the community",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "police; ward councillor",
+   "incidental_places": [
+    {
+     "place": "Pretoria High Court",
+     "role": "past_role"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Alleged police misconduct and community tension in Eden Park. The text never names the city or province; 'Eden Park' is ambiguous.",
+   "ambiguity": "Probably Eden Park, Ekurhuleni, by reviewer knowledge; Pretoria appears only in the councillor's past court case.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "uncertain",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 166,
+   "article_id": "69a8f9b6-b1f7-4591-8477-39fc30a1cb5e",
+   "title": "Joburg residents warned against scammers at their gates demanding cash ",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "municipal (services); criminals",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Joburg residents warned about scammers demanding cash for services.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 167,
+   "article_id": "69da4825-b174-48fa-8916-e596081862d2",
+   "title": "Edward Madiba’s escape was an inside job: Thobakgale",
+   "event_provinces": [
+    "north_west"
+   ],
+   "scope": "single_province",
+   "acting": "national (Correctional Services)",
+   "incidental_places": [
+    {
+     "place": "Pretoria",
+     "role": "quote_aside"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "An inmate's escape from Rooigrond prison was an inside job; he was re-arrested in Brits, North West. Pretoria appears only as where he is now held.",
+   "ambiguity": "Being held in Pretoria is a Gauteng fact, but the reported escape, re-arrest and suspensions are North West.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "quote_aside",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 168,
+   "article_id": "6adde58c-92d1-44a1-97ea-ee48d12970b0",
+   "title": "Crime Time with Advocate Malesela Teffo",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "court (Johannesburg High Court)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Radio segment on drama inside the Johannesburg High Court.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 169,
+   "article_id": "70994f3d-7c0c-4f91-abcd-953155066e07",
+   "title": "The day that was: Third DJ Warras murder suspect arrested, Joburg mayoral candidates debate",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "none (bulletin)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "EWN bulletin headline including a Joburg mayoral candidates' debate.",
+   "ambiguity": "51-character bulletin teaser.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 170,
+   "article_id": "7243cb45-55f2-4fc7-adae-4ae9c01b9a4b",
+   "title": "Brown Mogotsi’s cross-examination continues in bail bid",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "court (Johannesburg Magistrate's Court)",
+   "incidental_places": [
+    {
+     "place": "North West",
+     "role": "affiliation"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A North West businessman's bail hearing in the Johannesburg Magistrate's Court.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 171,
+   "article_id": "7cb6ed80-d059-4c56-ba07-ded370539cfa",
+   "title": "Gauteng Legislature briefs media on 1st Quarter Crime Statistics, 11 Sep",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (Gauteng Legislature)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Gauteng Legislature's briefing on first-quarter crime statistics.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 172,
+   "article_id": "8570282b-0e21-4c14-bbc8-982e2012dd9c",
+   "title": "Joburg power crisis: Residents demand action, not more promises",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "municipal (City of Johannesburg)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Yeoville residents confront the City of Johannesburg over power cuts.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 173,
+   "article_id": "8598a3f4-9c2e-4cd0-a08c-bc99353bcec6",
+   "title": "Joint committee to address Rand Water power supply challenges",
+   "event_provinces": [
+    "gauteng",
+    "north_west"
+   ],
+   "scope": "multi_province",
+   "acting": "national (DWS); utilities",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A joint committee on Rand Water supply disruptions in Gauteng and North West.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 174,
+   "article_id": "8a2ceff2-29db-4ec7-84db-c07e2020ee71",
+   "title": "Majozi calls for stronger government support for SA musicians",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "none (musician)",
+   "incidental_places": [
+    {
+     "place": "University of KwaZulu-Natal",
+     "role": "affiliation"
+    }
+   ],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": false,
+   "rationale": "A musician's call for government support, pegged to his show at the Sognage in Johannesburg; the venue is stated after character 400.",
+   "ambiguity": "The advocacy is national; the only located event is the show.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "uncertain",
+     "mechanisms": [
+      "input_window_limitation"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 175,
+   "article_id": "8b013e54-37de-4c96-8a18-4d9260d397d1",
+   "title": "DA lodges ethics complaint against Majodina after 'jou ma se ****' comments",
+   "event_provinces": [
+    "eastern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "party (DA); national minister",
+   "incidental_places": [
+    {
+     "place": "JOHANNESBURG",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The DA's ethics complaint over the minister's exchange with a Kouga resident in the Eastern Cape. Johannesburg appears only in the dateline.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "dateline",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "gauteng"
+   ]
+  },
+  {
+   "sequence": 176,
+   "article_id": "8f89a5b2-7c83-4de6-adc3-c3920cbfe3e8",
+   "title": "Gauteng schools face 2027 crunch: 405,000 spaces, but demand outstrips capacity",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (Gauteng Education)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Gauteng school admissions demand outstrips capacity.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 177,
+   "article_id": "9030e7fe-6173-4e6e-a486-056d0673809b",
+   "title": "Joburg residents warned against scammers at their gates demanding cash ",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "municipal (services); criminals",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Sowetan copy of 69a8f9b6.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 178,
+   "article_id": "904c275c-7219-4c22-b7f1-9b410d666b9f",
+   "title": "'No place for this kind of behaviour ': ActionSA lodges ethics complaint against Majodina",
+   "event_provinces": [
+    "eastern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "party (ActionSA); national minister",
+   "incidental_places": [
+    {
+     "place": "JOHANNESBURG",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "ActionSA's ethics complaint over the minister's exchange with a Kouga resident in the Eastern Cape. Johannesburg appears only in the dateline.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "dateline",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "gauteng"
+   ]
+  },
+  {
+   "sequence": 179,
+   "article_id": "937285f0-1299-4015-b4e8-9b9320d6cfda",
+   "title": "Government on measures to mitigate water supply disruptions resulting from power trips ",
+   "event_provinces": [
+    "gauteng",
+    "north_west"
+   ],
+   "scope": "multi_province",
+   "acting": "national, provincial and municipal governments",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Joint government statement on Rand Water supply disruptions in Gauteng, Johannesburg and North West.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 180,
+   "article_id": "946ad531-4a01-4020-9f3e-70c07e7b40d0",
+   "title": "NDODANA TSHUMA REMAINS IN CUSTODY AS FIREARM CASE IS POSTPONED",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "court (Johannesburg Magistrates Court)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A firearm case postponed in the Johannesburg Magistrates Court.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 181,
+   "article_id": "94eacac2-f709-490c-a9dc-2f2766cc95ef",
+   "title": "R2.2bn revamp proposed for empty Telkom Towers ",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "national (Public Works)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Public-private redevelopment of Pretoria's Telkom Towers precinct.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 182,
+   "article_id": "9d43a155-7fb8-4a3c-81f0-a758a8310e6b",
+   "title": "Special Investigating Unit freezes properties and vehicles associated with Liyabongeka Trading Enterprise CC",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "national (SIU, Special Tribunal)",
+   "incidental_places": [
+    {
+     "place": "Ruimsig, Gauteng",
+     "role": "quote_aside"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The SIU freezes assets of a contractor for a library in Maphumulo, KwaZulu-Natal. Gauteng appears only as the location of one frozen property.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 183,
+   "article_id": "a179d7b0-5080-4bf0-a3bb-b76aa46b84b3",
+   "title": "Kekana accuses police of lying about whereabouts during his arrest",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "court (Johannesburg High Court)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A trial within a trial in the Matlala case at the Johannesburg High Court.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 184,
+   "article_id": "a7161c86-88b1-4960-af9c-114ff8c7a8d5",
+   "title": "Price of oil rising - what this means for South Africa ? ",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "none (economist interview)",
+   "incidental_places": [
+    {
+     "place": "University of Johannesburg",
+     "role": "affiliation"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Radio interview on what rising oil prices mean for South Africa. Johannesburg appears only in the guest's university.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "affiliation",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 185,
+   "article_id": "afec7cc8-64b3-4a9f-97fc-9e64248de65c",
+   "title": "Telkom Towers part of R4.5bn Pretoria CBD revival plan",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "national (DPWI)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Telkom Towers and Pretoria CBD revival plan.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 186,
+   "article_id": "b062c1cd-b3bc-4d50-acf7-e2cdb4754d16",
+   "title": "702 Breakfast with Bongani Bingwa | LIVE",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "broadcaster",
+   "incidental_places": [
+    {
+     "place": "Johannesburg",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "126-character radio show promo with no subject; Johannesburg appears only in the station description.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "uncertain",
+     "eligibility_role": "boilerplate",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 187,
+   "article_id": "b57dc0a3-1991-4968-a1c6-47fef9e25c1f",
+   "title": "Third suspect linked to DJ Warras murder in court on Friday",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "court (Johannesburg Magistrate's Court)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A third DJ Warras murder suspect appears in the Johannesburg Magistrate's Court; the murder was in the Johannesburg CBD.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 188,
+   "article_id": "b867876a-fb65-4cbc-b9d9-403d06ea09eb",
+   "title": "Petition against Eskom’s 8.83% tariff hike passes 5 700 signatures as public hearing looms",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "civil society; Nersa",
+   "incidental_places": [
+    {
+     "place": "Joburg",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A petition against Eskom's national tariff increase. Joburg appears only as an example in a late quote.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 189,
+   "article_id": "bbd64a10-8f99-44b8-9e43-d8024d45d226",
+   "title": "Correctional Services boss believes escapee was aided",
+   "event_provinces": [
+    "north_west"
+   ],
+   "scope": "single_province",
+   "acting": "national (Correctional Services)",
+   "incidental_places": [
+    {
+     "place": "PRETORIA",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "An escapee from Rooigrond, North West, re-arrested in Brits. Pretoria appears only in the dateline.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "dateline",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "gauteng"
+   ]
+  },
+  {
+   "sequence": 190,
+   "article_id": "c3e48509-82ad-4248-85d5-558a08303879",
+   "title": "Thabo Cele joins Sundowns after parting ways with Chiefs ",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "private (football clubs)",
+   "incidental_places": [
+    {
+     "place": "JOHANNESBURG",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A player transfer between two clubs. No place is involved except the dateline and the Naturena training base.",
+   "ambiguity": "Club transfers have no event location.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "uncertain",
+     "eligibility_role": "dateline",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 191,
+   "article_id": "c56fa823-f3f2-4cb6-a0f9-9de93c7f4cb6",
+   "title": "“He was killed like a dog”: Tshepang Nyathi’s uncle speaks out",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "none (family); court",
+   "incidental_places": [
+    {
+     "place": "PRETORIA",
+     "role": "dateline"
+    },
+    {
+     "place": "Tshwane",
+     "role": "related_link"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The family of a man stabbed during Spring Day celebrations. The body names no place; Pretoria is only the dateline and Tshwane only a related-link headline.",
+   "ambiguity": "Both non-evidence mentions point to Tshwane, so the classification is probably correct for the wrong reason.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "uncertain",
+     "eligibility_role": "dateline",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 192,
+   "article_id": "d162cd66-acbe-4182-b35b-c0a87ff00592",
+   "title": "Who should be the Mayor of Joburg? | LIVE mayoral candidate debate on 702",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "broadcaster; mayoral candidates",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Live Joburg mayoral candidate debate on 702.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 193,
+   "article_id": "db8fde46-2179-44a5-895f-0d70dfe8171b",
+   "title": "Police evidence under fire in Matlala ‘trial within a trial’",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "court (South Gauteng High Court)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Matlala attempted-murder case continues in the South Gauteng High Court.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 194,
+   "article_id": "dccc1d36-06c8-44d0-8196-b4a70e1863f1",
+   "title": "GDE sets Friday deadline for 2027 Grade 1 & 8 application documents",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (Gauteng Education)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Gauteng Education Department's document deadline for 2027 admissions.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 195,
+   "article_id": "df0ca708-2c2c-448a-abb6-fce33c2fab9b",
+   "title": "FNB Art Joburg needed a little more fair",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "private (art fair)",
+   "incidental_places": [
+    {
+     "place": "Joburg",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Review of the FNB Art Joburg fair (200-character teaser). Joburg appears only inside the fair's name; no venue is stated.",
+   "ambiguity": "The fair is held in Johannesburg by reviewer knowledge; treated like the George Forest Run under the name rule.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "uncertain",
+     "eligibility_role": "name",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 196,
+   "article_id": "e3b5aa47-7930-4801-b111-430b02e24fd4",
+   "title": "Matlala back in court for Medicare24 Tshwane District tender case",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "court (Pretoria Specialised Commercial Crimes Court)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Matlala appears in the Pretoria Specialised Commercial Crimes Court.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 197,
+   "article_id": "ee6f1912-c170-48e3-bc9d-89656b1c7374",
+   "title": "Potholes become Joburg election battleground for upcoming polls",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "municipal (roads); parties",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Potholes as an election issue for Johannesburg residents.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 198,
+   "article_id": "f764fdc5-77b2-4ae9-bc21-9e4f0b285f3a",
+   "title": "BBU to focus on boosting Gauteng townships economic activities",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "civil society (BBU)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "An advocacy group's plan for Gauteng township economies.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 199,
+   "article_id": "f7b95bb5-f1fc-4183-ba31-1b5eded0aa6f",
+   "title": "South African law should be respected by all: Ngobese-Zuma",
+   "event_provinces": [
+    "kwazulu_natal"
+   ],
+   "scope": "single_province",
+   "acting": "civil society (March and March); municipal (eThekwini)",
+   "incidental_places": [
+    {
+     "place": "Gauteng",
+     "role": "quote_aside"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A Durban demonstration against refugees camped outside Home Affairs. Gauteng appears only as where the refugees are to be moved.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 200,
+   "article_id": "00750ec8-4b4a-4bcd-bccb-6502270d3485",
+   "title": "Rennie to ring the changes for Baltimore battle?",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "private (rugby)",
+   "incidental_places": [
+    {
+     "place": "Cape Town",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "All Blacks selection for the Baltimore test. Cape Town appears only as the venue of an earlier test.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 201,
+   "article_id": "01afd6e8-46eb-4803-94da-45c3a7d0eedc",
+   "title": "Over 55 000 people initiated on groundbreaking Lenacapavir",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "national (Department of Health)",
+   "incidental_places": [],
+   "borderline": "per_province_sections",
+   "reviewer_place_knowledge": false,
+   "rationale": "National rollout of the HIV prevention injection across six provinces, with provincial figures.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 202,
+   "article_id": "05a2ed78-6889-45cc-862e-43338b8d8d47",
+   "title": "De Waterkant’s rainbow crossing temporarily turns pink after vandalism",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "municipal (ward councillor, city officials)",
+   "incidental_places": [
+    {
+     "place": "Cape {town} Etc",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": true,
+   "rationale": "De Waterkant's vandalised rainbow crossing, repaired by city officials. De Waterkant (Cape Town, reviewer knowledge) is in the classifier input but not in the gazetteer; Cape Town appears only in the publisher's name.",
+   "ambiguity": "A neighbourhood rather than a town; unique and well known, so accepted under the place-knowledge rule.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "mechanisms": [
+      "missing_place_knowledge"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 203,
+   "article_id": "06f21bd5-30b8-4e3b-949d-391f7663326e",
+   "title": "IMC prioritises action on 2 400 non-compliant buildings across metros",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "national (Inter-Ministerial Committee)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "National interventions on non-compliant buildings across the eight metros.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 204,
+   "article_id": "0c206c40-6ffa-4f64-911b-df84dd1b7d15",
+   "title": "Transforming Cape Town: Neighbourgood SA breathes new life into old buildings",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (property developer)",
+   "incidental_places": [
+    {
+     "place": "Durban",
+     "role": "past_role"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A developer converting a Loop Street building in Cape Town's CBD.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 205,
+   "article_id": "14be36e3-c458-4124-a284-4cc3693ea63a",
+   "title": "Here’s how many illegal immigrants tried to cross the SA border in April to July",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "national (IMC on Migration)",
+   "incidental_places": [
+    {
+     "place": "Gauteng, KwaZulu-Natal, Western Cape",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "National border interception and deportation figures; provinces appear only in a list of inspection areas.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 206,
+   "article_id": "17a0b677-6a8f-4516-81e2-922429e6add3",
+   "title": "Deputy Minister Narend Singh leads Garden Route Biosphere Reserve Compliance and Enforcement Joint Operation, Western Cape, 10 to 11 Sep",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "national (Deputy Minister, DFFE)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A compliance operation in Plettenberg Bay, Bitou, Western Cape.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 207,
+   "article_id": "198505ac-6ef2-4d26-8d9b-0463b8439c6b",
+   "title": "One year later, sewage is still running through these Cape Town streets",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "municipal (City of Cape Town); SAHRC",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Sewage in Wallacedene and Bloekombos streets, Cape Town.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 208,
+   "article_id": "1b5a1112-d83e-4a53-a7c5-4d0aa0c7d1d0",
+   "title": "10 Heritage Day things to do in Cape Town this year",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "none (events guide)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Heritage Day events in Cape Town.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 209,
+   "article_id": "1c628650-9401-40cb-87dd-a9f09f889c83",
+   "title": "Why stress can make quitting smoking harder",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "civil society campaign",
+   "incidental_places": [
+    {
+     "place": "Cape Town ETC",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "An international smokers' testimony campaign. Cape Town appears only in the publisher line.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 210,
+   "article_id": "21e8722f-fae8-4860-84f3-95319e74ae6f",
+   "title": "OPINION | From commitments to care – Gauteng Health at work",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (Gauteng Health MEC)",
+   "incidental_places": [
+    {
+     "place": "George",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Gauteng Health MEC's opinion piece on her department's work. 'George' appears only in the Dr George Mukhari Academic Hospital's name.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 211,
+   "article_id": "21ee7694-1496-4ad8-a4ad-2847ff949743",
+   "title": "Golden Arrow set to go to court against planned strike by NUFAS",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (bus company); union",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Golden Arrow goes to court against a planned strike affecting Cape Town public transport.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 212,
+   "article_id": "26711957-37d3-4313-a611-9e90a8d541e1",
+   "title": "WATCH | ActionSA’s free-bus promise to Cape Town commuters",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "party (ActionSA)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "ActionSA's Cape Town mayoral candidate promises free MyCiTi bus trips.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 213,
+   "article_id": "30d4bde2-4154-4863-a7cd-429684646f9b",
+   "title": "PODCAST: Zille vows to put Johannesburg on a path to recovery",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "party (DA)",
+   "incidental_places": [
+    {
+     "place": "Cape Town",
+     "role": "past_role"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Zille's Johannesburg mayoral campaign. Cape Town appears only as where she was mayor from 2006 to 2009.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 214,
+   "article_id": "38aced26-4814-4c19-b2ef-d8b6ef568ef7",
+   "title": "One wire car, one big idea: Philipstown Grand Prix turns 16",
+   "event_provinces": [
+    "northern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "community foundation",
+   "incidental_places": [
+    {
+     "place": "Cape town (in 'Northern Cape town')",
+     "role": "not_a_reference"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The WireCar Grand Prix in Philipstown, 'the Northern Cape town'. The Western Cape match is the alias 'Cape Town' inside the phrase 'Northern Cape town', not a reference to Cape Town.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "not_a_reference",
+     "mechanisms": [
+      "alias_collision"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 215,
+   "article_id": "396edb40-54ec-4fb5-bdd1-9adf8c628b5c",
+   "title": " Inter Ministerial Committee on progress made in implementing the five-point plan on migration management",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "national (Inter-Ministerial Committee)",
+   "incidental_places": [
+    {
+     "place": "Gauteng, KwaZulu-Natal, Western Cape",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "National progress report on migration management; provinces and metros appear only in lists.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 216,
+   "article_id": "3d105ab6-0bf5-40c5-857f-5308e19590d4",
+   "title": "Person found dead inside vehicle after high-speed drive in Bellville",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private security",
+   "incidental_places": [
+    {
+     "place": "Cape {town} Etc",
+     "role": "boilerplate"
+    },
+    {
+     "place": "Cape Town",
+     "role": "related_link"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": true,
+   "rationale": "A person found dead in a vehicle in Bellville (Cape Town, reviewer knowledge). Bellville is in the classifier input but not in the gazetteer; Cape Town appears only in the publisher's name and a related link.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "mechanisms": [
+      "missing_place_knowledge"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 217,
+   "article_id": "3d9bc102-4e48-43d4-92e0-948e64b30c58",
+   "title": "One year later, sewage is still running through these Cape Town streets",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "SAHRC; municipal",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "GroundUp teaser: sewage in Bloekombos and Wallacedene, Cape Town.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 218,
+   "article_id": "45a52de7-7f85-416d-9d10-09fd476d5f1b",
+   "title": "Scholar transport driver killed after drop-off in Westbury",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "municipal (City of Johannesburg MMC); police",
+   "incidental_places": [
+    {
+     "place": "Cape Town",
+     "role": "past_role"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A scholar transport driver shot in Westbury, Johannesburg. Cape Town appears only in a relative's remark about the driver's tourism work.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 219,
+   "article_id": "47231bb7-1285-4182-9a56-2f42c2f30b9f",
+   "title": "African communities need climate services that combine science and local knowledge",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "academic",
+   "incidental_places": [
+    {
+     "place": "University of Cape Town",
+     "role": "affiliation"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A study on climate services for African communities. Cape Town appears only in the name of the university that led it.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "affiliation",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 220,
+   "article_id": "58d0830f-5e62-45f1-bc20-d86ed6075b58",
+   "title": "Parliament’s Impeachment Committee meets amid legal challenges",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "national (Parliament); court (Western Cape High Court)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The EFF challenges Parliament's Impeachment Committee in the Western Cape High Court.",
+   "ambiguity": "The subject is national; the located act is litigation in the Western Cape High Court.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 221,
+   "article_id": "593108fb-54a7-4fb8-92d3-a85b3cfebb91",
+   "title": "ECOLOGICAL AMNESIA PART 2: Bread and Wine: A land that can forget itself",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "none (ecology)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Grain and grape farming land in the Western Cape (feature teaser).",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 222,
+   "article_id": "5b1642fa-2a2e-4650-8fc3-4344255667fb",
+   "title": "Kempton Park matric’s ‘Mean Girls’-style campaign goes viral, catches Missy Elliott’s attention",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "school learners",
+   "incidental_places": [
+    {
+     "place": "George",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A matric campaign video at Hoërskool Jeugland in Kempton Park. 'George' appears only in the film character Regina George.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "name",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 223,
+   "article_id": "5e6aae34-dd3a-4826-bb68-b42e85ef2512",
+   "title": "PowerBall results for Tuesday, 8 September 2026: Jackpot rolls over",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "national lottery",
+   "incidental_places": [
+    {
+     "place": "Cape Town ETC",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "National PowerBall results. Cape Town appears only in the publisher line.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 224,
+   "article_id": "6a06eabc-4eb9-4151-92b9-1773fb9f8b67",
+   "title": "TEARS and AfriPaw unite to bring veterinary services to animals in Vrygrond",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "animal welfare organisations",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Veterinary services in Vrygrond, a Western Cape informal settlement.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 225,
+   "article_id": "79714976-11ba-455e-8007-6ec9c70af449",
+   "title": "Spring into the wild with a Big 5 safari at Aquila Private Game Reserve",
+   "event_provinces": [],
+   "scope": "uncertain",
+   "acting": "private (game reserve advertorial)",
+   "incidental_places": [
+    {
+     "place": "Cape Town",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A Karoo game reserve 'just under two hours from Cape Town'. The Karoo spans several provinces and the text gives no town or province; Cape Town is a distance reference.",
+   "ambiguity": "Aquila is near Touws River, Western Cape, by reviewer knowledge, which would make the classification correct for the wrong reason.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "uncertain",
+     "eligibility_role": "comparison",
+     "mechanisms": [
+      "ambiguous_source_text"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 226,
+   "article_id": "797ffdbd-5faf-43aa-b1a3-6d38458945bb",
+   "title": "‘Leave me alone’: Witness recalls argument before Anele Tembe’s death",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "court (Cape Town Magistrate's Court)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Tembe inquest at the Cape Town Magistrate's Court.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 227,
+   "article_id": "7f2b7479-f80d-4d40-931a-8900c5f1c944",
+   "title": "Eight new murals are turning Cape Town’s public spaces into community storybooks",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "municipal (City of Cape Town arts branch)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Eight new City-supported murals across Cape Town.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 228,
+   "article_id": "853b505d-f5e3-46d4-b47d-f04bed8da219",
+   "title": "Nine learners treated after alleged dagga muffins at Koeberg High School",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "school; WCED",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Learners treated after alleged dagga muffins at Koeberg High School, Cape Town.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 229,
+   "article_id": "85bea186-8234-49e9-af14-527993f37ecd",
+   "title": "Airport hijacking leads to four arrests in Bonteheuwel",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "police",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Arrests in Bonteheuwel after a hijacking at Cape Town International Airport.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 230,
+   "article_id": "8a5dd73e-5907-40de-87ee-1dcdeef0c1c3",
+   "title": "Wander the World: Cape Town as a conference travel destination",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "provincial agency (Wesgro)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Radio segment on Cape Town as a conference destination.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 231,
+   "article_id": "8b7897a5-f1cb-4424-b6fa-cd0a1393b182",
+   "title": "Western Cape Government and Mossel Bay Municipality agree on interim measures at Diaz Beach",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (WC Government); municipal (Mossel Bay)",
+   "incidental_places": [
+    {
+     "place": "Northern Cape",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Interim erosion measures at Diaz Beach, Mossel Bay.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 232,
+   "article_id": "961e60c3-5835-4161-b07f-ba63691105d3",
+   "title": "'They are going down'- Analyst cast doubt in ANC's political future",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "none (analyst)",
+   "incidental_places": [
+    {
+     "place": "JOHANNESBURG",
+     "role": "dateline"
+    },
+    {
+     "place": "Cape Town",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "An analyst on the ANC's national decline. Cape Town appears only in the history of its 2006 metro loss.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 233,
+   "article_id": "a192c03e-3ba4-4c57-a0a4-a7e07af7889a",
+   "title": "Cessna 172 crashes at Grand Central: Engine failure probe launched",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "regulator (SACAA AIID)",
+   "incidental_places": [
+    {
+     "place": "George",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A light aircraft crash at Grand Central Airport, Midrand, Gauteng. George appears only as the site of an unrelated 2020 crash.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 234,
+   "article_id": "a64427ca-1ed8-4107-bc38-e86d245f06c9",
+   "title": "Seasonal canning factory workers in Tulbagh fear job losses",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (canning factory); workers",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Seasonal canning workers in Tulbagh, Western Cape, fear job losses.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 235,
+   "article_id": "b91a1c8a-3f90-4712-bf17-84207116ffed",
+   "title": "Weather alert: A cool to warm Wednesday with fire danger in WC",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "national (SAWS)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "National forecast headlined by an extreme fire danger warning for Laingsburg Local Municipality, Western Cape.",
+   "ambiguity": "The rest is a national per-province forecast; counted local because the headline reports a warning for a named Western Cape municipality.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 236,
+   "article_id": "ba425b22-6bf7-48a2-bb93-cfe92374ad8e",
+   "title": "Eskom, National Development Agency collaborate to strengthen ECD programmes in Cala",
+   "event_provinces": [
+    "eastern_cape"
+   ],
+   "scope": "single_province",
+   "acting": "state-owned entity (Eskom); national agency (NDA)",
+   "incidental_places": [
+    {
+     "place": "Western Cape, Khayelitsha",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "ECD materials handed to centres in Cala, Eastern Cape. The Western Cape appears only as where the partnership is also active and an earlier handover took place.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 237,
+   "article_id": "cdb671e8-b4ac-44f0-b504-b5a6ffd46c9e",
+   "title": "Wander the World: Cape Town as a conference travel destination",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "provincial agency (Wesgro)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Duplicate of 8a5dd73e.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 238,
+   "article_id": "cfab8323-263a-4840-b63f-e61ba3fa3abd",
+   "title": "Nelson Mandela Marathon Cape Town: Takealot joins as sponsor",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (marathon)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The inaugural Nelson Mandela Marathon in Cape Town.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 239,
+   "article_id": "d0401b8c-9e22-4ade-b31d-21930fe15922",
+   "title": "A Lolly to Make You Jolly: Book honours Cape’s iconic beach traders",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "none (book)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A book on beach traders of Camps Bay and Clifton, Cape Town.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 240,
+   "article_id": "d05d8a75-783d-4c33-9c50-501096422b11",
+   "title": "In case you missed it: Murder fugitive admits firearm charge | Unverified IDs on ANC election lists | GDP decline",
+   "event_provinces": [
+    "gauteng",
+    "western_cape"
+   ],
+   "scope": "multi_province",
+   "acting": "mixed (digest)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A news digest with Johannesburg and Pretoria court items and, in its weather line after character 400, a fire danger warning for Laingsburg, Western Cape.",
+   "ambiguity": "The Western Cape item is one weather sentence in a digest; treated as in b91a1c8a.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "uncertain",
+     "mechanisms": [
+      "input_window_limitation"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 241,
+   "article_id": "d96c31b2-3d01-48ff-8a5d-1c98734fc131",
+   "title": "More witnesses to testify in the inquest of Anele Tembe",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "court (Cape Town Magistrates' Court)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "More witnesses in the Tembe inquest at the Cape Town Magistrates' Court.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 242,
+   "article_id": "dbc2834b-cd8a-49e4-810f-2b73c47a3426",
+   "title": "Hazy sunshine and mild conditions – Wednesday weather forecast",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "none (weather)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Wednesday weather forecast for Cape Town.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 243,
+   "article_id": "deb9ddb3-9ec9-487a-95bb-094e7d4d139f",
+   "title": "Nine learners treated after alleged dagga muffins at Koeberg High School",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "school; WCED",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Duplicate of 853b505d.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 244,
+   "article_id": "e0e5be32-4b18-40d6-ad79-05b27f944f49",
+   "title": "Mdantsane breakdancer spins his way into SA elite",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (breakdance competition)",
+   "incidental_places": [
+    {
+     "place": "Mdantsane",
+     "role": "affiliation"
+    }
+   ],
+   "borderline": "venue_only",
+   "reviewer_place_knowledge": false,
+   "rationale": "A Mdantsane breakdancer reaches the top eight at the national final in Cape Town.",
+   "ambiguity": "The Eastern Cape dancer is the subject; the event venue is Cape Town.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 245,
+   "article_id": "f3b73e69-59cf-4042-ada6-2d6e52c88f52",
+   "title": "Antonelli’s generation is better prepared for success: Wolff  ",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "private (Formula 1)",
+   "incidental_places": [
+    {
+     "place": "George",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Mercedes' team boss on Antonelli's generation. 'George' appears only in George Russell's name.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 246,
+   "article_id": "f468ed45-8529-4dbd-995e-9ebbceeaf40d",
+   "title": "South Africans are putting a new spin on rugby match day",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "none (survey)",
+   "incidental_places": [
+    {
+     "place": "Cape Town ETC",
+     "role": "boilerplate"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A national survey on wine and rugby match days. Cape Town appears only in the publisher line.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 247,
+   "article_id": "f4ff9c27-d158-41fb-8c89-84b5ea16f592",
+   "title": "Oranjezicht Market’s next move is already on the horizon",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "private (V&A Waterfront; market)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Oranjezicht City Farm Market's move at the V&A Waterfront and Granger Bay. Those places are in the classifier input but not in the gazetteer; 'Cape Town' appears only at about character 2,000.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "mechanisms": [
+      "missing_place_knowledge",
+      "input_window_limitation"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 248,
+   "article_id": "f64b4a23-68f4-48f8-bd03-298be61f634d",
+   "title": "Soweto man back in court in global teen sextortion case",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "court (Protea Magistrate's Court)",
+   "incidental_places": [
+    {
+     "place": "Western Cape",
+     "role": "related_link"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A Soweto man's sextortion case in the Protea Magistrate's Court. The Western Cape appears only in a related-link headline.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 249,
+   "article_id": "f8946a20-ec5d-405b-ae95-53e7720d6018",
+   "title": "Prins George begin by Eton; Charles sê oor Harry, Meghan se koninklike status",
+   "event_provinces": [],
+   "scope": "international",
+   "acting": "none (royal family)",
+   "incidental_places": [
+    {
+     "place": "George",
+     "role": "name"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Prince George starts at Eton (Afrikaans). 'George' is the prince's name.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support",
+     "eligibility_role": "name",
+     "mechanisms": [
+      "classifier_role_blind"
+     ]
+    }
+   },
+   "upstream_tag_unsupported": [
+    "western_cape"
+   ]
+  },
+  {
+   "sequence": 250,
+   "article_id": "fcddff72-3cd4-40be-b122-da17e93bf909",
+   "title": "Clean-up operations are underway in three areas in Cape Town following devastating fires",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "municipal (clean-up)",
+   "incidental_places": [],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Clean-up after fires in three Cape Town areas.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local",
+     "eligibility_role": "locating"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "sequence": 251,
+   "article_id": "fd0a6540-7fd1-4549-97cf-85bcaca3d23f",
+   "title": "Whistleblower manuscript alleges years of failures at SACAA amid 2020 jet crash inquest request",
+   "event_provinces": [],
+   "scope": "national",
+   "acting": "regulator (SACAA); national (Transport Minister)",
+   "incidental_places": [
+    {
+     "place": "George Airport",
+     "role": "comparison"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Whistleblower allegations about SACAA's management of its own aircraft. George Airport appears as the site of the 2020 crash whose inquest is requested.",
+   "ambiguity": "The inquest concerns a crash near George, Western Cape; the reported subject is the national regulator.",
+   "pairs": {
+    "western_cape": {
+     "lead_view": "does_not_support"
+    }
+   },
+   "upstream_tag_unsupported": []
+  }
+ ]
+}

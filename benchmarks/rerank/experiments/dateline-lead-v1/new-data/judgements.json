@@ -1,0 +1,207 @@
+{
+ "check": "dateline-lead-v1 new-data",
+ "status": "JUDGEMENTS under geography-audit-v1 RUBRIC.md, stored text only, recorded before either classifier was run on any snapshot row. Not blind: the reviewer knows the grammar.",
+ "articles": [
+  {
+   "article_id": "1cf6cec2-a57f-415b-bd3e-7df98ef6315e",
+   "event_provinces": [
+    "western_cape"
+   ],
+   "scope": "single_province",
+   "acting": "police (Steenberg SAPS)",
+   "incidental_places": [
+    {
+     "place": "CAPE TOWN",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Steenberg police in Cape Town arrest five suspects; the body names Cape Town outside the dateline, inside the classifier input.",
+   "ambiguity": null,
+   "pairs": {
+    "western_cape": {
+     "lead_view": "supports_local"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "article_id": "67fda0d6-fc14-462b-935b-c1428679599f",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "police (Gauteng Provincial Commissioner task team)",
+   "incidental_places": [
+    {
+     "place": "KEMPTON PARK",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Bodies of four women found around Rhodesfield, Kempton Park; the Gauteng Provincial Commissioner is directed to form a task team (named after character 400).",
+   "ambiguity": "The classifier input locates the event only through Kempton Park, a widely known Gauteng town that is not in the gazetteer.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "article_id": "7dbdda73-c3a7-4c3b-836a-bf49c5300070",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (Gauteng Roads and Transport MEC)",
+   "incidental_places": [
+    {
+     "place": "JOHANNESBURG",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Gauteng transport MEC condemns intimidation in Gauteng's taxi industry; Gauteng is in the title and body.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "article_id": "91c708c9-c93a-46f1-bbb2-da249ef04d5d",
+   "event_provinces": [
+    "northern_cape",
+    "western_cape"
+   ],
+   "scope": "multi_province",
+   "acting": "national (South African Weather Service)",
+   "incidental_places": [
+    {
+     "place": "JOHANNESBURG",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "A Yellow Level 4 disruptive-rain warning for parts of the Western Cape and Northern Cape. Johannesburg appears only in the dateline.",
+   "ambiguity": "A national service warning for named provinces; counted local to those provinces, as in the audit convention for a named warning.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "does_not_support"
+    },
+    "northern_cape": {
+     "lead_view": "supports_local"
+    },
+    "western_cape": {
+     "lead_view": "supports_local"
+    }
+   },
+   "upstream_tag_unsupported": [
+    "gauteng"
+   ]
+  },
+  {
+   "article_id": "98009a64-aa8d-49e0-a246-14398f58f1c6",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "none (school robotics competition)",
+   "incidental_places": [
+    {
+     "place": "PRETORIA",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Roboticon: 450 school children gathered at Pretoria's Heartfelt Arena. The venue sentence begins at the very end of the 400-character classifier input, so the input itself names Pretoria only in the dateline.",
+   "ambiguity": "The event is in Gauteng on the full text; the classifier input cannot establish that without the dateline.",
+   "pairs": {
+    "gauteng": {
+     "lead_view": "uncertain"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "article_id": "9ac35089-dd31-4480-959f-85695ca730f5",
+   "event_provinces": [
+    "mpumalanga"
+   ],
+   "scope": "single_province",
+   "acting": "provincial (Mpumalanga MEC for Community Safety)",
+   "incidental_places": [
+    {
+     "place": "ERMELO",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "Eight killed in a collision on the N17 near Ermelo; Mpumalanga is in the title and the MEC comments.",
+   "ambiguity": null,
+   "pairs": {
+    "mpumalanga": {
+     "lead_view": "supports_local"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "article_id": "c4528e47-3d60-4306-ac24-fdd8534486e6",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "police (Acting Gauteng Police Commissioner)",
+   "incidental_places": [
+    {
+     "place": "KEMPTON PARK",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The Acting Gauteng Police Commissioner on four deaths around Rhodesfield, Kempton Park; Gauteng is in the title.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local"
+    }
+   },
+   "upstream_tag_unsupported": []
+  },
+  {
+   "article_id": "e7cd7d25-3e66-483b-b99e-89f1b902ba31",
+   "event_provinces": [
+    "gauteng"
+   ],
+   "scope": "single_province",
+   "acting": "party (EFF Johannesburg mayoral candidate)",
+   "incidental_places": [
+    {
+     "place": "JOHANNESBURG",
+     "role": "dateline"
+    }
+   ],
+   "borderline": null,
+   "reviewer_place_knowledge": false,
+   "rationale": "The EFF's Johannesburg mayoral candidate speaks at the party's rally; Joburg is in the title and Johannesburg in the body.",
+   "ambiguity": null,
+   "pairs": {
+    "gauteng": {
+     "lead_view": "supports_local"
+    }
+   },
+   "upstream_tag_unsupported": []
+  }
+ ]
+}

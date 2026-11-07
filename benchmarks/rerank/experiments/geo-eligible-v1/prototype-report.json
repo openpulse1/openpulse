@@ -1,0 +1,39 @@
+{
+  "status": "OFFLINE PROTOTYPE — synthetic rank orders through real assembly; feasibility only; not model performance; not prospective acceptance evidence",
+  "experiment": "geo-eligible-ranking-v1",
+  "observed_diagnostic_cases": [
+    {
+      "article": "5f4743d6-1c4e-488a-865b-f8ad0a4a8528",
+      "pool": "P-gauteng-20260912T2311Z",
+      "status": "observed_diagnostic",
+      "first_observed": "2026-09-13 exclusion trace (topic gate); recovery shown here with synthetic orders"
+    },
+    {
+      "article": "8ca27cae-4ac0-4462-afaf-74b48076b0e7",
+      "pool": "P-free_state-20260912T2311Z",
+      "status": "observed_diagnostic",
+      "first_observed": "2026-09-13 exclusion trace (geographic classification); unchanged here by design"
+    }
+  ],
+  "findings": {
+    "gauteng_aligned_passages": [
+      "3c7139cb:relevant",
+      "5f4743d6:relevant",
+      "87982844:partial",
+      "0966c5ab:partial",
+      "5edf1993:uncertain",
+      "0b678220:not_relevant"
+    ],
+    "ceiling_interaction": {
+      "article": "7243cb45-55f2-4fc7-adae-4ae9c01b9a4b",
+      "unchanged": {
+        "own": 390,
+        "others": 2610
+      },
+      "eligibility": {
+        "own": 947,
+        "others": 1995
+      }
+    }
+  }
+}

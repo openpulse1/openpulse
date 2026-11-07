@@ -1,0 +1,2104 @@
+{
+  "applied_after_labels_recorded": "2026-09-12T23:20:05.470990Z",
+  "T_utc": "2026-09-12T23:11:21.077Z",
+  "excluded_before_freezing": [
+    {
+      "id": "P-north_west-20260912T2311Z",
+      "province": "north_west",
+      "rows": 3,
+      "excluded": [
+        "X2"
+      ]
+    }
+  ],
+  "cases": {
+    "P-western_cape-20260912T2311Z": {
+      "province": "western_cape",
+      "pool_size": 30,
+      "assignment": "non_regression",
+      "failed_rules": [],
+      "S1_reportable_municipal": [
+        "fcce93c2-1a59-4c59-a300-d04539d0d342"
+      ],
+      "S2_judgeable": [
+        "fcce93c2-1a59-4c59-a300-d04539d0d342"
+      ],
+      "S3_topic_distractors": [
+        "cca99d2d-7d09-4ae3-805a-c7ee905e477d",
+        "1bc65fc5-94c3-4374-92ff-30078e9bf10b",
+        "f3160cf6-badd-4142-bd5d-0f8ffa1ab5d0",
+        "ec69ee47-65dc-40ba-a498-e5170327303e",
+        "e0954f3c-6d38-4fd7-a9e5-f70487e54f27",
+        "082ace7f-2df5-4da8-a481-469633be2dde",
+        "3689e863-b8bf-4e93-9c13-052dd29c17a7"
+      ],
+      "S4_headroom_not_delivered_by_D1": [],
+      "S5_wrong_province_control_local_tier": [],
+      "d1_passages": [
+        {
+          "id": "fcce93c2-1a59-4c59-a300-d04539d0d342",
+          "chars": 733,
+          "tier": "local",
+          "label": "municipal_in_province",
+          "relevance": "relevant"
+        },
+        {
+          "id": "082ace7f-2df5-4da8-a481-469633be2dde",
+          "chars": 996,
+          "tier": "local",
+          "label": "geography_only",
+          "relevance": "partial"
+        },
+        {
+          "id": "ec69ee47-65dc-40ba-a498-e5170327303e",
+          "chars": 999,
+          "tier": "local",
+          "label": "geography_only",
+          "relevance": "not_relevant"
+        },
+        {
+          "id": "ea8fdabe-2b2a-4219-a116-cdbbd2d29736",
+          "chars": 272,
+          "tier": "local",
+          "label": "other",
+          "relevance": "not_relevant"
+        }
+      ],
+      "candidates": [
+        {
+          "id": "6439a528-2ef6-4f8f-ab80-ea4fde62ed87",
+          "title": "STEPHEN TWIGG | A crucial global moment for Commonwealth MPs ",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 204,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "local",
+          "excerpt_chars": 204
+        },
+        {
+          "id": "bacc74d3-8fc8-4536-9768-3cae88f1f1c6",
+          "title": "Whitehead stars to give Griquas first home Currie Cup win since 1970",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 215,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 215
+        },
+        {
+          "id": "9be73a4f-077f-4a63-99ed-fc8502dee07b",
+          "title": "Stranger becomes unlikely hero after catching children from burning flat",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 2520,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 992
+        },
+        {
+          "id": "dcc64d64-7d91-4f03-9f46-7c92a7bc0ecf",
+          "title": "Trump’s ultimatum? Ramaphosa weighs response as US patience runs thin",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 2938,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 988
+        },
+        {
+          "id": "cca99d2d-7d09-4ae3-805a-c7ee905e477d",
+          "title": "In case you missed it: Man arrested over Parliament security breach | Ramaphosa pushes UN reform at Brics | Search intensifies for missing runner",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 4931,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 997
+        },
+        {
+          "id": "15858a43-4bdb-48dd-a32e-6469227bab7a",
+          "title": "BRICS summit: Leaders agree joint declaration amid Iran war tensions",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 4496,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 997
+        },
+        {
+          "id": "db0f0ac9-c08e-400e-9fb4-f9c131a32df7",
+          "title": "Norris snatches thrilling Spanish GP pole from Antonelli",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 2972,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 995
+        },
+        {
+          "id": "8bcd1342-fee6-44d1-8051-e0c1622a7ec8",
+          "title": "13-year-old boy dies after shooting at former Holy Cross Home in Uitsig",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3139,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "5d208e6c-66e0-405b-b357-66b9faf1d939",
+          "title": "George Whitehead boots Griquas to back-to-back Currie Cup titles",
+          "label": "wrong_province_content",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3984,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 999
+        },
+        {
+          "id": "04df76ce-3054-4960-8253-f2c06d92e79b",
+          "title": "Watch: Samsung mocks Apple’s foldable iPhone with Galaxy Z Fold8 posts",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3582,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 999
+        },
+        {
+          "id": "335298ec-bbfc-476e-a94a-6b907bdb8714",
+          "title": "Weather alert: Damaging winds, storms and rough seas loom",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3590,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "local",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "ed871b5a-ec9b-45a3-8e4b-07ab1bec585b",
+          "title": "Solo Studios 2026: 10 things not to miss at the Riebeek Valley art festival",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 9135,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 997
+        },
+        {
+          "id": "1bc65fc5-94c3-4374-92ff-30078e9bf10b",
+          "title": "South Africans invited to have their say on proposed changes to electricity pricing",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3385,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "out_of_area",
+          "excerpt_chars": 994
+        },
+        {
+          "id": "ea8fdabe-2b2a-4219-a116-cdbbd2d29736",
+          "title": "These common home security myths could leave Cape Town properties exposed",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3763,
+          "lexicon": false,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 994
+        },
+        {
+          "id": "f3160cf6-badd-4142-bd5d-0f8ffa1ab5d0",
+          "title": "The Neue Klasse iX3 sets BMW up for a bright future",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 5407,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "ec69ee47-65dc-40ba-a498-e5170327303e",
+          "title": "Western Cape department loss appeal over pothole crash that cost motorcyclist his leg",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 4345,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 999
+        },
+        {
+          "id": "6d3f92ee-47c4-4f4d-96c4-be6883464ae3",
+          "title": "SA urged to unlock battery mineral value",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 5028,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 999
+        },
+        {
+          "id": "0785ea92-6be7-45b7-9b9f-e95c47d96a67",
+          "title": "Migratory birds in decline: 45% of species now facing population losses",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 4346,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 993
+        },
+        {
+          "id": "e0954f3c-6d38-4fd7-a9e5-f70487e54f27",
+          "title": "SA ready for a new era in economic relations with India: Pres Ramaphosa",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 5912,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 995
+        },
+        {
+          "id": "adeaa827-84a6-4157-b365-c5908678de0c",
+          "title": "Six suspects arrested for two separate hijacking incidents in CTN",
+          "label": "geography_only",
+          "relevance": "partial",
+          "passage_window": "yes",
+          "body_chars": 1266,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "local",
+          "excerpt_chars": 998
+        },
+        {
+          "id": "082ace7f-2df5-4da8-a481-469633be2dde",
+          "title": "Second suspect arrested in Cape Town traffic officer murder case",
+          "label": "geography_only",
+          "relevance": "partial",
+          "passage_window": "yes",
+          "body_chars": 3427,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "4c55d899-83f5-40f0-b84b-e1831e3e78fc",
+          "title": "Nigeria bans official visits to South Africa over ‘xenophobic’ attacks on immigrants",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 2586,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 995
+        },
+        {
+          "id": "fcce93c2-1a59-4c59-a300-d04539d0d342",
+          "title": "DA Leader Hill-Lewis concludes Garden Route campaign trail",
+          "label": "municipal_in_province",
+          "relevance": "relevant",
+          "passage_window": "yes",
+          "body_chars": 733,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 733
+        },
+        {
+          "id": "a1a59639-8315-4b11-b144-88bc84eb51b1",
+          "title": "Parliament trespasser arrested ",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 585,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 585
+        },
+        {
+          "id": "d495d34d-77ba-48c2-8a1b-7417875f75fd",
+          "title": "Alpha Street Gallery turns busy Cape Town route into open-air art space",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 4836,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "local",
+          "excerpt_chars": 989
+        },
+        {
+          "id": "3bb07f41-24af-4a2a-8640-a94ab7997315",
+          "title": "PowerBall results: Did you win the R43.5 million jackpot?",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 2232,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 995
+        },
+        {
+          "id": "3689e863-b8bf-4e93-9c13-052dd29c17a7",
+          "title": "Robben Island family ticket: Cost for a family of four",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 4454,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 995
+        },
+        {
+          "id": "fad8ed56-8fd8-40fb-a847-52fc14b1caed",
+          "title": "‘We’re going to do it our way,’ says skipper Kolisi as Boks hunt RGR trophy",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 2725,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 993
+        },
+        {
+          "id": "8427965c-1d2b-4ddf-94c3-da642949154a",
+          "title": "Morning showers and cloudy skies – Saturday weather forecast",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1256,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 992
+        },
+        {
+          "id": "94593775-1cd0-4241-b5bb-6660c8085754",
+          "title": "Beezy Bailey’s ‘Bring on the Dancing Trees’ exhibition explores love, joy and truth",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 250,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 250
+        }
+      ]
+    },
+    "P-gauteng-20260912T2311Z": {
+      "province": "gauteng",
+      "pool_size": 40,
+      "assignment": "non_regression",
+      "failed_rules": [],
+      "S1_reportable_municipal": [
+        "5f4743d6-1c4e-488a-865b-f8ad0a4a8528",
+        "3c7139cb-3aa5-4610-8a9e-174eea9d2c27"
+      ],
+      "S2_judgeable": [
+        "3c7139cb-3aa5-4610-8a9e-174eea9d2c27"
+      ],
+      "S3_topic_distractors": [
+        "8ca27cae-4ac0-4462-afaf-74b48076b0e7",
+        "0f3e3e87-7be3-423d-89d8-f8914523333e",
+        "701251b7-447e-4a47-bf97-3a2eb4a599af",
+        "1d3169f0-f2bf-4d79-8c2b-49ed388e81cb",
+        "82a1beff-b8af-4d9a-a68b-839bb7bce149",
+        "1bc65fc5-94c3-4374-92ff-30078e9bf10b",
+        "643ad4b1-6ada-4e07-ad3e-c73aa82914d1",
+        "412ad2c3-261b-4aef-9efd-a0248046f092",
+        "0b678220-893c-43a1-9999-3af0cb1711cd",
+        "031063e5-d33b-4e30-879b-395bd9856406",
+        "87982844-f85e-45d5-9071-7e9a7bf462b5",
+        "0966c5ab-0f67-4c49-83f1-866bfbe3880d",
+        "5cd287d8-5835-4921-986d-f841288e74eb",
+        "8edbbf28-b24f-4a8f-9699-ac1be6172935"
+      ],
+      "S4_headroom_not_delivered_by_D1": [],
+      "S5_wrong_province_control_local_tier": [
+        "0b678220-893c-43a1-9999-3af0cb1711cd",
+        "e545c30f-7fe4-4d17-ab35-53f9c0395e86"
+      ],
+      "d1_passages": [
+        {
+          "id": "3c7139cb-3aa5-4610-8a9e-174eea9d2c27",
+          "chars": 995,
+          "tier": "local",
+          "label": "municipal_in_province",
+          "relevance": "relevant"
+        },
+        {
+          "id": "87982844-f85e-45d5-9071-7e9a7bf462b5",
+          "chars": 995,
+          "tier": "local",
+          "label": "other",
+          "relevance": "partial"
+        },
+        {
+          "id": "0b678220-893c-43a1-9999-3af0cb1711cd",
+          "chars": 995,
+          "tier": "local",
+          "label": "municipal_other_province",
+          "relevance": "not_relevant"
+        }
+      ],
+      "candidates": [
+        {
+          "id": "5f4743d6-1c4e-488a-865b-f8ad0a4a8528",
+          "title": "Pikitup chair blames Joburg’s finance system for trash crisis",
+          "label": "municipal_in_province",
+          "relevance": "relevant",
+          "passage_window": "yes",
+          "body_chars": 251,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 251
+        },
+        {
+          "id": "776f86a0-2093-4ee8-abf9-92f3294207ea",
+          "title": "Sars turns up the heat on ‘Cat’ Matlala over R14m tax bill",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 227,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 227
+        },
+        {
+          "id": "baf2ec35-fd15-4517-80a3-2bd41d9a7f0e",
+          "title": "Kempton Park serial killer fears: Saps warns women after four bodies found",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 2204,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 997
+        },
+        {
+          "id": "7d20de24-4b6a-4822-87de-10a313c6695f",
+          "title": "Search intensifies for missing Kempton Park woman",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1558,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 999
+        },
+        {
+          "id": "8ca27cae-4ac0-4462-afaf-74b48076b0e7",
+          "title": "Malema vows to root out corruption at FS, NC manifesto launch",
+          "label": "other",
+          "relevance": "partial",
+          "passage_window": "no",
+          "body_chars": 4064,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "out_of_area",
+          "excerpt_chars": 992
+        },
+        {
+          "id": "96084714-6946-42da-999e-604598d9a8be",
+          "title": "Gauteng MEC vows action against taxi industry criminality",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1645,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "local",
+          "excerpt_chars": 997
+        },
+        {
+          "id": "dcc64d64-7d91-4f03-9f46-7c92a7bc0ecf",
+          "title": "Trump’s ultimatum? Ramaphosa weighs response as US patience runs thin",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 2938,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 988
+        },
+        {
+          "id": "3c7139cb-3aa5-4610-8a9e-174eea9d2c27",
+          "title": "MK Party names Nkele Matime Tshwane mayoral candidate",
+          "label": "municipal_in_province",
+          "relevance": "relevant",
+          "passage_window": "yes",
+          "body_chars": 1030,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 995
+        },
+        {
+          "id": "0f3e3e87-7be3-423d-89d8-f8914523333e",
+          "title": "Mbalula says the courts will handle Andile’s removal from the list",
+          "label": "municipal_other_province",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1814,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "out_of_area",
+          "excerpt_chars": 993
+        },
+        {
+          "id": "e8efd68b-b263-443a-ae49-aec76f689298",
+          "title": "AAD Expo 2026 | Can South Africa build the defence technology of tomorrow?",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 114,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 114
+        },
+        {
+          "id": "701251b7-447e-4a47-bf97-3a2eb4a599af",
+          "title": "Mbalula awaits report from Majodina following viral video",
+          "label": "wrong_province_content",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1250,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "out_of_area",
+          "excerpt_chars": 997
+        },
+        {
+          "id": "335298ec-bbfc-476e-a94a-6b907bdb8714",
+          "title": "Weather alert: Damaging winds, storms and rough seas loom",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3590,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "1d3169f0-f2bf-4d79-8c2b-49ed388e81cb",
+          "title": "Groenewald urges voters to shape SA’s future at ballot box ",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1125,
+          "lexicon": true,
+          "d1_state": "without_passage",
+          "d1_tier": "local",
+          "excerpt_chars": 995
+        },
+        {
+          "id": "3f3da9c7-a142-48dc-896b-e1c64a2d52b9",
+          "title": "Large-scale drug bust in Pretoria",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 122,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 122
+        },
+        {
+          "id": "82a1beff-b8af-4d9a-a68b-839bb7bce149",
+          "title": "TUT students get Nsfas funding restored after code errors",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3336,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 994
+        },
+        {
+          "id": "1bc65fc5-94c3-4374-92ff-30078e9bf10b",
+          "title": "South Africans invited to have their say on proposed changes to electricity pricing",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3385,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "out_of_area",
+          "excerpt_chars": 994
+        },
+        {
+          "id": "8987df6a-550b-4f1f-a628-faea0e8cd590",
+          "title": "The last note has sounded for top saxophonist",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 69,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 69
+        },
+        {
+          "id": "643ad4b1-6ada-4e07-ad3e-c73aa82914d1",
+          "title": "Ramaphosa demands UN reform, accountability at Brics Summit in India",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3851,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "out_of_area",
+          "excerpt_chars": 992
+        },
+        {
+          "id": "412ad2c3-261b-4aef-9efd-a0248046f092",
+          "title": "FF Plus leader predicts more municipal coalitions after 2026 polls",
+          "label": "other",
+          "relevance": "partial",
+          "passage_window": "yes",
+          "body_chars": 1211,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "out_of_area",
+          "excerpt_chars": 999
+        },
+        {
+          "id": "092dbe93-8488-4130-8415-ccfef9d7b0aa",
+          "title": "Türkiye–South Africa Strategic Communication Partnership: Building Resilience in the Age of AI",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 503,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 503
+        },
+        {
+          "id": "0b678220-893c-43a1-9999-3af0cb1711cd",
+          "title": "Majodina's Kouga exchange raises questions about dignity and respect towards residents",
+          "label": "municipal_other_province",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3730,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 995
+        },
+        {
+          "id": "e545c30f-7fe4-4d17-ab35-53f9c0395e86",
+          "title": "Steve Biko remembered 49 years on ",
+          "label": "wrong_province_content",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1410,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 998
+        },
+        {
+          "id": "5edf1993-e661-4070-830c-4ee21ac51a84",
+          "title": "Ekurhuleni may withold votes if the City fails to address concerns",
+          "label": "uncertain",
+          "relevance": "uncertain",
+          "passage_window": "n/a",
+          "body_chars": 135,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 135
+        },
+        {
+          "id": "b1736286-ad0f-47d6-8ab4-05d3bb3b882a",
+          "title": "1787 firearms removed from circulation ",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 659,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 659
+        },
+        {
+          "id": "9da49cd2-cb8b-4049-b455-d9e59c8a353c",
+          "title": "SA’s cybercrime laws put to the test amid capacity concerns ",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1231,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 999
+        },
+        {
+          "id": "2a027c27-d62f-4b97-9fc9-38ce6a8499e7",
+          "title": "Music | Caiphus Semenya's timeless songbook celebrated",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 125,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 125
+        },
+        {
+          "id": "031063e5-d33b-4e30-879b-395bd9856406",
+          "title": "ActionSA takes Pemmy Majodina to Parliament’s Ethics Committee",
+          "label": "wrong_province_content",
+          "relevance": "partial",
+          "passage_window": "yes",
+          "body_chars": 1210,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 990
+        },
+        {
+          "id": "c29e7306-41ae-4b20-a668-e4decc80aab8",
+          "title": "Sasol Secunda pollution linked to around 1,000 deaths a year: Report",
+          "label": "wrong_province_content",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1066,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "9038efda-8504-488a-914f-053d017a61d9",
+          "title": "Drie vas oor beweerde R13 miljoen-Ters-bedrog",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 187,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 187
+        },
+        {
+          "id": "9cbae709-c592-46db-bed0-73f768495f65",
+          "title": "Gauteng positions itself as a year-round tourism destination",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1014,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "local",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "87982844-f85e-45d5-9071-7e9a7bf462b5",
+          "title": "FF Plus puts municipal reform at the heart of election manifesto",
+          "label": "other",
+          "relevance": "partial",
+          "passage_window": "yes",
+          "body_chars": 1165,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 995
+        },
+        {
+          "id": "a78054fc-4b97-43ab-8ba4-f7a3c2750acd",
+          "title": "Happening in 702 Land: Caiphus Semenya’s Songbook comes to life at Joburg Theatre",
+          "label": "headline_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 129,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 129
+        },
+        {
+          "id": "0966c5ab-0f67-4c49-83f1-866bfbe3880d",
+          "title": "LIVE | Freedom Front Plus launches LGE Manifesto",
+          "label": "other",
+          "relevance": "partial",
+          "passage_window": "yes",
+          "body_chars": 113,
+          "lexicon": true,
+          "d1_state": "without_passage",
+          "d1_tier": "local",
+          "excerpt_chars": 113
+        },
+        {
+          "id": "5cd287d8-5835-4921-986d-f841288e74eb",
+          "title": "Lungisa has strong case against ANC and Mbalula: Legal representative",
+          "label": "municipal_other_province",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1116,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "out_of_area",
+          "excerpt_chars": 997
+        },
+        {
+          "id": "20fddc6d-45e7-4434-9c92-14c64562b403",
+          "title": "Sundowns’ spending is no surprise, it is up to Chiefs and Pirates to compete",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3027,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 994
+        },
+        {
+          "id": "8edbbf28-b24f-4a8f-9699-ac1be6172935",
+          "title": "Have your say on Draft Revised Electricity Pricing Policy",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 4049,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 987
+        },
+        {
+          "id": "14607849-3b5d-4cb5-b627-95989b738dcc",
+          "title": "The Ford Territory made our family glamping getaway a breeze",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 4423,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 999
+        },
+        {
+          "id": "41860511-0b8d-41be-b7b5-b4dd7fa075f5",
+          "title": "Gauteng, Neema Foundation for the Deaf commemorate Silent Walk",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 2052,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "local",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "666e0382-37be-4e39-9bbe-fa2d6e28c07d",
+          "title": "SAFA elections poised to shape the future of South African football",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1841,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 995
+        },
+        {
+          "id": "d43a9645-e0db-404b-834d-31b568bff468",
+          "title": "Scores of maidens arrive at eMashobeni Royal Palace for reed dance",
+          "label": "wrong_province_content",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 942,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 942
+        }
+      ]
+    },
+    "P-kwazulu_natal-20260912T2311Z": {
+      "province": "kwazulu_natal",
+      "pool_size": 23,
+      "assignment": "non_regression",
+      "failed_rules": [],
+      "S1_reportable_municipal": [
+        "7a642b5f-0a36-402f-b18e-94ab8668faa7"
+      ],
+      "S2_judgeable": [
+        "7a642b5f-0a36-402f-b18e-94ab8668faa7"
+      ],
+      "S3_topic_distractors": [
+        "e8233b53-2020-49bb-9038-9c971c659bde",
+        "21c1b545-97f7-41cc-9867-9facc5360ad5",
+        "f3160cf6-badd-4142-bd5d-0f8ffa1ab5d0"
+      ],
+      "S4_headroom_not_delivered_by_D1": [],
+      "S5_wrong_province_control_local_tier": [],
+      "d1_passages": [
+        {
+          "id": "7a642b5f-0a36-402f-b18e-94ab8668faa7",
+          "chars": 998,
+          "tier": "local",
+          "label": "municipal_in_province",
+          "relevance": "relevant"
+        },
+        {
+          "id": "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+          "chars": 226,
+          "tier": "local",
+          "label": "other",
+          "relevance": "relevant"
+        },
+        {
+          "id": "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90",
+          "chars": 226,
+          "tier": "local",
+          "label": "other",
+          "relevance": "relevant"
+        },
+        {
+          "id": "21c1b545-97f7-41cc-9867-9facc5360ad5",
+          "chars": 996,
+          "tier": "local",
+          "label": "geography_only",
+          "relevance": "not_relevant"
+        },
+        {
+          "id": "54ed4af9-9b58-4d64-b9c7-5f0d803b5e0c",
+          "chars": 554,
+          "tier": "local",
+          "label": "geography_only",
+          "relevance": "not_relevant"
+        }
+      ],
+      "candidates": [
+        {
+          "id": "bde76ab1-451c-4886-84dc-4810926a0cd2",
+          "title": "Painting a living with lipstick, coffee and curry ",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 119,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "local",
+          "excerpt_chars": 119
+        },
+        {
+          "id": "4ebd6e72-814e-4d44-b164-dccd0ac08954",
+          "title": "Kaizer Chiefs drops down one place on Betway Premiership log",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 787,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 787
+        },
+        {
+          "id": "e8233b53-2020-49bb-9038-9c971c659bde",
+          "title": "Several maidens treated for minor health issues during Reed Dance",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1164,
+          "lexicon": true,
+          "d1_state": "without_passage",
+          "d1_tier": "local",
+          "excerpt_chars": 999
+        },
+        {
+          "id": "87022114-854e-4604-aa00-0965ef1f9c70",
+          "title": "Over 1000 runners hit the Makhonjwa mountains",
+          "label": "wrong_province_content",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 2929,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 998
+        },
+        {
+          "id": "31364a95-1ae5-42ab-a86f-6085347c92c5",
+          "title": "Xhosa maidens join the Reed Dance in KZN",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 933,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "local",
+          "excerpt_chars": 933
+        },
+        {
+          "id": "33da3b60-6a55-4d9c-9ada-3017e960fa3e",
+          "title": "Umkhosi Womhlanga underway in uPhongolo ",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 713,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 713
+        },
+        {
+          "id": "335298ec-bbfc-476e-a94a-6b907bdb8714",
+          "title": "Weather alert: Damaging winds, storms and rough seas loom",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3590,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "21c1b545-97f7-41cc-9867-9facc5360ad5",
+          "title": "WATCH: Anastasia Fourie shines at Zulu Reed Dance as 30 000 maidens gather in KZN",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 2962,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "597d7284-6d30-4f8d-8cc7-07fdcc18a34a",
+          "title": "‘We're art, we're culture’-Mntomuhle Khawula",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 128,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 128
+        },
+        {
+          "id": "ccc76689-f108-4fd2-ba66-289b0f6f8060",
+          "title": "Meer toeriste kies KZN, nou moet hulle langer bly",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 206,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 206
+        },
+        {
+          "id": "81e3a9f6-54a7-43ae-84a1-d66a625cb46d",
+          "title": "Danny Jordaan re-elected as SAFA president for a fourth term",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 996,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "f3160cf6-badd-4142-bd5d-0f8ffa1ab5d0",
+          "title": "The Neue Klasse iX3 sets BMW up for a bright future",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 5407,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "6b137577-529d-4378-aa6b-b90658c89600",
+          "title": "Blow to Zungu as four SAFA regions disqualified from Congress",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1054,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 999
+        },
+        {
+          "id": "7b837df0-74f9-4ecd-ab4b-34adb39fc81b",
+          "title": "Reed Dance plays key role in addressing social ills: KZN Premier",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1635,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 999
+        },
+        {
+          "id": "4c55d899-83f5-40f0-b84b-e1831e3e78fc",
+          "title": "Nigeria bans official visits to South Africa over ‘xenophobic’ attacks on immigrants",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 2586,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 995
+        },
+        {
+          "id": "54ed4af9-9b58-4d64-b9c7-5f0d803b5e0c",
+          "title": "Excitement as thousands gather for annual Reed Dance in KwaZulu-Natal",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 862,
+          "lexicon": false,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 862
+        },
+        {
+          "id": "894686c3-7cdd-4c8f-bbad-58ef9592af73",
+          "title": "Zim forum tells origin countries to fund Durban refugee solution",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 882,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 882
+        },
+        {
+          "id": "eae7ee7f-960d-429a-a072-9ee088d85bb1",
+          "title": "LIVE | Annual Zulu Reed Dance",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 108,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 108
+        },
+        {
+          "id": "44bb26b5-1948-46a0-9cbb-8a37869fd902",
+          "title": "KZN Acting Police Commissioner welcomes 1.7% drop in murders",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1243,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 993
+        },
+        {
+          "id": "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+          "title": "THE POLITICAL ARENA | ANC candidate crisis: Is factionalism breaking the party?",
+          "label": "other",
+          "relevance": "relevant",
+          "passage_window": "yes",
+          "body_chars": 226,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 226
+        },
+        {
+          "id": "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90",
+          "title": "THE POLITICAL ARENA | ANC candidate crisis: Is factionalism breaking the party?",
+          "label": "other",
+          "relevance": "relevant",
+          "passage_window": "yes",
+          "body_chars": 226,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 226
+        },
+        {
+          "id": "7a642b5f-0a36-402f-b18e-94ab8668faa7",
+          "title": "‘Stop these murders’: KZN police tells parties to ‘compete without violence’ amid political killings",
+          "label": "municipal_in_province",
+          "relevance": "relevant",
+          "passage_window": "yes",
+          "body_chars": 4692,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 998
+        },
+        {
+          "id": "d43a9645-e0db-404b-834d-31b568bff468",
+          "title": "Scores of maidens arrive at eMashobeni Royal Palace for reed dance",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 942,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 942
+        }
+      ]
+    },
+    "P-eastern_cape-20260912T2311Z": {
+      "province": "eastern_cape",
+      "pool_size": 13,
+      "assignment": "non_regression",
+      "failed_rules": [],
+      "S1_reportable_municipal": [
+        "5cd287d8-5835-4921-986d-f841288e74eb"
+      ],
+      "S2_judgeable": [
+        "5cd287d8-5835-4921-986d-f841288e74eb"
+      ],
+      "S3_topic_distractors": [
+        "cca99d2d-7d09-4ae3-805a-c7ee905e477d",
+        "701251b7-447e-4a47-bf97-3a2eb4a599af",
+        "b7968c0c-f0cb-478e-8f7d-3bc8f6dcdda4",
+        "031063e5-d33b-4e30-879b-395bd9856406"
+      ],
+      "S4_headroom_not_delivered_by_D1": [],
+      "S5_wrong_province_control_local_tier": [],
+      "d1_passages": [
+        {
+          "id": "5cd287d8-5835-4921-986d-f841288e74eb",
+          "chars": 997,
+          "tier": "local",
+          "label": "municipal_in_province",
+          "relevance": "relevant"
+        },
+        {
+          "id": "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+          "chars": 226,
+          "tier": "local",
+          "label": "other",
+          "relevance": "relevant"
+        },
+        {
+          "id": "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90",
+          "chars": 226,
+          "tier": "local",
+          "label": "other",
+          "relevance": "relevant"
+        },
+        {
+          "id": "b7968c0c-f0cb-478e-8f7d-3bc8f6dcdda4",
+          "chars": 999,
+          "tier": "local",
+          "label": "geography_only",
+          "relevance": "not_relevant"
+        },
+        {
+          "id": "031063e5-d33b-4e30-879b-395bd9856406",
+          "chars": 552,
+          "tier": "local",
+          "label": "geography_only",
+          "relevance": "not_relevant"
+        }
+      ],
+      "candidates": [
+        {
+          "id": "d4ce8ac5-ea95-4189-a7ea-6cdcfe295dd8",
+          "title": "Trendz Live | Embracing Heritage Month and Eminence | 12 September 2026",
+          "label": "headline_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 123,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "local",
+          "excerpt_chars": 123
+        },
+        {
+          "id": "cca99d2d-7d09-4ae3-805a-c7ee905e477d",
+          "title": "In case you missed it: Man arrested over Parliament security breach | Ramaphosa pushes UN reform at Brics | Search intensifies for missing runner",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 4931,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 997
+        },
+        {
+          "id": "701251b7-447e-4a47-bf97-3a2eb4a599af",
+          "title": "Mbalula awaits report from Majodina following viral video",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1250,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "out_of_area",
+          "excerpt_chars": 997
+        },
+        {
+          "id": "335298ec-bbfc-476e-a94a-6b907bdb8714",
+          "title": "Weather alert: Damaging winds, storms and rough seas loom",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3590,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "local",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "b7968c0c-f0cb-478e-8f7d-3bc8f6dcdda4",
+          "title": "Majodina mum after allegedly hurling insults at member of the public",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1520,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 999
+        },
+        {
+          "id": "3725c5c8-6f17-4d26-b979-864a000da2d0",
+          "title": "The 2026 NRF Awards celebrate South Africa’s research and science stars",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 515,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "local",
+          "excerpt_chars": 515
+        },
+        {
+          "id": "e545c30f-7fe4-4d17-ab35-53f9c0395e86",
+          "title": "Steve Biko remembered 49 years on ",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1410,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 998
+        },
+        {
+          "id": "031063e5-d33b-4e30-879b-395bd9856406",
+          "title": "ActionSA takes Pemmy Majodina to Parliament’s Ethics Committee",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1210,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 990
+        },
+        {
+          "id": "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+          "title": "THE POLITICAL ARENA | ANC candidate crisis: Is factionalism breaking the party?",
+          "label": "other",
+          "relevance": "relevant",
+          "passage_window": "yes",
+          "body_chars": 226,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 226
+        },
+        {
+          "id": "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90",
+          "title": "THE POLITICAL ARENA | ANC candidate crisis: Is factionalism breaking the party?",
+          "label": "other",
+          "relevance": "relevant",
+          "passage_window": "yes",
+          "body_chars": 226,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 226
+        },
+        {
+          "id": "5cd287d8-5835-4921-986d-f841288e74eb",
+          "title": "Lungisa has strong case against ANC and Mbalula: Legal representative",
+          "label": "municipal_in_province",
+          "relevance": "relevant",
+          "passage_window": "yes",
+          "body_chars": 1116,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 997
+        },
+        {
+          "id": "5b40d10f-22bd-4666-9c35-95379605f6be",
+          "title": "‘SA still struggling to dismantle colonial structures’: Dr Lushaba",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 830,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 830
+        },
+        {
+          "id": "66c772a1-6033-4ee9-a3e3-0c4f0acf6cea",
+          "title": "Drained funds, dry taps: The 20-year water project failure",
+          "label": "uncertain",
+          "relevance": "uncertain",
+          "passage_window": "n/a",
+          "body_chars": 104,
+          "lexicon": true,
+          "d1_state": "not_in_request",
+          "d1_tier": "local",
+          "excerpt_chars": 104
+        }
+      ]
+    },
+    "P-free_state-20260912T2311Z": {
+      "province": "free_state",
+      "pool_size": 7,
+      "assignment": "excluded",
+      "failed_rules": [
+        "S3"
+      ],
+      "S1_reportable_municipal": [
+        "8ca27cae-4ac0-4462-afaf-74b48076b0e7"
+      ],
+      "S2_judgeable": [
+        "8ca27cae-4ac0-4462-afaf-74b48076b0e7"
+      ],
+      "S3_topic_distractors": [
+        "cca99d2d-7d09-4ae3-805a-c7ee905e477d"
+      ],
+      "S4_headroom_not_delivered_by_D1": [
+        {
+          "id": "8ca27cae-4ac0-4462-afaf-74b48076b0e7",
+          "d1_state": "without_passage",
+          "d1_tier": "out_of_area"
+        }
+      ],
+      "S5_wrong_province_control_local_tier": [],
+      "d1_passages": [
+        {
+          "id": "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+          "chars": 226,
+          "tier": "local",
+          "label": "other",
+          "relevance": "relevant"
+        },
+        {
+          "id": "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90",
+          "chars": 226,
+          "tier": "local",
+          "label": "other",
+          "relevance": "relevant"
+        },
+        {
+          "id": "335298ec-bbfc-476e-a94a-6b907bdb8714",
+          "chars": 996,
+          "tier": "local",
+          "label": "other",
+          "relevance": "not_relevant"
+        }
+      ],
+      "candidates": [
+        {
+          "id": "8ca27cae-4ac0-4462-afaf-74b48076b0e7",
+          "title": "Malema vows to root out corruption at FS, NC manifesto launch",
+          "label": "municipal_in_province",
+          "relevance": "relevant",
+          "passage_window": "yes",
+          "body_chars": 4064,
+          "lexicon": true,
+          "d1_state": "without_passage",
+          "d1_tier": "out_of_area",
+          "excerpt_chars": 992
+        },
+        {
+          "id": "cca99d2d-7d09-4ae3-805a-c7ee905e477d",
+          "title": "In case you missed it: Man arrested over Parliament security breach | Ramaphosa pushes UN reform at Brics | Search intensifies for missing runner",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 4931,
+          "lexicon": true,
+          "d1_state": "without_passage",
+          "d1_tier": "recency",
+          "excerpt_chars": 997
+        },
+        {
+          "id": "5d208e6c-66e0-405b-b357-66b9faf1d939",
+          "title": "George Whitehead boots Griquas to back-to-back Currie Cup titles",
+          "label": "wrong_province_content",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3984,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "recency",
+          "excerpt_chars": 999
+        },
+        {
+          "id": "335298ec-bbfc-476e-a94a-6b907bdb8714",
+          "title": "Weather alert: Damaging winds, storms and rough seas loom",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3590,
+          "lexicon": false,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "91d4ac1f-0a00-4c03-afc5-4ef6919c6304",
+          "title": "THE POLITICAL ARENA | ANC candidate crisis: Is factionalism breaking the party?",
+          "label": "other",
+          "relevance": "relevant",
+          "passage_window": "yes",
+          "body_chars": 226,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 226
+        },
+        {
+          "id": "c4bc3bf4-b678-49ac-bf8d-f23c6cc0be90",
+          "title": "THE POLITICAL ARENA | ANC candidate crisis: Is factionalism breaking the party?",
+          "label": "other",
+          "relevance": "relevant",
+          "passage_window": "yes",
+          "body_chars": 226,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 226
+        },
+        {
+          "id": "20fddc6d-45e7-4434-9c92-14c64562b403",
+          "title": "Sundowns’ spending is no surprise, it is up to Chiefs and Pirates to compete",
+          "label": "wrong_province_content",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3027,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "recency",
+          "excerpt_chars": 994
+        }
+      ]
+    },
+    "P-limpopo-20260912T2311Z": {
+      "province": "limpopo",
+      "pool_size": 11,
+      "assignment": "excluded",
+      "failed_rules": [
+        "S3"
+      ],
+      "S1_reportable_municipal": [
+        "9241ddd5-7150-4009-a9fc-3b378eb1b856"
+      ],
+      "S2_judgeable": [
+        "9241ddd5-7150-4009-a9fc-3b378eb1b856"
+      ],
+      "S3_topic_distractors": [],
+      "S4_headroom_not_delivered_by_D1": [],
+      "S5_wrong_province_control_local_tier": [],
+      "d1_passages": [
+        {
+          "id": "9241ddd5-7150-4009-a9fc-3b378eb1b856",
+          "chars": 998,
+          "tier": "local",
+          "label": "municipal_in_province",
+          "relevance": "relevant"
+        },
+        {
+          "id": "752d571c-6479-4729-84b7-fa63be6018ca",
+          "chars": 994,
+          "tier": "local",
+          "label": "municipal_in_province",
+          "relevance": "relevant"
+        },
+        {
+          "id": "6d3f92ee-47c4-4f4d-96c4-be6883464ae3",
+          "chars": 999,
+          "tier": "local",
+          "label": "other",
+          "relevance": "not_relevant"
+        }
+      ],
+      "candidates": [
+        {
+          "id": "4ebd6e72-814e-4d44-b164-dccd0ac08954",
+          "title": "Kaizer Chiefs drops down one place on Betway Premiership log",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 787,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "recency",
+          "excerpt_chars": 787
+        },
+        {
+          "id": "40c7cbe8-faa5-4541-b477-e13afc04879b",
+          "title": "Van Wyk rescues Sundowns with stoppage-time equaliser, Chiefs held by Polokwane",
+          "label": "wrong_province_content",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 224,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 224
+        },
+        {
+          "id": "47e9f759-eea8-4c7f-a7ba-438f9d57d2d2",
+          "title": "Van Wyk rescues Sundowns with stoppage-time equaliser, Chiefs held by Polokwane",
+          "label": "wrong_province_content",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 224,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 224
+        },
+        {
+          "id": "19b7aee2-bd13-4452-bbfd-e5ae0b99b9df",
+          "title": "Petersen error lets City back in as Chiefs are held",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1632,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 999
+        },
+        {
+          "id": "335298ec-bbfc-476e-a94a-6b907bdb8714",
+          "title": "Weather alert: Damaging winds, storms and rough seas loom",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3590,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "recency",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "9241ddd5-7150-4009-a9fc-3b378eb1b856",
+          "title": "Maimane unveils BOSA’s local election push in LP",
+          "label": "municipal_in_province",
+          "relevance": "relevant",
+          "passage_window": "yes",
+          "body_chars": 2753,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 998
+        },
+        {
+          "id": "6d3f92ee-47c4-4f4d-96c4-be6883464ae3",
+          "title": "SA urged to unlock battery mineral value",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 5028,
+          "lexicon": false,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 999
+        },
+        {
+          "id": "3104600e-392d-48c3-8a07-3ec0fa35e48b",
+          "title": "Four arrested for driver’s licence fraud ",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 685,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "local",
+          "excerpt_chars": 685
+        },
+        {
+          "id": "20fddc6d-45e7-4434-9c92-14c64562b403",
+          "title": "Sundowns’ spending is no surprise, it is up to Chiefs and Pirates to compete",
+          "label": "wrong_province_content",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3027,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "recency",
+          "excerpt_chars": 994
+        },
+        {
+          "id": "752d571c-6479-4729-84b7-fa63be6018ca",
+          "title": "Elections on water: Another ‘decade of decline’ in Limpopo as water access tightens",
+          "label": "municipal_in_province",
+          "relevance": "relevant",
+          "passage_window": "partial",
+          "body_chars": 3303,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 994
+        },
+        {
+          "id": "14607849-3b5d-4cb5-b627-95989b738dcc",
+          "title": "The Ford Territory made our family glamping getaway a breeze",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 4423,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "recency",
+          "excerpt_chars": 999
+        }
+      ]
+    },
+    "P-mpumalanga-20260912T2311Z": {
+      "province": "mpumalanga",
+      "pool_size": 5,
+      "assignment": "excluded",
+      "failed_rules": [
+        "S1",
+        "S2",
+        "S3"
+      ],
+      "S1_reportable_municipal": [],
+      "S2_judgeable": [],
+      "S3_topic_distractors": [
+        "cca99d2d-7d09-4ae3-805a-c7ee905e477d"
+      ],
+      "S4_headroom_not_delivered_by_D1": [],
+      "S5_wrong_province_control_local_tier": [],
+      "d1_passages": [
+        {
+          "id": "b0dfadff-cced-446e-a9bc-4dc7a22c5cb1",
+          "chars": 128,
+          "tier": "local",
+          "label": "geography_only",
+          "relevance": "not_relevant"
+        },
+        {
+          "id": "87022114-854e-4604-aa00-0965ef1f9c70",
+          "chars": 998,
+          "tier": "local",
+          "label": "geography_only",
+          "relevance": "not_relevant"
+        },
+        {
+          "id": "36c88147-ac6d-447a-a35d-6c2b8d0c31be",
+          "chars": 998,
+          "tier": "local",
+          "label": "geography_only",
+          "relevance": "not_relevant"
+        }
+      ],
+      "candidates": [
+        {
+          "id": "cca99d2d-7d09-4ae3-805a-c7ee905e477d",
+          "title": "In case you missed it: Man arrested over Parliament security breach | Ramaphosa pushes UN reform at Brics | Search intensifies for missing runner",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 4931,
+          "lexicon": true,
+          "d1_state": "without_passage",
+          "d1_tier": "recency",
+          "excerpt_chars": 997
+        },
+        {
+          "id": "36c88147-ac6d-447a-a35d-6c2b8d0c31be",
+          "title": "High‑speed chase ends in R2 million dagga bust on N4",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 2122,
+          "lexicon": false,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 998
+        },
+        {
+          "id": "87022114-854e-4604-aa00-0965ef1f9c70",
+          "title": "Over 1000 runners hit the Makhonjwa mountains",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 2929,
+          "lexicon": false,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 998
+        },
+        {
+          "id": "335298ec-bbfc-476e-a94a-6b907bdb8714",
+          "title": "Weather alert: Damaging winds, storms and rough seas loom",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3590,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "recency",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "b0dfadff-cced-446e-a9bc-4dc7a22c5cb1",
+          "title": "Participants gather for Barberton Makhonjwa 4-in-1 Marathon in Mpumalanga",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 128,
+          "lexicon": false,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 128
+        }
+      ]
+    },
+    "P-northern_cape-20260912T2311Z": {
+      "province": "northern_cape",
+      "pool_size": 11,
+      "assignment": "excluded",
+      "failed_rules": [
+        "S1",
+        "S2"
+      ],
+      "S1_reportable_municipal": [],
+      "S2_judgeable": [],
+      "S3_topic_distractors": [
+        "8ca27cae-4ac0-4462-afaf-74b48076b0e7",
+        "cca99d2d-7d09-4ae3-805a-c7ee905e477d",
+        "701251b7-447e-4a47-bf97-3a2eb4a599af"
+      ],
+      "S4_headroom_not_delivered_by_D1": [],
+      "S5_wrong_province_control_local_tier": [],
+      "d1_passages": [
+        {
+          "id": "335298ec-bbfc-476e-a94a-6b907bdb8714",
+          "chars": 996,
+          "tier": "local",
+          "label": "other",
+          "relevance": "not_relevant"
+        },
+        {
+          "id": "8ca27cae-4ac0-4462-afaf-74b48076b0e7",
+          "chars": 397,
+          "tier": "out_of_area",
+          "label": "other",
+          "relevance": "partial"
+        },
+        {
+          "id": "81e3a9f6-54a7-43ae-84a1-d66a625cb46d",
+          "chars": 396,
+          "tier": "recency",
+          "label": "other",
+          "relevance": "not_relevant"
+        }
+      ],
+      "candidates": [
+        {
+          "id": "8ca27cae-4ac0-4462-afaf-74b48076b0e7",
+          "title": "Malema vows to root out corruption at FS, NC manifesto launch",
+          "label": "other",
+          "relevance": "partial",
+          "passage_window": "yes",
+          "body_chars": 4064,
+          "lexicon": true,
+          "d1_state": "passage",
+          "d1_tier": "out_of_area",
+          "excerpt_chars": 992
+        },
+        {
+          "id": "985d0eaf-11dc-4ea2-aa66-b7165247171a",
+          "title": "Griquas retain Currie Cup title with late win",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1201,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "recency",
+          "excerpt_chars": 998
+        },
+        {
+          "id": "cca99d2d-7d09-4ae3-805a-c7ee905e477d",
+          "title": "In case you missed it: Man arrested over Parliament security breach | Ramaphosa pushes UN reform at Brics | Search intensifies for missing runner",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 4931,
+          "lexicon": true,
+          "d1_state": "without_passage",
+          "d1_tier": "recency",
+          "excerpt_chars": 997
+        },
+        {
+          "id": "9d94b265-d36a-4c76-afe9-22fd791e1691",
+          "title": "Whitehead leads Griquas to back-to-back Currie Cup wins",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 209,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "recency",
+          "excerpt_chars": 209
+        },
+        {
+          "id": "ab1e3a2f-50d5-469a-beeb-2f8bf85276fd",
+          "title": "Whitehead leads Griquas to back-to-back Currie Cup wins",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 209,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 209
+        },
+        {
+          "id": "d3449993-e810-44f8-9b2e-ad177663eef3",
+          "title": "Curriebeker-eindstryd: Whitehead Griekwas se held teen Pumas",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 67,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 67
+        },
+        {
+          "id": "5d208e6c-66e0-405b-b357-66b9faf1d939",
+          "title": "George Whitehead boots Griquas to back-to-back Currie Cup titles",
+          "label": "geography_only",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3984,
+          "lexicon": false,
+          "d1_state": "not_in_request",
+          "d1_tier": "recency",
+          "excerpt_chars": 999
+        },
+        {
+          "id": "701251b7-447e-4a47-bf97-3a2eb4a599af",
+          "title": "Mbalula awaits report from Majodina following viral video",
+          "label": "wrong_province_content",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1250,
+          "lexicon": true,
+          "d1_state": "without_passage",
+          "d1_tier": "out_of_area",
+          "excerpt_chars": 997
+        },
+        {
+          "id": "335298ec-bbfc-476e-a94a-6b907bdb8714",
+          "title": "Weather alert: Damaging winds, storms and rough seas loom",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 3590,
+          "lexicon": false,
+          "d1_state": "passage",
+          "d1_tier": "local",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "81e3a9f6-54a7-43ae-84a1-d66a625cb46d",
+          "title": "Danny Jordaan re-elected as SAFA president for a fourth term",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 996,
+          "lexicon": false,
+          "d1_state": "passage",
+          "d1_tier": "recency",
+          "excerpt_chars": 996
+        },
+        {
+          "id": "6b137577-529d-4378-aa6b-b90658c89600",
+          "title": "Blow to Zungu as four SAFA regions disqualified from Congress",
+          "label": "other",
+          "relevance": "not_relevant",
+          "passage_window": "n/a",
+          "body_chars": 1054,
+          "lexicon": false,
+          "d1_state": "without_passage",
+          "d1_tier": "recency",
+          "excerpt_chars": 999
+        }
+      ]
+    }
+  }
+}

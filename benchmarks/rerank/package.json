@@ -1,0 +1,24 @@
+{
+  "name": "openpulse-rerank-benchmark",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Offline-validated benchmark comparing deterministic evidence ranking with Cohere Rerank 3.5 on Amazon Bedrock. Not part of the application build.",
+  "scripts": {
+    "typecheck": "../../node_modules/.bin/tsc -p tsconfig.json",
+    "validate": "../../node_modules/.bin/vitest run --config vitest.config.mts validate",
+    "stage:retrieval": "../../node_modules/.bin/vitest run --config vitest.config.mts run/stage-retrieval.spec.ts",
+    "stage:ranking:deterministic": "../../node_modules/.bin/vitest run --config vitest.config.mts run/stage-ranking-deterministic.spec.ts",
+    "stage:ranking:live": "../../node_modules/.bin/vitest run --config vitest.config.mts run/stage-ranking-live.spec.ts",
+    "billing:bound": "../../node_modules/.bin/vitest run --config vitest.config.mts run/billing-bound.spec.ts",
+    "analysis:r1-calibration": "../../node_modules/.bin/vitest run --config vitest.config.mts run/analysis-r1-calibration.spec.ts",
+    "exploratory": "../../node_modules/.bin/vitest run --config vitest.config.mts exploratory",
+    "typecheck:capture": "../../node_modules/.bin/tsc -p tsconfig.capture.json",
+    "capture:prospective:live": "../../node_modules/.bin/vitest run --config prospective-v1/capture/vitest.capture.mts",
+    "experiment:geo-eligible": "../../node_modules/.bin/vitest run --config vitest.config.mts experiments/geo-eligible-v1",
+    "experiment:dateline": "../../node_modules/.bin/vitest run --config vitest.config.mts experiments/dateline-lead-v1"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock": "3.1130.0",
+    "@aws-sdk/client-bedrock-agent-runtime": "3.1130.0"
+  }
+}

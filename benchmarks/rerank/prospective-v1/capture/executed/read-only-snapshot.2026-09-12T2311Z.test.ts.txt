@@ -1,0 +1,35 @@
+// READ-ONLY capture for prospective-v1 (SELECTION.md §1). select() only: no
+// insert, update, upsert, delete or rpc. One read at instant T for all nine
+// provinces; rows as production requests them. Run outside the benchmark
+// package's offline guard, once, with existing application credentials.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createClient } from '@supabase/supabase-js';
+
+const OUT = '/home/lunga/openpulse/benchmarks/rerank/prospective-v1/corpora/eligible-rows.json';
+const FIELDS = 'id, title, content, summary, source_name, platform, published_at, created_at, issue_categories, dominant_themes, entity_mentions, url, province_tags';
+const PROVINCES = ['western_cape', 'gauteng', 'kwazulu_natal', 'eastern_cape', 'free_state', 'limpopo', 'mpumalanga', 'north_west', 'northern_cape'];
+const LIMIT = 1000;
+
+const env = readFileSync('/home/lunga/openpulse/.env.local', 'utf8');
+const val = (k: string) => (new RegExp(`^${k}="?([^"\\n]+)`, 'm').exec(env) ?? [])[1]!.trim();
+const db = createClient(val('NEXT_PUBLIC_SUPABASE_URL'), val('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
+
+it('captures the eligible rows once, read-only', async () => {
+  const T = Date.now();
+  const start = new Date(T - 24 * 3600_000).toISOString();
+  const provinces: Record<string, unknown> = {};
+  for (const p of PROVINCES) {
+    const published = await db.from('articles').select(FIELDS).neq('platform', 'bluesky')
+      .gte('published_at', start).filter('province_tags', 'ov', `{${p}}`).limit(LIMIT);
+    const unpublished = await db.from('articles').select(FIELDS).neq('platform', 'bluesky')
+      .is('published_at', null).gte('created_at', start).filter('province_tags', 'ov', `{${p}}`).limit(LIMIT);
+    if (published.error || unpublished.error) throw new Error(`read failed for ${p}: ${published.error?.code ?? unpublished.error?.code}`);
+    provinces[p] = {
+      published_rows: published.data!.length, unpublished_rows: unpublished.data!.length,
+      saturated: published.data!.length >= LIMIT || unpublished.data!.length >= LIMIT,
+      rows: [...published.data!, ...unpublished.data!],
+    };
+  }
+  writeFileSync(OUT, JSON.stringify({ T_utc: new Date(T).toISOString(), window_start_utc: start, limit_per_query: LIMIT, read_finished_utc: new Date().toISOString(), provinces }));
+  console.info('CAPTURE ' + new Date(T).toISOString() + ' ' + PROVINCES.map((p) => `${p}=${(provinces[p] as { rows: unknown[] }).rows.length}`).join(' '));
+}, 120_000);
