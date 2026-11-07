@@ -6,11 +6,17 @@ set local statement_timeout = '300s';
 
 do $$
 declare
-  m1 uuid; m2 uuid; m3 uuid; person uuid; conn text; n int; expected int; r jsonb;
-  anchor jsonb := jsonb_build_object('issuing_authority', 'rehearsal-check', 'jurisdiction', 'national',
-    'record_type', 'tender', 'reference', 'RFQ 12/2025', 'source_identity', 'rehearsal',
-    'source_record_id', 'check-1', 'source_sha256', repeat('a', 64));
+  m1 uuid; m2 uuid; m3 uuid; person uuid; conn text; src text; n int; expected int; r jsonb; anchor jsonb;
 begin
+  -- Matter anchors must cite a held source row whose text matches the hash (20261107110000),
+  -- so the checks anchor on a real knowledge chunk, hashed exactly as store_matter checks it.
+  select k.id::text into src from public.knowledge_chunks k where k.content <> '' order by k.id limit 1;
+  if src is null then raise exception 'CHECK_FAIL no knowledge chunk to anchor the matter checks on'; end if;
+  anchor := jsonb_build_object('issuing_authority', 'rehearsal-check', 'jurisdiction', 'national',
+    'record_type', 'tender', 'reference', 'RFQ 12/2025', 'source_identity', 'knowledge_chunks',
+    'source_record_id', src,
+    'source_sha256', encode(sha256(convert_to(public.entity_held_source_text('knowledge_chunks', src), 'UTF8')), 'hex'));
+
   -- Task 2: the person publication functions exist and answer read-only.
   if to_regprocedure('public.publish_person_identities(jsonb)') is null then raise exception 'CHECK_FAIL task1 functions missing'; end if;
   -- The readiness reader must answer with a state; an exception or a shapeless answer fails.
@@ -41,6 +47,26 @@ begin
   if public.store_matter(jsonb_build_object('matter_id', m1, 'anchors', jsonb_build_array(anchor))) <> m1 then
     raise exception 'CHECK_FAIL replay returned another matter'; end if;
   raise notice 'task3 matters: owned anchor refused, cross-authority separate, replay stable';
+
+  -- Review fixes: an anchor whose hash does not match its source is refused, and every
+  -- anchor records its source and matter dependency rows.
+  begin
+    perform public.store_matter(jsonb_build_object('name', 'Rehearsal bad anchor hash',
+      'anchors', jsonb_build_array(anchor || jsonb_build_object('reference', 'RFQ 99/2025', 'source_sha256', repeat('b', 64)))));
+    raise exception 'CHECK_FAIL wrong anchor hash was accepted';
+  exception when others then
+    if sqlerrm <> 'MATTER_ANCHOR_SOURCE_MISMATCH' then raise; end if;
+  end;
+  select count(*) into n from public.entity_dependencies d
+    where (d.dependent_kind = 'matter_anchor'
+        and d.dependent_id = public.entity_matter_anchor_key(m1, 'rehearsal-check', 'national', 'tender', 'RFQ-12-2025')
+        and d.depends_on_kind = 'source_record' and d.depends_on_id = public.entity_source_record_key('knowledge_chunks', src))
+      or (d.dependent_kind = 'matter' and d.dependent_id = m1::text and d.depends_on_kind = 'matter_anchor'
+        and d.depends_on_id = public.entity_matter_anchor_key(m1, 'rehearsal-check', 'national', 'tender', 'RFQ-12-2025'));
+  if n <> 2 then raise exception 'CHECK_FAIL anchor has % dependency rows, expected 2', n; end if;
+  select count(*) into n from public.entity_links_missing_dependencies;
+  if n <> 0 then raise exception 'CHECK_FAIL % links without dependency rows after the matter checks', n; end if;
+  raise notice 'matter guards: wrong anchor hash refused, anchor dependencies 2, gap view empty';
 
   -- Task 3 + 4: a participant on a real person and a real held article records three
   -- dependency rows; a wrong hash is refused (store_matter checks hash and span).
