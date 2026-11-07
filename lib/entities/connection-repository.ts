@@ -12,7 +12,7 @@ import {
 import { currentObservations } from './current-corpus-evidence';
 import { observationRecordId } from './current-observation';
 import type { DiscoveryObservation } from './observations';
-import type { InstitutionAllocator } from './evidence';
+import { allocationSupportsBinding, type InstitutionAllocator } from './evidence';
 import { snapshotCurrentObservations,type EntityQueryReadSnapshot } from './query-read-snapshot';
 import { hasPersonReadinessDiagnostic, personReadinessSchema, personReadDiagnosticSchema,
   personDiagnosticFromReadiness, personDiagnosticFromError, PersonReadUnavailableError,
@@ -289,7 +289,8 @@ export function createConnectionRepository(db: SupabaseClient, suppliedIdentityR
         const decision = allocateMention(profiles, { text: observation.text, contentSha256: observation.contentSha256,
           name: { start: observation.start, end: observation.end, text: observation.name },
           context: { start: 0, end: Array.from(observation.text).length }, publishedAt: connection.publishedAt }, now);
-        if (decision.state !== 'allocated' || decision.identityKey !== connection.identityKey) continue;
+        // Validated against the connection's own binding of the resolved canonical person.
+        if (!allocationSupportsBinding(decision, connection.identityKey, profiles)) continue;
         citations.push({ connectionId: connection.id, identityKey: connection.identityKey, sourceId: observationRecordId(observation)!, name: connection.name,
           sourceUrl: connection.sourceUrl, sourceClass: connection.sourceClass, publishedAt: connection.publishedAt,
           pageStart: connection.pageStart, pageEnd: connection.pageEnd, contextText: observation.text,
@@ -315,11 +316,14 @@ export async function loadConnectedPassageMentions(db: SupabaseClient, repositor
     signal?.throwIfAborted();
     const result = await connections.lookupEntityEvidence(entityId, limit - citations.length, cursor, { signal });
     if (personIdentity && result.personSection) throw new PersonReadUnavailableError(result.personSection.diagnostic, result);
-    citations.push(...result.citations.filter(citation => citation.identityKey === identityKey));
+    // Every citation was proved under a binding of this entity; other bindings of the same canonical
+    // person are kept with their own binding so the evidence reader validates them against it.
+    citations.push(...result.citations);
     if (!result.nextCursor || result.nextCursor === cursor) break;
     cursor = result.nextCursor;
   }
-  return citations.map(citation => ({ sourceId: citation.sourceId, sourceUrl: citation.sourceUrl,
+  return citations.map(citation => ({ ...(citation.identityKey === identityKey ? {} : { identityKey: citation.identityKey }),
+    sourceId: citation.sourceId, sourceUrl: citation.sourceUrl,
     sourceClass: citation.sourceClass, page: citation.pageStart, pageEnd: citation.pageEnd, mention: { text: citation.contextText,
       contentSha256: sha256(citation.contextText), name: citation.mentionSpan,
       context: { start: 0, end: Array.from(citation.contextText).length }, publishedAt: citation.publishedAt } }));

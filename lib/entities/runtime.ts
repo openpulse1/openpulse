@@ -207,15 +207,22 @@ export async function loadQueryEntityEvidence(db: SupabaseClient | null, query: 
   return startQueryEntityEvidence(db, query).collect();
 }
 
-const PERSON_EVIDENCE_UNAVAILABLE_NOTICE = '\n\nPERSON EVIDENCE STATUS\n'
+export const PERSON_EVIDENCE_UNAVAILABLE_NOTICE = '\n\nPERSON EVIDENCE STATUS\n'
   + 'Verified person records could not be read for this request. Answer from the other evidence provided. '
   + 'Do not present any person\'s identity, role, office or tenure as confirmed by verified person records; '
   + 'if the question depends on them, say briefly that verified person records were unavailable.';
 
-/** Marks a person-read failure for the answer model when it fits; never shortens existing evidence. */
-export function appendPersonEvidenceStatus(system: string, user: string, budget: number): string {
-  const result = system + PERSON_EVIDENCE_UNAVAILABLE_NOTICE;
-  return estimateTokens(result) + estimateTokens(user) <= budget ? result : system;
+/** Optional entity evidence under a person-read failure. The caller reserves the restriction in its base
+ *  budget; the restriction is never dropped. If it was not reserved and does not fit, it is still kept
+ *  and every person record (identity, directory description, appointments, passages) is withheld; the
+ *  caller's ceiling check then refuses rather than sends a request without it. */
+export function appendEntityEvidenceWithPersonStatus(system: string, user: string, bundles: readonly EntityEvidenceBundle[],
+  budget: number, documentsOnly: boolean, personUnavailable: boolean): string {
+  if (!personUnavailable) return appendEntityEvidence(system, user, bundles, budget, documentsOnly);
+  if (system.includes(PERSON_EVIDENCE_UNAVAILABLE_NOTICE)) return appendEntityEvidence(system, user, bundles, budget, documentsOnly);
+  const withNotice = system + PERSON_EVIDENCE_UNAVAILABLE_NOTICE;
+  const fits = estimateTokens(withNotice) + estimateTokens(user) <= budget;
+  return appendEntityEvidence(withNotice, user, fits ? bundles : bundles.filter(bundle => bundle.profile.type !== 'person'), budget, documentsOnly);
 }
 
 /** Add only whole cited records in unused space; existing evidence and history are never shortened. */
