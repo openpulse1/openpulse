@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -12,6 +13,9 @@ const DOCKER = '/usr/bin/docker';
 const enabled = process.env.ENTITY_RETRACTION_GUARDS_DB_TEST === 'isolated-local';
 const container = `openpulse-entity-retraction-${randomBytes(4).toString('hex')}`;
 const read = (name: string) => readFileSync(join(__dirname, '../supabase/migrations', name), 'utf8');
+// Set to an earlier copy of 20261107100000 to show which interleavings it fails.
+const GUARDS = process.env.RETRACTION_GUARDS_MIGRATION_FILE;
+const RUNNER = join(__dirname, '../scripts/entities/rehearsal-migrate.sh');
 const hex = (c: string) => c.repeat(64);
 const PERSON = '00000000-0000-4000-8000-000000000001';
 const BINDING = hex('b');
@@ -23,6 +27,13 @@ const DEEP = hex('5');
 const PLAIN = hex('6');
 const RACE = hex('7');
 const MISSED = hex('8');
+const CHAIN = hex('c'); // N2 forward
+const CHAIN2 = hex('d'); // N2 reverse
+const MARKED = hex('e'); // N5
+const MIGRATING = hex('f'); // N6
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const settle = <T>(p: Promise<T>) => p.then((value) => ({ ok: true as const, value, at: Date.now() }),
+  (error: Error) => ({ ok: false as const, error: String(error.message), at: Date.now() }));
 
 const psqlArgs = ['exec', '-i', container, 'psql', '-X', '-qAt', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1'];
 const psql = (sql: string, role?: string) => execFileSync(DOCKER, psqlArgs,
@@ -87,7 +98,7 @@ describe.skipIf(!enabled)('entity retraction guards (isolated local Postgres)', 
       ('authority_binding', 'pre-x1', 'evidence_connection', '${PRE}'), ('summary', 'pre-s1', 'authority_binding', 'pre-x1');
       insert into public.entity_evidence_retractions(connection_id, reason) values ('${PRE}', 'direct before fix');`, 'service_role');
     if (psql(`select count(*) from public.entity_reevaluation_queue`) !== '0') throw new Error('expected the pre-fix defect');
-    psql(read('20261107100000_entity_retraction_guards.sql'));
+    psql(GUARDS ? readFileSync(GUARDS, 'utf8') : read('20261107100000_entity_retraction_guards.sql'));
   }, 300_000);
 
   afterAll(() => { try { execFileSync(DOCKER, ['rm', '-f', container], { stdio: 'ignore' }); } catch { /* gone */ } }, 60_000);
@@ -180,6 +191,114 @@ describe.skipIf(!enabled)('entity retraction guards (isolated local Postgres)', 
     expect(queued(RACE)).toBe('fact:r-f1');
   });
 
+  it('N2: queues B when one session adds A -> R and another adds B -> A before the first commits', async () => {
+    psql(`${connection(CHAIN)}`, 'service_role');
+    expect(psql(`select public.retract_evidence_connection('${CHAIN}', 'chain');`, 'service_role')).toBe('0');
+    const t1 = settle(psqlAsync(`begin;
+      insert into public.entity_dependencies values ('authority_binding', 'n2-a', 'evidence_connection', '${CHAIN}');
+      select pg_sleep(3); commit;`, 'service_role'));
+    await sleep(1500);
+    const t2 = settle(psqlAsync(`insert into public.entity_dependencies values ('evidence_connection', 'n2-b', 'authority_binding', 'n2-a');`, 'service_role'));
+    const [one, two] = await Promise.all([t1, t2]);
+    expect(one.ok && two.ok, JSON.stringify([one, two])).toBe(true);
+    expect(two.at).toBeGreaterThanOrEqual(one.at - 50);
+    expect(queued(CHAIN)).toBe('authority_binding:n2-a,evidence_connection:n2-b');
+  });
+
+  it('N2 reversed: queues both when B -> A is added first and A -> R second, before either commits', async () => {
+    psql(`${connection(CHAIN2)}`, 'service_role');
+    expect(psql(`select public.retract_evidence_connection('${CHAIN2}', 'chain2');`, 'service_role')).toBe('0');
+    const t1 = settle(psqlAsync(`begin;
+      insert into public.entity_dependencies values ('evidence_connection', 'n2r-b', 'authority_binding', 'n2r-a');
+      select pg_sleep(3); commit;`, 'service_role'));
+    await sleep(1500);
+    const t2 = settle(psqlAsync(`insert into public.entity_dependencies values ('authority_binding', 'n2r-a', 'evidence_connection', '${CHAIN2}');`, 'service_role'));
+    const [one, two] = await Promise.all([t1, t2]);
+    expect(one.ok && two.ok, JSON.stringify([one, two])).toBe(true);
+    expect(queued(CHAIN2)).toBe('authority_binding:n2r-a,evidence_connection:n2r-b');
+  });
+
+  it('refuses graph writes under REPEATABLE READ, whose snapshot would hide concurrent edges', () => {
+    expect(failure(`begin isolation level repeatable read;
+      insert into public.entity_dependencies values ('fact', 'rr-f1', 'evidence_connection', '${CHAIN}'); commit;`, 'service_role'))
+      .toContain('ENTITY_GRAPH_READ_COMMITTED_REQUIRED');
+    expect(psql(`begin isolation level serializable;
+      insert into public.entity_dependencies values ('fact', 'sr-f1', 'evidence_connection', '${CHAIN}'); commit;
+      select count(*) from public.entity_reevaluation_queue where dependent_id = 'sr-f1';`, 'service_role')).toBe('1');
+  });
+
+  it('N5: a direct marker insert and a retraction call never deadlock, in either order', async () => {
+    psql(`${connection(MARKED)} insert into public.entity_dependencies values ('fact', 'n5-f1', 'evidence_connection', '${MARKED}');`, 'service_role');
+    // The call holds the graph lock (the moment between its lock and its marker insert) when
+    // the direct INSERT arrives; the INSERT must wait before its row exists.
+    const call = settle(psqlAsync(`begin; select pg_advisory_xact_lock(3707, 4); select pg_sleep(2);
+      select public.retract_evidence_connection('${MARKED}', 'by call'); commit;`, 'service_role'));
+    await sleep(800);
+    const direct = settle(psqlAsync(`insert into public.entity_evidence_retractions values ('${MARKED}', 'direct');`, 'service_role'));
+    const [byCall, byInsert] = await Promise.all([call, direct]);
+    expect(byCall.ok, JSON.stringify(byCall)).toBe(true);
+    expect(byInsert.ok).toBe(false);
+    expect(!byInsert.ok && byInsert.error).toContain('duplicate key');
+    expect(!byInsert.ok && byInsert.error).not.toContain('deadlock');
+    expect(queued(MARKED)).toBe('fact:n5-f1');
+    // The other order: an open direct INSERT, then a call, which waits and then reconciles.
+    psql(`${connection(hex('0'))} insert into public.entity_dependencies values ('fact', 'n5-f2', 'evidence_connection', '${hex('0')}');`, 'service_role');
+    const insertFirst = settle(psqlAsync(`begin; insert into public.entity_evidence_retractions values ('${hex('0')}', 'direct first');
+      select pg_sleep(2); commit;`, 'service_role'));
+    await sleep(800);
+    const callSecond = settle(psqlAsync(`select public.retract_evidence_connection('${hex('0')}', 'call second');`, 'service_role'));
+    const [first, second] = await Promise.all([insertFirst, callSecond]);
+    expect(first.ok && second.ok, JSON.stringify([first, second])).toBe(true);
+    expect(second.ok && second.value).toBe('0');
+    expect(psql(`select reason from public.entity_evidence_retractions where connection_id = '${hex('0')}'`)).toBe('direct first');
+    expect(queued(hex('0'))).toBe('fact:n5-f2');
+  });
+
+  it('holds every graph table lock before the advisory lock', async () => {
+    const held = settle(psqlAsync(`begin; select public.entity_graph_lock(); select pg_sleep(4); commit;`, 'service_role'));
+    await sleep(1500);
+    const locks = psql(`select string_agg(coalesce(c.relname, l.locktype) || '=' || l.mode, ',' order by coalesce(c.relname, l.locktype))
+      from pg_locks l left join pg_class c on c.oid = l.relation
+      where l.pid <> pg_backend_pid() and l.granted and (c.relname in ('entity_dependencies', 'entity_evidence_retractions',
+        'entity_reevaluation_queue') or (l.locktype = 'advisory' and l.classid = 3707 and l.objid = 4))`);
+    await held;
+    expect(locks).toBe('advisory=ExclusiveLock,entity_dependencies=AccessShareLock,'
+      + 'entity_evidence_retractions=RowExclusiveLock,entity_reevaluation_queue=RowExclusiveLock');
+  });
+
+  it('N6: applies 20261107110000 while a retraction and a dependency writer are open, without deadlock', async () => {
+    psql(`${connection(MIGRATING)}`, 'service_role');
+    const retraction = settle(psqlAsync(`begin; select public.retract_evidence_connection('${MIGRATING}', 'during migration');
+      select pg_sleep(2); select count(*) from public.entity_dependencies; commit;`, 'service_role'));
+    const writer = settle(psqlAsync(`begin;
+      insert into public.entity_dependencies values ('fact', 'n6-f1', 'evidence_connection', '${MIGRATING}');
+      select pg_sleep(2); commit;`, 'service_role'));
+    await sleep(700);
+    const migration = settle(psqlAsync(read('20261107110000_entity_matter_guards.sql')));
+    const results = await Promise.all([retraction, writer, migration]);
+    expect(results.every((r) => r.ok), JSON.stringify(results)).toBe(true);
+    expect(results[2].at).toBeGreaterThanOrEqual(Math.max(results[0].at, results[1].at) - 50);
+    expect(queued(MIGRATING)).toBe('fact:n6-f1');
+    expect(psql(`select count(*) from pg_constraint where conname = 'entity_dependencies_dependent_kind_check'
+      and pg_get_constraintdef(oid) like '%matter_anchor%'`)).toBe('1');
+  });
+
+  it('gives the rehearsal runner probes that are false before and true after each migration here', () => {
+    const probes = execFileSync('/bin/bash', ['-c', `set -euo pipefail; eval "$(sed -n '/^def_has()/,/^)$/p' "$1")";
+      for m in "\${MIGRATIONS[@]}"; do printf '%s\t%s\n' "\${m%%|*}" "\${m#*|}"; done`, 'probes', RUNNER], { encoding: 'utf8' })
+      .trim().split('\n').map((line) => line.split('\t') as [string, string]);
+    const state = Object.fromEntries(probes.filter(([file]) => file >= '20261107100000')
+      .map(([file, probe]) => [file, psql(`select (${probe})::text`)]));
+    expect(state).toEqual({
+      '20261107100000_entity_retraction_guards.sql': 'true',
+      '20261107110000_entity_matter_guards.sql': 'true',
+      '20261107120000_entity_identity_allocation.sql': 'false',
+      '20261107130000_entity_readiness_diagnostics.sql': 'false',
+      '20261107140000_entity_held_source_lookup.sql': 'false',
+      '20261107150000_entity_identity_cue_scope.sql': 'false',
+    });
+  });
+
   it('keeps markers append-only and the connection row in place', () => {
     expect(failure(`update public.entity_evidence_retractions set reason = 'x';`)).toContain('ENTITY_EVIDENCE_RETRACTIONS_APPEND_ONLY');
     expect(failure(`delete from public.entity_evidence_retractions;`)).toContain('ENTITY_EVIDENCE_RETRACTIONS_APPEND_ONLY');
@@ -198,5 +317,31 @@ describe.skipIf(!enabled)('entity retraction guards (isolated local Postgres)', 
     expect(failure(`select * from public.entity_dependents_complete('evidence_connection', '${PLAIN}');`, 'anon')).toContain('permission denied');
     expect(failure(`insert into public.entity_evidence_retractions values ('${PLAIN}', 'x');`, 'anon')).toContain('permission denied');
     expect(psql('select count(*) from public.entity_links_missing_dependencies')).toBe('0');
+  });
+});
+
+describe('rehearsal runner transaction shape (offline)', () => {
+  const shape = (sql: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'tx-shape-'));
+    writeFileSync(join(dir, 'm.sql'), sql);
+    try {
+      execFileSync('/bin/bash', ['-c', `eval "$(sed -n '/^tx_shape()/,/^}/p' "$1")"; tx_shape "$2"`, 'shape', RUNNER, join(dir, 'm.sql')]);
+      return 'ok';
+    } catch { return 'refused'; } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  it('accepts every listed migration as it stands', () => {
+    const files = execFileSync('/bin/bash', ['-c', `eval "$(sed -n '/^def_has()/,/^)$/p' "$1")"; for m in "\${MIGRATIONS[@]}"; do echo "\${m%%|*}"; done`, 'files', RUNNER], { encoding: 'utf8' }).trim().split('\n');
+    expect(files.length).toBeGreaterThanOrEqual(11);
+    for (const file of files) expect(shape(read(file)), file).toBe('ok');
+  });
+  it('accepts no transaction control or one outer begin/commit, and refuses anything else', () => {
+    expect(shape('-- c\ncreate table t(x int);\n')).toBe('ok');
+    expect(shape('-- c\nbegin;\ncreate table t(x int);\ncommit;\n')).toBe('ok');
+    expect(shape('begin;\ncreate table t(x int);\ncommit;\ncreate table u(x int);\n')).toBe('refused');
+    expect(shape('create table t(x int);\ncommit;\n')).toBe('refused');
+    expect(shape('begin;\ncommit;\nbegin;\ncommit;\n')).toBe('refused');
+    expect(shape('begin;\nrollback;\n')).toBe('refused');
+    expect(shape("alter type t add value if not exists 'x';\nbegin;\ncreate table t(x int);\ncommit;\n")).toBe('ok');
+    expect(shape('begin;\ncreate table t(x int);\nend transaction;\ncreate table u(x int);\n')).toBe('refused');
   });
 });
