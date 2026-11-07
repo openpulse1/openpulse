@@ -32,16 +32,50 @@
 --   6. Existing markers are reconciled here, so any dependant missed before this
 --      migration is queued.
 --
--- Concurrency: a retraction takes an exclusive transaction advisory lock (3707, 4)
--- before collecting dependants; recording a dependency takes the same lock shared before
--- checking for retractions. Whichever commits first is seen by the other under READ
--- COMMITTED (each statement in these functions takes a fresh snapshot after the lock).
--- Shared holders do not block each other, so ingestion concurrency is unchanged; only a
--- retraction waits for, and briefly holds back, in-flight dependency writers. Under
--- REPEATABLE READ a concurrent pair can still miss; a repeat retract call repairs it.
+-- Concurrency. One graph lock, transaction advisory lock (3707, 4), always taken
+-- EXCLUSIVE, serialises every transaction that writes a retraction marker, a dependency row
+-- or a retraction queue entry. A shared mode is not safe: two writers could each add one
+-- edge of a chain (A -> R, then B -> A) without seeing the other's uncommitted edge, and
+-- both commit with B unqueued. Holding the lock until commit means the second writer's
+-- walk, which starts after the lock is granted with a fresh READ COMMITTED snapshot, sees
+-- the first writer's committed edges. REPEATABLE READ keeps the old snapshot after the
+-- wait, so graph writes there are refused (ENTITY_GRAPH_READ_COMMITTED_REQUIRED);
+-- SERIALIZABLE is allowed because its conflict checks abort such a pair.
+--
+-- Lock order: table locks first, then the advisory lock. entity_graph_lock() locks
+-- entity_dependencies, entity_evidence_retractions and entity_reevaluation_queue (in that
+-- order) before the advisory lock, so a transaction holding the advisory lock already holds
+-- every graph table lock it will need and never waits for one. A writer of a link table
+-- necessarily locks that table and entity_dependencies before its trigger reaches the
+-- advisory lock, which is why advisory-first cannot be the order: a migration holding the
+-- advisory lock would wait for that writer's table lock while the writer waits for the
+-- advisory lock. Migrations therefore lock the tables they alter, in the same order,
+-- before anything else, and only then take the advisory lock, which is free by then
+-- because every holder also holds those table locks. A marker is never written before the
+-- lock is held: a BEFORE INSERT trigger on entity_evidence_retractions takes it, as
+-- retract_evidence_connection does, so a direct INSERT and a concurrent call cannot
+-- deadlock on the marker's key.
 --
 -- Nothing is deleted or reassigned. No function is SECURITY DEFINER.
 begin;
+
+-- No graph writer can hold any of these while this migration runs (see Lock order above).
+set local lock_timeout = '30s';
+lock table public.entity_dependencies, public.entity_evidence_retractions, public.entity_reevaluation_queue
+  in access exclusive mode;
+select pg_advisory_xact_lock(3707, 4);
+
+-- Takes the graph lock in the one order every writer uses: table locks, then advisory.
+create function public.entity_graph_lock()
+returns void language plpgsql volatile security invoker set search_path=pg_catalog,public as $$
+begin
+  if current_setting('transaction_isolation') = 'repeatable read' then
+    raise exception 'ENTITY_GRAPH_READ_COMMITTED_REQUIRED';
+  end if;
+  lock table public.entity_dependencies in access share mode;
+  lock table public.entity_evidence_retractions, public.entity_reevaluation_queue in row exclusive mode;
+  perform pg_advisory_xact_lock(3707, 4);
+end $$;
 
 -- Everything that depends, directly or transitively, on (p_kind, p_id): complete, with no
 -- depth or row cap. UNION (not UNION ALL) deduplicates on (kind, id), which is what makes
@@ -67,9 +101,9 @@ create function public.queue_retracted_connection_dependants(p_id text)
 returns integer language plpgsql volatile security invoker set search_path=pg_catalog,public as $$
 declare v_reason text; queued integer;
 begin
+  perform public.entity_graph_lock();
   select r.reason into v_reason from public.entity_evidence_retractions r where r.connection_id = p_id;
   if not found then raise exception 'EVIDENCE_CONNECTION_NOT_RETRACTED'; end if;
-  perform pg_advisory_xact_lock(3707, 4);
   insert into public.entity_reevaluation_queue(dependent_kind, dependent_id, reason, triggered_by_kind, triggered_by_id)
     select t.dependent_kind, t.dependent_id, 'needs_reevaluation: ' || v_reason, 'evidence_connection', p_id
       from public.entity_dependents_complete('evidence_connection', p_id) t
@@ -85,6 +119,16 @@ begin
   return null;
 end $$;
 
+-- The lock is held before the marker row exists.
+create function public.lock_graph_before_retraction()
+returns trigger language plpgsql security invoker set search_path=pg_catalog,public as $$
+begin
+  perform public.entity_graph_lock();
+  return new;
+end $$;
+
+create trigger entity_evidence_retractions_lock before insert on public.entity_evidence_retractions
+  for each row execute function public.lock_graph_before_retraction();
 create trigger entity_evidence_retractions_queue after insert on public.entity_evidence_retractions
   for each row execute function public.queue_on_evidence_retraction();
 
@@ -93,7 +137,8 @@ create trigger entity_evidence_retractions_queue after insert on public.entity_e
 create function public.queue_dependency_on_retracted()
 returns trigger language plpgsql security invoker set search_path=pg_catalog,public as $$
 begin
-  perform pg_advisory_xact_lock_shared(3707, 4);
+  -- Exclusive, before reading: see Concurrency above.
+  perform public.entity_graph_lock();
   if not exists (select 1 from public.entity_evidence_retractions) then return null; end if;
   with recursive up(kind, id) as (
     select new.depends_on_kind, new.depends_on_id
@@ -129,7 +174,7 @@ begin
   if coalesce(btrim(p_reason), '') = '' then raise exception 'RETRACTION_REASON_REQUIRED'; end if;
   perform 1 from public.entity_evidence_connections where id = p_id;
   if not found then raise exception 'EVIDENCE_CONNECTION_NOT_FOUND'; end if;
-  perform pg_advisory_xact_lock(3707, 4);
+  perform public.entity_graph_lock();
   select count(*) into before_count from public.entity_reevaluation_queue
     where triggered_by_kind = 'evidence_connection' and triggered_by_id = p_id;
   -- A new marker queues through entity_evidence_retractions_queue.
@@ -173,12 +218,14 @@ select public.queue_retracted_connection_dependants(r.connection_id)
 
 -- Explicit grants: new functions get no default grants on Azure after the least-privilege
 -- migration, and PUBLIC's default EXECUTE is removed here.
-revoke all on function public.entity_dependents_complete(text, text),
+revoke all on function public.entity_graph_lock(), public.lock_graph_before_retraction(),
+  public.entity_dependents_complete(text, text),
   public.queue_retracted_connection_dependants(text), public.queue_on_evidence_retraction(),
   public.queue_dependency_on_retracted(), public.guard_entity_evidence_retractions_append_only(),
   public.retract_evidence_connection(text, text)
   from public, anon, authenticated;
-grant execute on function public.entity_dependents_complete(text, text),
+grant execute on function public.entity_graph_lock(), public.lock_graph_before_retraction(),
+  public.entity_dependents_complete(text, text),
   public.queue_retracted_connection_dependants(text), public.queue_on_evidence_retraction(),
   public.queue_dependency_on_retracted(), public.guard_entity_evidence_retractions_append_only(),
   public.retract_evidence_connection(text, text)

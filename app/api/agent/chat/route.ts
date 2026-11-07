@@ -17,7 +17,7 @@ import { catalogueRequest, sharedCatalogueResponse } from '@/lib/knowledge/catal
 import { agentErrorResponse, parseChatRequest, readLimitedJsonBody } from '@/lib/ai/agent-request';
 import { persistGroundedMemories } from '@/lib/ai/agent-data-lifecycle';
 import { acquirePaidUsage, releasePaidUsage } from '@/lib/redis/paid-usage-guard';
-import { appendEntityEvidence, appendPersonEvidenceStatus, startQueryEntityEvidence } from '@/lib/entities/runtime';
+import { appendEntityEvidenceWithPersonStatus, PERSON_EVIDENCE_UNAVAILABLE_NOTICE, startQueryEntityEvidence } from '@/lib/entities/runtime';
 export const maxDuration = 300;
 
 function escapeRegExp(value: string): string {
@@ -558,17 +558,28 @@ export async function POST(request: NextRequest) {
 
     const boundedMemory = boundMemory(memoryContext);
 
+    // A person-read failure keeps the institution and other verified evidence and answers with a
+    // controlled status; it never fails the answer or lets the model claim unread person facts.
+    // The restriction is reserved in the base budget before any optional evidence is placed.
+    const entityRead = entityEvidence ? await entityEvidence.collectForConsumer() : null;
+    const personUnavailable = entityRead?.status === 'person_evidence_unavailable';
+    const reservedNotice = personUnavailable ? PERSON_EVIDENCE_UNAVAILABLE_NOTICE : '';
+    if (entityRead?.status === 'person_evidence_unavailable') {
+      console.warn('[agent/chat] person evidence unavailable', JSON.stringify({ event: 'person_evidence_unavailable',
+        ...entityRead.personDiagnostic, retained_entity_bundles: entityRead.bundles.length }));
+    }
+
     /** Builds the exact system string for a given conversation size, so the
      *  evidence allocation is decided against the request that will actually be
      *  sent rather than against a larger one that was later trimmed away. */
     const buildPromptFor = (conversationChars: number, options: BuildSystemPromptOptions = {}): string => {
       const extraInputChars =
-        boundedMemory.length + RESPONSE_STYLE_INSTRUCTIONS.length + conversationChars;
+        boundedMemory.length + RESPONSE_STYLE_INSTRUCTIONS.length + reservedNotice.length + conversationChars;
       // Assembly failure follows the outer error path; never pay for an answer
       // after discarding the evidence and its source restrictions.
       const base = buildSystemPrompt(context, [], effectiveRequestType, extraInputChars, options)
         + wrapUntrustedContext('CLIENT_INTELLIGENCE_PROFILE', boundedMemory);
-      return base + RESPONSE_STYLE_INSTRUCTIONS;
+      return base + RESPONSE_STYLE_INSTRUCTIONS + reservedNotice;
     };
 
     // Final ceiling on the EXACT strings handed to the provider, with the current
@@ -585,16 +596,9 @@ export async function POST(request: NextRequest) {
       chosen, dropped: historyDroppedForBudget, reason: historyDropReason,
     } = selectConversationForBudget(messages, attempt);
     const userMessageText = chosen.user;
-    // A person-read failure keeps the institution and other verified evidence and answers with a
-    // controlled status; it never fails the answer or lets the model claim unread person facts.
-    const entityRead = entityEvidence ? await entityEvidence.collectForConsumer() : null;
     const directoryEvidence = entityRead?.bundles ?? [];
-    let systemPrompt = appendEntityEvidence(chosen.system, userMessageText, directoryEvidence, FINAL_INPUT_TOKEN_BUDGET, isDocumentGroundedQuery);
-    if (entityRead?.status === 'person_evidence_unavailable') {
-      systemPrompt = appendPersonEvidenceStatus(systemPrompt, userMessageText, FINAL_INPUT_TOKEN_BUDGET);
-      console.warn('[agent/chat] person evidence unavailable', JSON.stringify({ event: 'person_evidence_unavailable',
-        ...entityRead.personDiagnostic, retained_entity_bundles: directoryEvidence.length }));
-    }
+    const systemPrompt = appendEntityEvidenceWithPersonStatus(chosen.system, userMessageText, directoryEvidence,
+      FINAL_INPUT_TOKEN_BUDGET, isDocumentGroundedQuery, personUnavailable);
 
     const finalEstimatedTokens = estimateTokens(systemPrompt) + estimateTokens(userMessageText);
     console.log('[agent/chat] prompt diagnostics', {

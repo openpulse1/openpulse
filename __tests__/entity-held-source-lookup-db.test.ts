@@ -79,6 +79,7 @@ describe.skipIf(!enabled)('entity held source lookup (isolated local Postgres)',
     psql(read('20261105100000_entity_dependencies.sql'));
     psql(read('20261106090000_entity_link_fixes.sql'));
     psql(oldFunction());
+    psql(read('20261107100000_entity_retraction_guards.sql'));
     psql(read('20261107110000_entity_matter_guards.sql'));
     psql(read('20261107140000_entity_held_source_lookup.sql'));
   }, 400_000);
@@ -144,7 +145,10 @@ describe.skipIf(!enabled)('entity held source lookup (isolated local Postgres)',
     // the retraction-aware evidence lookups); the checks only test that they exist.
     psql(`
       create function public.publish_person_identities(p jsonb) returns jsonb language sql as $$ select '{}'::jsonb $$;
-      create function public.person_publication_readiness(p uuid, n int) returns jsonb language sql as $$ select '{}'::jsonb $$;
+      -- No person publication here, so readiness is absent (the checks derive that from receipts).
+      create table public.entity_publication_receipts (id text primary key, manifest jsonb not null, publication_revision bigint);
+      create function public.person_publication_readiness(p uuid, n int) returns jsonb language sql
+        as $$ select '{"state": "absent", "diagnosticCount": 0, "registerDiagnosticCount": 0}'::jsonb $$;
       create function public.lookup_person_entity_evidence(k text[], l integer, c text) returns setof text language sql
         as $$ select 'entity_evidence_retractions'::text where false $$;
       create function public.lookup_nonperson_entity_evidence(k text[], l integer, c text) returns setof text language sql

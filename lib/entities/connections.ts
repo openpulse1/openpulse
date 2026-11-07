@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { allocateMention, authorityKey, sha256, stableJson, verifyRegister,
   type RegistrySnapshot, type VerifiedProfile } from './discovery';
 import { allocateInstitutionMention, type InstitutionIdentity } from './institution-adapter';
-import type { EntityEvidenceRepository, IdentitySource } from './evidence';
+import { allocationSupportsBinding, type EntityEvidenceRepository, type IdentitySource } from './evidence';
 import { createObservation, observationInputSchema, OBSERVATION_VERSION, type DiscoveryObservation } from './observations';
 import { observationRecordId } from './current-observation';
 
@@ -102,7 +102,8 @@ export function buildEvidenceConnection(
     name: { text: observation.name, start: observation.start, end: observation.end },
     context: { start: 0, end: Array.from(observation.text).length }, publishedAt: observation.publishedAt }, now);
   const profile = verified.find(profile => profile.identityKey === identityKey);
-  if (decision.state !== 'allocated' || decision.identityKey !== identityKey || !profile) throw new Error('ALLOCATION_PROOF_REQUIRED');
+  // The requested binding keeps its own proof even when another binding of the same person ranks first.
+  if (!profile || !allocationSupportsBinding(decision, identityKey, verified)) throw new Error('ALLOCATION_PROOF_REQUIRED');
   return evidenceConnectionSchema.parse({ id: sha256(stableJson([observation.id, identityKey])), observationId: observation.id,
     identityKey, allocationVersionId: profile.evidence.snapshotSha256,
     sourceIdentity: observation.sourceIdentity, sourceRecordId: observation.sourceRecordId,

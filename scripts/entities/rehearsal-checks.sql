@@ -7,6 +7,7 @@ set local statement_timeout = '300s';
 do $$
 declare
   m1 uuid; m2 uuid; m3 uuid; person uuid; conn text; src text; n int; expected int; r jsonb; anchor jsonb;
+  accepted_receipts bigint; accepted_identities bigint; latest_revision bigint;
 begin
   -- Matter anchors must cite a held source row whose text matches the hash (20261107110000),
   -- so the checks anchor on a real knowledge chunk, hashed exactly as store_matter checks it.
@@ -19,10 +20,32 @@ begin
 
   -- Task 2: the person publication functions exist and answer read-only.
   if to_regprocedure('public.publish_person_identities(jsonb)') is null then raise exception 'CHECK_FAIL task1 functions missing'; end if;
-  -- The readiness reader must answer with a state; an exception or a shapeless answer fails.
+  -- The readiness reader must answer with the state the database implies, not just any state.
+  -- With accepted person publications (numbered za-verified-people receipts) it must be ready,
+  -- at the latest revision, with no identity or register diagnostics, accepting every
+  -- identity those receipts carry. With none, nothing is published and the state is absent.
   r := public.person_publication_readiness(null, 5);
-  if r is null or jsonb_typeof(r) <> 'object' or coalesce(r->>'state', '') = '' then
-    raise exception 'CHECK_FAIL task2 readiness returned no state: %', left(coalesce(r::text, 'null'), 200);
+  if r is null or jsonb_typeof(r) <> 'object' then
+    raise exception 'CHECK_FAIL task2 readiness returned no object: %', left(coalesce(r::text, 'null'), 200);
+  end if;
+  select count(*), max(x.publication_revision) into accepted_receipts, latest_revision
+    from public.entity_publication_receipts x
+    where x.manifest->>'registerId' = 'za-verified-people' and x.publication_revision is not null;
+  select count(distinct v.identity_key) into accepted_identities
+    from public.entity_publication_binding_versions v
+    join public.entity_publication_receipts x on x.id = v.publication_hash
+    where x.manifest->>'registerId' = 'za-verified-people' and x.publication_revision is not null;
+  if coalesce((r->>'diagnosticCount')::bigint, -1) <> 0 or coalesce((r->>'registerDiagnosticCount')::bigint, -1) <> 0 then
+    raise exception 'CHECK_FAIL task2 readiness has diagnostics: %', left(r::text, 300);
+  end if;
+  if accepted_receipts = 0 then
+    if r->>'state' is distinct from 'absent' then
+      raise exception 'CHECK_FAIL task2 readiness state % with no accepted publication, expected absent', coalesce(r->>'state', 'null');
+    end if;
+  elsif r->>'state' is distinct from 'ready' or r->>'revision' is distinct from latest_revision::text
+    or (r->>'acceptedCount')::bigint is distinct from accepted_identities then
+    raise exception 'CHECK_FAIL task2 readiness %, expected ready at revision % accepting % identities from % receipts',
+      left(r::text, 300), latest_revision, accepted_identities, accepted_receipts;
   end if;
   raise notice 'task2 readiness: %', left(r::text, 300);
 
@@ -122,18 +145,38 @@ begin
   if n <> 0 then raise exception 'CHECK_FAIL % service_role tables without a policy', n; end if;
   raise notice 'every service_role RLS table has a policy';
 
-  -- Task 4: retracting a real connection keeps the row and queues each dependant once.
-  select id into conn from public.entity_evidence_connections order by id limit 1;
+  -- Task 4: retracting a real connection keeps the row and queues exactly its complete
+  -- dependant set, as entity_dependents_complete walks it (no depth or row cap), each once.
+  select c.id into conn from public.entity_evidence_connections c
+    where not exists (select 1 from public.entity_evidence_retractions x where x.connection_id = c.id)
+    order by c.id limit 1;
   if conn is not null then
-    select count(*) into expected from public.entity_dependents('evidence_connection', conn);
+    if exists (select 1 from public.entity_reevaluation_queue q
+        where q.triggered_by_kind = 'evidence_connection' and q.triggered_by_id = conn) then
+      raise exception 'CHECK_FAIL unretracted connection % already has queue entries', conn; end if;
+    create temp table rehearsal_expected_dependants on commit drop as
+      select t.dependent_kind, t.dependent_id from public.entity_dependents_complete('evidence_connection', conn) t;
+    select count(*) into expected from rehearsal_expected_dependants;
     n := public.retract_evidence_connection(conn, 'rehearsal check');
     if n <> expected then raise exception 'CHECK_FAIL retraction queued %, expected %', n, expected; end if;
+    select count(*) into n from (
+      (select e.dependent_kind, e.dependent_id from rehearsal_expected_dependants e
+        except select q.dependent_kind, q.dependent_id from public.entity_reevaluation_queue q
+          where q.triggered_by_kind = 'evidence_connection' and q.triggered_by_id = conn)
+      union all
+      (select q.dependent_kind, q.dependent_id from public.entity_reevaluation_queue q
+          where q.triggered_by_kind = 'evidence_connection' and q.triggered_by_id = conn
+        except select e.dependent_kind, e.dependent_id from rehearsal_expected_dependants e)) diff;
+    if n <> 0 then raise exception 'CHECK_FAIL queued set differs from the complete dependant set by % entries', n; end if;
+    select count(*) into n from public.entity_reevaluation_queue q
+      where q.triggered_by_kind = 'evidence_connection' and q.triggered_by_id = conn;
+    if n <> expected then raise exception 'CHECK_FAIL % queue entries for %, expected %', n, conn, expected; end if;
     if not exists (select 1 from public.entity_evidence_connections where id = conn) then
       raise exception 'CHECK_FAIL retracted connection was removed'; end if;
     if public.retract_evidence_connection(conn, 'again') <> 0 then raise exception 'CHECK_FAIL repeat retraction queued rows'; end if;
-    raise notice 'task4 retraction: connection kept, % dependants queued, repeat queued 0', n;
+    raise notice 'task4 retraction: connection kept, exactly its % complete dependants queued, repeat queued 0', expected;
   else
-    raise notice 'task4 retraction check skipped: no evidence connection on rehearsal';
+    raise notice 'task4 retraction check skipped: no unretracted evidence connection on rehearsal';
   end if;
 
   -- Task 4: both evidence lookups exclude retracted connections.

@@ -33,7 +33,7 @@ token() { # retries short network or DNS blips; never prints the token
   export PGPASSWORD=$t; }
 trap 'unset PGPASSWORD' EXIT
 docker image inspect $IMG >/dev/null
-pg() { local db=$1; shift; docker run --rm -i -e PGPASSWORD -v "$WORK":/w $IMG psql \
+pg() { local db=$1; shift; docker run --rm -e PGPASSWORD -v "$WORK":/w $IMG psql \
   "host=$HOST dbname=$db user=$ME sslmode=require connect_timeout=15 keepalives=1 keepalives_idle=30 keepalives_interval=10 keepalives_count=6 tcp_user_timeout=300000" -X -v ON_ERROR_STOP=1 "$@"; }
 
 # Grants owned by the platform superuser (azuresu: pg_catalog, pg_stat_statements, PostGIS
@@ -49,9 +49,9 @@ compare_counts() {
   say "4. Compare every table count with the manifest"
   token
   # Manifest keys become identifiers and values become literals: accept only plain table names and integers.
-  jq -e '.counts | to_entries | all(.key | test("^[a-z_][a-z0-9_]{0,62}$")) and all(.value | type == "number" and floor == .)' \
-    "$WORK/manifest.json" >/dev/null || { echo "REFUSED: manifest counts must be plain table names with integer values"; exit 1; }
-  jq -r '.counts | to_entries[] | "select '"'"'\(.key)'"'"' || chr(9) || count(*) || chr(9) || \(.value) from public.\"\(.key)\";"' "$WORK/manifest.json" > "$WORK/counts.sql"
+  jq -e '.counts | to_entries | all(.key | test("^[a-z_][a-z0-9_]{0,62}\\.[a-z_][a-z0-9_]{0,62}$")) and all(.value | type == "number" and floor == .)' \
+    "$WORK/manifest.json" >/dev/null || { echo "REFUSED: manifest counts must be plain schema.table names with integer values"; exit 1; }
+  jq -r '.counts | to_entries[] | "select '"'"'\(.key)'"'"' || chr(9) || count(*) || chr(9) || \(.value) from \"\(.key | split(".")[0])\".\"\(.key | split(".")[1])\";"' "$WORK/manifest.json" > "$WORK/counts.sql"
   pg $DB -At -f /w/counts.sql > "$WORK/counts.tsv"
   mism=$(awk -F'\t' '$2 != $3' "$WORK/counts.tsv" | tee "$WORK/mismatches.tsv" | wc -l)
   echo "tables compared: $(wc -l < "$WORK/counts.tsv"), mismatches: $mism"

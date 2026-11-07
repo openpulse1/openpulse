@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { allocateMention, personMentionAttachment, sha256, type VerifiedProfile } from '@/lib/entities/discovery';
-import { resolveQueryIdentityRows } from '@/lib/entities/repository';
+import { resolveQueryIdentityRows, type OwnerResolution } from '@/lib/entities/repository';
+// Owner resolution is structured; these cases all resolve, with or without a profile.
+const resolved = (profile: VerifiedProfile | null | undefined): OwnerResolution => ({ state: 'resolved', profile: profile ?? null });
 import { personIdentityKey } from '@/lib/entities/person-identity';
 import { projectIdentitySource } from '@/lib/entities/identity-source';
 import { personIdentityFixture } from './fixtures/person-identities/cases';
@@ -72,11 +74,25 @@ describe('person mention attachment (adversarial)', () => {
     for (const text of [
       'Jane Civic discussed RiverWatch.',
       'RiverWatch organiser Jane Civic said the canal was cleaner.',
-      'Jane Civic, who founded RiverWatch, addressed residents.',
       'The council met on Monday. Jane Civic of RiverWatch addressed residents.',
       'Ms. Jane Civic told RiverWatch members the canal was cleaner.',
-      'Jane Civic told St. John residents about RiverWatch.',
+      'Jane Civic, the RiverWatch organiser, addressed residents.',
+      'Jane Civic is a senior RiverWatch member.',
     ]) expect(decide(text), text).toMatchObject({ state: 'allocated', reason: 'source_verified_person_context' });
+  });
+  it('requires the anchor to be attached to this person, not merely present in the clause', () => {
+    for (const text of [
+      'Jane Civic, who founded RiverWatch, addressed residents.',
+      'Jane Civic told St. John residents about RiverWatch.',
+      'Jane Civic interviewed RiverWatch organiser John Smith.',
+      'RiverWatch organiser John Smith and Jane Civic spoke.',
+      'The Durban baker Jane Civic discussed RiverWatch.',
+    ]) expect(decide(text), text).toMatchObject({ state: 'deferred', reason: 'insufficient_identity_context' });
+    for (const text of [
+      'Jane Civic, a Durban baker, interviewed RiverWatch organiser John Smith.',
+      'RiverWatch organiser Jane Civic, a Durban baker, spoke.',
+      'The Durban baker Jane Civic, speaking to reporters after the hearing, has no affiliation whatsoever with the RiverWatch organisation.',
+    ]) expect(decide(text), text).toMatchObject({ state: 'deferred', reason: 'person_context_conflict' });
   });
   it('treats only the mention clause, not the whole text, as confirmation for repeated names', () => {
     const text = 'Jane Civic of RiverWatch spoke. Later, Jane Civic opened a bakery.';
@@ -154,21 +170,21 @@ describe('query identity resolution by permanent entity id', () => {
     role: role ? { title: 'Member', body: 'National Assembly', jurisdiction: 'National', validFrom: '2024-06-01T00:00:00Z', validTo: null } : null } as VerifiedProfile);
   it('keeps both bindings of one entity, official dated-role register first', async () => {
     const owners: Record<string, VerifiedProfile> = { ['1'.repeat(64)]: profile('1', entity, false), ['f'.repeat(64)]: profile('f', entity, true) };
-    const rows = await resolveQueryIdentityRows([row('1'), row('f'), row('a', 'other name')], async item => owners[item.identity_key]);
+    const { rows } = await resolveQueryIdentityRows([row('1'), row('f'), row('a', 'other name')], async item => resolved(owners[item.identity_key]));
     expect(rows.map(item => item.identity_key)).toEqual(['f'.repeat(64), '1'.repeat(64), 'a'.repeat(64)]);
   });
   it('keeps two different entities with the same name ambiguous', async () => {
     const owners: Record<string, VerifiedProfile> = { ['1'.repeat(64)]: profile('1', entity, false), ['f'.repeat(64)]: profile('f', other, true) };
-    expect(await resolveQueryIdentityRows([row('1'), row('f')], async item => owners[item.identity_key])).toEqual([]);
+    expect((await resolveQueryIdentityRows([row('1'), row('f')], async item => resolved(owners[item.identity_key]))).rows).toEqual([]);
   });
   it('fails closed when any owner is unprovable or projects a different key', async () => {
-    expect(await resolveQueryIdentityRows([row('1'), row('f')], async item => item.identity_key === '1'.repeat(64) ? profile('1', entity, false) : null)).toEqual([]);
-    expect(await resolveQueryIdentityRows([row('1'), row('f')], async () => profile('1', entity, false))).toEqual([]);
-    expect(await resolveQueryIdentityRows([row('1'), row('f')], async item => ({ ...profile(item.identity_key[0], null, false) }))).toEqual([]);
+    expect((await resolveQueryIdentityRows([row('1'), row('f')], async item => resolved(item.identity_key === '1'.repeat(64) ? profile('1', entity, false) : null))).rows).toEqual([]);
+    expect((await resolveQueryIdentityRows([row('1'), row('f')], async () => resolved(profile('1', entity, false)))).rows).toEqual([]);
+    expect((await resolveQueryIdentityRows([row('1'), row('f')], async item => resolved({ ...profile(item.identity_key[0], null, false) }))).rows).toEqual([]);
   });
   it('does not read owners for a name with a single binding', async () => {
     let reads = 0;
-    expect(await resolveQueryIdentityRows([row('1')], async () => { reads++; return null; })).toEqual([row('1')]);
+    expect((await resolveQueryIdentityRows([row('1')], async () => { reads++; return resolved(null); })).rows).toEqual([row('1')]);
     expect(reads).toBe(0);
   });
 });
