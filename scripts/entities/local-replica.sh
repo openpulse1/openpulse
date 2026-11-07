@@ -25,7 +25,7 @@ DATABASE = 'two_batch'
 LABEL = 'openpulse.two-batch.local-replica'
 WORKTREE_LABEL = 'openpulse.two-batch.worktree'
 DOCKER = ['/usr/bin/docker', '--host', 'unix:///var/run/docker.sock']
-MIGRATION_PREFIXES = ['20261017010000_', '20261105090000_', '20261105100000_', '20261105110000_']
+MIGRATION_PREFIXES = ['20261017010000_', '20261105090000_', '20261105100000_', '20261105110000_', '20261106090000_']
 IDENTIFIER = re.compile(r'^[a-z_][a-z_0-9]*$')
 RELEASE_INGESTION_VERSION = 'prepared_chunks_v1+document_record_chunks_v1'
 CHILD_ENV = {key: os.environ[key] for key in ('PATH', 'HOME', 'USER', 'LANG', 'LC_ALL') if key in os.environ}
@@ -251,7 +251,7 @@ def run():
     parser.add_argument('--selection')
     parser.add_argument('--out', required=True)
     args = parser.parse_args(sys.argv[2:])
-    if ROOT != Path('/home/lunga/openpulse-worktrees/two-batch-20261105'):
+    if ROOT not in (Path('/home/lunga/openpulse-worktrees/two-batch-20261105'), Path('/home/lunga/openpulse-worktrees/two-batch-rehearsal-20261107')):
         fail('ASSIGNED_TWO_BATCH_WORKTREE_REQUIRED')
     if not re.fullmatch(r'openpulse-two-batch-[a-z0-9][a-z0-9-]{0,50}', args.container):
         fail('OWNED_LOCAL_CONTAINER_NAME_REQUIRED')

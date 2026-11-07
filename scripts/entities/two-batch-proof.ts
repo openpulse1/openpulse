@@ -1,6 +1,8 @@
 #!/usr/bin/env tsx
 /**
- * Phase 3.7 milestone 1 exit evidence, on an owned network-isolated local replica only.
+ * Phase 3.7 milestone 1 exit evidence, on an owned network-isolated local replica (--target local)
+ * or on the rehearsal database openpulse_rehearsal (--target rehearsal). Production is never a target:
+ * the rehearsal host and database are fixed here, and every transaction refuses any other database.
  * I publish batch A, then B, then B again through the real guarded writers, using original HTTP
  * response bytes captured from the guard's own publishers, and assert what must survive.
  * Dump rows remain the source for matters and evidence connections. plan changes nothing; apply
@@ -29,12 +31,17 @@ import { CAPTURE_ROOT, captureMetaSchema, retainedText, type CaptureMeta } from 
 const ROOT = resolve(__dirname, '../..');
 const EVIDENCE = '/home/lunga/openpulse-evidence/two-batch-20261105';
 const DOCKER = '/usr/bin/docker';
+const AZ = '/usr/bin/az';
+const SLEEP = '/usr/bin/sleep';
+const REHEARSAL = { host: 'pg-openpulse-primary-prod.postgres.database.azure.com', database: 'openpulse_rehearsal',
+  image: 'postgres:17-alpine' } as const;
 const MAX_OUTPUT = 64_000_000;
 const MIGRATIONS = [
   'supabase/migrations/20261017010000_general_person_identity_evidence.sql',
   'supabase/migrations/20261105090000_entity_matters.sql',
   'supabase/migrations/20261105100000_entity_dependencies.sql',
   'supabase/migrations/20261105110000_entity_retraction_reads.sql',
+  'supabase/migrations/20261106090000_entity_link_fixes.sql',
 ] as const;
 
 const hex = z.string().regex(/^[a-f0-9]{64}$/u);
@@ -60,7 +67,7 @@ type Person = z.infer<typeof person>;
 type HeldPointer = z.infer<typeof heldPointer>;
 const manifestSchema = z.object({ version: z.literal('entity-m1-local-replica-v1'), container: z.string(),
   database: z.literal('two_batch'), imageId: z.string().regex(/^sha256:[a-f0-9]{64}$/u), dumpSha256: hex,
-  worktree: z.string(), migrations: z.array(z.object({ file: z.string(), sha256: hex })).length(4) }).passthrough();
+  worktree: z.string(), migrations: z.array(z.object({ file: z.string(), sha256: hex })).length(MIGRATIONS.length) }).passthrough();
 type Manifest = z.infer<typeof manifestSchema>;
 type HeldRow = Record<string, unknown>;
 interface HeldSource { row: HeldRow; source: NonNullable<ReturnType<typeof corpusSourceFor>> }
@@ -81,11 +88,13 @@ function safeFailure(error: unknown): string {
   return error instanceof Error && /^[A-Z][A-Z0-9_]+(?::[^\n]{0,300})?$/u.test(error.message) ? error.message : 'LOCAL_PROOF_FAILED';
 }
 function digestFile(file: string): string { return createHash('sha256').update(readFileSync(file)).digest('hex'); }
-function docker(args: string[], input?: string): string {
+type Target = { kind: 'local'; container: string } | { kind: 'rehearsal'; user: string };
+function docker(args: string[], input?: string, password?: string): string {
   try {
     return execFileSync(DOCKER, ['--host', 'unix:///var/run/docker.sock', ...args], {
       input, encoding: 'utf8', maxBuffer: MAX_OUTPUT, timeout: 300_000,
-      env: { NODE_ENV: 'production', PATH: process.env.PATH, LANG: 'C.UTF-8' }, stdio: ['pipe', 'pipe', 'pipe'],
+      env: { NODE_ENV: 'production', PATH: process.env.PATH, LANG: 'C.UTF-8', ...(password ? { PGPASSWORD: password } : {}) },
+      stdio: ['pipe', 'pipe', 'pipe'],
     }).trim();
   } catch (error) {
     const stderr = error !== null && typeof error === 'object' && 'stderr' in error ? String(error.stderr) : '';
@@ -93,11 +102,31 @@ function docker(args: string[], input?: string): string {
     throw new Error(code ?? 'LOCAL_DOCKER_OR_SQL_FAILED');
   }
 }
-function sql<T>(container: string, query: string, write = false, service = false): T {
+// An Entra token lasts about an hour; I refresh it after 30 minutes. It only ever travels in the child's environment.
+let token: { value: string; at: number } | null = null;
+function rehearsalToken(): string {
+  if (token && Date.now() - token.at < 30 * 60_000) return token.value;
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    try {
+      const value = execFileSync(AZ, ['account', 'get-access-token', '--resource-type', 'oss-rdbms', '--query', 'accessToken', '-o', 'tsv'],
+        { encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      if (value) { token = { value, at: Date.now() }; return value; }
+    } catch { /* retried below */ }
+    execFileSync(SLEEP, ['15']);
+  }
+  throw new Error('REHEARSAL_TOKEN_UNAVAILABLE');
+}
+function sql<T>(target: Target, query: string, write = false, service = false): T {
   const transaction = write ? 'begin;' : 'begin read only;';
-  const output = docker(['exec', '-i', container, 'psql', '-X', '-qAt', '-U', 'postgres', '-d', 'two_batch',
-    '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=terse'],
-  `${transaction}\nset local statement_timeout='180000';\nset local lock_timeout='5000';\n${service ? 'set local role service_role;' : ''}\n${query};\ncommit;\n`);
+  const body = `${transaction}\nset local statement_timeout='180000';\nset local lock_timeout='5000';\n${service ? 'set local role service_role;' : ''}\n${query};\ncommit;\n`;
+  const output = target.kind === 'local'
+    ? docker(['exec', '-i', target.container, 'psql', '-X', '-qAt', '-U', 'postgres', '-d', 'two_batch',
+      '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=terse'], body)
+    : docker(['run', '--rm', '-i', '-e', 'PGPASSWORD', REHEARSAL.image, 'psql',
+      `host=${REHEARSAL.host} dbname=${REHEARSAL.database} user=${target.user} sslmode=require connect_timeout=15 keepalives=1 keepalives_idle=30`,
+      '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=terse'],
+    `do $guard$ begin if current_database() <> '${REHEARSAL.database}' then raise exception 'NOT_THE_REHEARSAL_DATABASE'; end if; end $guard$;\n${body}`,
+    rehearsalToken());
   try { return JSON.parse(output) as T; } catch { throw new Error('LOCAL_SQL_RESULT_INVALID'); }
 }
 function underEvidence(file: string): string {
@@ -108,19 +137,30 @@ function underEvidence(file: string): string {
   requireCondition(actual === EVIDENCE || actual.startsWith(EVIDENCE + sep), 'EVIDENCE_SYMLINK_REJECTED');
   return target;
 }
-function options(argv: string[]) {
+export function options(argv: string[]) {
   const command = argv[0] ?? 'plan';
   requireCondition(command === 'plan' || command === 'apply', 'INVALID_PROOF_COMMAND');
   const values = new Map<string, string>();
   for (let index = 1; index < argv.length; index += 2) {
     const key = argv[index], value = argv[index + 1];
-    requireCondition(['--container', '--manifest', '--out'].includes(key) && value && !values.has(key), 'INVALID_PROOF_OPTION');
+    requireCondition(['--target', '--container', '--manifest', '--out'].includes(key) && value && !values.has(key), 'INVALID_PROOF_OPTION');
     values.set(key, value);
   }
+  requireCondition(values.has('--out'), 'PROOF_PATHS_REQUIRED');
+  const out = underEvidence(values.get('--out')!);
+  const kind = values.get('--target') ?? 'local';
+  if (kind === 'rehearsal') {
+    requireCondition(!values.has('--container') && !values.has('--manifest'), 'REHEARSAL_TAKES_NO_CONTAINER_OR_MANIFEST');
+    const user = execFileSync(AZ, ['account', 'show', '--query', 'user.name', '-o', 'tsv'], { encoding: 'utf8', timeout: 60_000 }).trim();
+    const [local, domain, ...rest] = user.split('@');
+    requireCondition(rest.length === 0 && /^[\w.+#-]+$/u.test(local ?? '') && /^[\w.-]+$/u.test(domain ?? ''), 'REHEARSAL_SIGNED_IN_USER_REQUIRED');
+    return { command, target: { kind: 'rehearsal', user } as Target, manifest: null, out };
+  }
+  requireCondition(kind === 'local', 'INVALID_PROOF_TARGET');
   const container = values.get('--container') ?? '';
   requireCondition(/^openpulse-two-batch-[a-z0-9][a-z0-9-]{0,60}$/u.test(container), 'LOCAL_REPLICA_NAME_REQUIRED');
-  requireCondition(values.has('--manifest') && values.has('--out'), 'PROOF_PATHS_REQUIRED');
-  return { command, container, manifest: underEvidence(values.get('--manifest')!), out: underEvidence(values.get('--out')!) };
+  requireCondition(values.has('--manifest'), 'PROOF_PATHS_REQUIRED');
+  return { command, target: { kind: 'local', container } as Target, manifest: underEvidence(values.get('--manifest')!), out };
 }
 function guardReplica(container: string, manifest: Manifest) {
   requireCondition(manifest.container === container && manifest.worktree === ROOT && realpathSync(ROOT) === ROOT, 'REPLICA_MANIFEST_TARGET_MISMATCH');
@@ -142,7 +182,7 @@ function guardReplica(container: string, manifest: Manifest) {
     const file = resolve(ROOT, migration.file);
     requireCondition(file.startsWith(join(ROOT, 'supabase/migrations') + sep) && digestFile(file) === migration.sha256, 'REPLICA_MIGRATION_HASH_MISMATCH');
   }
-  const state = sql<{ database: string; bytes: number; disabledTriggers: number; extensions: string[] }>(container,
+  const state = sql<{ database: string; bytes: number; disabledTriggers: number; extensions: string[] }>({ kind: 'local', container },
     `select jsonb_build_object('database',current_database(),'bytes',pg_database_size(current_database()),
       'disabledTriggers',(select count(*) from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace
         where not t.tgisinternal and n.nspname='public' and t.tgenabled='D'),
@@ -152,8 +192,27 @@ function guardReplica(container: string, manifest: Manifest) {
   requireCondition(state.extensions.includes('vector') && state.extensions.includes('postgis'), 'LOCAL_REPLICA_EXTENSIONS_MISSING');
   return { network: item.HostConfig.NetworkMode, disabledTriggers: state.disabledTriggers, extensions: state.extensions, databaseBytes: state.bytes };
 }
+/** The rehearsal copy: the fixed database, triggers on, extensions present, and nothing published by an earlier run. */
+function guardRehearsal(target: Target) {
+  requireCondition(target.kind === 'rehearsal', 'REHEARSAL_TARGET_REQUIRED');
+  const state = sql<{ database: string; bytes: number; disabledTriggers: number; extensions: string[]; peopleReceipts: number;
+    connections: number; serviceRoleMember: boolean }>(target,
+    `select jsonb_build_object('database',current_database(),'bytes',pg_database_size(current_database()),
+      'disabledTriggers',(select count(*) from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace
+        where not t.tgisinternal and n.nspname='public' and t.tgenabled='D'),
+      'extensions',(select jsonb_agg(extname order by extname) from pg_extension),
+      'peopleReceipts',(select count(*) from public.entity_publication_receipts where manifest->>'registerId'='za-verified-people'),
+      'connections',(select count(*) from public.entity_evidence_connections),
+      'serviceRoleMember',pg_has_role(current_user,'service_role','MEMBER'))`);
+  requireCondition(state.database === REHEARSAL.database, 'NOT_THE_REHEARSAL_DATABASE');
+  requireCondition(state.disabledTriggers === 0, 'REHEARSAL_TRIGGER_DISABLED');
+  requireCondition(state.extensions.includes('vector') && state.extensions.includes('postgis'), 'REHEARSAL_EXTENSIONS_MISSING');
+  requireCondition(state.serviceRoleMember, 'REHEARSAL_OPERATOR_CANNOT_ACT_AS_SERVICE_ROLE');
+  requireCondition(state.peopleReceipts === 0 && state.connections === 0, 'FRESH_REHEARSAL_REQUIRED');
+  return { database: state.database, databaseBytes: state.bytes, disabledTriggers: state.disabledTriggers, extensions: state.extensions };
+}
 /** The functions the proof depends on must be byte-identical to their last definition in the applied migrations. */
-function guardBodiesMatchMigrations(container: string) {
+function guardBodiesMatchMigrations(target: Target) {
   const definitions = new Map<string, string>();
   for (const migration of MIGRATIONS) {
     const text = readFileSync(resolve(ROOT, migration), 'utf8');
@@ -162,18 +221,20 @@ function guardBodiesMatchMigrations(container: string) {
   const names = ['validate_person_identity_archive', 'publish_person_identities', 'store_entity_register', 'validate_entity_authority_binding',
     'validate_person_evidence_connection', 'guard_entity_connection_insert', 'guard_person_name_surface', 'guard_person_publication_complete',
     'store_evidence_connections', 'store_matter', 'record_entity_link_dependencies', 'entity_dependents', 'retract_evidence_connection',
-    'guard_entity_dependencies_append_only', 'lookup_person_entity_evidence', 'lookup_nonperson_entity_evidence', 'list_readable_person_identities'];
-  const installed = sql<Record<string, string>>(container, `select jsonb_object_agg(p.proname,p.prosrc) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    'guard_entity_dependencies_append_only', 'lookup_person_entity_evidence', 'lookup_nonperson_entity_evidence', 'list_readable_person_identities',
+    'entity_source_record_key', 'entity_held_source_text'];
+  const installed = sql<Record<string, string>>(target, `select jsonb_object_agg(p.proname,p.prosrc) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
     where n.nspname='public' and p.proname in (${names.map(literal).join(',')})`);
   for (const name of names) {
     requireCondition(definitions.has(name), 'GUARD_DEFINITION_NOT_IN_MIGRATIONS:' + name);
     requireCondition(installed[name] === definitions.get(name), 'GUARD_BODY_DIFFERS_FROM_MIGRATION:' + name);
   }
-  const triggers = sql<string[]>(container, `select coalesce(jsonb_agg(c.relname||'.'||t.tgname order by c.relname,t.tgname),'[]'::jsonb) from pg_trigger t
+  const triggers = sql<string[]>(target, `select coalesce(jsonb_agg(c.relname||'.'||t.tgname order by c.relname,t.tgname),'[]'::jsonb) from pg_trigger t
     join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where not t.tgisinternal and n.nspname='public' and c.relname like 'entity%' and t.tgenabled<>'D'`);
   for (const required of ['entity_person_name_surfaces.entity_person_name_surfaces_immutable', 'entity_publication_receipts.entity_person_publication_complete',
     'entity_authority_bindings.entity_authority_bindings_dependencies', 'entity_evidence_connections.entity_evidence_connections_dependencies',
-    'entity_matter_participants.entity_matter_participants_dependencies', 'entity_dependencies.entity_dependencies_append_only']) {
+    'entity_matter_participants.entity_matter_participants_dependencies', 'entity_dependencies.entity_dependencies_append_only',
+    'entity_publication_binding_versions.entity_publication_binding_versions_dependencies']) {
     requireCondition(triggers.includes(required), 'REQUIRED_TRIGGER_MISSING:' + required);
   }
   return { functionsCompared: names.length, enabledEntityTriggers: triggers.length };
@@ -218,8 +279,8 @@ function retainedSource(capture: Capture, name: string) {
     text_path: capture.meta.capture_id + '/response.bin#retained-text', text_sha256: sha256(capture.text) };
   return { source, raw: capture.raw, text: capture.text };
 }
-function census(container: string): PersonCanonical[] {
-  const result = sql<PersonCanonical[]>(container,
+function census(target: Target): PersonCanonical[] {
+  const result = sql<PersonCanonical[]>(target,
     "select coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'type',type::text,'metadata',metadata) order by id),'[]'::jsonb) from public.entities");
   requireCondition(result.length <= 10000 && new Set(result.map(row => row.id)).size === result.length, 'PERSON_CENSUS_INCOMPLETE');
   return result;
@@ -267,9 +328,9 @@ function archiveFor(batch: Batch, owners: PersonCanonical[], captures: Map<strin
   const collection = buildPersonCollection(archive, now);
   return { archive, collection, request: preparePersonPublication(collection, now) };
 }
-function loadHeld(container: string, pointer: HeldPointer): HeldSource {
+function loadHeld(target: Target, pointer: HeldPointer): HeldSource {
   const columns = CORPUS_COLUMNS[pointer.table as CorpusSource];
-  const row = sql<HeldRow | null>(container,
+  const row = sql<HeldRow | null>(target,
     `select (select to_jsonb(held) from (select ${columns} from public.${pointer.table} where id=${literal(pointer.id)}::uuid) held)`);
   requireCondition(row && String(row.id) === pointer.id, 'HELD_SOURCE_RECORD_MISSING');
   const source = corpusSourceFor(pointer.table as CorpusSource, row);
@@ -282,19 +343,19 @@ function held(sources: Map<string, HeldSource>, pointer: HeldPointer): HeldSourc
   requireCondition(record, 'HELD_SOURCE_RECORD_MISSING');
   return record;
 }
-function readable(container: string) {
+function readable(target: Target) {
   const result = sql<{ rows: Array<{ identity_key: string; publication_revision: string; owner: { id: string; name: string } }>;
-    nextCursor: string | null; readiness: { state: string; diagnosticCount: number; registerDiagnosticCount: number } }>(container,
+    nextCursor: string | null; readiness: { state: string; diagnosticCount: number; registerDiagnosticCount: number } }>(target,
     'select public.list_readable_person_identities(null,100,null,null)', false, true);
   requireCondition(result.readiness.state === 'ready' && result.nextCursor === null, 'PERSON_READABLE_PAGE_INCOMPLETE');
   requireCondition(Number(result.readiness.diagnosticCount) === 0 && Number(result.readiness.registerDiagnosticCount) === 0, 'PERSON_READINESS_DIAGNOSTICS_PRESENT');
   return result.rows;
 }
-function nameLookup(container: string, name: string) {
-  return sql<Array<{ identity_key: string }>>(container, `select coalesce(jsonb_agg(to_jsonb(r)),'[]'::jsonb) from public.find_person_entity_register_names(array[${literal(normalizeEntityName(name))}],null) r`, false, true);
+function nameLookup(target: Target, name: string) {
+  return sql<Array<{ identity_key: string }>>(target, `select coalesce(jsonb_agg(to_jsonb(r)),'[]'::jsonb) from public.find_person_entity_register_names(array[${literal(normalizeEntityName(name))}],null) r`, false, true);
 }
-function history(container: string, id: string): HistoryRow[] {
-  return sql<HistoryRow[]>(container, `select coalesce(jsonb_agg(jsonb_build_object(
+function history(target: Target, id: string): HistoryRow[] {
+  return sql<HistoryRow[]>(target, `select coalesce(jsonb_agg(jsonb_build_object(
     'publicationHash',r.id,'publicationRevision',r.publication_revision::text,'versionId',v.version_id,
     'receiptSha256',encode(sha256(convert_to(to_jsonb(r)::text,'UTF8')),'hex'),
     'bindingVersionSha256',encode(sha256(convert_to(to_jsonb(v)::text,'UTF8')),'hex'),
@@ -308,12 +369,12 @@ const FINGERPRINT_TABLES = ['entities', 'entity_register_versions', 'entity_regi
   'entity_authority_bindings', 'entity_publication_receipts', 'entity_publication_binding_versions', 'entity_person_name_surfaces',
   'entity_discovery_observations', 'entity_evidence_connections', 'entity_matter_anchors', 'entity_matter_participants',
   'entity_dependencies', 'entity_reevaluation_queue', 'entity_evidence_retractions'];
-function fingerprint(container: string) {
+function fingerprint(target: Target) {
   const perTable = FINGERPRINT_TABLES.map(name => `select ${literal(name)} name,jsonb_build_object('count',count(*),'sha256',encode(sha256(convert_to(coalesce(string_agg(to_jsonb(t)::text,E'\\n' order by to_jsonb(t)::text),''),'UTF8')),'hex')) value from public.${name} t`);
-  return sql<Record<string, { count: number; sha256: string }>>(container, `select jsonb_object_agg(name,value) from (${perTable.join(' union all ')}) checks`);
+  return sql<Record<string, { count: number; sha256: string }>>(target, `select jsonb_object_agg(name,value) from (${perTable.join(' union all ')}) checks`);
 }
-function revisionSequence(container: string) {
-  return sql<number>(container, 'select to_jsonb(last_value) from public.person_publication_revision_seq');
+function revisionSequence(target: Target) {
+  return sql<number>(target, 'select to_jsonb(last_value) from public.person_publication_revision_seq');
 }
 function sameRows(actual: unknown, expected: unknown, code: string) { requireCondition(stableJson(actual) === stableJson(expected), code); }
 function matterPayload(input: z.infer<typeof matter>, sources: Map<string, HeldSource>, existingId?: string) {
@@ -327,9 +388,9 @@ function matterPayload(input: z.infer<typeof matter>, sources: Map<string, HeldS
         source_record_id: item.source.id, source_sha256: item.source.sha256, span_start: item.source.span_start, span_end: item.source.span_end };
     }) };
 }
-function storeMatters(container: string, batch: Batch, sources: Map<string, HeldSource>, ids: Map<string, string>) {
+function storeMatters(target: Target, batch: Batch, sources: Map<string, HeldSource>, ids: Map<string, string>) {
   for (const input of batch.matters) {
-    const id = sql<string>(container, `select to_jsonb(public.store_matter(${jsonLiteral(matterPayload(input, sources, ids.get(input.key)))}))`, true, true);
+    const id = sql<string>(target, `select to_jsonb(public.store_matter(${jsonLiteral(matterPayload(input, sources, ids.get(input.key)))}))`, true, true);
     if (ids.has(input.key)) sameRows(id, ids.get(input.key), 'MATTER_REPLAY_CHANGED_ID');
     ids.set(input.key, id);
   }
@@ -404,20 +465,29 @@ function matterRecord(id: string, input: z.infer<typeof matter>): MatterRecord {
 export async function main(argv = process.argv.slice(2)) {
   const args = options(argv);
   const result = { version: 'entity-m1-two-batch-proof-v2', verdict: 'FAIL' as 'PASS' | 'FAIL' | 'PLAN',
-    target: 'LOCAL_REPLICA_ONLY', founder_check: 'pending',
-    generatedAt: new Date().toISOString(), container: args.container, checks: [] as Check[], artifacts: {} as Record<string, unknown>,
-    limits: ['No rehearsal or production database was accessed.', 'No public role interval is inferred; public person profiles retain role:null.',
-      'Identity acceptance here is local engineering mechanics; founder acceptance is pending.'] };
+    target: args.target.kind === 'local' ? 'LOCAL_REPLICA_ONLY' : 'REHEARSAL_DATABASE_ONLY', founder_check: 'pending',
+    generatedAt: new Date().toISOString(),
+    location: args.target.kind === 'local' ? { container: args.target.container } : { host: REHEARSAL.host, database: REHEARSAL.database },
+    checks: [] as Check[], artifacts: {} as Record<string, unknown>,
+    limits: [args.target.kind === 'local' ? 'No rehearsal or production database was accessed.'
+      : 'Only openpulse_rehearsal was accessed; every transaction refused any other database. Production was not accessed.',
+    'No public role interval is inferred; public person profiles retain role:null.',
+    'Identity acceptance here is engineering mechanics; founder acceptance is pending.'] };
   const check = async <T>(name: string, work: () => T | Promise<T>, detail?: (value: T) => unknown): Promise<T> => {
     try { const value = await work(); result.checks.push({ name, status: 'PASS', detail: detail ? detail(value) : null }); return value; }
     catch (error) { result.checks.push({ name, status: 'FAIL', detail: safeFailure(error) }); throw error; }
   };
   try {
-    const manifest = manifestSchema.parse(JSON.parse(readFileSync(args.manifest, 'utf8')));
-    await check('owned_network_isolated_tmpfs_replica_with_guards_enabled', () => guardReplica(args.container, manifest), value => value);
-    await check('guard_function_bodies_and_triggers_match_the_migrations', () => guardBodiesMatchMigrations(args.container), value => value);
-    result.artifacts.replicaManifestSha256 = digestFile(args.manifest);
-    result.artifacts.dumpSha256 = manifest.dumpSha256;
+    if (args.target.kind === 'local') {
+      const { container } = args.target, manifestPath = args.manifest!;
+      const manifest = manifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+      await check('owned_network_isolated_tmpfs_replica_with_guards_enabled', () => guardReplica(container, manifest), value => value);
+      result.artifacts.replicaManifestSha256 = digestFile(manifestPath);
+      result.artifacts.dumpSha256 = manifest.dumpSha256;
+    } else {
+      await check('fixed_rehearsal_database_fresh_with_guards_enabled', () => guardRehearsal(args.target), value => value);
+    }
+    await check('guard_function_bodies_and_triggers_match_the_migrations', () => guardBodiesMatchMigrations(args.target), value => value);
     const aPath = join(ROOT, '__tests__/fixtures/entity-m1/batch-a.json'), bPath = join(ROOT, '__tests__/fixtures/entity-m1/batch-b.json');
     const a = batchSchema.parse(JSON.parse(readFileSync(aPath, 'utf8'))), b = batchSchema.parse(JSON.parse(readFileSync(bPath, 'utf8')));
     const cases = await check('exact_two_batch_fixture_cases', () => validateBatches(a, b), value => ({
@@ -434,12 +504,12 @@ export async function main(argv = process.argv.slice(2)) {
     const sources = new Map<string, HeldSource>();
     await check('dump_rows_match_fixture_hashes_and_spans', () => {
       for (const pointer of pointers) {
-        const key = pointer.table + ':' + pointer.id, value = loadHeld(args.container, pointer);
+        const key = pointer.table + ':' + pointer.id, value = loadHeld(args.target, pointer);
         if (sources.has(key)) requireCondition(sources.get(key)!.source.sourceSha256 === pointer.sha256, 'CONFLICTING_HELD_SOURCE_POINTER');
         sources.set(key, value);
       }
     }, () => ({ rows: sources.size }));
-    const owners = census(args.container);
+    const owners = census(args.target);
     const preparedA = await check('batch_a_passes_application_person_archive_guards', () => archiveFor(a, owners, captures, new Map()), value => ({
       publicationHash: value.request.publicationHash, archiveBytes: Buffer.byteLength(value.collection.raw) }));
     await check('batch_b_and_matter_spans_validated_before_any_write', () => {
@@ -448,10 +518,10 @@ export async function main(argv = process.argv.slice(2)) {
     });
     if (args.command === 'plan') { result.verdict = 'PLAN'; return result; }
     requireCondition(readFileSync(0, 'utf8').trim() === 'yes', 'TYPED_YES_REQUIRED');
-    const fresh = sql<number>(args.container, "select count(*)::int from public.entity_publication_receipts where manifest->>'registerId'='za-verified-people'");
+    const fresh = sql<number>(args.target, "select count(*)::int from public.entity_publication_receipts where manifest->>'registerId'='za-verified-people'");
     requireCondition(fresh === 0, 'FRESH_REPLICA_REQUIRED');
     const db = { rpc: async (_name: 'publish_person_identities', values: { p_request: PersonPublicationRequest }) => ({
-      data: sql<unknown>(args.container, `select public.publish_person_identities(${jsonLiteral(values.p_request)})`, true, true), error: null }) };
+      data: sql<unknown>(args.target, `select public.publish_person_identities(${jsonLiteral(values.p_request)})`, true, true), error: null }) };
 
     const controls: Array<[string, (archive: PersonIdentityArchive) => void, string]> = [
       ['altered_response_bytes', archive => { archive.people[0].sources[0].raw += ' '; }, 'PERSON_SOURCE_PROOF_REQUIRED'],
@@ -472,30 +542,30 @@ export async function main(argv = process.argv.slice(2)) {
       }, 'PERSON_RESEARCH_PROOF_REQUIRED'],
     ];
     await check('negative_controls_real_guard_refuses_weakened_evidence_and_changes_nothing', () => {
-      const before = fingerprint(args.container), refusals: Record<string, string> = {};
+      const before = fingerprint(args.target), refusals: Record<string, string> = {};
       for (const [name, change, expected] of controls) {
         let refusal = 'ACCEPTED';
-        try { sql<unknown>(args.container, `select public.publish_person_identities(${jsonLiteral(tamperedRequest(preparedA.request, change))})`, true, true); }
+        try { sql<unknown>(args.target, `select public.publish_person_identities(${jsonLiteral(tamperedRequest(preparedA.request, change))})`, true, true); }
         catch (error) { refusal = safeFailure(error); }
         requireCondition(refusal === expected, 'GUARD_CONTROL_UNEXPECTED:' + name + ':' + refusal);
         refusals[name] = refusal;
       }
-      sameRows(fingerprint(args.container), before, 'REFUSED_PUBLICATION_CHANGED_ROWS');
+      sameRows(fingerprint(args.target), before, 'REFUSED_PUBLICATION_CHANGED_ROWS');
       return refusals;
     }, value => value);
 
     const receiptA = await check('publish_batch_a_through_guarded_writer', () => submitPersonPublication(db, preparedA.request), value => value);
     requireCondition(!receiptA.replayed, 'BATCH_A_UNEXPECTED_REPLAY');
     const matterIds = new Map<string, string>();
-    await check('store_batch_a_matters_and_source_stated_participants', () => storeMatters(args.container, a, sources, matterIds),
+    await check('store_batch_a_matters_and_source_stated_participants', () => storeMatters(args.target, a, sources, matterIds),
       () => ({ matters: a.matters.map(row => ({ key: row.key, id: matterIds.get(row.key), participants: row.participants.length })) }));
     await check('every_batch_a_identity_readable_exactly_once', () => {
-      const rows = readable(args.container);
+      const rows = readable(args.target);
       sameRows(rows.map(row => row.owner.id).sort(), a.people.map(row => row.id).sort(), 'BATCH_A_READABLE_IDENTITIES_CHANGED');
       return rows.length;
     }, value => ({ readable: value }));
-    const historicalA = history(args.container, cases.repeated.id);
-    const preparedB = await check('prepare_batch_b_against_current_census_and_revisions', () => archiveFor(b, census(args.container), captures,
+    const historicalA = history(args.target, cases.repeated.id);
+    const preparedB = await check('prepare_batch_b_against_current_census_and_revisions', () => archiveFor(b, census(args.target), captures,
       new Map([[cases.repeated.id, receiptA.publicationRevision]])), value => ({ publicationHash: value.request.publicationHash, archiveBytes: Buffer.byteLength(value.collection.raw) }));
     await check('public_person_profiles_keep_role_null', () => {
       requireCondition([...personCollectionProfiles(preparedA.collection), ...personCollectionProfiles(preparedB.collection)]
@@ -503,18 +573,18 @@ export async function main(argv = process.argv.slice(2)) {
     });
     const receiptB = await check('publish_batch_b_through_guarded_writer', () => submitPersonPublication(db, preparedB.request), value => value);
     requireCondition(!receiptB.replayed && BigInt(receiptB.publicationRevision) > BigInt(receiptA.publicationRevision), 'BATCH_B_REVISION_INVALID');
-    await check('store_batch_b_matter_with_other_issuing_authority', () => storeMatters(args.container, b, sources, matterIds));
+    await check('store_batch_b_matter_with_other_issuing_authority', () => storeMatters(args.target, b, sources, matterIds));
 
     const expectedIds = [...new Set(everyone.map(row => row.id))].sort();
     await check('every_identity_from_a_and_b_readable_exactly_once', () => {
-      const rows = readable(args.container);
+      const rows = readable(args.target);
       sameRows(rows.map(row => row.owner.id).sort(), expectedIds, 'CUMULATIVE_IDENTITIES_CHANGED');
       requireCondition(new Set(rows.map(row => row.identity_key)).size === rows.length && rows.length === 7, 'CUMULATIVE_IDENTITY_DUPLICATED');
-      for (const row of everyone) requireCondition(nameLookup(args.container, row.name).length === 1, 'NAME_LOOKUP_NOT_EXACTLY_ONE:' + row.name);
+      for (const row of everyone) requireCondition(nameLookup(args.target, row.name).length === 1, 'NAME_LOOKUP_NOT_EXACTLY_ONE:' + row.name);
       return rows;
     }, rows => rows.map(row => ({ id: row.owner.id, name: row.owner.name, publicationRevision: row.publication_revision })));
     await check('batch_a_people_omitted_from_b_stay_on_their_batch_a_publication', () => {
-      const rows = readable(args.container);
+      const rows = readable(args.target);
       for (const row of cases.omitted) {
         const owner = rows.find(item => item.owner.id === row.id);
         requireCondition(owner && owner.publication_revision === receiptA.publicationRevision, 'OMITTED_PERSON_REVISION_CHANGED');
@@ -522,7 +592,7 @@ export async function main(argv = process.argv.slice(2)) {
       return cases.omitted.length;
     }, value => ({ omitted: value, revision: receiptA.publicationRevision }));
     await check('republished_person_one_canonical_id_both_office_claims_in_receipt_and_binding_history', () => {
-      const current = history(args.container, cases.repeated.id);
+      const current = history(args.target, cases.repeated.id);
       requireCondition(current.length === 2 && current.some(row => row.publicationHash === receiptA.publicationHash)
         && current.some(row => row.publicationHash === receiptB.publicationHash), 'PUBLICATION_HISTORY_INCOMPLETE');
       for (const old of historicalA) sameRows(current.find(row => row.publicationHash === old.publicationHash), old, 'EARLIER_PUBLICATION_HISTORY_CHANGED');
@@ -531,7 +601,7 @@ export async function main(argv = process.argv.slice(2)) {
       requireCondition(inA.length === cases.previous.roles.length && inB.length === cases.repeated.roles.length && inB.length > inA.length, 'OFFICE_CLAIM_COUNT_MISMATCH');
       for (const role of cases.previous.roles) requireCondition(inA.some(claim => claim.value === role.value) && inB.some(claim => claim.value === role.value), 'EARLIER_OFFICE_CLAIM_LOST');
       for (const role of cases.repeated.roles) requireCondition(inB.some(claim => claim.value === role.value && claim.source_ids.includes(role.capture_id)), 'ADDED_OFFICE_CLAIM_NOT_SOURCE_BACKED');
-      const binding = sql<{ bindings: number; entities: number; entityId: string; versions: number }>(args.container, `select jsonb_build_object(
+      const binding = sql<{ bindings: number; entities: number; entityId: string; versions: number }>(args.target, `select jsonb_build_object(
         'bindings',(select count(*) from public.entity_authority_bindings where identity_key=${literal(personIdentityKey(cases.repeated.id))}),
         'entities',(select count(*) from public.entities where type='person' and public.entity_connection_name(name)=${literal(normalizeEntityName(cases.repeated.name))}),
         'entityId',(select entity_id from public.entity_authority_bindings where identity_key=${literal(personIdentityKey(cases.repeated.id))}),
@@ -545,39 +615,39 @@ export async function main(argv = process.argv.slice(2)) {
       requireCondition(firstId !== secondId, 'CROSS_AUTHORITY_MATTER_MERGED');
       const relation = classifyMatterPair(matterRecord(firstId, cases.cross), matterRecord(secondId, b.matters[0]));
       requireCondition(relation.relation === 'distinct', 'CROSS_AUTHORITY_MATTER_NOT_DISTINCT');
-      const anchors = sql<Array<{ entity_id: string; issuing_authority: string; normalized_reference: string }>>(args.container,
+      const anchors = sql<Array<{ entity_id: string; issuing_authority: string; normalized_reference: string }>>(args.target,
         `select coalesce(jsonb_agg(jsonb_build_object('entity_id',entity_id,'issuing_authority',issuing_authority,'normalized_reference',normalized_reference) order by issuing_authority),'[]'::jsonb)
          from public.entity_matter_anchors where normalized_reference=${literal(normalizeMatterReference(b.matters[0].reference))}`, false, true);
       requireCondition(anchors.length === 2 && anchors[0].entity_id !== anchors[1].entity_id, 'CROSS_AUTHORITY_ANCHORS_INVALID');
       // The same anchor under the same authority must be refused, or the separation above proves nothing.
       let refusal = '';
-      try { sql<string>(args.container, `select to_jsonb(public.store_matter(${jsonLiteral(matterPayload({ ...cases.cross, participants: [] }, sources))}))`, true, true); }
+      try { sql<string>(args.target, `select to_jsonb(public.store_matter(${jsonLiteral(matterPayload({ ...cases.cross, participants: [] }, sources))}))`, true, true); }
       catch (error) { refusal = safeFailure(error); }
       requireCondition(refusal === 'MATTER_ANCHOR_OWNED', 'SAME_AUTHORITY_ANCHOR_NOT_REFUSED:' + refusal);
       return { relation, anchors, sameAuthorityControl: refusal };
     }, value => value);
     await check('frozen_batch_b_replay_inserts_nothing_and_changes_no_rows', async () => {
-      const before = fingerprint(args.container), sequence = revisionSequence(args.container);
+      const before = fingerprint(args.target), sequence = revisionSequence(args.target);
       const replay = await submitPersonPublication(db, preparedB.request);
-      storeMatters(args.container, b, sources, matterIds);
+      storeMatters(args.target, b, sources, matterIds);
       requireCondition(replay.replayed && replay.publicationRevision === receiptB.publicationRevision, 'PERSON_REPLAY_RECEIPT_INVALID');
-      sameRows(fingerprint(args.container), before, 'REPLAY_CHANGED_ROWS');
-      sameRows(revisionSequence(args.container), sequence, 'REPLAY_CONSUMED_A_REVISION');
+      sameRows(fingerprint(args.target), before, 'REPLAY_CHANGED_ROWS');
+      sameRows(revisionSequence(args.target), sequence, 'REPLAY_CONSUMED_A_REVISION');
       result.artifacts.replayFingerprintSha256 = sha256(stableJson(before));
       return { replayed: replay.replayed, publicationRevision: replay.publicationRevision, tablesCompared: Object.keys(before).length,
         rowCounts: Object.fromEntries(Object.entries(before).map(([name, value]) => [name, value.count])) };
     }, value => value);
 
-    const lookup = (key: string) => sql<string[]>(args.container, `select coalesce(jsonb_agg(id),'[]'::jsonb) from public.lookup_entity_evidence(array[${literal(key)}],50,null)`, false, true);
+    const lookup = (key: string) => sql<string[]>(args.target, `select coalesce(jsonb_agg(id),'[]'::jsonb) from public.lookup_entity_evidence(array[${literal(key)}],50,null)`, false, true);
     const peopleById = new Map(everyone.map(row => [row.id, row]));
     const preparedFor = (id: string) => b.people.some(row => row.id === id) ? preparedB : preparedA;
     const connections = await check('store_real_source_connections_through_existing_validators', () => {
       const built = [...a.connections, ...b.connections].map(entry => ({ entry, ...makeConnection(peopleById.get(entry.person_id)!,
         preparedFor(entry.person_id), held(sources, entry.source), entry.source) }));
-      const staged = sql<{ inserted: number; unchanged: number }>(args.container,
+      const staged = sql<{ inserted: number; unchanged: number }>(args.target,
         `select public.stage_entity_discovery_observations(${jsonLiteral(built.map(row => row.observation))})`, true, true);
       requireCondition(staged.inserted === built.length, 'PROOF_OBSERVATIONS_NOT_INSERTED');
-      const stored = sql<{ inserted: number; unchanged: number }>(args.container,
+      const stored = sql<{ inserted: number; unchanged: number }>(args.target,
         `select public.store_evidence_connections(${jsonLiteral(built.map(row => row.connection))})`, true, true);
       requireCondition(stored.inserted === built.length, 'PROOF_CONNECTIONS_NOT_INSERTED');
       // Evidence must stay readable for the people batch B omitted as well as the people it published.
@@ -586,9 +656,9 @@ export async function main(argv = process.argv.slice(2)) {
     }, value => value.map(row => ({ id: row.connection.id, person: row.connection.name, sourceIdentity: row.connection.sourceIdentity,
       sourceRecordId: row.connection.sourceRecordId, allocationReason: row.connection.allocationReason })));
     await check('dependency_records_exist_for_every_link', () => {
-      const gaps = sql<unknown[]>(args.container, "select coalesce(jsonb_agg(to_jsonb(m)),'[]'::jsonb) from public.entity_links_missing_dependencies m", false, true);
+      const gaps = sql<unknown[]>(args.target, "select coalesce(jsonb_agg(to_jsonb(m)),'[]'::jsonb) from public.entity_links_missing_dependencies m", false, true);
       requireCondition(gaps.length === 0, 'LINK_DEPENDENCIES_MISSING');
-      const counts = sql<{ bindings: number; connections: number; participants: number; dependencies: number }>(args.container, `select jsonb_build_object(
+      const counts = sql<{ bindings: number; connections: number; participants: number; dependencies: number }>(args.target, `select jsonb_build_object(
         'bindings',(select count(*) from public.entity_authority_bindings where register_id='za-verified-people'),
         'connections',(select count(*) from public.entity_evidence_connections),
         'participants',(select count(*) from public.entity_matter_participants),
@@ -605,64 +675,64 @@ export async function main(argv = process.argv.slice(2)) {
         .map(row => ({ ...row, built: connections.find(built => built.entry.person_id === row.item.person_id && built.entry.source.id === row.item.source.id) }))
         .find(row => row.built);
       requireCondition(entry?.built, 'CORRECTION_DEPENDENT_CASE_REQUIRED');
-      const dependentId = sql<string>(args.container, `select to_jsonb(public.entity_matter_participant_key(${literal(matterIds.get(entry.input.key)!)}::uuid,
+      const dependentId = sql<string>(args.target, `select to_jsonb(public.entity_matter_participant_key(${literal(matterIds.get(entry.input.key)!)}::uuid,
         ${literal(entry.item.person_id)}::uuid,${literal(entry.item.role)},${literal(entry.item.source.id)}))`, false, true);
-      const exists = sql<number>(args.container, `select count(*)::int from public.entity_matter_participants where public.entity_matter_participant_key(matter_id,entity_id,role,source_record_id)=${literal(dependentId)}`, false, true);
+      const exists = sql<number>(args.target, `select count(*)::int from public.entity_matter_participants where public.entity_matter_participant_key(matter_id,entity_id,role,source_record_id)=${literal(dependentId)}`, false, true);
       requireCondition(exists === 1, 'CORRECTION_DEPENDENT_ROW_MISSING');
-      const dependantsBefore = sql<number>(args.container, `select count(*)::int from public.entity_dependents('evidence_connection',${literal(entry.built.connection.id)})`, false, true);
+      const dependantsBefore = sql<number>(args.target, `select count(*)::int from public.entity_dependents('evidence_connection',${literal(entry.built.connection.id)})`, false, true);
       requireCondition(dependantsBefore === 0, 'CONNECTION_ALREADY_HAS_DEPENDANTS');
-      const added = sql<number>(args.container, `with added as (insert into public.entity_dependencies(dependent_kind,dependent_id,depends_on_kind,depends_on_id)
+      const added = sql<number>(args.target, `with added as (insert into public.entity_dependencies(dependent_kind,dependent_id,depends_on_kind,depends_on_id)
         values('matter_participant',${literal(dependentId)},'evidence_connection',${literal(entry.built.connection.id)}) returning 1)
         select count(*)::int from added`, true, true);
       requireCondition(added === 1, 'CORRECTION_DEPENDENT_NOT_RECORDED');
       return { connection: entry.built.connection, dependentId, person: peopleById.get(entry.item.person_id)!.name, dependantsBefore };
     }, value => ({ connectionId: value.connection.id, person: value.person, dependentKind: 'matter_participant', dependentId: value.dependentId,
       dependantsBeforeRecordingIt: value.dependantsBefore }));
-    const queryContext = (entityId: string) => sql<Array<{ id: string }>>(args.container, `select public.load_entity_query_context_v2(array[]::text[],array[]::text[],array[]::text[],array[${literal(entityId)}])->'evidence'`, false, true).map(row => row.id);
+    const queryContext = (entityId: string) => sql<Array<{ id: string }>>(args.target, `select public.load_entity_query_context_v2(array[]::text[],array[]::text[],array[]::text[],array[${literal(entityId)}])->'evidence'`, false, true).map(row => row.id);
     await check('retraction_keeps_rows_queues_exact_dependants_and_withdraws_lookup', () => {
       const id = correction.connection.id, key = correction.connection.identityKey;
       const entityId = everyone.find(row => personIdentityKey(row.id) === key)!.id;
       const other = connections.find(row => row.connection.identityKey !== key)!.connection;
       requireCondition(lookup(key).includes(id), 'CONNECTION_NOT_READABLE_BEFORE_RETRACTION');
       requireCondition(queryContext(entityId).includes(id), 'CONNECTION_NOT_IN_QUERY_CONTEXT_BEFORE_RETRACTION');
-      const before = fingerprint(args.container);
-      const dependants = sql<Array<{ dependent_kind: string; dependent_id: string; depth: number }>>(args.container,
+      const before = fingerprint(args.target);
+      const dependants = sql<Array<{ dependent_kind: string; dependent_id: string; depth: number }>>(args.target,
         `select coalesce(jsonb_agg(to_jsonb(d) order by dependent_kind,dependent_id),'[]'::jsonb) from public.entity_dependents('evidence_connection',${literal(id)}) d`, false, true);
       requireCondition(dependants.length > 0 && dependants.some(row => row.dependent_id === correction.dependentId), 'CORRECTION_DEPENDANTS_MISSING');
-      const queued = sql<number>(args.container, `select to_jsonb(public.retract_evidence_connection(${literal(id)},'local two-batch source correction demonstration'))`, true, true);
-      const queue = sql<Array<{ dependent_kind: string; dependent_id: string; reason: string }>>(args.container,
+      const queued = sql<number>(args.target, `select to_jsonb(public.retract_evidence_connection(${literal(id)},'local two-batch source correction demonstration'))`, true, true);
+      const queue = sql<Array<{ dependent_kind: string; dependent_id: string; reason: string }>>(args.target,
         `select coalesce(jsonb_agg(jsonb_build_object('dependent_kind',dependent_kind,'dependent_id',dependent_id,'reason',reason)
           order by dependent_kind,dependent_id),'[]'::jsonb) from public.entity_reevaluation_queue
           where triggered_by_kind='evidence_connection' and triggered_by_id=${literal(id)} and resolved_at is null`, false, true);
       sameRows(queue.map(({ dependent_kind, dependent_id }) => ({ dependent_kind, dependent_id })),
         dependants.map(({ dependent_kind, dependent_id }) => ({ dependent_kind, dependent_id })), 'CORRECTION_QUEUE_SET_MISMATCH');
       requireCondition(queued === dependants.length && queue.every(row => row.reason.startsWith('needs_reevaluation:')), 'CORRECTION_QUEUE_REASON_OR_COUNT_MISMATCH');
-      const after = fingerprint(args.container);
+      const after = fingerprint(args.target);
       for (const name of Object.keys(before).filter(name => !['entity_reevaluation_queue', 'entity_evidence_retractions'].includes(name))) {
         sameRows(after[name], before[name], 'CORRECTION_CHANGED_OR_REASSIGNED_RETAINED_ROWS');
       }
       requireCondition(after.entity_evidence_retractions.count === before.entity_evidence_retractions.count + 1, 'RETRACTION_MARKER_MISSING');
-      const retained = sql<number>(args.container, `select count(*)::int from public.entity_evidence_connections where id=${literal(id)}`, false, true);
+      const retained = sql<number>(args.target, `select count(*)::int from public.entity_evidence_connections where id=${literal(id)}`, false, true);
       requireCondition(retained === 1, 'RETRACTED_CONNECTION_ROW_NOT_RETAINED');
       requireCondition(!lookup(key).includes(id), 'RETRACTED_CONNECTION_STILL_IN_LOOKUP');
       requireCondition(!queryContext(entityId).includes(id), 'RETRACTED_CONNECTION_STILL_IN_QUERY_CONTEXT');
       requireCondition(lookup(other.identityKey).includes(other.id), 'RETRACTION_REMOVED_ANOTHER_PERSONS_EVIDENCE');
-      requireCondition(readable(args.container).some(row => row.owner.id === entityId), 'RETRACTION_HID_THE_IDENTITY');
-      requireCondition(sql<number>(args.container, `select to_jsonb(public.retract_evidence_connection(${literal(id)},'second call'))`, true, true) === 0, 'REPEAT_RETRACTION_QUEUED_AGAIN');
+      requireCondition(readable(args.target).some(row => row.owner.id === entityId), 'RETRACTION_HID_THE_IDENTITY');
+      requireCondition(sql<number>(args.target, `select to_jsonb(public.retract_evidence_connection(${literal(id)},'second call'))`, true, true) === 0, 'REPEAT_RETRACTION_QUEUED_AGAIN');
       const value = { connectionId: id, dependants, queued, queue, tablesUnchanged: Object.keys(before).length - 2,
         retainedConnectionsSha256: before.entity_evidence_connections.sha256, unchangedEntitiesSha256: before.entities.sha256 };
       result.artifacts.correction = value;
       return value;
     }, value => value);
     await check('dependency_gap_view_still_empty_after_correction', () => {
-      const missing = sql<number>(args.container, 'select count(*)::int from public.entity_links_missing_dependencies', false, true);
+      const missing = sql<number>(args.target, 'select count(*)::int from public.entity_links_missing_dependencies', false, true);
       requireCondition(missing === 0, 'LINK_DEPENDENCIES_MISSING');
       return missing;
     }, value => ({ missing: value }));
 
     // Measured for review; these are not pass conditions.
     const republishedKey = personIdentityKey(cases.repeated.id), sourceRow = correction.connection.sourceRecordId.split(':')[0];
-    result.artifacts.observations = sql<Record<string, unknown>>(args.container, `select jsonb_build_object(
+    result.artifacts.observations = sql<Record<string, unknown>>(args.target, `select jsonb_build_object(
       'republishedBindingPublicationDependencies',(select jsonb_agg(depends_on_id order by depends_on_id) from public.entity_dependencies
         where dependent_kind='authority_binding' and dependent_id=${literal(republishedKey)} and depends_on_kind='publication'),
       'republishedBindingVersions',(select jsonb_agg(version_id order by version_id) from public.entity_publication_binding_versions where identity_key=${literal(republishedKey)}),
