@@ -300,10 +300,10 @@
       "person_id": "53cdacbb-0797-4605-ae51-170ce472ab8e",
       "source": {
         "table": "articles",
-        "id": "16ef8da5-307c-4390-8d24-91202128743e",
-        "sha256": "2cf0a999cea6e175025e74a56941ef3fadd8bbc9a1afe2d5b6d668ad24c9ef5d",
-        "span_start": 354,
-        "span_end": 372,
+        "id": "8107503c-14b2-457a-968f-46b0e9c9ad9d",
+        "sha256": "fbf89ec5092dfc2f9a57a93b2f7e32f2f600f1020c0653032cdbff2d0cbd1639",
+        "span_start": 414,
+        "span_end": 432,
         "span_sha256": "cfd5a1533fd9379bd571d3f1becb8c2ffd121ef750d1d7861f179c590497e034"
       }
     },

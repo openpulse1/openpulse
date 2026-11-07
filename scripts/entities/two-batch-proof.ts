@@ -42,6 +42,12 @@ const MIGRATIONS = [
   'supabase/migrations/20261105100000_entity_dependencies.sql',
   'supabase/migrations/20261105110000_entity_retraction_reads.sql',
   'supabase/migrations/20261106090000_entity_link_fixes.sql',
+  'supabase/migrations/20261107100000_entity_retraction_guards.sql',
+  'supabase/migrations/20261107110000_entity_matter_guards.sql',
+  'supabase/migrations/20261107120000_entity_identity_allocation.sql',
+  'supabase/migrations/20261107130000_entity_readiness_diagnostics.sql',
+  'supabase/migrations/20261107140000_entity_held_source_lookup.sql',
+  'supabase/migrations/20261107150000_entity_identity_cue_scope.sql',
 ] as const;
 
 const hex = z.string().regex(/^[a-f0-9]{64}$/u);
@@ -223,7 +229,9 @@ function guardBodiesMatchMigrations(target: Target) {
     'validate_person_evidence_connection', 'guard_entity_connection_insert', 'guard_person_name_surface', 'guard_person_publication_complete',
     'store_evidence_connections', 'store_matter', 'record_entity_link_dependencies', 'entity_dependents', 'retract_evidence_connection',
     'guard_entity_dependencies_append_only', 'lookup_person_entity_evidence', 'lookup_nonperson_entity_evidence', 'list_readable_person_identities',
-    'entity_source_record_key', 'entity_held_source_text'];
+    'entity_source_record_key', 'entity_held_source_text',
+    'entity_dependents_complete', 'queue_retracted_connection_dependants', 'queue_on_evidence_retraction', 'queue_dependency_on_retracted',
+    'guard_entity_matter_participant', 'guard_entity_matter_anchor', 'person_mention_attachment', 'person_mention_tokens_at', 'person_read_failure_code'];
   const installed = sql<Record<string, string>>(target, `select jsonb_object_agg(p.proname,p.prosrc) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
     where n.nspname='public' and p.proname in (${names.map(literal).join(',')})`);
   for (const name of names) {
@@ -235,7 +243,10 @@ function guardBodiesMatchMigrations(target: Target) {
   for (const required of ['entity_person_name_surfaces.entity_person_name_surfaces_immutable', 'entity_publication_receipts.entity_person_publication_complete',
     'entity_authority_bindings.entity_authority_bindings_dependencies', 'entity_evidence_connections.entity_evidence_connections_dependencies',
     'entity_matter_participants.entity_matter_participants_dependencies', 'entity_dependencies.entity_dependencies_append_only',
-    'entity_publication_binding_versions.entity_publication_binding_versions_dependencies']) {
+    'entity_publication_binding_versions.entity_publication_binding_versions_dependencies',
+    'entity_evidence_retractions.entity_evidence_retractions_queue', 'entity_dependencies.entity_dependencies_queue_if_retracted',
+    'entity_evidence_retractions.entity_evidence_retractions_append_only', 'entity_matter_participants.entity_matter_participants_guard',
+    'entity_matter_anchors.entity_matter_anchors_guard', 'entity_matter_anchors.entity_matter_anchors_dependencies']) {
     requireCondition(triggers.includes(required), 'REQUIRED_TRIGGER_MISSING:' + required);
   }
   return { functionsCompared: names.length, enabledEntityTriggers: triggers.length };
@@ -569,6 +580,30 @@ export async function main(argv = process.argv.slice(2)) {
     const matterIds = new Map<string, string>();
     await check('store_batch_a_matters_and_source_stated_participants', () => storeMatters(args.target, a, sources, matterIds),
       () => ({ matters: a.matters.map(row => ({ key: row.key, id: matterIds.get(row.key), participants: row.participants.length })) }));
+    const lookup = (key: string) => sql<string[]>(args.target, `select coalesce(jsonb_agg(id),'[]'::jsonb) from public.lookup_entity_evidence(array[${literal(key)}],50,null)`, false, true);
+    const peopleById = new Map(everyone.map(row => [row.id, row]));
+    // Connections are stored per batch, each built against the publication current at that point, so the
+    // B publication and the B replay both run with A's evidence already in place (review finding 9).
+    const storeConnectionBatch = (entries: Batch['connections'], preparedFor: (id: string) => Prepared, expectInserted: boolean) => {
+      const built = entries.map(entry => ({ entry, ...makeConnection(peopleById.get(entry.person_id)!,
+        preparedFor(entry.person_id), held(sources, entry.source), entry.source) }));
+      const staged = sql<{ inserted: number; unchanged: number }>(args.target,
+        `select public.stage_entity_discovery_observations(${jsonLiteral(built.map(row => row.observation))})`, true, true);
+      const stored = sql<{ inserted: number; unchanged: number }>(args.target,
+        `select public.store_evidence_connections(${jsonLiteral(built.map(row => row.connection))})`, true, true);
+      if (expectInserted) {
+        requireCondition(staged.inserted === built.length, 'PROOF_OBSERVATIONS_NOT_INSERTED');
+        requireCondition(stored.inserted === built.length, 'PROOF_CONNECTIONS_NOT_INSERTED');
+      } else {
+        requireCondition(staged.inserted === 0 && stored.inserted === 0, 'CONNECTION_REPLAY_INSERTED_ROWS');
+      }
+      for (const row of built) requireCondition(lookup(row.connection.identityKey).includes(row.connection.id), 'CONNECTION_NOT_READABLE_AFTER_STORE:' + row.connection.name);
+      return built;
+    };
+    const connectionDetail = (value: ReturnType<typeof storeConnectionBatch>) => value.map(row => ({ id: row.connection.id, person: row.connection.name,
+      sourceIdentity: row.connection.sourceIdentity, sourceRecordId: row.connection.sourceRecordId, allocationReason: row.connection.allocationReason }));
+    const connectionsA = await check('store_batch_a_connections_through_existing_validators',
+      () => storeConnectionBatch(a.connections, () => preparedA, true), connectionDetail);
     await check('every_batch_a_identity_readable_exactly_once', () => {
       const rows = readable(args.target);
       sameRows(rows.map(row => row.owner.id).sort(), a.people.map(row => row.id).sort(), 'BATCH_A_READABLE_IDENTITIES_CHANGED');
@@ -585,6 +620,13 @@ export async function main(argv = process.argv.slice(2)) {
     requireCondition(!receiptB.replayed && BigInt(receiptB.publicationRevision) > BigInt(receiptA.publicationRevision), 'BATCH_B_REVISION_INVALID');
     await check('store_batch_b_matter_with_other_issuing_authority', () => storeMatters(args.target, b, sources, matterIds));
 
+    const preparedForB = (id: string) => b.people.some(row => row.id === id) ? preparedB : preparedA;
+    const connectionsB = await check('store_batch_b_connections_through_existing_validators',
+      () => storeConnectionBatch(b.connections, preparedForB, true), connectionDetail);
+    await check('batch_a_connections_still_readable_after_batch_b', () => {
+      for (const row of connectionsA) requireCondition(lookup(row.connection.identityKey).includes(row.connection.id), 'BATCH_A_CONNECTION_HIDDEN_BY_B:' + row.connection.name);
+      return connectionsA.length;
+    }, value => ({ connections: value }));
     const expectedIds = [...new Set(everyone.map(row => row.id))].sort();
     await check('every_identity_from_a_and_b_readable_exactly_once', () => {
       const rows = readable(args.target);
@@ -640,6 +682,7 @@ export async function main(argv = process.argv.slice(2)) {
       const before = fingerprint(args.target), sequence = revisionSequence(args.target);
       const replay = await submitPersonPublication(db, preparedB.request);
       storeMatters(args.target, b, sources, matterIds);
+      storeConnectionBatch(b.connections, preparedForB, false);
       requireCondition(replay.replayed && replay.publicationRevision === receiptB.publicationRevision, 'PERSON_REPLAY_RECEIPT_INVALID');
       sameRows(fingerprint(args.target), before, 'REPLAY_CHANGED_ROWS');
       sameRows(revisionSequence(args.target), sequence, 'REPLAY_CONSUMED_A_REVISION');
@@ -648,23 +691,7 @@ export async function main(argv = process.argv.slice(2)) {
         rowCounts: Object.fromEntries(Object.entries(before).map(([name, value]) => [name, value.count])) };
     }, value => value);
 
-    const lookup = (key: string) => sql<string[]>(args.target, `select coalesce(jsonb_agg(id),'[]'::jsonb) from public.lookup_entity_evidence(array[${literal(key)}],50,null)`, false, true);
-    const peopleById = new Map(everyone.map(row => [row.id, row]));
-    const preparedFor = (id: string) => b.people.some(row => row.id === id) ? preparedB : preparedA;
-    const connections = await check('store_real_source_connections_through_existing_validators', () => {
-      const built = [...a.connections, ...b.connections].map(entry => ({ entry, ...makeConnection(peopleById.get(entry.person_id)!,
-        preparedFor(entry.person_id), held(sources, entry.source), entry.source) }));
-      const staged = sql<{ inserted: number; unchanged: number }>(args.target,
-        `select public.stage_entity_discovery_observations(${jsonLiteral(built.map(row => row.observation))})`, true, true);
-      requireCondition(staged.inserted === built.length, 'PROOF_OBSERVATIONS_NOT_INSERTED');
-      const stored = sql<{ inserted: number; unchanged: number }>(args.target,
-        `select public.store_evidence_connections(${jsonLiteral(built.map(row => row.connection))})`, true, true);
-      requireCondition(stored.inserted === built.length, 'PROOF_CONNECTIONS_NOT_INSERTED');
-      // Evidence must stay readable for the people batch B omitted as well as the people it published.
-      for (const row of built) requireCondition(lookup(row.connection.identityKey).includes(row.connection.id), 'CONNECTION_NOT_READABLE_AFTER_STORE:' + row.connection.name);
-      return built;
-    }, value => value.map(row => ({ id: row.connection.id, person: row.connection.name, sourceIdentity: row.connection.sourceIdentity,
-      sourceRecordId: row.connection.sourceRecordId, allocationReason: row.connection.allocationReason })));
+    const connections = [...connectionsA, ...connectionsB];
     await check('dependency_records_exist_for_every_link', () => {
       const gaps = sql<unknown[]>(args.target, "select coalesce(jsonb_agg(to_jsonb(m)),'[]'::jsonb) from public.entity_links_missing_dependencies m", false, true);
       requireCondition(gaps.length === 0, 'LINK_DEPENDENCIES_MISSING');
