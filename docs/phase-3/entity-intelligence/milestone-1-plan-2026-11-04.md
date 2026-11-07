@@ -201,7 +201,7 @@ Evaluation of 5 November 2026 on the golden set (102 cases, one call each, no er
 | Kind | Cases | Correct | Direction of every miss |
 |---|---:|---:|---|
 | Identity | 61 | 51 | all `insufficient_evidence`; 0 wrong-person links |
-| Matter | 20 | 8 | 10 `explicitly_same` answered `subject_overlap_only`, 2 `subject_overlap_only` answered `unrelated`, 1 `unrelated` answered `insufficient_evidence`; 0 false merges |
+| Matter | 20 | 8 | 9 `explicitly_same` answered `subject_overlap_only`, 2 `subject_overlap_only` answered `unrelated`, 1 `unrelated` answered `insufficient_evidence`; 0 false merges |
 | Relationship | 21 | 16 | all `stated` answered `not_stated`; 0 false confirmations |
 
 Proposed thresholds, for founder approval: keep auto-link at probability >= 0.9 and margin >= 0.5, and near-tie at margin < 0.3. Every grid point from probability 0.5 to 0.95 and margin 0.3 to 0.7 gave 19 to 24 links and 0 wrong-person links, so lowering them adds at most 3 links and has no evidence behind it. This is 21 confident links on one test set, used for both measuring and choosing, so it does not establish a low error rate; the true rate could still be around 13% at 95% confidence. Calibration continues on new cases at Milestone 3. The gate result (15 auto-links, 9 review, 37 unresolved) assumes the confirming fact is present, which is the most permissive case.
