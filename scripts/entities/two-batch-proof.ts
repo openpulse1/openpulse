@@ -98,6 +98,7 @@ function docker(args: string[], input?: string, password?: string): string {
     }).trim();
   } catch (error) {
     const stderr = error !== null && typeof error === 'object' && 'stderr' in error ? String(error.stderr) : '';
+    if (process.env.PROOF_DEBUG_STDERR === '1') process.stderr.write('[sql stderr] ' + stderr.slice(0, 300).replaceAll(/\s+/gu, ' ') + '\n');
     const code = /ERROR:\s*(?:[A-Z0-9]{5}:\s*)?([A-Z][A-Z0-9_]+)\b/u.exec(stderr)?.[1];
     throw new Error(code ?? 'LOCAL_DOCKER_OR_SQL_FAILED');
   }
@@ -369,8 +370,17 @@ const FINGERPRINT_TABLES = ['entities', 'entity_register_versions', 'entity_regi
   'entity_authority_bindings', 'entity_publication_receipts', 'entity_publication_binding_versions', 'entity_person_name_surfaces',
   'entity_discovery_observations', 'entity_evidence_connections', 'entity_matter_anchors', 'entity_matter_participants',
   'entity_dependencies', 'entity_reevaluation_queue', 'entity_evidence_retractions'];
+/**
+ * Per-table row-set digest: the count plus two sums of per-row md5 halves, folded into sha256.
+ * It is order-independent and streams in one pass with no sort, so it also works on
+ * rehearsal's 829,000-row entity_discovery_observations (the earlier sorted string_agg timed
+ * out there and would pass Postgres's 1 GB value limit). Any added, removed or changed row
+ * changes it.
+ */
 function fingerprint(target: Target) {
-  const perTable = FINGERPRINT_TABLES.map(name => `select ${literal(name)} name,jsonb_build_object('count',count(*),'sha256',encode(sha256(convert_to(coalesce(string_agg(to_jsonb(t)::text,E'\\n' order by to_jsonb(t)::text),''),'UTF8')),'hex')) value from public.${name} t`);
+  const perTable = FINGERPRINT_TABLES.map(name => `select ${literal(name)} name,jsonb_build_object('count',count(*),'sha256',
+    encode(sha256(convert_to(count(*)::text||':'||coalesce(sum(('x'||substr(md5(t::text),1,15))::bit(60)::bigint::numeric),0)::text
+      ||':'||coalesce(sum(('x'||substr(md5(t::text),16,15))::bit(60)::bigint::numeric),0)::text,'UTF8')),'hex')) value from public.${name} t`);
   return sql<Record<string, { count: number; sha256: string }>>(target, `select jsonb_object_agg(name,value) from (${perTable.join(' union all ')}) checks`);
 }
 function revisionSequence(target: Target) {
