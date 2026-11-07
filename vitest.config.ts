@@ -15,6 +15,7 @@ export default defineConfig({
     // fails outright, and dist-test/ is a build artifact that should never be
     // scanned at all.
     // These tools also use their own node:test runner and package dependencies.
-    exclude: [...configDefaults.exclude, 'azure/**', 'tools/bedrock-auth/**', 'tools/pulse-acceptance/**'],
+    // benchmarks/rerank has its own vitest config, dependencies and data that stay outside Git.
+    exclude: [...configDefaults.exclude, 'azure/**', 'tools/bedrock-auth/**', 'tools/pulse-acceptance/**', 'benchmarks/**'],
   },
 });
