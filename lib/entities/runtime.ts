@@ -4,12 +4,22 @@ import { loadVerifiedEntityEvidence, type EntityEvidenceBundle } from './evidenc
 import { wrapUntrustedContext } from '@/lib/ai/agent-prompt';
 import { estimateTokens } from '@/lib/ai/agent-delivery';
 import type { VerifiedProfile } from './discovery';
-import { PersonReadUnavailableError, type PersonReadDiagnostic, type PersonReadiness } from './person-readiness';
+import { PersonReadUnavailableError, safePersonReadDiagnostic, safePersonReadiness, type PersonReadDiagnostic, type PersonReadiness } from './person-readiness';
 
 export interface QueryEntityEvidenceReadResult {
   bundles: EntityEvidenceBundle[];
   personDiagnostic: PersonReadDiagnostic | null;
   personReadiness: PersonReadiness;
+}
+
+/** What an answer or response consumer may use. A real person-read failure keeps every independently
+ *  verified bundle (institutions, other people) and reports person_evidence_unavailable with a
+ *  code-only diagnostic. A collector deadline or optional enrichment failure withholds entity evidence
+ *  without a status, so the caller's original context is unchanged. */
+export interface QueryEntityEvidenceForConsumer {
+  bundles: EntityEvidenceBundle[];
+  status: 'complete' | 'person_evidence_unavailable' | 'enrichment_withheld';
+  personDiagnostic: PersonReadDiagnostic | null;
 }
 
 function emptyQueryResult(): QueryEntityEvidenceReadResult {
@@ -23,8 +33,16 @@ function emptyDirectoryResult(): DirectoryProfilesReadResult {
 }
 
 function unavailableReadiness(diagnostic: PersonReadDiagnostic): PersonReadiness {
+  const safe = safePersonReadDiagnostic(diagnostic);
   return { state: 'unavailable', revision: null, reason: 'PERSON_READ_FAILED',
-    operatorDiagnostic: { sqlstate: diagnostic.sqlstate, message: diagnostic.message } };
+    operatorDiagnostic: { sqlstate: safe.sqlstate, message: safe.message,
+      ...(safe.correlationId ? { correlationId: safe.correlationId } : {}) } };
+}
+
+/** Results leave the runtime with code-only diagnostics, whatever the repository supplied. */
+function safeRead<T extends { personDiagnostic: PersonReadDiagnostic | null; personReadiness: PersonReadiness }>(value: T): T {
+  return { ...value, personDiagnostic: value.personDiagnostic ? safePersonReadDiagnostic(value.personDiagnostic) : null,
+    personReadiness: safePersonReadiness(value.personReadiness) };
 }
 
 function deadlineDiagnostic(reader: string): PersonReadDiagnostic {
@@ -52,13 +70,17 @@ export async function searchDirectoryProfilesResult(db: SupabaseClient, query: s
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const work = createEntityEvidenceRepository(db).searchDirectoryProfilesResult(query, Date.now(), controller.signal)
-      .then(result => { completed = result; return result; })
+      .then(result => { completed = safeRead(result); return completed; })
       .catch((error: unknown) => {
         if (completed.personDiagnostic) return completed;
         const diagnostic = error instanceof PersonReadUnavailableError ? error.diagnostic
           : readAborted(error, controller.signal) ? deadlineDiagnostic('searchDirectoryProfilesResult') : null;
         if (!diagnostic) throw error;
-        completed = { ...completed, personDiagnostic: diagnostic, personReadiness: unavailableReadiness(diagnostic) };
+        // A person failure that carries independently verified profiles keeps them.
+        const partial = error instanceof PersonReadUnavailableError ? error.partialResult : null;
+        const profiles = partial && typeof partial === 'object' && 'profiles' in partial && Array.isArray(partial.profiles)
+          ? partial.profiles as VerifiedProfile[] : completed.profiles;
+        completed = { ...completed, profiles, personDiagnostic: diagnostic, personReadiness: unavailableReadiness(diagnostic) };
         return completed;
       });
     return await Promise.race([
@@ -107,7 +129,8 @@ export function startQueryEntityEvidence(db: SupabaseClient | null, query: strin
     const repository = createEntityEvidenceRepository(db);
     await repository.prefetchQuery(query, controller.signal);
     const lookup = await repository.findQueryIdentitiesResult(query, controller.signal);
-    progress = { ...progress, personDiagnostic: lookup.personDiagnostic, personReadiness: lookup.personReadiness };
+    const safeLookup = safeRead(lookup);
+    progress = { ...progress, personDiagnostic: safeLookup.personDiagnostic, personReadiness: safeLookup.personReadiness };
     await Promise.all(lookup.identityKeys.map(async (key, index) => {
       try {
         const bundle = await loadVerifiedEntityEvidence(repository, key, Date.now(), 5, { signal: controller.signal });
@@ -141,7 +164,23 @@ export function startQueryEntityEvidence(db: SupabaseClient | null, query: strin
         : result.personDiagnostic ? result : deadlineResult();
     } finally { clearTimeout(timer); cancel(); }
   };
-  return { cancel, collectResult, async collect(): Promise<EntityEvidenceBundle[]> {
+  const collectForConsumer = async (): Promise<QueryEntityEvidenceForConsumer> => {
+    let result: QueryEntityEvidenceReadResult;
+    try { result = await collectResult(); }
+    catch {
+      // Optional enrichment failure never discards the caller's original context.
+      return { bundles: [], status: 'enrichment_withheld', personDiagnostic: null };
+    }
+    if (result.personDiagnostic && localDeadlines.has(result.personDiagnostic)) {
+      return { bundles: [], status: 'enrichment_withheld', personDiagnostic: null };
+    }
+    if (result.personDiagnostic) {
+      return { bundles: result.bundles, status: 'person_evidence_unavailable',
+        personDiagnostic: safePersonReadDiagnostic(result.personDiagnostic) };
+    }
+    return { bundles: result.bundles, status: 'complete', personDiagnostic: null };
+  };
+  return { cancel, collectResult, collectForConsumer, async collect(): Promise<EntityEvidenceBundle[]> {
     let result: QueryEntityEvidenceReadResult;
     try { result = await collectResult(); }
     catch (error) {
@@ -159,9 +198,24 @@ export async function loadQueryEntityEvidenceResult(db: SupabaseClient | null, q
   return startQueryEntityEvidence(db, query).collectResult();
 }
 
+export async function loadQueryEntityEvidenceForConsumer(db: SupabaseClient | null, query: string): Promise<QueryEntityEvidenceForConsumer> {
+  return startQueryEntityEvidence(db, query).collectForConsumer();
+}
+
 /** Standalone legacy callers retain the same total allowance and successful array shape. */
 export async function loadQueryEntityEvidence(db: SupabaseClient | null, query: string): Promise<EntityEvidenceBundle[]> {
   return startQueryEntityEvidence(db, query).collect();
+}
+
+const PERSON_EVIDENCE_UNAVAILABLE_NOTICE = '\n\nPERSON EVIDENCE STATUS\n'
+  + 'Verified person records could not be read for this request. Answer from the other evidence provided. '
+  + 'Do not present any person\'s identity, role, office or tenure as confirmed by verified person records; '
+  + 'if the question depends on them, say briefly that verified person records were unavailable.';
+
+/** Marks a person-read failure for the answer model when it fits; never shortens existing evidence. */
+export function appendPersonEvidenceStatus(system: string, user: string, budget: number): string {
+  const result = system + PERSON_EVIDENCE_UNAVAILABLE_NOTICE;
+  return estimateTokens(result) + estimateTokens(user) <= budget ? result : system;
 }
 
 /** Add only whole cited records in unused space; existing evidence and history are never shortened. */

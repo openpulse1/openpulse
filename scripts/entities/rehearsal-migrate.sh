@@ -19,6 +19,11 @@ MIGRATIONS=(
   "20261105100000_entity_dependencies.sql|to_regclass('public.entity_dependencies') is not null"
   "20261105110000_entity_retraction_reads.sql|coalesce(position('entity_evidence_retractions' in pg_get_functiondef(to_regprocedure('public.lookup_person_entity_evidence(text[],integer,text)'))),0)>0"
   "20261106090000_entity_link_fixes.sql|to_regprocedure('public.entity_held_source_text(text,text)') is not null"
+  "20261107100000_entity_retraction_guards.sql|to_regprocedure('public.entity_dependents_complete(text,text)') is not null"
+  "20261107110000_entity_matter_guards.sql|to_regprocedure('public.guard_entity_matter_anchor()') is not null"
+  "20261107120000_entity_identity_allocation.sql|to_regprocedure('public.person_mention_attachment_lexicon()') is not null"
+  "20261107130000_entity_readiness_diagnostics.sql|to_regprocedure('public.person_read_failure_code(text)') is not null"
+  "20261107140000_entity_held_source_lookup.sql|coalesce(position('::uuid' in pg_get_functiondef(to_regprocedure('public.entity_held_source_text(text,text)'))),0)>0"
 )
 say() { printf '\n== %s\n' "$*"; }
 token() {
@@ -71,7 +76,10 @@ for f in "${pending[@]}"; do
 done
 say "Counts after"; token; counts | tee "$OUT/counts-after.txt"
 say "Checks (rolled back)"; token
-pg -f /repo/scripts/entities/rehearsal-checks.sql 2>&1 | tee "$OUT/checks.log" | grep -E "NOTICE|ERROR|CHECK_FAIL" || true
+# psql's own status counts: a connection drop after the success notice must still fail the run.
+set +e; pg -f /repo/scripts/entities/rehearsal-checks.sql > "$OUT/checks.log" 2>&1; checks_status=$?; set -e
+grep -E "NOTICE|ERROR|CHECK_FAIL" "$OUT/checks.log" || true
+[ "$checks_status" = 0 ] || { echo "rehearsal checks FAILED (psql exit $checks_status); evidence in $OUT"; (cd "$OUT" && sha256sum ./* > SHA256SUMS); exit 1; }
 (cd "$OUT" && sha256sum ./* > SHA256SUMS)
 grep -q "all rehearsal checks passed" "$OUT/checks.log" && echo "rehearsal migrations ok: evidence in $OUT" \
   || { echo "checks did not pass: see $OUT/checks.log"; exit 1; }

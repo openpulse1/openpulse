@@ -132,7 +132,9 @@ describe('validated entity passages delivered to the answer request', () => {
       personReadiness: { state: 'unavailable', revision: null, reason: 'PERSON_READ_FAILED', operatorDiagnostic: diagnostic } });
     const result = loadQueryEntityEvidence(h.db as Parameters<typeof loadQueryEntityEvidence>[0], name);
     await expect(result).rejects.toBeInstanceOf(PersonReadUnavailableError);
-    await expect(result).rejects.toMatchObject({ diagnostic, partialResult: { bundles: [], personDiagnostic: diagnostic } });
+    // Diagnostics are reduced to an allowlisted code; the driver text never leaves the runtime.
+    const safe = { ...diagnostic, message: 'PERSON_READ_FAILED' };
+    await expect(result).rejects.toMatchObject({ diagnostic: safe, partialResult: { bundles: [], personDiagnostic: safe } });
   });
   it('contains ordinary optional storage failures only in the legacy collector', async () => {
     h.repository.prefetchQuery = async () => { throw new Error('QUERY_CONTEXT_READ_FAILED'); };
