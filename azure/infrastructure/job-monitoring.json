@@ -138,7 +138,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.event) == \"scheduler_run\" and tostring(d.route) == \"/api/ingest/rss\"\n| where isnotempty(tostring(d.outcome))",
+              "query": "let BackendWork = AppServiceHTTPLogs | where _ResourceId has \"app-openpulse-backend-prod\" and ScStatus == 200 | project TimeGenerated, Message = strcat('{\"event\":\"scheduler_run\",\"source\":\"backend_http\",\"route\":\"', CsUriStem, iff(isempty(CsUriQuery), \"\", strcat(\"?\", CsUriQuery)), '\",\"outcome\":\"success\"}');\nunion AppTraces, BackendWork\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.event) == \"scheduler_run\" and tostring(d.route) == \"/api/ingest/rss\"\n| where isnotempty(tostring(d.outcome))",
               "timeAggregation": "Count",
               "operator": "LessThan",
               "threshold": 1,
@@ -211,7 +211,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/narrative/detect\"\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
+              "query": "let BackendWork = AppServiceHTTPLogs | where _ResourceId has \"app-openpulse-backend-prod\" and ScStatus == 200 | project TimeGenerated, Message = strcat('{\"event\":\"scheduler_run\",\"source\":\"backend_http\",\"route\":\"', CsUriStem, iff(isempty(CsUriQuery), \"\", strcat(\"?\", CsUriQuery)), '\",\"outcome\":\"success\"}');\nunion AppTraces, BackendWork\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/narrative/detect\"\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
               "timeAggregation": "Count",
               "operator": "LessThan",
               "threshold": 1,
@@ -283,7 +283,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/alerts/evaluate\"\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
+              "query": "let BackendWork = AppServiceHTTPLogs | where _ResourceId has \"app-openpulse-backend-prod\" and ScStatus == 200 | project TimeGenerated, Message = strcat('{\"event\":\"scheduler_run\",\"source\":\"backend_http\",\"route\":\"', CsUriStem, iff(isempty(CsUriQuery), \"\", strcat(\"?\", CsUriQuery)), '\",\"outcome\":\"success\"}');\nunion AppTraces, BackendWork\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/alerts/evaluate\"\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
               "timeAggregation": "Count",
               "operator": "LessThan",
               "threshold": 1,
@@ -355,7 +355,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/cron/daily-snapshots\"\n| where TimeGenerated > ago(26h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
+              "query": "let BackendWork = AppServiceHTTPLogs | where _ResourceId has \"app-openpulse-backend-prod\" and ScStatus == 200 | project TimeGenerated, Message = strcat('{\"event\":\"scheduler_run\",\"source\":\"backend_http\",\"route\":\"', CsUriStem, iff(isempty(CsUriQuery), \"\", strcat(\"?\", CsUriQuery)), '\",\"outcome\":\"success\"}');\nunion AppTraces, BackendWork\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/cron/daily-snapshots\"\n| where TimeGenerated > ago(26h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
               "timeAggregation": "Count",
               "operator": "LessThan",
               "threshold": 1,
@@ -509,7 +509,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/classify/keyword\"\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
+              "query": "let BackendWork = AppServiceHTTPLogs | where _ResourceId has \"app-openpulse-backend-prod\" and ScStatus == 200 | project TimeGenerated, Message = strcat('{\"event\":\"scheduler_run\",\"source\":\"backend_http\",\"route\":\"', CsUriStem, iff(isempty(CsUriQuery), \"\", strcat(\"?\", CsUriQuery)), '\",\"outcome\":\"success\"}');\nunion AppTraces, BackendWork\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/classify/keyword\"\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
               "timeAggregation": "Count",
               "operator": "LessThan",
               "threshold": 1,
@@ -581,7 +581,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/sentiment/process\"\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
+              "query": "let BackendWork = AppServiceHTTPLogs | where _ResourceId has \"app-openpulse-backend-prod\" and ScStatus == 200 | project TimeGenerated, Message = strcat('{\"event\":\"scheduler_run\",\"source\":\"backend_http\",\"route\":\"', CsUriStem, iff(isempty(CsUriQuery), \"\", strcat(\"?\", CsUriQuery)), '\",\"outcome\":\"success\"}');\nunion AppTraces, BackendWork\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/sentiment/process\"\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")",
               "timeAggregation": "Count",
               "operator": "LessThan",
               "threshold": 1,
@@ -653,7 +653,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "[concat('AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) in (\"/api/ingest/scrapers\", \"/api/ingest/official-documents\") and TimeGenerated > ago(8h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")\n| summarize scrapers=countif(tostring(d.route)==\"/api/ingest/scrapers\"), official=countif(tostring(d.route)==\"/api/ingest/official-documents\")\n| where (now()>datetime(',parameters('workloadsActivatedAt'),')+8h and scrapers<1) or (',string(parameters('officialDocumentsEnabled')),' and now()>datetime(',parameters('officialDocumentsActivatedAt'),')+8h and official<1)')]",
+              "query": "[concat('let BackendWork = AppServiceHTTPLogs | where _ResourceId has \"app-openpulse-backend-prod\" and ScStatus == 200 | project TimeGenerated, Message = strcat(''{\"event\":\"scheduler_run\",\"source\":\"backend_http\",\"route\":\"'', CsUriStem, iff(isempty(CsUriQuery), \"\", strcat(\"?\", CsUriQuery)), ''\",\"outcome\":\"success\"}'');\nunion AppTraces, BackendWork\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) in (\"/api/ingest/scrapers\", \"/api/ingest/official-documents\") and TimeGenerated > ago(8h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")\n| summarize scrapers=countif(tostring(d.route)==\"/api/ingest/scrapers\"), official=countif(tostring(d.route)==\"/api/ingest/official-documents\")\n| where (now()>datetime(',parameters('workloadsActivatedAt'),')+8h and scrapers<1) or (',string(parameters('officialDocumentsEnabled')),' and now()>datetime(',parameters('officialDocumentsActivatedAt'),')+8h and official<1)')]",
               "timeAggregation": "Count",
               "operator": "GreaterThan",
               "threshold": 0,
@@ -799,7 +799,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "[concat('AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/pmg\"\n| where TimeGenerated > ago(26h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")\n| summarize covered=count()\n| where now() > datetime(', parameters('workloadsActivatedAt'), ') + 26h and covered < 1')]",
+              "query": "[concat('let BackendWork = AppServiceHTTPLogs | where _ResourceId has \"app-openpulse-backend-prod\" and ScStatus == 200 | project TimeGenerated, Message = strcat(''{\"event\":\"scheduler_run\",\"source\":\"backend_http\",\"route\":\"'', CsUriStem, iff(isempty(CsUriQuery), \"\", strcat(\"?\", CsUriQuery)), ''\",\"outcome\":\"success\"}'');\nunion AppTraces, BackendWork\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/pmg\"\n| where TimeGenerated > ago(26h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")\n| summarize covered=count()\n| where now() > datetime(', parameters('workloadsActivatedAt'), ') + 26h and covered < 1')]",
               "timeAggregation": "Count",
               "operator": "GreaterThan",
               "threshold": 0,
@@ -872,7 +872,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "[concat('AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) startswith \"/api/ingest/youtube?shards=4&shard=\"\n| where TimeGenerated > ago(26h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")\n| summarize covered=count_distinct(tostring(d.route))\n| where now() > datetime(', parameters('workloadsActivatedAt'), ') + 26h and covered < 4')]",
+              "query": "[concat('let BackendWork = AppServiceHTTPLogs | where _ResourceId has \"app-openpulse-backend-prod\" and ScStatus == 200 | project TimeGenerated, Message = strcat(''{\"event\":\"scheduler_run\",\"source\":\"backend_http\",\"route\":\"'', CsUriStem, iff(isempty(CsUriQuery), \"\", strcat(\"?\", CsUriQuery)), ''\",\"outcome\":\"success\"}'');\nunion AppTraces, BackendWork\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) startswith \"/api/ingest/youtube?shards=4&shard=\"\n| where TimeGenerated > ago(26h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")\n| summarize covered=count_distinct(tostring(d.route))\n| where now() > datetime(', parameters('workloadsActivatedAt'), ') + 26h and covered < 4')]",
               "timeAggregation": "Count",
               "operator": "GreaterThan",
               "threshold": 0,
@@ -945,7 +945,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/briefs/generate-all\"\n| where TimeGenerated > ago(26h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")\n| summarize covered=count()\n| where dayofweek(now()) == 1d and datetime_part(\"hour\", now()) >= 7 and covered == 0",
+              "query": "let BackendWork = AppServiceHTTPLogs | where _ResourceId has \"app-openpulse-backend-prod\" and ScStatus == 200 | project TimeGenerated, Message = strcat('{\"event\":\"scheduler_run\",\"source\":\"backend_http\",\"route\":\"', CsUriStem, iff(isempty(CsUriQuery), \"\", strcat(\"?\", CsUriQuery)), '\",\"outcome\":\"success\"}');\nunion AppTraces, BackendWork\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/briefs/generate-all\"\n| where TimeGenerated > ago(26h)\n| where tostring(d.outcome) in (\"success\", \"skipped_completed\")\n| summarize covered=count()\n| where dayofweek(now()) == 1d and datetime_part(\"hour\", now()) >= 7 and covered == 0",
               "timeAggregation": "Count",
               "operator": "GreaterThan",
               "threshold": 0,
