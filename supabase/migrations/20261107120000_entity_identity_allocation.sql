@@ -2,6 +2,10 @@
 -- public.person_mention_attachment is an exact port of personMentionAttachment in lib/entities/discovery.ts.
 -- Only validate_person_evidence_connection is redefined: an exact copy of its definition in
 -- 20261017010000_general_person_identity_evidence.sql with the document-wide anchor check replaced.
+-- Atomic: every function here, including the redefined validator, changes in one transaction.
+-- Completion probe: pg_get_functiondef('public.validate_person_evidence_connection(jsonb)'::regprocedure)
+--   contains 'public.person_mention_attachment(o->>''text'',first_char,last_char'.
+begin;
 
 create or replace function public.person_mention_attachment_lexicon()
 returns jsonb language sql immutable security invoker set search_path=pg_catalog,public as $$
@@ -144,3 +148,5 @@ begin
   then raise exception 'ALLOCATION_PROOF_REQUIRED'; end if;
 end;
 $$;
+
+commit;

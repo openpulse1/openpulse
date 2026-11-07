@@ -3,8 +3,9 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ATTACHMENT_ABBREVIATIONS, ATTACHMENT_ANCHOR_GAP, ATTACHMENT_CLAUSE_CUES, ATTACHMENT_DOCUMENT_CUES, ATTACHMENT_NEAR_CUES,
-  ATTACHMENT_NEAR_TOKENS, ATTACHMENT_PRE_NAME_CUES,
+import { ATTACHMENT_ABBREVIATIONS, ATTACHMENT_ANCHOR_GAP, ATTACHMENT_CLAUSE_CUES, ATTACHMENT_CONNECTORS, ATTACHMENT_COPULAS,
+  ATTACHMENT_DOCUMENT_CUES, ATTACHMENT_FUNCTION_WORDS, ATTACHMENT_GRAMMAR_VERSION, ATTACHMENT_NEAR_CUES, ATTACHMENT_NEAR_TOKENS,
+  ATTACHMENT_NUMBER_WORDS, ATTACHMENT_PRE_NAME_CUES, ATTACHMENT_QUANTIFIERS, ATTACHMENT_TITLE_WORDS,
   personMentionAttachment } from '@/lib/entities/discovery';
 import { ATTACHMENT_CASES } from './fixtures/person-mention-attachment-cases';
 
@@ -21,10 +22,16 @@ const lit = (value: unknown) => `'${JSON.stringify(value).replace(/'/g, "''")}':
 function generatedCases() {
   const name = 'Jane Civic';
   const before = ['not a b c d RiverWatch ', 'not a b c RiverWatch ', 'RiverWatch said nor ', '', 'RiverWatch organiser ', 'A teacher named ', 'The other ', 'Unlike RiverWatch, ', 'Ms. ', 'J. ',
-    'RiverWatch met. ', 'RiverWatch met.\n\n', 'RiverWatch; ', 'Mr.RiverWatch ', 'Dr. RiverWatch chair ', 'RIVERWATCH… '];
+    'RiverWatch met. ', 'RiverWatch met.\n\n', 'RiverWatch; ', 'Mr.RiverWatch ', 'Dr. RiverWatch chair ', 'RIVERWATCH… ',
+    'RiverWatch, ', 'RiverWatch\'s ', 'RiverWatch acting deputy chair ', 'The Durban baker ', 'A baker, ', 'John Smith of RiverWatch and ',
+    'RiverWatch organiser John Smith met ', 'Ébène Moyo, RiverWatch chair, met '];
   const after = ['', ' spoke.', ' of RiverWatch spoke.', ' is not the RiverWatch organiser.', ' isn’t with RiverWatch.',
     ' discussed RiverWatch. Her namesake bakes.', ' spoke. RiverWatch agreed.', ' rather than RiverWatch spoke.',
-    ', no relation, joined RiverWatch.', ' (RiverWatch) said | other', ' told St. RiverWatch members.', ' joined River Watch.'];
+    ', no relation, joined RiverWatch.', ' (RiverWatch) said | other', ' told St. RiverWatch members.', ' joined River Watch.',
+    ', the RiverWatch organiser, said.', ', a Durban baker, interviewed RiverWatch organiser John Smith.', ', chair of the RiverWatch board, spoke.',
+    ' (RiverWatch) spoke.', ', Durban baker, met RiverWatch.', ', 54, joined RiverWatch.', ', has called on RiverWatch.', ' is one of two RiverWatch officials.',
+    ' is a senior RiverWatch member.', ' was the RiverWatch chair.', ' met RiverWatch\'s John Smith.', ' thanked RiverWatch for hosting John Smith.',
+    ', speaking after the hearing, has no affiliation with RiverWatch.', ' is one of two officials who testified before RiverWatch.'];
   const cases: Array<{ text: string; start: number; end: number; anchors: string[] }> = [];
   for (const prefix of before) for (const suffix of after) {
     const text = prefix + name + suffix, start = Array.from(prefix).length;
@@ -38,6 +45,8 @@ function generatedCases() {
   return cases;
 }
 
+let interruptedLexicon: Record<string, unknown> = {};
+let interruptedGrammar = '';
 describe.skipIf(!enabled)('person mention attachment parity (isolated local Postgres)', { timeout: 120_000 }, () => {
   beforeAll(() => {
     execFileSync(DOCKER, ['run', '-d', '--rm', '--network', 'none', '--name', container,
@@ -52,15 +61,34 @@ describe.skipIf(!enabled)('person mention attachment parity (isolated local Post
     const nameFunction = base.slice(base.indexOf('create function public.entity_connection_name'), base.indexOf('$$;', base.indexOf('create function public.entity_connection_name')) + 3);
     psql(`create role anon nologin; create role authenticated nologin; create role service_role nologin;\n${nameFunction}\n`);
     psql(read('20261107120000_entity_identity_allocation.sql'));
-    psql(read('20261107150000_entity_identity_cue_scope.sql'));
-  });
+    // An interrupted apply must leave nothing half-changed: fail just before commit, then apply for real.
+    const scope = read('20261107150000_entity_identity_cue_scope.sql');
+    try { psql(scope.slice(0, scope.lastIndexOf('commit;')) + "select 'interrupted'::integer;\ncommit;\n"); } catch { /* expected */ }
+    interruptedLexicon = JSON.parse(psql('select public.person_mention_attachment_lexicon()'));
+    interruptedGrammar = psql("select count(*) from pg_proc where proname='person_mention_grammar_attachment'");
+    psql(scope);
+  }, 120_000);
   afterAll(() => { try { execFileSync(DOCKER, ['rm', '-f', container], { stdio: 'ignore' }); } catch { /* already removed */ } });
 
+  it('applies each migration atomically and exposes a completion probe', () => {
+    expect(interruptedLexicon).not.toHaveProperty('grammarVersion');
+    expect(interruptedLexicon).toHaveProperty('conflict');
+    expect(interruptedGrammar).toBe('0');
+    expect(psql("select public.person_mention_attachment_lexicon()->>'grammarVersion'")).toBe(ATTACHMENT_GRAMMAR_VERSION);
+    expect(psql("select pg_get_functiondef('public.validate_person_evidence_connection(jsonb)'::regprocedure) like '%public.person_mention_attachment(o->>''text'',first_char,last_char%'")).toBe('t');
+    for (const name of ['20261107120000_entity_identity_allocation.sql', '20261107150000_entity_identity_cue_scope.sql']) {
+      const sql = read(name).split('\n').map(line => (line.includes('--') ? line.slice(0, line.indexOf('--')) : line)).join('\n').trim();
+      expect(sql.startsWith('begin;'), name).toBe(true);
+      expect(sql.endsWith('commit;'), name).toBe(true);
+    }
+  });
   it('publishes the same lexicon as the TypeScript rule', () => {
     expect(JSON.parse(psql('select public.person_mention_attachment_lexicon()'))).toEqual({
       abbreviations: ATTACHMENT_ABBREVIATIONS, clause: ATTACHMENT_CLAUSE_CUES, near: ATTACHMENT_NEAR_CUES,
       nearTokens: ATTACHMENT_NEAR_TOKENS, anchorGap: ATTACHMENT_ANCHOR_GAP,
-      preName: ATTACHMENT_PRE_NAME_CUES, document: ATTACHMENT_DOCUMENT_CUES });
+      preName: ATTACHMENT_PRE_NAME_CUES, document: ATTACHMENT_DOCUMENT_CUES, title: ATTACHMENT_TITLE_WORDS,
+      connectors: ATTACHMENT_CONNECTORS, copulas: ATTACHMENT_COPULAS, quantifiers: ATTACHMENT_QUANTIFIERS,
+      numberWords: ATTACHMENT_NUMBER_WORDS, functionWords: ATTACHMENT_FUNCTION_WORDS, grammarVersion: ATTACHMENT_GRAMMAR_VERSION });
   });
   it('returns the same decision as TypeScript for every shared and generated case', () => {
     const cases = generatedCases();
@@ -71,7 +99,7 @@ describe.skipIf(!enabled)('person mention attachment parity (isolated local Post
     const disagreements = cases.map((item, index) => ({ text: item.text, database: database[index], typescript: typescript[index] }))
       .filter(item => item.database !== item.typescript);
     expect(disagreements).toEqual([]);
-    expect(cases.length).toBeGreaterThan(300);
+    expect(cases.length).toBeGreaterThan(900);
     expect(new Set(typescript)).toEqual(new Set([null, 'person_context_conflict', 'person_context_not_attached']));
   });
   it('rejects invalid spans the same way', () => {

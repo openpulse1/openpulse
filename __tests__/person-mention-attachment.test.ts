@@ -72,11 +72,25 @@ describe('person mention attachment (adversarial)', () => {
     for (const text of [
       'Jane Civic discussed RiverWatch.',
       'RiverWatch organiser Jane Civic said the canal was cleaner.',
-      'Jane Civic, who founded RiverWatch, addressed residents.',
       'The council met on Monday. Jane Civic of RiverWatch addressed residents.',
       'Ms. Jane Civic told RiverWatch members the canal was cleaner.',
-      'Jane Civic told St. John residents about RiverWatch.',
+      'Jane Civic, the RiverWatch organiser, addressed residents.',
+      'Jane Civic is a senior RiverWatch member.',
     ]) expect(decide(text), text).toMatchObject({ state: 'allocated', reason: 'source_verified_person_context' });
+  });
+  it('requires the anchor to be attached to this person, not merely present in the clause', () => {
+    for (const text of [
+      'Jane Civic, who founded RiverWatch, addressed residents.',
+      'Jane Civic told St. John residents about RiverWatch.',
+      'Jane Civic interviewed RiverWatch organiser John Smith.',
+      'RiverWatch organiser John Smith and Jane Civic spoke.',
+      'The Durban baker Jane Civic discussed RiverWatch.',
+    ]) expect(decide(text), text).toMatchObject({ state: 'deferred', reason: 'insufficient_identity_context' });
+    for (const text of [
+      'Jane Civic, a Durban baker, interviewed RiverWatch organiser John Smith.',
+      'RiverWatch organiser Jane Civic, a Durban baker, spoke.',
+      'The Durban baker Jane Civic, speaking to reporters after the hearing, has no affiliation whatsoever with the RiverWatch organisation.',
+    ]) expect(decide(text), text).toMatchObject({ state: 'deferred', reason: 'person_context_conflict' });
   });
   it('treats only the mention clause, not the whole text, as confirmation for repeated names', () => {
     const text = 'Jane Civic of RiverWatch spoke. Later, Jane Civic opened a bakery.';
