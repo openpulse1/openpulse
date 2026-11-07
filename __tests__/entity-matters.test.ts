@@ -1,15 +1,30 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  classifyMatterPair, normalizeMatterReference, type MatterExplicitReference, type MatterRecord,
+  classifyMatterPair, normalizeMatterReference, verifyMatterCrossReference,
+  type MatterCrossReferenceClaim, type MatterRecord, type VerifiedMatterCrossReference,
 } from '@/lib/entities/matters';
 
 const anchor = (issuingAuthority: string, normalizedReference: string, recordType = 'tender', jurisdiction = 'national') =>
   ({ issuingAuthority, jurisdiction, recordType, normalizedReference });
+const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
-// A cross-reference read from a held source row: table, row id, text hash and the located passage.
-const crossRef = (matterId: string, passage: string, over: Partial<MatterExplicitReference> = {}): MatterExplicitReference =>
-  ({ matterId, sourceIdentity: 'pmg_content', sourceRecordId: 'pmg-311', sourceSha256: 'a'.repeat(64),
-    spanStart: 40, spanEnd: 40 + Array.from(passage).length, passage, ...over });
+// Synthetic retained source text; claims locate a passage in it by character offsets.
+const SOURCE = 'Hansard, 4 March. Ms Adèle Witness 👍 said tender RFQ 19/2025, also known as RFQ 12/2025, was cancelled.';
+const claimFor = (text: string, passage: string, over: Partial<MatterCrossReferenceClaim> = {}): MatterCrossReferenceClaim => {
+  const at = Array.from(text.slice(0, text.indexOf(passage))).length;
+  if (text.indexOf(passage) < 0) throw new Error('passage not in text');
+  return { matterId: 'm-a', targetReference: 'RFQ 12/2025', sourceIdentity: 'pmg_content', sourceRecordId: 'pmg-311',
+    sourceSha256: sha256(text), spanStart: at, spanEnd: at + Array.from(passage).length, passage,
+    spanSha256: sha256(passage), ...over };
+};
+const verify = (text: string, passage: string, over: Partial<MatterCrossReferenceClaim> = {}) =>
+  verifyMatterCrossReference(claimFor(text, passage, over), text);
+const verified = (text: string, passage: string, over: Partial<MatterCrossReferenceClaim> = {}): VerifiedMatterCrossReference => {
+  const result = verify(text, passage, over);
+  if (result.status !== 'verified') throw new Error(`not verified: ${JSON.stringify(result)}`);
+  return result.reference;
+};
 
 const matter = (id: string, over: Partial<MatterRecord> = {}): MatterRecord =>
   ({ id, anchors: [], explicitReferences: [], participantIds: [], departments: [], topics: [], ...over });
@@ -60,22 +75,21 @@ describe('classifyMatterPair', () => {
     expect(classifyMatterPair(a, b)).toEqual({ relation: 'same', basis: 'shared_hard_anchor' });
   });
 
-  it('(c) links matters when a source explicitly says one refers to the other', () => {
+  it('(c) links matters when a verified source passage says one is also known as the other', () => {
     const a = matter('m-a', { anchors: [anchor('dpw', 'RFQ-12-2025')] });
     const b = matter('m-b', {
-      anchors: [anchor('parliament', 'NA-QUESTION-311', 'question')],
-      explicitReferences: [crossRef('m-a', 'the department awarded tender RFQ 12/2025')],
+      anchors: [anchor('dpw', 'RFQ-19-2025')],
+      explicitReferences: [verified(SOURCE, 'tender RFQ 19/2025, also known as RFQ 12/2025, was cancelled')],
     });
     expect(classifyMatterPair(a, b)).toEqual({ relation: 'same', basis: 'explicit_reference' });
     expect(classifyMatterPair(b, a)).toEqual({ relation: 'same', basis: 'explicit_reference' });
   });
 
-  it('lets an explicit cross-reference connect matters even when their anchors come from different authorities', () => {
+  it('lets a verified cross-reference connect matters whose anchors come from different authorities', () => {
+    const text = 'The SAPS case CAS 44/2025 is the same matter as RFQ 12/2025 at the department.';
     const a = matter('m-a', { anchors: [anchor('dpw', 'RFQ-12-2025')] });
-    const b = matter('m-b', {
-      anchors: [anchor('saps', 'RFQ-12-2025')],
-      explicitReferences: [crossRef('m-a', 'the same tender', { sourceIdentity: 'articles', sourceRecordId: 'news-9' })],
-    });
+    const b = matter('m-b', { anchors: [anchor('saps', 'CAS-44-2025', 'case')],
+      explicitReferences: [verified(text, 'CAS 44/2025 is the same matter as RFQ 12/2025')] });
     expect(classifyMatterPair(a, b).basis).toBe('explicit_reference');
   });
 
@@ -85,40 +99,88 @@ describe('classifyMatterPair', () => {
     expect(classifyMatterPair(a, b)).toEqual({ relation: 'potential', basis: 'subject_overlap' });
   });
 
-  it('ignores an explicit reference without a source record or passage', () => {
-    const a = matter('m-a');
-    const b = matter('m-b', { explicitReferences: [crossRef('m-a', 'x', { sourceRecordId: '' })] });
-    expect(classifyMatterPair(a, b).relation).toBe('distinct');
-  });
-
-  it('never accepts a cross-reference from text alone, without the record and located passage', () => {
-    const a = matter('m-a');
-    const textOnly = { matterId: 'm-a', sourceRecordId: 'pmg-311', passage: 'refers to tender RFQ 12/2025' } as unknown as MatterExplicitReference;
-    const bad: Array<Partial<MatterExplicitReference>> = [
-      { sourceIdentity: ' ' },
-      { sourceRecordId: ' ' },
-      { sourceSha256: 'not-a-hash' },
-      { sourceSha256: 'A'.repeat(64) },
-      { spanStart: -1 },
-      { spanEnd: 40 },
-      { spanStart: 40.5 },
-      { spanEnd: 40 + 3 }, // passage length does not match the span
-      { passage: '   ', spanEnd: 43 },
-      { spanStart: 0, spanEnd: 4001, passage: 'x'.repeat(4001) },
+  it('accepts each conservative same-matter form, naming the other matter\'s reference', () => {
+    const passages: Array<[string, Partial<MatterCrossReferenceClaim>]> = [
+      ['The inquiry, previously referred to as RFQ 12/2025, resumes.', {}],
+      ['Matter RFQ 19/2025 (formerly known as "RFQ-12-2025") resumes.', {}],
+      ['RFQ 19/2025 refers to RFQ 12/2025 in the minutes.', { sourceReference: 'RFQ 19/2025' }],
     ];
-    expect(classifyMatterPair(a, matter('m-b', { explicitReferences: [textOnly] })).relation).toBe('distinct');
-    for (const over of bad) {
-      const b = matter('m-b', { explicitReferences: [crossRef('m-a', 'refers to tender RFQ 12/2025', over)] });
-      expect(classifyMatterPair(a, b).relation, JSON.stringify(over)).toBe('distinct');
-    }
-    const ok = matter('m-b', { explicitReferences: [crossRef('m-a', 'refers to tender RFQ 12/2025')] });
-    expect(classifyMatterPair(a, ok)).toEqual({ relation: 'same', basis: 'explicit_reference' });
+    for (const [text, over] of passages) expect(verify(text, text, over).status, text).toBe('verified');
   });
 
-  it('counts passage length in characters, as the held-text spans do', () => {
-    const a = matter('m-a');
-    const b = matter('m-b', { explicitReferences: [crossRef('m-a', 'Ms Adèle Witness 👍 testified')] });
-    expect(classifyMatterPair(a, b).basis).toBe('explicit_reference');
+  it('defers a genuine passage that contrasts, denies or doubts the link (the review case)', () => {
+    const cases: Array<[string, string]> = [
+      ['These are different cases', 'NEGATED'],
+      ['RFQ 19/2025 is not the same matter as RFQ 12/2025.', 'NEGATED'],
+      ['RFQ 19/2025 is unrelated to RFQ 12/2025, also known as RFQ 12/2025.', 'NEGATED'],
+      ["RFQ 19/2025 isn't also known as RFQ 12/2025.", 'NEGATED'],
+      ['RFQ 19/2025 is separate from tender RFQ 12/2025.', 'NEGATED'],
+      ['RFQ 19/2025 may be the same matter as RFQ 12/2025.', 'HEDGED'],
+      ['Is RFQ 19/2025 also known as RFQ 12/2025?', 'HEDGED'],
+      ['RFQ 19/2025 is reportedly also known as RFQ 12/2025.', 'HEDGED'],
+      ['The department awarded tender RFQ 12/2025 last year.', 'NO_ASSERTION'],
+      ['RFQ 19/2025 also known as RFQ 13/2025.', 'NO_ASSERTION'],
+      ['RFQ 19/2025 is the same matter as tender RFQ 12/2025.', 'NO_ASSERTION'], // the reference must follow the cue
+      ['RFQ 19/2025 also known as RFQ 112/2025.', 'NO_ASSERTION'],
+      ['RFQ 19/2025 also known as RFQ 12/20251.', 'NO_ASSERTION'],
+      ['RFQ 12/2025 refers to RFQ 12/2025.', 'NO_ASSERTION'],
+      ['RFQ 19/2025 refers to RFQ 12/2025.', 'NO_ASSERTION'], // no sourceReference given
+    ];
+    for (const [text, reason] of cases) {
+      const over = text.includes('refers to') && text.startsWith('RFQ 12') ? { sourceReference: 'RFQ 12/2025' } : {};
+      expect(verify(text, text, over), text).toEqual({ status: 'deferred', reason });
+    }
+    // The review case: a valid-looking digest and span 0-25 on "These are different cases".
+    const a = matter('m-a', { anchors: [anchor('dpw', 'RFQ-12-2025')] });
+    const forged = { matterId: 'm-a', targetReference: 'RFQ 12/2025', sourceIdentity: 'pmg_content', sourceRecordId: 'pmg-1',
+      sourceSha256: 'a'.repeat(64), spanStart: 0, spanEnd: 25, passage: 'These are different cases',
+      spanSha256: 'b'.repeat(64) } as unknown as VerifiedMatterCrossReference;
+    expect(classifyMatterPair(a, matter('m-b', { explicitReferences: [forged] }))).toEqual({ relation: 'distinct', basis: 'none' });
+  });
+
+  it('rejects a claim whose source text, span or hashes do not check out', () => {
+    const passage = 'tender RFQ 19/2025, also known as RFQ 12/2025, was cancelled';
+    const ok = claimFor(SOURCE, passage);
+    const cases: Array<[Partial<MatterCrossReferenceClaim>, string, string?]> = [
+      [{ sourceSha256: sha256(`${SOURCE} `) }, 'SOURCE_HASH_MISMATCH'],
+      [{}, 'SOURCE_HASH_MISMATCH', `${SOURCE} edited`],
+      [{ spanStart: ok.spanStart + 1 }, 'PASSAGE_MISMATCH'],
+      [{ spanEnd: ok.spanEnd - 1 }, 'PASSAGE_MISMATCH'],
+      [{ passage: passage.replace('12', '13') }, 'PASSAGE_MISMATCH'],
+      [{ spanSha256: sha256('something else') }, 'SPAN_HASH_MISMATCH'],
+      [{ spanStart: -1 }, 'SPAN_INVALID'],
+      [{ spanEnd: Array.from(SOURCE).length + 1 }, 'SPAN_INVALID'],
+      [{ spanEnd: ok.spanStart }, 'SPAN_INVALID'],
+      [{ spanStart: 1.5 }, 'SPAN_INVALID'],
+      [{ sourceSha256: 'A'.repeat(64) }, 'PROVENANCE_INVALID'],
+      [{ spanSha256: 'nothex' }, 'PROVENANCE_INVALID'],
+      [{ sourceRecordId: ' ' }, 'PROVENANCE_INVALID'],
+      [{ sourceIdentity: '' }, 'PROVENANCE_INVALID'],
+      [{ matterId: '' }, 'PROVENANCE_INVALID'],
+      [{ targetReference: ' ' }, 'PROVENANCE_INVALID'],
+    ];
+    for (const [over, reason, text] of cases) {
+      expect(verifyMatterCrossReference({ ...ok, ...over }, text ?? SOURCE), JSON.stringify(over)).toEqual({ status: 'rejected', reason });
+    }
+    // Spans count characters as Array.from does: the emoji before the passage is one character.
+    expect(verifyMatterCrossReference(ok, SOURCE).status).toBe('verified');
+    expect(verifyMatterCrossReference({ ...ok, spanStart: ok.spanStart + 1, spanEnd: ok.spanEnd + 1 }, SOURCE).status).toBe('rejected');
+  });
+
+  it('accepts only references the verifier produced, and only for the matter and reference they name', () => {
+    const a = matter('m-a', { anchors: [anchor('dpw', 'RFQ-12-2025')] });
+    const ref = verified(SOURCE, 'tender RFQ 19/2025, also known as RFQ 12/2025, was cancelled');
+    expect(Object.isFrozen(ref)).toBe(true);
+    // A copy or a hand-built object with identical fields is not verified.
+    expect(classifyMatterPair(a, matter('m-b', { explicitReferences: [{ ...ref }] })).relation).toBe('distinct');
+    // Pointed at another matter, or at a matter whose anchors do not carry the named reference.
+    const other = matter('m-c', { anchors: [anchor('dpw', 'RFQ-12-2025')] });
+    expect(classifyMatterPair(other, matter('m-b', { explicitReferences: [ref] })).relation).toBe('distinct');
+    const wrongAnchor = matter('m-a', { anchors: [anchor('dpw', 'RFQ-77-2025')] });
+    expect(classifyMatterPair(wrongAnchor, matter('m-b', { explicitReferences: [ref] })).relation).toBe('distinct');
+    const blankScope = matter('m-a', { anchors: [anchor('', 'RFQ-12-2025')] });
+    expect(classifyMatterPair(blankScope, matter('m-b', { explicitReferences: [ref] })).relation).toBe('distinct');
+    expect(classifyMatterPair(a, matter('m-b', { explicitReferences: [ref] }))).toEqual({ relation: 'same', basis: 'explicit_reference' });
   });
 
   it('never treats anchors with a blank authority, jurisdiction, record type or reference as the same', () => {
