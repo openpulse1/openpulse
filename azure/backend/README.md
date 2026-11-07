@@ -79,3 +79,20 @@ re-ingest documents or remove ledger rows as a hosting recovery step.
 
 AWS model authentication is a separate integration. No copied, expiring AWS
 session is used to operate this Azure hosting package.
+
+## Disposable data cache
+
+`DATA_CACHE_PROVIDER=azure` selects Azure Managed Redis for scraper deduplication
+and YouTube handle resolution. Configure `AZURE_REDIS_HOST` with the managed
+Redis hostname and `AZURE_REDIS_PASSWORD` with a Key Vault reference to
+`AZURE-DATA-CACHE-PASSWORD`. Grant the backend identity Secrets User on that
+secret only. The client uses TLS on port 10000 and a three-second command bound.
+Credentials are runtime settings and must never enter the release archive.
+
+These settings describe the client contract, not the current deployment's
+resource name, region, SKU or availability configuration. Verify those deployment
+facts separately before an infrastructure change. Admission limits, execution
+guards and comment deduplication retain their existing store;
+this cache contains disposable data with explicit expiry. Restore
+`DATA_CACHE_PROVIDER=upstash` to revert these two cache consumers without changing
+the primary database. Retain the prior backend archive for code rollback.

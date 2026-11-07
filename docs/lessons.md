@@ -1,5 +1,7 @@
 # Engineering Lessons
 
+- 2026-11-03: I treated GET 406 responses as system failures without distinguishing PGRST116 existence checks. Rule: use the reviewed method and error-code contract, record when individual bodies are not retained, and never attribute a caller solely from timing before disabling a job.
+
 - 2026-09-30: I grouped the second deep-analysis model with the Bedrock models before confirming its host. Rule: keep the approved provider explicit for each model; the second model runs on Foundry.
 
 - 2026-09-14: I inferred roadmap phases from folder names and treated agent acceptance as the next product milestone. Rule: consult the founder-supplied canonical roadmap and current sequencing first; Phase 4 is Election Intelligence, and internal testing follows Phase 4 including the intermediate additions.
