@@ -49,9 +49,9 @@ compare_counts() {
   say "4. Compare every table count with the manifest"
   token
   # Manifest keys become identifiers and values become literals: accept only plain table names and integers.
-  jq -e '.counts | to_entries | all(.key | test("^[a-z_][a-z0-9_]{0,62}$")) and all(.value | type == "number" and floor == .)' \
-    "$WORK/manifest.json" >/dev/null || { echo "REFUSED: manifest counts must be plain table names with integer values"; exit 1; }
-  jq -r '.counts | to_entries[] | "select '"'"'\(.key)'"'"' || chr(9) || count(*) || chr(9) || \(.value) from public.\"\(.key)\";"' "$WORK/manifest.json" > "$WORK/counts.sql"
+  jq -e '.counts | to_entries | all(.key | test("^[a-z_][a-z0-9_]{0,62}\\.[a-z_][a-z0-9_]{0,62}$")) and all(.value | type == "number" and floor == .)' \
+    "$WORK/manifest.json" >/dev/null || { echo "REFUSED: manifest counts must be plain schema.table names with integer values"; exit 1; }
+  jq -r '.counts | to_entries[] | "select '"'"'\(.key)'"'"' || chr(9) || count(*) || chr(9) || \(.value) from \"\(.key | split(".")[0])\".\"\(.key | split(".")[1])\";"' "$WORK/manifest.json" > "$WORK/counts.sql"
   pg $DB -At -f /w/counts.sql > "$WORK/counts.tsv"
   mism=$(awk -F'\t' '$2 != $3' "$WORK/counts.tsv" | tee "$WORK/mismatches.tsv" | wc -l)
   echo "tables compared: $(wc -l < "$WORK/counts.tsv"), mismatches: $mism"
