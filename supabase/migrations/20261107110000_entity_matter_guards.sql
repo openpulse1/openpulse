@@ -12,7 +12,20 @@
 -- 3. store_matter takes all anchor locks in ascending key order before writing, so two
 --    calls naming the same anchors in opposite order cannot deadlock.
 -- Existing rows are not changed or re-checked; dependency rows are only added.
+--
+-- Locking (see the Lock order note in 20261107100000): every table this migration alters
+-- or writes is locked first, in the order writers reach them (store_matter writes anchors,
+-- then their dependency rows, then the queue, then participants; connection writers reach
+-- entity_dependencies before the retraction tables), and only then the graph advisory
+-- lock. Taking the advisory lock first would deadlock with any writer that already holds
+-- entity_dependencies and is waiting for it; once these table locks are held no writer can
+-- hold the advisory lock, so the anchor backfill below never waits for it.
 begin;
+
+set local lock_timeout = '30s';
+lock table public.entity_matter_anchors, public.entity_dependencies, public.entity_evidence_retractions,
+  public.entity_reevaluation_queue, public.entity_matter_participants in access exclusive mode;
+select pg_advisory_xact_lock(3707, 4);
 
 -- The dependency id of one anchor: '<matter id>:{authority,jurisdiction,record type,reference}'.
 -- The array literal quotes any element that contains a separator, so keys never collide.
