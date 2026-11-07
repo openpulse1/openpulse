@@ -8,6 +8,7 @@ import {
   BENIGN_OUTCOMES,
   DEFAULT_DEADLINE_MS,
   extractAggregates,
+  extractPersonReadiness,
   TELEMETRY_AGGREGATE_FIELDS,
 } from '../src/lib/invoke-route.js';
 
@@ -664,4 +665,249 @@ test('dedupe_lookup_failures is allow-listed as a NUMBER, and the boolean is not
   assert.ok(!(TELEMETRY_AGGREGATE_FIELDS as readonly string[]).includes('dedupe_lookup_failed'));
   const got = extractAggregates({ dedupe_lookup_failures: 1, dedupe_lookup_failed: true });
   assert.deepEqual(got, { dedupe_lookup_failures: 1 });
+});
+
+// Restricted person diagnostics retain bounded operator pages, never route detail.
+const personDiagnosticHash = (index: number) => index.toString(16).padStart(64, '0');
+const personCanonicalId = 'd8200000-0000-4000-8000-000000000002';
+const invalidPersonTelemetry = {
+  state: 'unavailable', revision: null, reason: 'PERSON_READ_FAILED',
+  operatorDiagnostic: { sqlstate: null, message: 'PERSON_READINESS_TELEMETRY_INVALID' },
+};
+
+function readyPersonPage() {
+  const diagnostics = Array.from({ length: 100 }, (_, index) => ({
+    identityKey: personDiagnosticHash(index + 1), canonicalId: personCanonicalId,
+    reason: 'PERSON_IDENTITY_PUBLICATION_MISMATCH', sqlstate: '22P02',
+    publicationHash: personDiagnosticHash(301),
+  }));
+  const registerDiagnostics = Array.from({ length: 100 }, (_, index) => ({
+    receiptHash: personDiagnosticHash(index + 101),
+    reason: 'PERSON_RECEIPT_MANIFEST_INVALID', sqlstate: '22023',
+  }));
+  const hydrationDiagnostics = Array.from({ length: 100 }, (_, index) => ({
+    identityKey: personDiagnosticHash(index + 501), canonicalId: personCanonicalId,
+    publicationHash: personDiagnosticHash(701), reason: 'PERSON_IDENTITY_PUBLICATION_MISMATCH',
+    sqlstate: '22P02', message: 'PERSON_READ_FAILED',
+  }));
+  return {
+    state: 'ready', revision: '42', reason: null, acceptedCount: 8,
+    diagnostics, diagnosticCount: 101,
+    nextDiagnosticCursor: diagnostics.at(-1)!.identityKey, hasMoreDiagnostics: true,
+    registerDiagnostics, registerDiagnosticCount: 101,
+    nextRegisterDiagnosticCursor: registerDiagnostics.at(-1)!.receiptHash,
+    hasMoreRegisterDiagnostics: true,
+    hydrationDiagnostics, hydrationDiagnosticCount: 101,
+    nextHydrationDiagnosticCursor: hydrationDiagnostics.at(-1)!.identityKey,
+    hasMoreHydrationDiagnostics: true,
+  };
+}
+
+test('scheduler telemetry retains all three full bounded diagnostic pages and continuation metadata', async () => {
+  const personReadiness = readyPersonPage();
+  const f = stubFetch([json({ health: 'degraded', classified: 12, personReadiness })]);
+  const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep, requireHealth: true });
+  assert.deepEqual(t.personReadiness, personReadiness);
+  assert.equal(t.outcome, 'degraded');
+  assert.equal(t.fleetHealth, 'degraded');
+  assert.deepEqual(t.aggregates, { classified: 12 });
+  assert.equal(t.attempts, 1);
+  assert.equal(f.count(), 1, 'diagnostics must not introduce a fleet retry');
+});
+
+test('last diagnostic pages retain total counts, null cursors and false continuation flags', () => {
+  const page = readyPersonPage();
+  const finalPage = {
+    ...page,
+    diagnostics: [{ ...page.diagnostics[0]!, identityKey: personDiagnosticHash(201) }],
+    registerDiagnostics: [{ ...page.registerDiagnostics[0]!, receiptHash: personDiagnosticHash(202) }],
+    hydrationDiagnostics: [{ ...page.hydrationDiagnostics[0]!, identityKey: personDiagnosticHash(601) }],
+    nextDiagnosticCursor: null, hasMoreDiagnostics: false,
+    nextRegisterDiagnosticCursor: null, hasMoreRegisterDiagnostics: false,
+    nextHydrationDiagnosticCursor: null, hasMoreHydrationDiagnostics: false,
+  };
+  assert.deepEqual(extractPersonReadiness({ personReadiness: finalPage }), finalPage);
+});
+
+test('unavailable-person operator detail keeps SQLSTATE and reduces free message text to a code (F12)', async () => {
+  const f = stubFetch([json({ personReadiness: {
+    state: 'unavailable', revision: null, reason: 'PERSON_READ_FAILED',
+    operatorDiagnostic: {
+      sqlstate: '42P01', message: `person relation unavailable; token=${BASE.cronSecret}; repeated=${BASE.cronSecret}`,
+      authorization: `Bearer ${BASE.cronSecret}`, article_title: 'Unrelated headline',
+    },
+    person_name: 'Unrelated private identity',
+  }, authorization: `Bearer ${BASE.cronSecret}`, article_body: 'Unrelated source text' })]);
+  const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep });
+  assert.deepEqual(t.personReadiness, {
+    state: 'unavailable', revision: null, reason: 'PERSON_READ_FAILED',
+    operatorDiagnostic: { sqlstate: '42P01', message: 'PERSON_READ_FAILED' },
+  });
+  const serialised = JSON.stringify(t);
+  for (const forbidden of [BASE.cronSecret, 'Bearer', 'Unrelated headline', 'Unrelated private identity', 'Unrelated source text', 'person relation unavailable']) {
+    assert.ok(!serialised.includes(forbidden), `${forbidden} must not reach telemetry`);
+  }
+  assert.equal(t.outcome, 'success', 'person diagnostics do not rewrite existing route outcomes');
+});
+
+test('operator messages keep only a known code and unknown nested fields are omitted (F12)', () => {
+  const result = extractPersonReadiness({ personReadiness: {
+    state: 'unavailable', revision: null, reason: 'PERSON_READ_FAILED',
+    operatorDiagnostic: { sqlstate: 'XX000', message: `${BASE.cronSecret} Jane Citizen 0821234567 ${'x'.repeat(5000)}`, details: ['sensitive'] },
+  } }, BASE.cronSecret);
+  assert.deepEqual(result?.operatorDiagnostic, { sqlstate: 'XX000', message: 'PERSON_READ_FAILED' });
+  const known = extractPersonReadiness({ personReadiness: {
+    state: 'unavailable', revision: null, reason: 'PERSON_READ_FAILED',
+    operatorDiagnostic: { sqlstate: null, message: 'PERSON_READ_INCOMPLETE' },
+  } }, BASE.cronSecret);
+  assert.deepEqual(known?.operatorDiagnostic, { sqlstate: null, message: 'PERSON_READ_INCOMPLETE' });
+});
+
+test('hydration pages retain nullable provenance and zero-result pagination metadata', () => {
+  const page = readyPersonPage();
+  const nullablePage = {
+    ...page,
+    hydrationDiagnostics: [{ ...page.hydrationDiagnostics[0]!, canonicalId: null, publicationHash: null, sqlstate: null }],
+    hydrationDiagnosticCount: 1, nextHydrationDiagnosticCursor: null, hasMoreHydrationDiagnostics: false,
+  };
+  assert.deepEqual(extractPersonReadiness({ personReadiness: nullablePage }), nullablePage);
+  const emptyPage = { ...nullablePage, hydrationDiagnostics: [], hydrationDiagnosticCount: 0 };
+  assert.deepEqual(extractPersonReadiness({ personReadiness: emptyPage }), emptyPage);
+});
+
+test('hydration diagnostics beyond the first page survive scheduler serialization with their total', async () => {
+  const firstPage = readyPersonPage();
+  const finalPage = {
+    ...firstPage,
+    hydrationDiagnostics: [{ ...firstPage.hydrationDiagnostics[0]!, identityKey: personDiagnosticHash(601) }],
+    nextHydrationDiagnosticCursor: null, hasMoreHydrationDiagnostics: false,
+  };
+  const retained: string[] = [];
+  for (const personReadiness of [firstPage, finalPage]) {
+    const f = stubFetch([json({ personReadiness })]);
+    const telemetry = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep });
+    assert.deepEqual(telemetry.personReadiness, personReadiness);
+    assert.equal(telemetry.personReadiness?.hydrationDiagnosticCount, 101);
+    for (const row of personReadiness.hydrationDiagnostics) retained.push(row.identityKey);
+  }
+  assert.deepEqual(retained, Array.from({ length: 101 }, (_, index) => personDiagnosticHash(index + 501)));
+});
+
+test('hydration messages redact every invocation secret and omit unrelated nested data', async () => {
+  const page = readyPersonPage();
+  const message = `person hydration failed; token=${BASE.cronSecret}; repeated=${BASE.cronSecret}`;
+  const f = stubFetch([json({ personReadiness: {
+    ...page,
+    hydrationDiagnostics: page.hydrationDiagnostics.map(row => ({ ...row, message,
+      authorization: `Bearer ${BASE.cronSecret}`, article_body: 'Private source text',
+    })),
+  } })]);
+  const telemetry = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep });
+  assert.deepEqual(telemetry.personReadiness, {
+    ...page, hydrationDiagnostics: page.hydrationDiagnostics.map(row => ({ ...row,
+      message: 'PERSON_READ_FAILED',
+    })),
+  });
+  const serialised = JSON.stringify(telemetry);
+  for (const forbidden of [BASE.cronSecret, 'Bearer', 'Private source text', 'authorization', 'article_body', 'person hydration failed']) {
+    assert.ok(!serialised.includes(forbidden), `${forbidden} must not reach telemetry`);
+  }
+});
+
+test('hydration messages never carry free text, however long (F12)', () => {
+  const page = readyPersonPage();
+  const result = extractPersonReadiness({ personReadiness: {
+    ...page, hydrationDiagnostics: [{ ...page.hydrationDiagnostics[0]!, message: 'qz'.repeat(2000) }],
+    hydrationDiagnosticCount: 1, nextHydrationDiagnosticCursor: null, hasMoreHydrationDiagnostics: false,
+  } }, 'qz');
+  const rows = result?.hydrationDiagnostics as { message: string }[];
+  assert.equal(rows[0]!.message, 'PERSON_READ_FAILED');
+  assert.ok(!JSON.stringify(result).includes('qz'));
+});
+
+test('a configured secret matching a diagnostic identifier is withheld from telemetry', () => {
+  const page = readyPersonPage();
+  const result = extractPersonReadiness({ personReadiness: page }, page.diagnostics[0]!.publicationHash);
+  assert.deepEqual(result, invalidPersonTelemetry);
+  assert.ok(!JSON.stringify(result).includes(page.diagnostics[0]!.publicationHash));
+});
+
+test('identity and receipt rows keep only their distinct operator fields', () => {
+  const page = readyPersonPage();
+  const result = extractPersonReadiness({ personReadiness: {
+    ...page,
+    diagnostics: page.diagnostics.map(row => ({ ...row, person_name: 'Hidden identity', article_body: 'Hidden passage' })),
+    registerDiagnostics: page.registerDiagnostics.map(row => ({ ...row, canonicalId: personCanonicalId, publicationHash: personDiagnosticHash(301), person_name: 'Hidden identity' })),
+    hydrationDiagnostics: page.hydrationDiagnostics.map(row => ({ ...row, person_name: 'Hidden identity', article_body: 'Hidden passage' })),
+    private_source_url: 'https://private.example/source',
+  } });
+  assert.deepEqual(result, page);
+  assert.ok(!JSON.stringify(result).includes('Hidden'));
+});
+
+for (const reason of ['already_succeeded', 'lease_held']) {
+  test(`a ${reason} duplicate keeps the diagnostic envelope without changing skip or retry semantics`, async () => {
+    const personReadiness = readyPersonPage();
+    const f = stubFetch([json({ skipped: true, reason, personReadiness, health: 'degraded' })]);
+    const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep, requireHealth: true });
+    assert.equal(t.outcome, reason === 'already_succeeded' ? 'skipped_completed' : 'skipped_lease');
+    assert.equal(t.skipReason, reason);
+    assert.equal(t.fleetHealth, undefined, 'duplicate semantics remain independent of health parsing');
+    assert.equal(t.aggregates, undefined);
+    assert.deepEqual(t.personReadiness, personReadiness);
+    assert.equal(f.count(), 1);
+  });
+}
+
+test('missing-health failure still carries a valid person diagnostic envelope', async () => {
+  const personReadiness = readyPersonPage();
+  const f = stubFetch([json({ personReadiness })]);
+  const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep, requireHealth: true });
+  assert.equal(t.outcome, 'upstream_failed');
+  assert.equal(t.fleetHealth, 'missing');
+  assert.deepEqual(t.personReadiness, personReadiness);
+});
+
+for (const [name, corrupt] of [
+  ['oversized identity page', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, diagnostics: [...page.diagnostics, { ...page.diagnostics[0]!, identityKey: personDiagnosticHash(250) }] })],
+  ['oversized receipt page', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, registerDiagnostics: [...page.registerDiagnostics, { ...page.registerDiagnostics[0]!, receiptHash: personDiagnosticHash(250) }] })],
+  ['oversized hydration page', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, hydrationDiagnostics: [...page.hydrationDiagnostics, { ...page.hydrationDiagnostics[0]!, identityKey: personDiagnosticHash(601) }] })],
+  ['malformed canonical UUID', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, diagnostics: [{ ...page.diagnostics[0]!, canonicalId: '-'.repeat(36) }] })],
+  ['identity continuation flag contradicts cursor', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, hasMoreDiagnostics: false })],
+  ['receipt continuation flag contradicts cursor', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, hasMoreRegisterDiagnostics: false })],
+  ['hydration continuation flag contradicts cursor', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, hasMoreHydrationDiagnostics: false })],
+  ['identity cursor is not the last row', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, nextDiagnosticCursor: personDiagnosticHash(399) })],
+  ['receipt cursor is not the last row', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, nextRegisterDiagnosticCursor: personDiagnosticHash(399) })],
+  ['hydration cursor is not the last row', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, nextHydrationDiagnosticCursor: personDiagnosticHash(699) })],
+  ['unsorted identity page', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, diagnostics: [...page.diagnostics].reverse() })],
+  ['duplicate receipt row', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, registerDiagnostics: [page.registerDiagnostics[0]!, page.registerDiagnostics[0]!] })],
+  ['unsorted hydration page', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, hydrationDiagnostics: [...page.hydrationDiagnostics].reverse() })],
+  ['duplicate hydration row', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, hydrationDiagnostics: [page.hydrationDiagnostics[0]!, page.hydrationDiagnostics[0]!] })],
+  ['missing identity total', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, diagnosticCount: undefined })],
+  ['missing hydration total', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, hydrationDiagnosticCount: undefined })],
+  ['hydration total smaller than page', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, hydrationDiagnosticCount: 99 })],
+  ['hydration total is not a safe integer', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, hydrationDiagnosticCount: Number.MAX_SAFE_INTEGER + 1 })],
+  ['invalid identity reason', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, diagnostics: [{ ...page.diagnostics[0]!, reason: 'PERSON_UNSUPPORTED_REASON' }] })],
+  ['invalid hydration reason', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, hydrationDiagnostics: [{ ...page.hydrationDiagnostics[0]!, reason: 'PERSON_IDENTITY_PROOF_STALE' }] })],
+  ['malformed hydration canonical UUID', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, hydrationDiagnostics: [{ ...page.hydrationDiagnostics[0]!, canonicalId: 'not-a-uuid' }] })],
+  ['missing hydration publication hash', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, hydrationDiagnostics: [{ ...page.hydrationDiagnostics[0]!, publicationHash: undefined }] })],
+  ['missing hydration SQLSTATE', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, hydrationDiagnostics: [{ ...page.hydrationDiagnostics[0]!, sqlstate: undefined }] })],
+  ['malformed hydration SQLSTATE', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, hydrationDiagnostics: [{ ...page.hydrationDiagnostics[0]!, sqlstate: '22023extra' }] })],
+  ['missing hydration message', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, hydrationDiagnostics: [{ ...page.hydrationDiagnostics[0]!, message: undefined }] })],
+  ['oversized hydration message', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, hydrationDiagnostics: [{ ...page.hydrationDiagnostics[0]!, message: 'x'.repeat(4001) }] })],
+  ['revision above bigint range', (page: ReturnType<typeof readyPersonPage>) => ({ ...page, revision: '9223372036854775808' })],
+] as const) {
+  test(`malformed ${name} produces an explicit operator diagnostic instead of silently dropping data`, () => {
+    assert.deepEqual(extractPersonReadiness({ personReadiness: corrupt(readyPersonPage()) }), invalidPersonTelemetry);
+  });
+}
+
+test('malformed readiness payload is explicit while an absent envelope remains absent', async () => {
+  for (const personReadiness of [null, [], 'unreviewed name', { state: 'unknown' }]) {
+    const f = stubFetch([json({ personReadiness })]);
+    const t = await invokeRoute({ ...BASE, fetchImpl: f.impl, sleep: noSleep });
+    assert.deepEqual(t.personReadiness, invalidPersonTelemetry);
+    assert.equal(t.outcome, 'success', 'telemetry validation cannot change existing invocation outcomes');
+  }
+  assert.equal(extractPersonReadiness({}), undefined);
 });

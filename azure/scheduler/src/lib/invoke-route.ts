@@ -61,6 +61,8 @@ export interface InvokeTelemetry {
   fleetHealth?: string;
   /** Allowlisted numeric aggregates. Never free text. */
   aggregates?: Record<string, number>;
+  /** Restricted, bounded entity-readiness diagnostics for operators. */
+  personReadiness?: Record<string, unknown>;
   /** Present only when the overall deadline, not the ceiling, stopped retries. */
   deadlineExceeded?: true;
 }
@@ -195,6 +197,112 @@ export function extractAggregates(body: unknown): Record<string, number> {
   return out;
 }
 
+// Security audit F12: readiness diagnostics once kept up to 4,000 characters of free message text,
+// which can carry personal or source text. Only these fixed codes are kept; anything else becomes
+// PERSON_READ_FAILED. The producer sends only codes since the 7 November consumer fixes.
+const READINESS_MESSAGE_CODES = new Set(['PERSON_READ_FAILED', 'PERSON_READ_INCOMPLETE', 'PERSON_READINESS_TELEMETRY_INVALID']);
+function safeReadinessCode(message: string): string {
+  return READINESS_MESSAGE_CODES.has(message) ? message : 'PERSON_READ_FAILED';
+}
+
+/** Retain only the restricted person-readiness envelope, never arbitrary route text. */
+export function extractPersonReadiness(body: unknown, cronSecret = ''): Record<string, unknown> | undefined {
+  if (typeof body !== 'object' || body === null) return undefined;
+  const raw = (body as Record<string, unknown>).personReadiness;
+  if (raw === undefined) return undefined;
+  const invalid = (): Record<string, unknown> => ({
+    state: 'unavailable', revision: null, reason: 'PERSON_READ_FAILED',
+    operatorDiagnostic: { sqlstate: null, message: 'PERSON_READINESS_TELEMETRY_INVALID' },
+  });
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return invalid();
+  const value = raw as Record<string, unknown>;
+  if (typeof value.state !== 'string' || !['ready', 'unreconciled', 'unavailable', 'absent', 'revoked', 'not_requested'].includes(value.state)) return invalid();
+  const out: Record<string, unknown> = { state: value.state };
+  const hash = (item: unknown): item is string => typeof item === 'string' && /^[a-f0-9]{64}$/u.test(item);
+  const sqlstate = (item: unknown) => item === null || typeof item === 'string' && /^[A-Z0-9]{5}$/u.test(item);
+  const uuid = (item: unknown) => item === null || typeof item === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/iu.test(item);
+  const identityReasons = ['PERSON_LEGACY_RECONCILIATION_REQUIRED', 'PERSON_IDENTITY_PUBLICATION_MISMATCH', 'PERSON_IDENTITY_PROOF_STALE'];
+  const registerReasons = ['PERSON_RECEIPT_MANIFEST_INVALID'];
+  if (value.state === 'ready') {
+    if (typeof value.revision !== 'string' || !/^[1-9]\d{0,18}$/u.test(value.revision)
+      || BigInt(value.revision) > BigInt('9223372036854775807') || value.reason !== null
+      || typeof value.acceptedCount !== 'number' || !Number.isSafeInteger(value.acceptedCount) || value.acceptedCount < 0) return invalid();
+  } else if (value.revision !== null || (value.state === 'unavailable' ? value.reason !== 'PERSON_READ_FAILED'
+    : value.state === 'unreconciled' ? !['PERSON_PUBLICATION_HEAD_MISSING', 'PERSON_PUBLICATION_HEAD_MISMATCH', 'PERSON_RECEIPT_MANIFEST_INVALID'].includes(String(value.reason))
+    : value.reason !== null)) return invalid();
+  out.revision = value.revision;
+  out.reason = value.reason;
+  for (const key of ['acceptedCount', 'diagnosticCount', 'registerDiagnosticCount', 'hydrationDiagnosticCount']) {
+    const item = value[key];
+    if (item === undefined) continue;
+    if (typeof item !== 'number' || !Number.isSafeInteger(item) || item < 0) return invalid();
+    out[key] = item;
+  }
+  for (const key of ['nextDiagnosticCursor', 'nextRegisterDiagnosticCursor', 'nextHydrationDiagnosticCursor']) {
+    if (value[key] === undefined) continue;
+    if (value[key] !== null && !hash(value[key])) return invalid();
+    out[key] = value[key];
+  }
+  for (const key of ['hasMoreDiagnostics', 'hasMoreRegisterDiagnostics', 'hasMoreHydrationDiagnostics']) {
+    if (value[key] === undefined) continue;
+    if (typeof value[key] !== 'boolean') return invalid();
+    out[key] = value[key];
+  }
+  for (const fields of [
+    { key: 'diagnostics', id: 'identityKey', count: 'diagnosticCount', cursor: 'nextDiagnosticCursor', hasMore: 'hasMoreDiagnostics', reasons: identityReasons },
+    { key: 'registerDiagnostics', id: 'receiptHash', count: 'registerDiagnosticCount', cursor: 'nextRegisterDiagnosticCursor', hasMore: 'hasMoreRegisterDiagnostics', reasons: registerReasons },
+    { key: 'hydrationDiagnostics', id: 'identityKey', count: 'hydrationDiagnosticCount', cursor: 'nextHydrationDiagnosticCursor', hasMore: 'hasMoreHydrationDiagnostics', reasons: ['PERSON_IDENTITY_PUBLICATION_MISMATCH'] },
+  ]) {
+    const { key, id } = fields;
+    const list = value[key];
+    const isHydration = key === 'hydrationDiagnostics';
+    const isIdentity = id === 'identityKey';
+    const count = value[fields.count];
+    const cursor = value[fields.cursor];
+    const hasMore = value[fields.hasMore];
+    if (list === undefined && count === undefined && cursor === undefined && hasMore === undefined) continue;
+    if (!Array.isArray(list) || list.length > 100 || typeof count !== 'number' || list.length > count
+      || cursor === undefined || hasMore !== undefined && hasMore !== (cursor !== null)) return invalid();
+    const rows: Record<string, unknown>[] = [];
+    let previous = '';
+    for (const entry of list) {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return invalid();
+      const item = entry as Record<string, unknown>;
+      const itemId = item[id];
+      if (!hash(itemId) || itemId <= previous || typeof item.reason !== 'string'
+        || !fields.reasons.includes(item.reason)) return invalid();
+      previous = itemId;
+      const diagnostic: Record<string, unknown> = { [id]: itemId, reason: item.reason };
+      if (isIdentity) {
+        if (!uuid(item.canonicalId) || item.sqlstate !== undefined && !sqlstate(item.sqlstate)
+          || item.publicationHash !== undefined && item.publicationHash !== null && !hash(item.publicationHash)) return invalid();
+        diagnostic.canonicalId = item.canonicalId;
+        if (item.sqlstate !== undefined) diagnostic.sqlstate = item.sqlstate;
+        if (item.publicationHash !== undefined) diagnostic.publicationHash = item.publicationHash;
+        if (isHydration) {
+          if (!sqlstate(item.sqlstate) || item.publicationHash !== null && !hash(item.publicationHash)
+            || typeof item.message !== 'string' || item.message.length > 4000) return invalid();
+          diagnostic.message = safeReadinessCode(item.message);
+        }
+      } else {
+        if (typeof item.sqlstate !== 'string' || !sqlstate(item.sqlstate)) return invalid();
+        diagnostic.sqlstate = item.sqlstate;
+      }
+      rows.push(diagnostic);
+    }
+    if (cursor !== null && (!rows.length || cursor !== rows.at(-1)?.[id])) return invalid();
+    out[key] = rows;
+  }
+  const detail = value.operatorDiagnostic;
+  if (value.state === 'unavailable' || detail !== undefined) {
+    if (typeof detail !== 'object' || detail === null || Array.isArray(detail)) return invalid();
+    const item = detail as Record<string, unknown>;
+    if (!sqlstate(item.sqlstate) || typeof item.message !== 'string') return invalid();
+    out.operatorDiagnostic = { sqlstate: item.sqlstate, message: safeReadinessCode(item.message) };
+  }
+  return cronSecret && JSON.stringify(out).includes(cronSecret) ? invalid() : out;
+}
+
 const HEALTH_OUTCOME: Record<string, InvokeOutcome> = {
   healthy: 'success',
   healthy_no_items: 'success',
@@ -241,22 +349,24 @@ export function parseRetryAfter(header: string | null, nowMs: number): number | 
  * retry loop below stays a loop and this stays a decision table.
  */
 type Decision =
-  | { retry: false; outcome: InvokeOutcome; skipReason?: string; health?: string; aggregates?: Record<string, number> }
+  | { retry: false; outcome: InvokeOutcome; skipReason?: string; health?: string; aggregates?: Record<string, number>; personReadiness?: Record<string, unknown> }
   | { retry: true; onGiveUp: InvokeOutcome; waitMs: number | null };
 
-async function classifyResponse(res: Response, nowMs: number, requireHealth: boolean): Promise<Decision> {
+async function classifyResponse(res: Response, nowMs: number, requireHealth: boolean, cronSecret: string): Promise<Decision> {
   // --- duplicate: the route's execution ledger already served this window
   if (res.status === 200) {
     const body = await readJson(res);
+    const personReadiness = extractPersonReadiness(body, cronSecret);
     if (body?.skipped === true) {
       if (body.reason !== 'already_succeeded' && body.reason !== 'lease_held') {
-        return { retry: false, outcome: 'upstream_failed' };
+        return { retry: false, outcome: 'upstream_failed', personReadiness };
       }
       // Never retried: a duplicate is a correct, terminal answer.
       return {
         retry: false,
         outcome: body.reason === 'already_succeeded' ? 'skipped_completed' : 'skipped_lease',
         skipReason: body.reason,
+        personReadiness,
       };
     }
     // A 200 means "the window was serviced", NOT "the fleet is healthy". The
@@ -274,13 +384,13 @@ async function classifyResponse(res: Response, nowMs: number, requireHealth: boo
       if (!health || !mapped) {
         return {
           retry: false, outcome: 'upstream_failed',
-          health: health ?? 'missing', aggregates,
+          health: health ?? 'missing', aggregates, personReadiness,
         };
       }
-      return { retry: false, outcome: mapped, health, aggregates };
+      return { retry: false, outcome: mapped, health, aggregates, personReadiness };
     }
-    if (health && mapped) return { retry: false, outcome: mapped, health, aggregates };
-    return { retry: false, outcome: 'success', ...(health ? { health } : {}), aggregates };
+    if (health && mapped) return { retry: false, outcome: mapped, health, aggregates, personReadiness };
+    return { retry: false, outcome: 'success', ...(health ? { health } : {}), aggregates, personReadiness };
   }
 
   // --- auth: never retried. A rejected secret does not become accepted.
@@ -391,8 +501,8 @@ export async function invokeRoute(options: InvokeOptions): Promise<InvokeTelemet
       });
       lastStatus = res.status;
 
-      const decision = await classifyResponse(res, now(), requireHealth);
-      if (!decision.retry) return telem(decision.outcome, decision.skipReason, decision.health, decision.aggregates);
+      const decision = await classifyResponse(res, now(), requireHealth, cronSecret);
+      if (!decision.retry) return telem(decision.outcome, decision.skipReason, decision.health, decision.aggregates, decision.personReadiness);
       if (attempt >= maxAttempts) return telem(decision.onGiveUp);
       if (!(await backoffWithin(decision.waitMs ?? backoffFor(attempt, backoffMs)))) {
         return telem(decision.onGiveUp);
@@ -410,7 +520,7 @@ export async function invokeRoute(options: InvokeOptions): Promise<InvokeTelemet
 
   return telem('transport_failed');
 
-  function telem(outcome: InvokeOutcome, skipReason?: string, health?: string, aggregates?: Record<string, number>): InvokeTelemetry {
+  function telem(outcome: InvokeOutcome, skipReason?: string, health?: string, aggregates?: Record<string, number>, personReadiness?: Record<string, unknown>): InvokeTelemetry {
     return {
       invocationId,
       callerTag: 'azure',
@@ -423,6 +533,7 @@ export async function invokeRoute(options: InvokeOptions): Promise<InvokeTelemet
       ...(skipReason ? { skipReason } : {}),
       ...(health ? { fleetHealth: health } : {}),
       ...(aggregates && Object.keys(aggregates).length > 0 ? { aggregates } : {}),
+      ...(personReadiness ? { personReadiness } : {}),
       ...(hitDeadline ? { deadlineExceeded: true as const } : {}),
     };
   }
