@@ -33,6 +33,16 @@ describe('person mention attachment (adversarial)', () => {
       .toMatchObject({ state: 'deferred' });
     expect(decide('A teacher named Jane Civic retired this week. RiverWatch volunteers cleared the canal on Saturday.').state).toBe('deferred');
   });
+  it('attaches when a generic negation in the clause is about someone else, far from the name', () => {
+    expect(decide('Jane Civic of RiverWatch said the council had not responded.')).toMatchObject({ state: 'allocated' });
+    expect(decide('At the hearing, Sam Ndlovu sat with a guard whom RiverWatch chief Jane Civic alleged was a thief who was not employed.').state).toBe('allocated');
+    expect(decide('Deputy Chair, Ms Ann Pillay, RiverWatch chair Jane Civic, and indeed I hope you will not leave early').state).toBe('allocated');
+  });
+  it('still defers a negation near the name or one that negates the confirming fact', () => {
+    expect(decide('RiverWatch staff said Jane Civic was not there.').reason).toBe('person_context_conflict');
+    expect(decide('Jane Civic, speaking at length at the hall on Monday, is not the RiverWatch organiser.').reason).toBe('person_context_conflict');
+    expect(decide('Not Jane Civic of RiverWatch but her deputy spoke.').reason).toBe('person_context_conflict');
+  });
   it('defers negation, contrast and namesake cues in the same sentence', () => {
     for (const text of [
       'Jane Civic, who is not affiliated with RiverWatch, spoke.',
@@ -162,3 +172,17 @@ describe('query identity resolution by permanent entity id', () => {
     expect(reads).toBe(0);
   });
 });
+
+describe('identity denial phrased as "not the same"', () => {
+  it('defers when the clause says the person was not the same one, far from the name', () => {
+    const text = 'Lerato Banda, who spoke at Harbour Watch on Monday at some length, was later shown not to be the same organiser.';
+    const start = text.indexOf('Lerato'), end = start + Array.from('Lerato Banda').length;
+    expect(personMentionAttachment(text, start, end, ['Harbour Watch'])).toBe('person_context_conflict');
+  });
+  it('still attaches when the clause confirms the anchor and says nothing about identity', () => {
+    const text = 'Harbour Watch organiser Lerato Banda said the same rules applied to every member.';
+    const start = text.indexOf('Lerato'), end = start + Array.from('Lerato Banda').length;
+    expect(personMentionAttachment(text, start, end, ['Harbour Watch'])).toBeNull();
+  });
+});
+

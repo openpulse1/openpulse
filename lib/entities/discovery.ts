@@ -248,9 +248,17 @@ function hasPhrase(text: string, phrase: string): boolean {
  *    initial or a listed title/abbreviation is not a boundary.
  * 2. A reviewed anchor must occur in that window outside the name span. A neighbouring sentence,
  *    paragraph or separate story never confirms identity.
- * 3. Any negation, contrast or namesake cue in the window, an introducer such as "named" or "other"
- *    immediately before the name, or a namesake disclaimer anywhere in the local context defers the
- *    mention even when an anchor is present.
+ * 3. These defer the mention even when an anchor is present (cue tokens exclude the name itself):
+ *    a. a namesake disclaimer anywhere in the local context (ATTACHMENT_DOCUMENT_CUES);
+ *    b. an identity-falsity or namesake cue anywhere in the clause (ATTACHMENT_CLAUSE_CUES);
+ *    c. an introducer such as "named" or "other" as the token directly before the name;
+ *    d. a generic negation or contrast cue (ATTACHMENT_NEAR_CUES) that starts within the first
+ *       ATTACHMENT_NEAR_TOKENS tokens after the name or ends within the last ATTACHMENT_NEAR_TOKENS
+ *       tokens before it. Commas do not cut this window: an appositive or relative clause after a
+ *       comma ("Jane Civic, who is not ...") usually describes the name, so cutting there would miss
+ *       real denials, while a far list item only risks a false deferral;
+ *    e. a near cue anywhere in the clause followed, within ATTACHMENT_ANCHOR_GAP intervening tokens,
+ *       by an anchor ("... is not the RiverWatch organiser"): the confirming fact itself is negated.
  * Cues are matched on an ASCII-only lowercase form so both runtimes tokenise identically.
  */
 const ATTACHMENT_SPACES = new Set([' ', '\t', '\n', '\r', '\f', '\v', '\u00a0']);
@@ -258,13 +266,20 @@ const ATTACHMENT_HARD_BOUNDARIES = new Set(['\n', '\r', ';', '|']);
 const ATTACHMENT_TERMINALS = new Set(['.', '!', '?', '\u2026']);
 export const ATTACHMENT_ABBREVIATIONS: readonly string[] = ['mr', 'mrs', 'ms', 'dr', 'prof', 'adv', 'hon', 'rev', 'st',
   'mt', 'no', 'jr', 'sr', 'gen', 'col', 'capt', 'sgt', 'lt', 'cllr', 'inc', 'ltd', 'co', 'vs'];
-export const ATTACHMENT_CONFLICT_CUES: readonly string[] = ['not', 'never', 'neither', 'nor', 'unrelated', 'different',
-  'another', 'namesake', 'namesakes', 'unlike', 'distinct', 'mistaken', 'mistakenly', 'confused', 'confuse', 'confusion',
-  'impostor', 'imposter', 'impersonator', 'impersonating', 'impersonation', 'parody', 'fake',
+// Identity-falsity and namesake cues: anywhere in the mention's clause.
+export const ATTACHMENT_CLAUSE_CUES: readonly string[] = ['namesake', 'namesakes', 'same name', 'not the same', 'not be the same', 'not to be the same', 'also named', 'also called',
+  'by the name of', 'not to be confused', 'no relation', 'impostor', 'imposter', 'impersonator', 'impersonating',
+  'impersonation', 'parody', 'fake'];
+// Generic negation and contrast: only when they bear on this mention (see personMentionAttachment rule 3).
+export const ATTACHMENT_NEAR_CUES: readonly string[] = ['not', 'never', 'neither', 'nor', 'unrelated', 'different',
+  'another', 'unlike', 'distinct', 'mistaken', 'mistakenly', 'confused', 'confuse', 'confusion',
   'isn t', 'wasn t', 'aren t', 'weren t', 'doesn t', 'don t', 'didn t', 'hasn t', 'haven t', 'hadn t', 'can t',
   'couldn t', 'won t', 'wouldn t', 'shouldn t', 'ain t',
-  'no relation', 'no connection', 'no link', 'no ties', 'no affiliation', 'other than', 'rather than',
-  'as opposed to', 'instead of', 'same name', 'also named', 'also called', 'by the name of'];
+  'no connection', 'no link', 'no ties', 'no affiliation', 'other than', 'rather than', 'as opposed to', 'instead of'];
+// A near cue counts when it starts within this many tokens after the name or ends within this many before it.
+export const ATTACHMENT_NEAR_TOKENS = 4;
+// A near cue anywhere in the clause counts when an anchor starts within this many tokens after the cue.
+export const ATTACHMENT_ANCHOR_GAP = 2;
 export const ATTACHMENT_PRE_NAME_CUES: readonly string[] = ['named', 'called', 'dubbed', 'surnamed', 'other', 'second'];
 // An explicit namesake disclaimer anywhere in the local context defers every person mention in it.
 export const ATTACHMENT_DOCUMENT_CUES: readonly string[] = ['namesake', 'namesakes', 'no relation', 'same name',
@@ -288,6 +303,16 @@ function attachmentCueText(value: string): string {
   return value.normalize('NFKC').replace(/[A-Z]/g, char => char.toLowerCase()).replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+function cueTokens(value: string): string[] {
+  const text = attachmentCueText(value);
+  return text ? text.split(' ') : [];
+}
+
+function tokensAt(tokens: readonly string[], start: number, cue: readonly string[]): boolean {
+  if (start < 0 || cue.length === 0 || start + cue.length > tokens.length) return false;
+  return cue.every((token, offset) => tokens[start + offset] === token);
+}
+
 /** Returns null when a reviewed anchor is attached to this mention, otherwise the deferral reason. */
 export function personMentionAttachment(text: string, start: number, end: number, anchors: readonly string[],
   bounds?: { start: number; end: number }): 'person_context_conflict' | 'person_context_not_attached' | null {
@@ -300,10 +325,24 @@ export function personMentionAttachment(text: string, start: number, end: number
   const whole = ` ${attachmentCueText(chars.slice(lower, start).join('') + ' ' + chars.slice(end, upper).join(''))} `;
   if (ATTACHMENT_DOCUMENT_CUES.some(cue => whole.includes(` ${cue} `))) return 'person_context_conflict';
   const before = chars.slice(windowStart, start).join(''), after = chars.slice(end, windowEnd).join('');
-  const cueText = ` ${attachmentCueText(before + ' ' + after)} `;
-  if (ATTACHMENT_CONFLICT_CUES.some(cue => cueText.includes(` ${cue} `))) return 'person_context_conflict';
-  const preceding = attachmentCueText(before).split(' ').pop() ?? '';
-  if (ATTACHMENT_PRE_NAME_CUES.includes(preceding)) return 'person_context_conflict';
+  const beforeTokens = cueTokens(before), afterTokens = cueTokens(after), clause = [...beforeTokens, ...afterTokens];
+  if (ATTACHMENT_CLAUSE_CUES.some(cue => clause.some((_, index) => tokensAt(clause, index, cueTokens(cue))))) return 'person_context_conflict';
+  if (ATTACHMENT_PRE_NAME_CUES.includes(beforeTokens[beforeTokens.length - 1] ?? '')) return 'person_context_conflict';
+  const anchorTokens = anchors.map(cueTokens).filter(tokens => tokens.length > 0);
+  for (const cue of ATTACHMENT_NEAR_CUES.map(cueTokens)) {
+    for (let index = 0; index < Math.min(ATTACHMENT_NEAR_TOKENS, afterTokens.length); index++) {
+      if (tokensAt(afterTokens, index, cue)) return 'person_context_conflict';
+    }
+    for (let last = Math.max(0, beforeTokens.length - ATTACHMENT_NEAR_TOKENS); last < beforeTokens.length; last++) {
+      if (tokensAt(beforeTokens, last - cue.length + 1, cue)) return 'person_context_conflict';
+    }
+    for (let index = 0; index < clause.length; index++) {
+      if (!tokensAt(clause, index, cue)) continue;
+      for (let gap = 0; gap <= ATTACHMENT_ANCHOR_GAP; gap++) {
+        if (anchorTokens.some(anchor => tokensAt(clause, index + cue.length + gap, anchor))) return 'person_context_conflict';
+      }
+    }
+  }
   const attached = anchors.some(anchor => normalizeEntityName(anchor) !== '' && hasPhrase(before + ' ' + after, anchor));
   return attached ? null : 'person_context_not_attached';
 }
