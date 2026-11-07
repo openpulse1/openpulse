@@ -74,3 +74,17 @@ describe('narrative batch recovery', () => {
     expect(work).not.toHaveBeenCalled();
   });
 });
+
+describe('narrative failure codes', () => {
+  it('counts failures by safe code and never keeps message text', async () => {
+    const work = vi.fn(async (id: string) => {
+      if (id === 'a') throw Object.assign(new Error('JSON object requested, multiple (or no) rows returned'), { code: 'PGRST116' });
+      if (id === 'b') throw new Error('free text with a name: Jane Citizen');
+      return 0;
+    });
+    const result = await runResumableEntities({ entities: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], ledger,
+      deadline: now + 220_000, window, work, now: () => now });
+    expect(result).toMatchObject({ entities_failed: 2, entity_failure_codes: { PGRST116: 1, UNCLASSIFIED: 1 } });
+    expect(JSON.stringify(result)).not.toMatch(/Jane|multiple/u);
+  });
+});
