@@ -1,0 +1,20 @@
+[
+  {
+    "key": "herald",
+    "source": "The Herald",
+    "previous_urls": [
+      "https://www.heraldlive.co.za/feed/"
+    ],
+    "replacement_url": "https://www.theherald.co.za/arc/outboundfeeds/rss/",
+    "ownership_evidence": "https://www.heraldlive.co.za/"
+  },
+  {
+    "key": "dispatch",
+    "source": "Daily Dispatch",
+    "previous_urls": [
+      "https://www.dispatchlive.co.za/feed/"
+    ],
+    "replacement_url": "https://www.dailydispatch.co.za/arc/outboundfeeds/rss/",
+    "ownership_evidence": "https://www.dispatchlive.co.za/"
+  }
+]
