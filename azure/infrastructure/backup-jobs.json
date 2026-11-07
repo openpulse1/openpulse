@@ -445,7 +445,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "ContainerAppConsoleLogs | where EnvironmentName == 'cae-openpulse-backup-prod' and ContainerName in ('backup','restore-test') | extend entry=parse_json(Log) | where tostring(entry.event) in ('backup_run','restore_test') and tostring(entry.outcome) == 'failure'",
+              "query": "ContainerAppConsoleLogs | where JobName in ('job-openpulse-backup-prod','job-openpulse-restore-test-prod') and ContainerName in ('backup','restore-test') | extend entry=parse_json(Log) | where tostring(entry.event) in ('backup_run','restore_test') and tostring(entry.outcome) == 'failure'",
               "timeAggregation": "Count",
               "operator": "GreaterThan",
               "threshold": 0,
@@ -480,7 +480,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "ContainerAppConsoleLogs | where EnvironmentName == 'cae-openpulse-backup-prod' and ContainerName == 'backup' | extend entry=parse_json(Log) | where tostring(entry.event) == 'backup_run' and tostring(entry.outcome) == 'success'",
+              "query": "ContainerAppConsoleLogs | where JobName == 'job-openpulse-backup-prod' and ContainerName == 'backup' | extend entry=parse_json(Log) | where tostring(entry.event) == 'backup_run' and tostring(entry.outcome) == 'success'",
               "timeAggregation": "Count",
               "operator": "LessThan",
               "threshold": 1,

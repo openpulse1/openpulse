@@ -112,6 +112,16 @@ describe('official collection resumption and retained versions', () => {
     expect((await collectOfficialSource(f.db,'govza-notices',Date.now()+200_000)).versions_saved).toBe(2);
     expect(f.objects.size).toBe(1);
   });
+  it('logs the specific failure code for each failed document, without message text', async () => {
+    const f=fixture();f.reject(true);
+    const log=vi.spyOn(console,'log').mockImplementation(()=>{});
+    try {
+      await collectOfficialSource(f.db,'govza-notices',Date.now()+200_000);
+      const lines=log.mock.calls.map(call=>String(call[0])).filter(line=>line.includes('official_document_failed'));
+      expect(lines).toHaveLength(2);
+      for (const line of lines) expect(JSON.parse(line)).toMatchObject({ event:'official_document_failed', source:'govza-notices', code:expect.stringMatching(/^[A-Z][A-Z0-9_]+$/u) });
+    } finally { log.mockRestore(); }
+  });
   it('retains queued work when no useful download budget remains', async () => {
     const f=fixture();const result=await collectOfficialSource(f.db,'govza-notices',Date.now()+20_000);
     expect(result.pending).toBe(2);expect(result.records_checked).toBe(0);expect(mocks.fetch).not.toHaveBeenCalled();

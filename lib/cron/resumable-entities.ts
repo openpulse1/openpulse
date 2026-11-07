@@ -8,6 +8,18 @@ export interface EntityRunSummary {
   entities_failed: number;
   entities_remaining: number;
   work_items: number;
+  /** Failures by code only (a database code such as PGRST116 or an error class name), never message text. */
+  entity_failure_codes?: Record<string, number>;
+}
+
+function failureCode(error: unknown): string {
+  if (error && typeof error === 'object') {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string' && /^[A-Z0-9]{2,12}$/u.test(code)) return code;
+    const name = (error as { name?: unknown }).name;
+    if (typeof name === 'string' && /^[A-Za-z]{1,40}$/u.test(name) && name !== 'Error') return name;
+  }
+  return 'UNCLASSIFIED';
 }
 
 /** Successful entities survive a later failed request through the existing ledger. */
@@ -26,6 +38,11 @@ export async function runResumableEntities(options: {
     entities_total: options.entities.length, entities_checked: 0,
     entities_previously_completed: 0, entities_failed: 0,
     entities_remaining: options.entities.length, work_items: 0,
+  };
+  const recordFailure = (error: unknown) => {
+    summary.entities_failed++;
+    const code = failureCode(error);
+    summary.entity_failure_codes = { ...summary.entity_failure_codes, [code]: (summary.entity_failure_codes?.[code] ?? 0) + 1 };
   };
   let cursor = 0;
   const windowSeconds = options.windowSeconds ?? 7200;
@@ -55,12 +72,12 @@ export async function runResumableEntities(options: {
           summary.entities_checked++;
           summary.entities_remaining--;
           summary.work_items += count;
-        } catch {
+        } catch (error) {
           await completeCronExecution(options.ledger, claim.handle, false, 'ENTITY_FAILED');
-          summary.entities_failed++;
+          recordFailure(error);
         }
-      } catch {
-        summary.entities_failed++;
+      } catch (error) {
+        recordFailure(error);
       }
     }
   }
