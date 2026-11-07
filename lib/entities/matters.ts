@@ -1,9 +1,13 @@
+import { createHash } from 'node:crypto';
+
 // Same-matter rule for Phase 3.7 (design sections 6 and 9). False merges are worse than
 // unresolved: two matters are the same only on a verified explicit cross-reference or a
 // shared hard anchor (same issuing authority, jurisdiction, record type and reference).
-// An anchor missing any of those four parts never matches, and a cross-reference counts
-// only with its source record (table, row id, text hash) and the located passage.
-// Shared people, departments or topics are at most a potential connection.
+// An anchor missing any of those four parts never matches. A cross-reference counts only
+// when verifyMatterCrossReference has checked it against the retained source text: the
+// text hash, the span and its hash, and an explicit same-matter assertion in the passage
+// naming the other matter's reference. Shared people, departments or topics are at most a
+// potential connection.
 
 export interface MatterAnchor {
   issuingAuthority: string;
@@ -12,23 +16,45 @@ export interface MatterAnchor {
   normalizedReference: string;
 }
 
-export interface MatterExplicitReference {
+/** What a caller claims about a cross-reference, before verification. */
+export interface MatterCrossReferenceClaim {
+  /** The matter the passage says this one is the same as. */
   matterId: string;
+  /** That matter's reference as the passage should name it, e.g. `RFQ 12/2025`. */
+  targetReference: string;
+  /** The citing matter's own reference; needed only for the "<reference> refers to <reference>" form. */
+  sourceReference?: string;
   /** Held source table, e.g. `pmg_content`. */
   sourceIdentity: string;
   sourceRecordId: string;
-  /** SHA-256 (hex) of the held source text the passage was read from. */
+  /** SHA-256 (hex) of the whole retained source text. */
   sourceSha256: string;
   /** Character offsets of the passage in that text (counted as Array.from does). */
   spanStart: number;
   spanEnd: number;
   passage: string;
+  /** SHA-256 (hex) of the passage text. */
+  spanSha256: string;
 }
+
+declare const verifiedCrossReference: unique symbol;
+
+/** A cross-reference that verifyMatterCrossReference accepted. Only that function creates
+ * one; the classifier ignores any other object, including copies and casts. */
+export type VerifiedMatterCrossReference = Readonly<MatterCrossReferenceClaim> & {
+  readonly [verifiedCrossReference]: true;
+};
+
+export type MatterCrossReferenceVerification =
+  | { status: 'verified'; reference: VerifiedMatterCrossReference }
+  /** The passage is genuine but does not plainly assert the same matter: leave unresolved. */
+  | { status: 'deferred'; reason: 'NEGATED' | 'HEDGED' | 'NO_ASSERTION' }
+  | { status: 'rejected'; reason: 'PROVENANCE_INVALID' | 'SOURCE_HASH_MISMATCH' | 'SPAN_INVALID' | 'PASSAGE_MISMATCH' | 'SPAN_HASH_MISMATCH' };
 
 export interface MatterRecord {
   id: string;
   anchors: MatterAnchor[];
-  explicitReferences: MatterExplicitReference[];
+  explicitReferences: readonly VerifiedMatterCrossReference[];
   participantIds: string[];
   departments: string[];
   topics: string[];
@@ -70,20 +96,69 @@ function anchorKey(anchor: MatterAnchor): string {
 
 const SHA256 = /^[0-9a-f]{64}$/;
 const MAX_PASSAGE = 4000;
+const verified = new WeakSet<object>();
+const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function hasProvenance(ref: MatterExplicitReference): boolean {
-  const { sourceIdentity, sourceRecordId, sourceSha256, spanStart, spanEnd, passage } = ref;
-  if (typeof sourceIdentity !== 'string' || sourceIdentity.trim() === '') return false;
-  if (typeof sourceRecordId !== 'string' || sourceRecordId.trim() === '') return false;
-  if (typeof sourceSha256 !== 'string' || !SHA256.test(sourceSha256)) return false;
-  if (!Number.isInteger(spanStart) || !Number.isInteger(spanEnd)) return false;
-  if (spanStart < 0 || spanEnd <= spanStart || spanEnd - spanStart > MAX_PASSAGE) return false;
-  if (typeof passage !== 'string' || passage.trim() === '') return false;
-  return Array.from(passage).length === spanEnd - spanStart;
+/** Matches a reference however it is spaced or separated, never inside a longer token, so
+ * `RFQ 12/2025` matches `rfq-12-2025` but never `RFQ 112/2025` or `RFQ 12/20251`. */
+function referencePattern(reference: string): string | null {
+  const normalized = normalizeMatterReference(reference);
+  if (normalized === '') return null;
+  return `(?<![\\p{L}\\p{N}])${normalized.split('-').map(escape).join('[\\s/.\\-]+')}(?![\\p{L}\\p{N}])`;
+}
+
+// Any of these anywhere in the passage defers: a contrast, denial or doubt is never read
+// as the same matter. Deliberately broad; a deferred reference stays unresolved.
+const NEGATION = /\b(?:not|never|neither|nor|cannot|different|differs|differing|unrelated|distinct|separate|unlike|contrary|rather than|other than|instead)\b|n['’]t\b/iu;
+const HEDGE = /\?|\b(?:may|might|could|possibly|perhaps|probably|allegedly|reportedly|apparently|seemingly|whether|if|unclear|unconfirmed|suspected|believed)\b/iu;
+// Cues that, followed directly by the other matter's reference, assert one matter.
+const SAME_MATTER_CUES = ['also known as', 'the same matter as', 'same matter as', 'previously referred to as',
+  'formerly referred to as', 'previously known as', 'formerly known as'];
+const LINK = `[\\s"'“”‘’(:]*`;
+
+function assertsSameMatter(passage: string, targetReference: string, sourceReference: string | undefined): boolean {
+  const target = referencePattern(targetReference);
+  if (!target) return false;
+  const cues = SAME_MATTER_CUES.map((cue) => cue.split(' ').map(escape).join('\\s+')).join('|');
+  if (new RegExp(`\\b(?:${cues})${LINK}${target}`, 'iu').test(passage)) return true;
+  // "<this matter's reference> refers to <the other matter's reference>"
+  const source = sourceReference === undefined ? null : referencePattern(sourceReference);
+  return source !== null && normalizeMatterReference(sourceReference ?? '') !== normalizeMatterReference(targetReference)
+    && new RegExp(`${source}${LINK}refers\\s+to${LINK}${target}`, 'iu').test(passage);
+}
+
+/** Checks a claimed cross-reference against the retained source text it was read from. */
+export function verifyMatterCrossReference(claim: MatterCrossReferenceClaim, sourceText: string): MatterCrossReferenceVerification {
+  const { matterId, targetReference, sourceIdentity, sourceRecordId, sourceSha256, spanStart, spanEnd, passage, spanSha256 } = claim;
+  const text = (value: unknown) => typeof value === 'string' && value.trim() !== '';
+  if (!text(matterId) || !text(targetReference) || !text(sourceIdentity) || !text(sourceRecordId)
+    || typeof sourceSha256 !== 'string' || !SHA256.test(sourceSha256)
+    || typeof spanSha256 !== 'string' || !SHA256.test(spanSha256)
+    || typeof passage !== 'string' || typeof sourceText !== 'string'
+    || (claim.sourceReference !== undefined && !text(claim.sourceReference))) {
+    return { status: 'rejected', reason: 'PROVENANCE_INVALID' };
+  }
+  if (sha256(sourceText) !== sourceSha256) return { status: 'rejected', reason: 'SOURCE_HASH_MISMATCH' };
+  const chars = Array.from(sourceText);
+  if (!Number.isInteger(spanStart) || !Number.isInteger(spanEnd) || spanStart < 0 || spanEnd <= spanStart
+    || spanEnd > chars.length || spanEnd - spanStart > MAX_PASSAGE) {
+    return { status: 'rejected', reason: 'SPAN_INVALID' };
+  }
+  if (chars.slice(spanStart, spanEnd).join('') !== passage) return { status: 'rejected', reason: 'PASSAGE_MISMATCH' };
+  if (sha256(passage) !== spanSha256) return { status: 'rejected', reason: 'SPAN_HASH_MISMATCH' };
+  if (NEGATION.test(passage)) return { status: 'deferred', reason: 'NEGATED' };
+  if (HEDGE.test(passage)) return { status: 'deferred', reason: 'HEDGED' };
+  if (!assertsSameMatter(passage, targetReference, claim.sourceReference)) return { status: 'deferred', reason: 'NO_ASSERTION' };
+  const reference = Object.freeze({ ...claim }) as VerifiedMatterCrossReference;
+  verified.add(reference);
+  return { status: 'verified', reference };
 }
 
 function refersTo(from: MatterRecord, to: MatterRecord): boolean {
-  return from.explicitReferences.some((ref) => ref.matterId === to.id && hasProvenance(ref));
+  const targets = new Set(to.anchors.filter(completeAnchor).map((x) => normalizeMatterReference(x.normalizedReference)));
+  return from.explicitReferences.some((ref) => verified.has(ref) && ref.matterId === to.id
+    && targets.has(normalizeMatterReference(ref.targetReference)));
 }
 
 function overlaps(a: string[], b: string[]): boolean {
