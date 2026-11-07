@@ -38,4 +38,31 @@ describe('corpus discovery route', () => {
     const response = await POST(request());
     expect(response.status).toBe(503); expect(await response.text()).not.toContain('private database text');
   });
+  it('logs a known failure code with its phase and timings, and keeps the response generic', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      h.scan.mockRejectedValue(Object.assign(new Error('DISCOVERY_STAGING_FAILED'), { cause: { code: '23505' } }));
+      const response = await POST(request());
+      expect(response.status).toBe(503); expect(await response.text()).not.toContain('DISCOVERY_STAGING_FAILED');
+      const line = JSON.parse(String(log.mock.calls.at(-1)?.[1]));
+      expect(line).toMatchObject({ kind: 'corpus_scan_failure', source: 'articles', code: 'DISCOVERY_STAGING_FAILED',
+        phase: 'observation_write', errorName: 'Error', sqlState: '23505', diagnosticStatus: 'available' });
+      expect(line.elapsedMs).toBeGreaterThanOrEqual(0); expect(line.remainingBudgetMs).toBeLessThanOrEqual(15_000);
+      expect(Date.parse(line.startedAtUtc)).not.toBeNaN(); expect(Date.parse(line.failedAtUtc)).not.toBeNaN();
+    } finally { log.mockRestore(); }
+  });
+  it('never logs free text from an unknown error, its cause or its name', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const error = Object.assign(new Error('Jane Citizen 0821234567 private row'), {
+        name: 'Jane Citizen Error', cause: { code: 'Jane Citizen', message: 'secret detail' } });
+      h.scan.mockRejectedValue(error);
+      await POST(request());
+      const text = log.mock.calls.map(call => call.map(String).join(' ')).join('\n');
+      expect(text).not.toMatch(/Jane|0821234567|private row|secret detail/u);
+      expect(JSON.parse(String(log.mock.calls.at(-1)?.[1]))).toMatchObject({
+        code: 'UNCLASSIFIED_SCAN_FAILURE', phase: 'unclassified', errorName: 'OtherError', sqlState: null });
+    } finally { log.mockRestore(); }
+  });
 });
+
