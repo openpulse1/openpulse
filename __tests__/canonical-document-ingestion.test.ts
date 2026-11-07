@@ -73,8 +73,14 @@ afterEach(() => vi.restoreAllMocks());
 
 const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
 const REPAIRED_IDS = ['KB-016', 'KB-018', 'KB-021', 'KB-022', 'KB-023', 'KB-024', 'KB-025', 'KB-026'];
-// The first and second new-document batches are closed: nothing remains cleared.
-const CLEARED_NEW: string[] = [];
+// The third new-document batch (nine 2026 manifestos and seven electoral
+// records) is the cleared, approved batch awaiting ingestion.
+const CLEARED_NEW: string[] = [
+  'SRC-002', 'SRC-003', 'SRC-004', 'SRC-005', 'SRC-006', 'SRC-007', 'SRC-008', 'SRC-009', 'SRC-010',
+  'SRC-011', 'SRC-013', 'SRC-014', 'SRC-015', 'SRC-016', 'SRC-017', 'SRC-018',
+];
+// Every new_ingest row that is not part of the cleared batch stays blocked.
+const BLOCKED_NEW_COUNT = 23;
 const COMPLETED_NEW: string[] = ['KB-032', 'KB-048', 'KB-014', 'KB-041'];
 
 describe('chunk_text_v1 canonical behaviour', () => {
@@ -265,12 +271,16 @@ describe('canonical source register integrity', () => {
     expect(bad).toEqual([]);
   });
 
-  it('keeps party-funding disclosures and election results out of canonical chunks', () => {
+  it('keeps party-funding disclosures out of canonical chunks and admits only cleared election results', () => {
     const leaked = rows.filter(
-      (r) => ['party_funding_disclosure', 'election_result'].includes(r.document_class)
-        && r.storage_mode === 'canonical_chunks'
+      (r) => r.document_class === 'party_funding_disclosure' && r.storage_mode === 'canonical_chunks'
     );
     expect(leaked).toEqual([]);
+    // Election results enter canonical chunks only for the reviewed, cleared batch.
+    const results = rows.filter(
+      (r) => r.document_class === 'election_result' && r.storage_mode === 'canonical_chunks'
+    );
+    for (const r of results) expect(CLEARED_NEW).toContain(r.source_id);
   });
 
   it('retains the two existing IEC result documents until Phase 4', () => {
@@ -468,7 +478,8 @@ describe('retrieval eligibility gates executable selection', () => {
 
   it('keeps every other new_ingest row blocked', () => {
     const newIngest = shipped().filter((r) => r.ingestion_disposition === 'new_ingest');
-    expect(newIngest).toHaveLength(27 - COMPLETED_NEW.length);
+    expect(newIngest).toHaveLength(CLEARED_NEW.length + BLOCKED_NEW_COUNT);
+    expect(newIngest.filter((r) => r.retrieval_eligibility === 'eligible')).toHaveLength(CLEARED_NEW.length);
     for (const r of newIngest) {
       expect(r.retrieval_eligibility).toBe(CLEARED_NEW.includes(r.source_id) ? 'eligible' : 'blocked');
     }

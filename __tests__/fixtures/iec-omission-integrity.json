@@ -1,0 +1,191 @@
+{
+ "description": "Omission integrity for the 13 excluded passages: the marker that must survive the pipeline and removed lines unique to the passage that must not leak back into any chunk.",
+ "captured_on": "2026-09-28",
+ "omissions": [
+  {
+   "source_id": "SRC-015",
+   "original_page": 14,
+   "table": "Table 1: Change in the geography of municipal elections: 2000 and 2006",
+   "marker": "[Table omitted from this text: Table 1: Change in the geography of municipal elections: 2000 and 2006. Read it on page 14 of the original report.]",
+   "removed_text_sha256": "68a9314987eb77bd7495d4bdcd7c7595ccb8ba6c3004c7a4d204208908db410b",
+   "removed_line_count": 83,
+   "marker_chunk_index": 7,
+   "nonleak_fragments": [
+    "2006 (% change)",
+    "2 908 106 (15)",
+    "1 318 408 | (8)",
+    "4 785 955 | (9)"
+   ]
+  },
+  {
+   "source_id": "SRC-015",
+   "original_page": 15,
+   "table": "Table 2: Change in geographic distribution of voting districts and voting stations",
+   "marker": "[Table omitted from this text: Table 2: Change in geographic distribution of voting districts and voting stations. Read it on page 15 of the original report.]",
+   "removed_text_sha256": "21153ea65cff837ca0a01014188b5cd3c9630d288d68a9c1db0eee266ada28df",
+   "removed_line_count": 59,
+   "marker_chunk_index": 8,
+   "nonleak_fragments": [
+    "4 115 | (33)",
+    "1 956 | (-1)",
+    "2 170 | (21)",
+    "1 445 | (42)"
+   ]
+  },
+  {
+   "source_id": "SRC-016",
+   "original_page": 43,
+   "table": "The registration process (chart)",
+   "marker": "[Table omitted from this text: The registration process (chart). Read it on page 43 of the original report.]",
+   "removed_text_sha256": "17bdcb053d8dabc51f9b5a8c4c184621987f25bd7cb6c1d49608a654786ce59c",
+   "removed_line_count": 28,
+   "marker_chunk_index": 55,
+   "nonleak_fragments": [
+    "with proof of",
+    "% registered in",
+    "currently reside"
+   ]
+  },
+  {
+   "source_id": "SRC-017",
+   "original_page": 13,
+   "table": "Figure 4: Importance attached to various democratic ideals, 2012, 2013 and 2015",
+   "marker": "[Table omitted from this text: Figure 4: Importance attached to various democratic ideals, 2012, 2013 and 2015. Read it on page 13 of the original report.]",
+   "removed_text_sha256": "21a1371fd68ab7270917cc01955b8b5a4c4f4294f735081199071b56ffd7dec6",
+   "removed_line_count": 51,
+   "marker_chunk_index": 17,
+   "nonleak_fragments": [
+    "listen to people",
+    "before making",
+    "(C3) That ruling",
+    "elections when"
+   ]
+  },
+  {
+   "source_id": "SRC-017",
+   "original_page": 16,
+   "table": "Figure 8: Perceptions of voting, 2010, 2013 and 2015",
+   "marker": "[Table omitted from this text: Figure 8: Perceptions of voting, 2010, 2013 and 2015. Read it on page 16 of the original report.]",
+   "removed_text_sha256": "a37bc05934652b889a5ba663e784ed9605f2303c7827b7f7aacd9c6477792d3f",
+   "removed_line_count": 26,
+   "marker_chunk_index": 23,
+   "nonleak_fragments": [
+    "Agree | Neutral | Disagree",
+    "0 | 10 | 20 | 30 | 40 | 50 | 60 | 70 | 80 | 90 | 100",
+    "| | | 7 | 8 | | | | | 10 | 13",
+    "| | | 8 | 0 | | | | 9 | 11"
+   ]
+  },
+  {
+   "source_id": "SRC-017",
+   "original_page": 20,
+   "table": "Survey Results (contact centre ratings chart)",
+   "marker": "[Table omitted from this text: Survey Results (contact centre ratings chart). Read it on page 20 of the original report.]",
+   "removed_text_sha256": "19aa5f53a44658d1c385881e9691b08399da15bbd02172c9bee8b0265a562996",
+   "removed_line_count": 43,
+   "marker_chunk_index": 30,
+   "nonleak_fragments": [
+    "Please rate the speed in",
+    "which we responded to",
+    "Please rate the ability",
+    "of the agent to help you"
+   ]
+  },
+  {
+   "source_id": "SRC-017",
+   "original_page": 34,
+   "table": "Table 14: Combined registration weekend activity in March and April 2016",
+   "marker": "[Table omitted from this text: Table 14: Combined registration weekend activity in March and April 2016. Read it on page 34 of the original report.]",
+   "removed_text_sha256": "477ec1874eb5c82c69c4984204064dfd424497000dc9164e08cde21c5ef70301",
+   "removed_line_count": 10,
+   "marker_chunk_index": 56,
+   "nonleak_fragments": [
+    "% of TOTAL Activity | 15.46% | 4.64% | 18.31% | 29.44% | 9.44% | 6.24% | 6.86% | 2.25% | 7.36% | 100.00%",
+    "TOTAL Provincial Activity | 1 032 329 | 309 660 | 1 222 832 | 1 966 279 | 630 171 | 416 920 | 458 324 | 150 465 | 491 754 | 6 678 734",
+    "% of Total Provincial Activity | 55.62% | 39.22% | 27.11% | 55.56% | 53.38% | 41.19% | 54.68% | 44.03% | 19.58% | 45.53%",
+    "Re-Registrations (Same VD) | 574 204 | 121 457 | 331 485 | 1 092 399 | 336 402 | 171 711 | 250 625 | 66 257 | 96 295 | 3 040 835"
+   ]
+  },
+  {
+   "source_id": "SRC-017",
+   "original_page": 49,
+   "table": "Figure 18: Perceived freeness of the election, 2009, 2011, 2014 and 2016",
+   "marker": "[Table omitted from this text: Figure 18: Perceived freeness of the election, 2009, 2011, 2014 and 2016. Read it on page 49 of the original report.]",
+   "removed_text_sha256": "044b2c939b44bdb3fc8e13be63314a47a1cf46f8ee087d4a8b2b5d620970d8f2",
+   "removed_line_count": 15,
+   "marker_chunk_index": 83,
+   "nonleak_fragments": [
+    "Yes | Yes, with minor problems | Not at all | Don\u2019t know",
+    "| 2 | | 2 | | 2 | | 3",
+    "| | | | | 3 | | 4",
+    "| 95 | | 95 | | 94 | | 91"
+   ]
+  },
+  {
+   "source_id": "SRC-017",
+   "original_page": 49,
+   "table": "Figure 19: Perceived fairness of the election, 2009, 2011, 2014 and 2016",
+   "marker": "[Table omitted from this text: Figure 19: Perceived fairness of the election, 2009, 2011, 2014 and 2016. Read it on page 49 of the original report.]",
+   "removed_text_sha256": "a504ab940f57e20c0f597b986b70d9113cd23aad5eb4052c9f8ff40d9b3351ff",
+   "removed_line_count": 15,
+   "marker_chunk_index": 83,
+   "nonleak_fragments": [
+    "Yes | Yes, with minor problems | Not at all | Don\u2019t know",
+    "| 2 | | 3 | | 2 | | 2",
+    "| | | 2 | | 3 | | 3",
+    "| 95 | | 94 | | 94 | | 93"
+   ]
+  },
+  {
+   "source_id": "SRC-018",
+   "original_page": 67,
+   "table": "Figure 15: Statistics on the age breakdown of electoral staff in the 2021 Municipal Elections",
+   "marker": "[Table omitted from this text: Figure 15: Statistics on the age breakdown of electoral staff in the 2021 Municipal Elections. Read it on page 67 of the original report.]",
+   "removed_text_sha256": "00e282df8c071f36b344c3eac1d2e715783951844af9022b0b06d10ca2d1fa08",
+   "removed_line_count": 24,
+   "marker_chunk_index": 70,
+   "nonleak_fragments": [
+    "19,39% | 43, | 38% | | 30,41 | % 6 | ,83%",
+    "19,51% | | 49,55% | | | 27,34% | 3,60%",
+    "20,97% | 4 | 2,47% | | 30,72 | % 5 | ,85%",
+    "22,08% | | 45,61% | | 2 | 7,58% | 4,73%"
+   ]
+  },
+  {
+   "source_id": "SRC-018",
+   "original_page": 95,
+   "table": "Table 34: Barriers to voting in the 2021 Municipal Elections (Total row)",
+   "marker": "[Table omitted from this text: Table 34: Barriers to voting in the 2021 Municipal Elections (Total row). Read it on page 95 of the original report.]",
+   "removed_text_sha256": "d03eeb00b32a0c60075b8fdd1126a65eaca8bfb297b0fb12bb59413f5382a206",
+   "removed_line_count": 1,
+   "marker_chunk_index": 93,
+   "nonleak_fragments": [
+    "Total Source: HSRC South African Social Attitudes Survey (SASAS) 2003202 | 100 0, Electoral | 100 Commissi | 100 on VPS 20 | 100 21"
+   ]
+  },
+  {
+   "source_id": "SRC-018",
+   "original_page": 117,
+   "table": "Annexure V: Abbreviations and Acronyms",
+   "marker": "[Table omitted from this text: Annexure V: Abbreviations and Acronyms. Read it on page 117 of the original report.]",
+   "removed_text_sha256": "cb46e1720ddb0eb35de64c75b6b07eea94bf5605cb98bf386b8cf78b2aa8802a",
+   "removed_line_count": 40,
+   "marker_chunk_index": 123,
+   "nonleak_fragments": [
+    "API | Application Program Interface Access Point Network Bill of Materials Civic and Democracy Education Chief Electoral Officer Cooperative Governance and Traditional Affairs The Electoral Commission established in section 3(1) of the Electoral Commission Act, Act No 51 of 1996 Coronavirus 2019 Civil Society Organisation Democratic Alliance District Council Deputy Chief Electoral Officer Deaf Federation of South Africa Department of Home Affairs Domain Name System Deputy Presiding Officer Electoral Commission Act Election Satisfaction Survey Faith-based Organisation Geographic Information Systems Human Sciences Research Council Information and Communication Technology Identity Document (Independent) Electoral Commission Internet Service Provider Local Area Network Local Government Elections Municipal Demarcation Board Mobile Device Management Municipal Electoral Officer Media Monitoring Africa Municipal Outreach Coordinator Municipal Party Liason Committee Medium-term Expenditure Framework National Joint Operational and Intelligence Structure National and Provincial Elections National Party Liaison Committee National Results Operation Centre Online Candidate Nomination System Programmable Barcode Scanning Unit"
+   ]
+  },
+  {
+   "source_id": "SRC-018",
+   "original_page": 118,
+   "table": "Annexure V: Abbreviations and Acronyms (continued)",
+   "marker": "[Table omitted from this text: Annexure V: Abbreviations and Acronyms (continued). Read it on page 118 of the original report.]",
+   "removed_text_sha256": "03e9ed768cbb70c33a1f5fccf1bd1dcdf073150154fbc4ebd27e4b5ae0618a8d",
+   "removed_line_count": 24,
+   "marker_chunk_index": 124,
+   "nonleak_fragments": [
+    "PEO | Provincial Electoral Office Party Liaison Committee Presiding Officer Personal Protective Equipment Proportional Representation Provincial Results Operations Centre People with Disabilities Results Capturing Site Results Operations Centre South African Broadcasting Corporation South African Local Government Association Storage Area Network South African National Council for the Blind Supreme Court of Appeal Schools Democracy Programme Technical and Vocational Education and Training Universal Ballot Template United Nations Development Programme Voting-age Public Voting District Visually Impaired Person Voter Management Device Voter Participation Survey Wireless Area Network"
+   ]
+  }
+ ]
+}

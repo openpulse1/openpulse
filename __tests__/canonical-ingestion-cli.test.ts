@@ -100,12 +100,22 @@ describe('resolveTargets against the shipped register', () => {
     expect(() => resolveTargets(shipped(), 'new', [blocked.source_id])).toThrow(/retrieval_eligibility=blocked/);
   });
 
-  it('the new phase selects nothing after the second batch closed', () => {
+  it('the new phase selects the sixteen reviewed 2026/electoral rows', () => {
     const rows = shipped();
     const remaining = rows.filter((r) => r.ingestion_disposition === 'new_ingest');
-    expect(remaining).toHaveLength(23);
-    expect(resolveTargets(rows, 'new', [])).toEqual([]);
-    for (const r of remaining) expect(r.retrieval_eligibility).toBe('blocked');
+    expect(remaining).toHaveLength(39);
+    // The sixteen newly-reviewed rows are the only eligible new-ingest targets.
+    expect(resolveTargets(rows, 'new', []).map((r) => r.source_id)).toEqual([
+      'SRC-002', 'SRC-003', 'SRC-004', 'SRC-005', 'SRC-006', 'SRC-007',
+      'SRC-008', 'SRC-009', 'SRC-010', 'SRC-011', 'SRC-013', 'SRC-014',
+      'SRC-015', 'SRC-016', 'SRC-017', 'SRC-018',
+    ]);
+    // The twenty-three earlier new-ingest rows remain blocked and unselectable.
+    const blocked = remaining.filter((r) => r.retrieval_eligibility === 'blocked');
+    expect(blocked).toHaveLength(23);
+    for (const r of blocked) {
+      expect(() => resolveTargets(rows, 'new', [r.source_id])).toThrow(/not eligible/);
+    }
   });
 
   it('an unknown id is reported as unknown, not as blocked', () => {
