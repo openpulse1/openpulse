@@ -12,7 +12,7 @@ import { loadTenurePassages } from './tenure-passages';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { normalizeEntityName } from '@/lib/ai/entity-name-matcher';
-import { authorityKey, sha256, type ExistingIdentity, type VerifiedProfile, type RegisterPolicy } from './discovery';
+import { authorityKey, primaryBindingOrder, sha256, type ExistingIdentity, type VerifiedProfile, type RegisterPolicy } from './discovery';
 import { PARLIAMENT_POLICY, validateCollection, type RegisterCollection } from './connectors/parliament';
 import { INSTITUTION_POLICY, validateInstitutionCollection, institutionCollectionIdentities } from './connectors/institutions';
 import { allocateInstitutionMention, findInstitutionQueryIdentities, type InstitutionIdentity } from './institution-adapter';
@@ -87,6 +87,41 @@ const personPageSchema = z.object({ version: z.literal('person-publication-page-
     context.addIssue({ code: 'custom', message: 'PERSON_PUBLICATION_PAGE_INVALID' });
   }
 });
+/*
+ * Query identity resolution groups bindings by the permanent entities.id their own authority proof
+ * projects, not by identity key. A name stays ambiguous when its bindings prove different entities or
+ * any binding's owner cannot be proven. Bindings of one entity stay together at the first occurrence;
+ * within an entity the order is primaryBindingOrder (official dated-role register, then general person,
+ * then identity key). Every binding is kept so each authority proof still loads its own evidence.
+ */
+export async function resolveQueryIdentityRows<T extends { identity_key: string; normalized_name: string }>(
+  rows: readonly T[], owner: (row: T) => Promise<VerifiedProfile | null>,
+): Promise<T[]> {
+  const keysByName = new Map<string, Set<string>>();
+  for (const row of rows) keysByName.set(row.normalized_name, (keysByName.get(row.normalized_name) ?? new Set<string>()).add(row.identity_key));
+  const profiles = new Map<string, VerifiedProfile | null>();
+  const owners = new Map<string, Set<string>>();
+  for (const row of rows) {
+    let entity = 'key:' + row.identity_key;
+    if ((keysByName.get(row.normalized_name)?.size ?? 0) > 1) {
+      if (!profiles.has(row.identity_key)) {
+        const profile = await owner(row);
+        profiles.set(row.identity_key, profile && profile.identityKey === row.identity_key && profile.existingEntityId ? profile : null);
+      }
+      entity = profiles.get(row.identity_key)?.existingEntityId ?? entity;
+    }
+    owners.set(row.normalized_name, (owners.get(row.normalized_name) ?? new Set<string>()).add(entity));
+  }
+  const unambiguous = [...new Map(rows.filter(row => owners.get(row.normalized_name)?.size === 1)
+    .map(row => [row.identity_key, row] as const)).values()];
+  const groups = new Map<string, T[]>();
+  for (const row of unambiguous) {
+    const group = profiles.get(row.identity_key)?.existingEntityId ?? 'key:' + row.identity_key;
+    groups.set(group, [...(groups.get(group) ?? []), row]);
+  }
+  return [...groups.values()].flatMap(group => group.length < 2 ? group
+    : [...group].sort((left, right) => primaryBindingOrder(profiles.get(left.identity_key)!, profiles.get(right.identity_key)!)));
+}
 function containsSearchWords(name: string, words: string[]): boolean {
   const parts = normalizeEntityName(name).split(' ');
   return words.every(word => parts.includes(word));
@@ -634,15 +669,18 @@ export function createEntityEvidenceRepository(db: SupabaseClient) {
       }
     }
     if (rows.length > 50) return { identityKeys: [], personDiagnostic: diagnostic, personReadiness: readiness };
-    const owners = new Map<string, Set<string>>();
-    for (const row of rows) {
-      const identities = owners.get(row.normalized_name) ?? new Set<string>();
-      identities.add(row.identity_key); owners.set(row.normalized_name, identities);
-    }
-    const unambiguous = rows.filter(row => owners.get(row.normalized_name)?.size === 1);
-    const identityKeys = [...new Map(unambiguous.map(row => [row.identity_key, row])).values()].slice(0, 4).map(row => row.identity_key);
+    const identityKeys = (await resolveQueryIdentityRows(rows, row => canonicalOwner(row, signal)))
+      .slice(0, 4).map(row => row.identity_key);
     return { identityKeys, personDiagnostic: diagnostic
       ?? (readSnapshot && identityKeys.length === 0 ? incompleteSnapshotDiagnostic(readiness) : null), personReadiness: readiness };
+  }
+  async function canonicalOwner(row: Reference, signal?: AbortSignal): Promise<VerifiedProfile | null> {
+    try {
+      return projectAcceptedIdentity(await source(row, signal), Date.now());
+    } catch {
+      signal?.throwIfAborted();
+      return null;
+    }
   }
   async function findQueryIdentities(query: string, signal?: AbortSignal): Promise<string[]> {
     const result = await findQueryIdentitiesResult(query, signal);
