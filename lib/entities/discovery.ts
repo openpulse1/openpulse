@@ -231,22 +231,98 @@ export interface AllocationDecision {
   state: 'allocated' | 'deferred';
   reason: string;
   identityKey: string | null;
+  /** Present only when several bindings of one permanent entity matched; identityKey is the first. */
+  boundIdentityKeys?: string[];
 }
 
 function hasPhrase(text: string, phrase: string): boolean {
   return ` ${normalizeEntityName(text)} `.includes(` ${normalizeEntityName(phrase)} `);
 }
 
-function profileMatches(profile: VerifiedProfile, mention: PassageMention, context: string, now: number): boolean {
+/*
+ * Person mention attachment rule. public.person_mention_attachment in
+ * supabase/migrations/20261107120000_entity_identity_allocation.sql is an exact port; keep both identical.
+ * 1. The mention's clause window runs from the nearest boundary before the name to the nearest boundary
+ *    after it, within the caller's local context. Boundaries are newline, carriage return, ';', '|', and
+ *    '.', '!', '?', '…' when followed by whitespace or the end of text. A '.' after a single capital
+ *    initial or a listed title/abbreviation is not a boundary.
+ * 2. A reviewed anchor must occur in that window outside the name span. A neighbouring sentence,
+ *    paragraph or separate story never confirms identity.
+ * 3. Any negation, contrast or namesake cue in the window, an introducer such as "named" or "other"
+ *    immediately before the name, or a namesake disclaimer anywhere in the local context defers the
+ *    mention even when an anchor is present.
+ * Cues are matched on an ASCII-only lowercase form so both runtimes tokenise identically.
+ */
+const ATTACHMENT_SPACES = new Set([' ', '\t', '\n', '\r', '\f', '\v', '\u00a0']);
+const ATTACHMENT_HARD_BOUNDARIES = new Set(['\n', '\r', ';', '|']);
+const ATTACHMENT_TERMINALS = new Set(['.', '!', '?', '\u2026']);
+export const ATTACHMENT_ABBREVIATIONS: readonly string[] = ['mr', 'mrs', 'ms', 'dr', 'prof', 'adv', 'hon', 'rev', 'st',
+  'mt', 'no', 'jr', 'sr', 'gen', 'col', 'capt', 'sgt', 'lt', 'cllr', 'inc', 'ltd', 'co', 'vs'];
+export const ATTACHMENT_CONFLICT_CUES: readonly string[] = ['not', 'never', 'neither', 'nor', 'unrelated', 'different',
+  'another', 'namesake', 'namesakes', 'unlike', 'distinct', 'mistaken', 'mistakenly', 'confused', 'confuse', 'confusion',
+  'impostor', 'imposter', 'impersonator', 'impersonating', 'impersonation', 'parody', 'fake',
+  'isn t', 'wasn t', 'aren t', 'weren t', 'doesn t', 'don t', 'didn t', 'hasn t', 'haven t', 'hadn t', 'can t',
+  'couldn t', 'won t', 'wouldn t', 'shouldn t', 'ain t',
+  'no relation', 'no connection', 'no link', 'no ties', 'no affiliation', 'other than', 'rather than',
+  'as opposed to', 'instead of', 'same name', 'also named', 'also called', 'by the name of'];
+export const ATTACHMENT_PRE_NAME_CUES: readonly string[] = ['named', 'called', 'dubbed', 'surnamed', 'other', 'second'];
+// An explicit namesake disclaimer anywhere in the local context defers every person mention in it.
+export const ATTACHMENT_DOCUMENT_CUES: readonly string[] = ['namesake', 'namesakes', 'no relation', 'same name',
+  'not to be confused', 'also named', 'also called'];
+const ABBREVIATION_SET = new Set(ATTACHMENT_ABBREVIATIONS);
+
+function attachmentBoundary(chars: readonly string[], index: number): boolean {
+  const char = chars[index];
+  if (ATTACHMENT_HARD_BOUNDARIES.has(char)) return true;
+  if (!ATTACHMENT_TERMINALS.has(char)) return false;
+  if (index + 1 < chars.length && !ATTACHMENT_SPACES.has(chars[index + 1])) return false;
+  if (char !== '.') return true;
+  let start = index;
+  while (start > 0 && /^[A-Za-z]$/.test(chars[start - 1])) start--;
+  const word = chars.slice(start, index).join('');
+  if (/^[A-Z]$/.test(word)) return false;
+  return !ABBREVIATION_SET.has(word.toLowerCase());
+}
+
+function attachmentCueText(value: string): string {
+  return value.normalize('NFKC').replace(/[A-Z]/g, char => char.toLowerCase()).replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+/** Returns null when a reviewed anchor is attached to this mention, otherwise the deferral reason. */
+export function personMentionAttachment(text: string, start: number, end: number, anchors: readonly string[],
+  bounds?: { start: number; end: number }): 'person_context_conflict' | 'person_context_not_attached' | null {
+  const chars = Array.from(text);
+  const lower = Math.max(0, bounds?.start ?? 0), upper = Math.min(chars.length, bounds?.end ?? chars.length);
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < lower || end <= start || end > upper) return 'person_context_not_attached';
+  let windowStart = lower, windowEnd = upper;
+  for (let index = start - 1; index >= lower; index--) if (attachmentBoundary(chars, index)) { windowStart = index + 1; break; }
+  for (let index = end; index < upper; index++) if (attachmentBoundary(chars, index)) { windowEnd = index; break; }
+  const whole = ` ${attachmentCueText(chars.slice(lower, start).join('') + ' ' + chars.slice(end, upper).join(''))} `;
+  if (ATTACHMENT_DOCUMENT_CUES.some(cue => whole.includes(` ${cue} `))) return 'person_context_conflict';
+  const before = chars.slice(windowStart, start).join(''), after = chars.slice(end, windowEnd).join('');
+  const cueText = ` ${attachmentCueText(before + ' ' + after)} `;
+  if (ATTACHMENT_CONFLICT_CUES.some(cue => cueText.includes(` ${cue} `))) return 'person_context_conflict';
+  const preceding = attachmentCueText(before).split(' ').pop() ?? '';
+  if (ATTACHMENT_PRE_NAME_CUES.includes(preceding)) return 'person_context_conflict';
+  const attached = anchors.some(anchor => normalizeEntityName(anchor) !== '' && hasPhrase(before + ' ' + after, anchor));
+  return attached ? null : 'person_context_not_attached';
+}
+
+type ProfileMatch = true | false | 'person_context_conflict';
+
+function profileMatches(profile: VerifiedProfile, mention: PassageMention, now: number): ProfileMatch {
   if (profile.type === 'person' && profile.personIdentity) {
     if (Date.parse(profile.expiresAt) <= now || normalizeEntityName(profile.name) !== normalizeEntityName(mention.name.text)) return false;
     const chars = Array.from(mention.text), before = chars[mention.name.start - 1], after = chars[mention.name.end];
     if (before && /[\p{L}\p{M}\p{N}_]/u.test(before) || after && /[\p{L}\p{M}\p{N}_]/u.test(after)) return false;
-    // A complete name plus independently sourced local context; no inferred office interval.
+    // A complete name plus independently sourced context attached to this mention; no inferred office interval.
     if (/^\s+\p{Lu}[\p{L}\p{M}'’\-]+/u.test(chars.slice(mention.name.end).join(''))) return false;
-    return profile.personIdentity.anchors.some(anchor => hasPhrase(context, anchor));
+    const attachment = personMentionAttachment(mention.text, mention.name.start, mention.name.end,
+      profile.personIdentity.anchors, mention.context);
+    return attachment === null ? true : attachment === 'person_context_conflict' ? attachment : false;
   }
   if (!profile.role) return false;
+  const context = Array.from(mention.text).slice(mention.context.start, mention.context.end).join('');
   const published = Date.parse(mention.publishedAt);
   const until = profile.role.validTo === null ? Infinity : Date.parse(profile.role.validTo);
   if (Date.parse(profile.expiresAt) <= now || published < Date.parse(profile.role.validFrom) || published >= until) return false;
@@ -254,6 +330,18 @@ function profileMatches(profile: VerifiedProfile, mention: PassageMention, conte
   // A short acronym must preserve its registered case, not match ordinary words.
   if (profile.name.length <= 4 && profile.name !== mention.name.text) return false;
   return hasPhrase(context, profile.role.body) && hasPhrase(context, profile.role.jurisdiction);
+}
+
+/*
+ * Several bindings may prove the same permanent entities.id (for example a Parliament record and a
+ * general-person record bound to one canonical person). They are one identity, not an ambiguity.
+ * Binding choice: the official dated-role register binding first, then the general-person binding,
+ * then the lowest identity key. Every matching binding is kept in boundIdentityKeys in that order.
+ * Matches for different entity ids, or any matching profile without a bound entity id, stay ambiguous.
+ */
+export function primaryBindingOrder(left: Pick<VerifiedProfile, 'identityKey' | 'role'>, right: Pick<VerifiedProfile, 'identityKey' | 'role'>): number {
+  const rank = (profile: Pick<VerifiedProfile, 'role'>) => profile.role ? 0 : 1;
+  return rank(left) - rank(right) || (left.identityKey < right.identityKey ? -1 : left.identityKey > right.identityKey ? 1 : 0);
 }
 
 /** Identity verification and passage allocation are separate decisions. */
@@ -266,14 +354,20 @@ export function allocateMention(profiles: readonly VerifiedProfile[], mention: P
       mention.context.start < 0 || mention.context.end > chars.length ||
       mention.context.start > mention.name.start || mention.context.end < mention.name.end ||
       mention.context.end - mention.context.start > 2000) return reject('invalid_local_context');
-  const context = chars.slice(mention.context.start, mention.context.end).join('');
   const prefix = chars.slice(Math.max(mention.context.start, mention.name.start - 160), mention.name.start).join('');
   const suffix = chars.slice(mention.name.end, Math.min(mention.context.end, mention.name.end + 80)).join('');
   if (/(?:Geography|Municipality|Municipal name)\s*[:=][^|;\n]*$/i.test(prefix) ||
       /^\s+(?:(?:Local|District|Metropolitan)\s+)?(?:Municipality|School|University|Foundation)\b/.test(suffix)) return reject('place_or_organization_reference');
-  const matches = profiles.filter(profile => profileMatches(profile, mention, context, now));
-  if (matches.length !== 1) return reject(matches.length ? 'ambiguous_identity' : 'insufficient_identity_context');
-  return { state: 'allocated', reason: matches[0].personIdentity ? 'source_verified_person_context' : 'name_and_dated_local_context', identityKey: matches[0].identityKey };
+  const evaluated = profiles.map(profile => ({ profile, result: profileMatches(profile, mention, now) }));
+  // A contrast or namesake cue at the mention outweighs any confirming fact for any candidate.
+  if (evaluated.some(entry => entry.result === 'person_context_conflict')) return reject('person_context_conflict');
+  const matches = evaluated.filter(entry => entry.result === true).map(entry => entry.profile);
+  if (!matches.length) return reject('insufficient_identity_context');
+  const entityIds = new Set(matches.map(profile => profile.existingEntityId));
+  if (matches.length > 1 && (entityIds.size !== 1 || entityIds.has(null))) return reject('ambiguous_identity');
+  const ordered = [...matches].sort(primaryBindingOrder), chosen = ordered[0];
+  return { state: 'allocated', reason: chosen.personIdentity ? 'source_verified_person_context' : 'name_and_dated_local_context',
+    identityKey: chosen.identityKey, ...(ordered.length > 1 ? { boundIdentityKeys: ordered.map(profile => profile.identityKey) } : {}) };
 }
 
 /** Shared agent/client projection reevaluates the source; caller-provided flags are insufficient. */
