@@ -5,6 +5,7 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { getManifestoSourceTitlesForQuery, hasKnowledgeQueryMatch, isDocumentKnowledgeQuery, normalizeKnowledgeSourceTitle, searchKnowledgeBaseHybrid, searchPmgContent, selectKnowledgeResultExcerpt } from '@/lib/knowledge/search';
 import { extractKeywords } from '@/lib/knowledge/extract-keywords';
 import { rerankPassages, type RerankPassage } from '@/lib/ai/rerank-bedrock';
+import { admitShadowRerank } from '@/lib/ai/rerank-shadow-admission';
 import { FULL_KNOWLEDGE_CHUNK_COUNT, MAX_FULL_KNOWLEDGE_CHUNK_CHARS } from '@/lib/knowledge/delivery-limits';
 import { createBudgetSignal, withAbortSignal } from '@/lib/ingestion/rss-run';
 import { tagProvinces } from '@/lib/geo/tagger';
@@ -3345,6 +3346,12 @@ function shadowPassage(namespace: string, sourceId: string | null | undefined, t
 
 async function observeRerankShadow(query: string, passages: RerankPassage[]): Promise<void> {
   const begun = performance.now();
+  const admission = admitShadowRerank();
+  if (!admission.admitted) {
+    // I log only the reason code: no question text, hash or passage IDs.
+    console.log({ event: 'rerank_shadow_skipped', reason: admission.reason });
+    return;
+  }
   try {
     const ranked = await rerankPassages(query, passages, { topN: passages.length, deadlineMs: 5000 });
     console.log({
@@ -3356,6 +3363,8 @@ async function observeRerankShadow(query: string, passages: RerankPassage[]): Pr
     });
   } catch {
     // I keep optional diagnostics from replacing the original context on failure.
+  } finally {
+    admission.release();
   }
 }
 

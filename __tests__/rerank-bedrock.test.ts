@@ -53,6 +53,8 @@ vi.mock('@/lib/knowledge/search', async (original) => ({
 
 import { buildAgentContext } from '@/lib/ai/agent-context';
 import { buildSystemPrompt } from '@/lib/ai/agent-prompt';
+import { resetRerankClientForTests } from '@/lib/ai/rerank-bedrock';
+import { resetShadowAdmissionForTests } from '@/lib/ai/rerank-shadow-admission';
 
 const NOW = Date.parse('2026-11-04T12:00:00Z');
 const QUERY = 'What changed in water services today?';
@@ -71,6 +73,8 @@ async function rerank(query = QUERY, passages = PASSAGES, opts = OPTS) {
 }
 
 beforeEach(() => {
+  resetRerankClientForTests();
+  resetShadowAdmissionForTests();
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   vi.clearAllMocks();
@@ -123,6 +127,17 @@ describe('rerankPassages through a mocked Bedrock SDK', () => {
       } },
     });
     expect(sdk.send).toHaveBeenCalledWith(expect.anything(), { abortSignal: expect.any(AbortSignal) });
+    expect(sdk.destroy).not.toHaveBeenCalled();
+  });
+
+  it('reuses one client across requests and replaces it when the credentials change', async () => {
+    await rerank();
+    await rerank();
+    expect(sdk.client).toHaveBeenCalledOnce();
+    expect(sdk.send).toHaveBeenCalledTimes(2);
+    vi.stubEnv('BEDROCK_RERANK_SECRET_ACCESS_KEY', 'offline-test-secret-rotated');
+    await rerank();
+    expect(sdk.client).toHaveBeenCalledTimes(2);
     expect(sdk.destroy).toHaveBeenCalledOnce();
   });
 
@@ -149,7 +164,7 @@ describe('rerankPassages through a mocked Bedrock SDK', () => {
   it.each(['ThrottlingException', 'AccessDeniedException', 'Error'])('returns null on %s without logging the question or the exception message', async (name) => {
     sdk.send.mockRejectedValueOnce(Object.assign(new Error(`${QUERY} private upstream detail`), { name }));
     expect(await rerank()).toBeNull();
-    expect(sdk.destroy).toHaveBeenCalledOnce();
+    expect(sdk.destroy).not.toHaveBeenCalled();
     expect(JSON.stringify([vi.mocked(console.log).mock.calls, vi.mocked(console.warn).mock.calls, vi.mocked(console.error).mock.calls]))
       .not.toContain(QUERY);
   });
@@ -169,8 +184,11 @@ describe('rerankPassages through a mocked Bedrock SDK', () => {
     await vi.advanceTimersByTimeAsync(OPTS.deadlineMs);
     expect(await pending).toBeNull();
     expect(signal?.aborted).toBe(true);
+    // A timed-out request tears its client down; the next call builds a new one.
     expect(sdk.destroy).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
+    await rerank();
+    expect(sdk.client).toHaveBeenCalledTimes(2);
   });
 
   it('reports monotonic latency and clears its deadline after success', async () => {
@@ -359,6 +377,60 @@ describe('shadow mode on the real agent and report context path', () => {
     expect(records).toHaveLength(2);
     expect(records.every((entry) => (entry as { rerankOrder: unknown }).rerankOrder === null)).toBe(true);
     expect(JSON.stringify(records)).not.toContain(QUERY);
+  });
+
+  const skips = () => vi.mocked(console.log).mock.calls.map(([entry]) => entry)
+    .filter((entry) => (entry as { event?: string })?.event === 'rerank_shadow_skipped');
+
+  it('rejects a third concurrent shadow call without waiting and leaves the context unchanged', async () => {
+    const off = await context();
+    const bedrock = await import('@/lib/ai/rerank-bedrock');
+    type Ranked = Awaited<ReturnType<typeof bedrock.rerankPassages>>;
+    const finishers: Array<(value: Ranked) => void> = [];
+    const rerankSpy = vi.spyOn(bedrock, 'rerankPassages')
+      .mockImplementation(() => new Promise<Ranked>((resolve) => { finishers.push(resolve); }));
+    vi.stubEnv('OPENPULSE_RERANK', 'shadow');
+    try {
+      expect(await context()).toEqual(off);
+      expect(await context()).toEqual(off);
+      expect(rerankSpy).toHaveBeenCalledTimes(2);
+      expect(await context()).toEqual(off);
+      expect(rerankSpy).toHaveBeenCalledTimes(2);
+      expect(skips()).toEqual([{ event: 'rerank_shadow_skipped', reason: 'concurrency' }]);
+    } finally {
+      finishers.forEach((finish) => finish(null));
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    // Finished calls free their slots.
+    expect(await context()).toEqual(off);
+    expect(rerankSpy).toHaveBeenCalledTimes(3);
+    finishers.forEach((finish) => finish(null));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it('makes no call at sampling rate 0 and logs only the reason code', async () => {
+    const off = await context();
+    vi.stubEnv('OPENPULSE_RERANK', 'shadow');
+    vi.stubEnv('OPENPULSE_RERANK_SHADOW_SAMPLE_RATE', '0');
+    expect(await context()).toEqual(off);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sdk.client).not.toHaveBeenCalled();
+    expect(sdk.send).not.toHaveBeenCalled();
+    expect(skips()).toEqual([{ event: 'rerank_shadow_skipped', reason: 'sampled_out' }]);
+    expect(vi.mocked(console.log).mock.calls.some(([entry]) => (entry as { event?: string })?.event === 'rerank_shadow')).toBe(false);
+    expect(JSON.stringify(skips())).not.toContain(QUERY);
+  });
+
+  it('stops calling once the cumulative cap is used and keeps delivering the same context', async () => {
+    const off = await context();
+    vi.stubEnv('OPENPULSE_RERANK', 'shadow');
+    vi.stubEnv('OPENPULSE_RERANK_SHADOW_MAX_TOTAL', '1');
+    expect(await context()).toEqual(off);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await context()).toEqual(off);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sdk.send).toHaveBeenCalledOnce();
+    expect(skips()).toEqual([{ event: 'rerank_shadow_skipped', reason: 'total_cap' }]);
   });
 
   it('skips reranking dashboard context without a question', async () => {

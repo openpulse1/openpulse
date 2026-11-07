@@ -1,6 +1,38 @@
+import { createHash } from 'node:crypto';
 import { BedrockAgentRuntimeClient, RerankCommand, type RerankResult } from '@aws-sdk/client-bedrock-agent-runtime';
 
 export type RerankPassage = { id: string; text: string };
+
+// I keep one client per credential pair so shadow calls share the SDK's pooled
+// connections instead of opening a fresh client and socket per request. A
+// request that runs past its deadline tears the client down, so a client that
+// ignores abort cannot keep a hung socket alive for later calls.
+let cached: { key: string; client: BedrockAgentRuntimeClient } | undefined;
+
+function clientFor(accessKeyId: string, secretAccessKey: string): BedrockAgentRuntimeClient {
+  const key = createHash('sha256').update(`${accessKeyId}\0${secretAccessKey}`).digest('hex');
+  if (cached?.key === key) return cached.client;
+  dropClient();
+  // I disable SDK retries so one shadow observation can send at most one request.
+  const client = new BedrockAgentRuntimeClient({
+    region: 'eu-central-1', maxAttempts: 1,
+    credentials: { accessKeyId, secretAccessKey },
+  });
+  cached = { key, client };
+  return client;
+}
+
+function dropClient(): void {
+  const current = cached;
+  cached = undefined;
+  try { current?.client.destroy(); } catch { /* already gone */ }
+}
+
+/** Test hook: forget the shared client. */
+export function resetRerankClientForTests(): void {
+  dropClient();
+}
+
 type RerankOutcome = { order: string[]; scores: Record<string, number>; latencyMs: number };
 
 function readOrder(
@@ -40,11 +72,7 @@ export async function rerankPassages(
     const begun = performance.now();
     const topN = Math.min(opts.topN, passages.length);
     const controller = new AbortController();
-    // I disable SDK retries so one shadow observation can send at most one request.
-    const client = new BedrockAgentRuntimeClient({
-      region: 'eu-central-1', maxAttempts: 1,
-      credentials: { accessKeyId, secretAccessKey },
-    });
+    const client = clientFor(accessKeyId, secretAccessKey);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const command = new RerankCommand({
@@ -65,7 +93,11 @@ export async function rerankPassages(
       // I race the deadline as well as aborting: a client that ignores abort
       // must not hold up the original evidence indefinitely.
       const timeout = new Promise<null>((resolve) => {
-        timer = setTimeout(() => { controller.abort(); resolve(null); }, remainingMs);
+        timer = setTimeout(() => {
+          controller.abort();
+          if (cached?.client === client) dropClient();
+          resolve(null);
+        }, remainingMs);
       });
       const response = await Promise.race([client.send(command, { abortSignal: controller.signal }), timeout]);
       if (!response || controller.signal.aborted || performance.now() - begun >= opts.deadlineMs) return null;
@@ -73,7 +105,6 @@ export async function rerankPassages(
       return ranked ? { ...ranked, latencyMs: Math.round(performance.now() - begun) } : null;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
-      client.destroy();
     }
   } catch {
     // I keep provider exceptions out of logs because they can contain input text.
