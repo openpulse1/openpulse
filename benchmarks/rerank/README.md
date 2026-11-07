@@ -5,7 +5,7 @@ Corrected protocol, 2026-09-11. It supersedes the earlier plan in
 
 **State:**
 - Offline validation is complete; one live calibration request succeeded on 2026-09-12.
-- The Marketplace agreement is available in account `927120871028`, verified on 2026-09-11 using `lunga-cli`.
+- The Marketplace agreement is available in the AWS account (ID kept out of the repo), verified on 2026-09-11 using `lunga-cli`.
 - Exactly one Rerank request has been sent. Its ledger reservation is two estimated search units ($0.004); actual billing is not reconciled. Do not repeat calibration or reset the ledger.
 - Testing authorisation is $50 total, not monthly. The harness retains its tighter $1 reservation cap; the initial calibration cap is $0.004. These estimates depend on the token-bound assumption below.
 - After renewed login, the non-renewing $50 account-wide alert safeguard was created and read back: `OpenPulse-Cohere-Test-50-USD-AccountGuard`, 2026-09-12 through 2026-10-12 UTC, excluding credits and refunds, with alerts above $10/$25/$40/$50 to `openpulse1@gmail.com`. This is not Cohere-only billing attribution or an immediate cutoff; the existing $20 monthly budget is unchanged.
@@ -375,7 +375,7 @@ a deliberate, separate act.
 - The IAM identity holds `aws-marketplace:Subscribe`, `aws-marketplace:Unsubscribe`
   and `aws-marketplace:ViewSubscriptions`.
 - The account has a valid payment method for AWS Marketplace purchases.
-- The CLI was subsequently upgraded to v2.36.43. The agreement write succeeded in account `927120871028`; do not repeat it. An earlier agreement was also submitted in the wrong account `396913745428` before the owner corrected the account selection. No inference was sent there.
+- The CLI was subsequently upgraded to v2.36.43. The agreement write succeeded in account `<aws-account-id>`; do not repeat it. An earlier agreement was also submitted in the wrong account `396913745428` before the owner corrected the account selection. No inference was sent there.
 
 ### Commands (us-east-1)
 
@@ -436,7 +436,7 @@ Common to both scopes:
 - Local latency is descriptive only.
 
 **Billing prerequisite (exact):**
-1. In the AWS Billing console for account `927120871028`, open Bills for September 2026 → AWS Marketplace (Cohere Rerank 3.5 on Amazon Bedrock).
+1. In the AWS Billing console for account `<aws-account-id>`, open Bills for September 2026 → AWS Marketplace (Cohere Rerank 3.5 on Amazon Bedrock).
 2. Read the **usage quantity in search units** for 2026-09-12 UTC.
 3. The ledger records exactly one sent request that day (R1, 18:31:09 UTC, bound 2 units), so the billed quantity must be **≤ 2 search units (≤ $0.004)**.
 

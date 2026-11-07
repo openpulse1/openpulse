@@ -1,6 +1,6 @@
 # Benchmark data
 
-The code, tests, notes and labels are in Git. The frozen candidate pools (`frozen/`), run output
+The code, tests, notes and the one label file without source text are in Git. The frozen candidate pools (`frozen/`), run output
 (`out/`) and the experiment and prospective result files that carry article text are not, in line
 with the fixture rule: the repository holds URLs, hashes and spans, never raw source text.
 
