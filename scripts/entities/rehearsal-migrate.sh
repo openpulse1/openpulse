@@ -29,9 +29,9 @@ MIGRATIONS=(
   "20261107100000_entity_retraction_guards.sql|$(granted 'public.entity_graph_lock()') and $(def_has 'public.queue_dependency_on_retracted()' 'perform public.entity_graph_lock()')"
   "20261107110000_entity_matter_guards.sql|$(granted 'public.guard_entity_matter_anchor()') and $(def_has 'public.store_matter(jsonb)' 'guard_entity_matter_participant checks the entity')"
   "20261107120000_entity_identity_allocation.sql|$(def_has 'public.validate_person_evidence_connection(jsonb)' 'person_mention_attachment(o->>')"
-  "20261107130000_entity_readiness_diagnostics.sql|$(def_has 'public.load_entity_query_context_v2(text[],text[],text[],text[])' 'person_read_failure_code(failure_message)')"
+  "20261107130000_entity_readiness_diagnostics.sql|$(def_has 'public.load_entity_query_context_v2(text[],text[],text[],text[])' 'person_read_failure_code(failure_message)') and $(def_has 'public.person_read_failure_code(text)' 'REGISTER_VERSION_MISMATCH')"
   "20261107140000_entity_held_source_lookup.sql|$(granted 'public.entity_held_source_text(text,text)') and $(def_has 'public.entity_held_source_text(text,text)' 'v_id := p_record::uuid')"
-  "20261107150000_entity_identity_cue_scope.sql|$(granted 'public.person_mention_tokens_at(text[],integer,text[])') and $(def_has 'public.person_mention_attachment(text,integer,integer,text[])' 'person_mention_tokens_at(clause_tokens')"
+  "20261107150000_entity_identity_cue_scope.sql|$(def_has 'public.person_mention_attachment_lexicon()' 'person-attachment-grammar-v1') and to_regprocedure('public.person_mention_grammar_attachment(text,text,text[])') is not null"
 )
 say() { printf '\n== %s\n' "$*"; }
 token() {
