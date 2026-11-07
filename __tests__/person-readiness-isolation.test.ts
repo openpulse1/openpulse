@@ -645,7 +645,8 @@ describe('person readiness isolation at intercepted database boundaries', () => 
       message: 'REGISTER_ARCHIVE_UNAVAILABLE', cause: expect.objectContaining(error),
     });
     await expect(createEntityEvidenceRepository(fixture.db).loadIdentitySource(x.identityKey)).rejects.toMatchObject({
-      message: 'PERSON_READ_UNAVAILABLE', diagnostic: { sqlstate: error.code, message: error.message }, partialResult: { source: null },
+      // Diagnostics keep the SQLSTATE and an allowlisted code; the driver text stays only on the strict cause.
+      message: 'PERSON_READ_UNAVAILABLE', diagnostic: { sqlstate: error.code, message: 'PERSON_READ_FAILED' }, partialResult: { source: null },
     });
     const failures: Array<{ identityKey: string; canonicalId: string; versionId: string; publicationHash: string; error: unknown }> = [];
     const repository = createEntityEvidenceRepository(fixture.db);
@@ -665,7 +666,7 @@ describe('person readiness isolation at intercepted database boundaries', () => 
       for (const identity of controls.selected) expect(connector.inventory.some(row => row.canonicalId === identity.canonicalId)).toBe(true);
       expect(connector.personReadiness).toMatchObject({ state: 'ready', acceptedCount: 1,
         hydrationDiagnosticCount: 1, hasMoreHydrationDiagnostics: false, nextHydrationDiagnosticCursor: null,
-        hydrationDiagnostics: [{ identityKey: x.identityKey, canonicalId: x.entityId, sqlstate: error.code, message: error.message }] });
+        hydrationDiagnostics: [{ identityKey: x.identityKey, canonicalId: x.entityId, sqlstate: error.code, message: 'PERSON_READ_FAILED' }] });
       expect(connector.hydrationDiagnosticPage?.()).toMatchObject({ diagnosticCount: 1, hasMore: false, nextCursor: null,
         diagnostics: [{ identityKey: x.identityKey, canonicalId: x.entityId, sqlstate: error.code }] });
       expect(await connector.connect([controls.freshPassage.source, controls.sources[0]]))
@@ -687,9 +688,11 @@ describe('person readiness isolation at intercepted database boundaries', () => 
       const repository = createEntityEvidenceRepository(fixture.db);
       const candidates = await repository.loadIdentitySourcesForNameResult(company.name, 50);
       expect(candidates.sources.map(source => projectIdentitySource(source, NOW)?.existingEntityId)).toEqual([company.canonicalId]);
-      expect(candidates.personDiagnostic).toMatchObject({ sqlstate: 'XX000', message: 'matching person archive read failed' });
+      expect(candidates.personDiagnostic).toMatchObject({ sqlstate: 'XX000', message: 'PERSON_READ_FAILED' });
       const directory = await createEntityEvidenceRepository(fixture.db).searchDirectoryProfilesResult(company.name, NOW), profiles = directory.profiles;
-      expect(directory.personDiagnostic).toMatchObject({ sqlstate: 'XX000', message: 'matching person archive read failed' });
+      expect(directory.personDiagnostic).toMatchObject({ sqlstate: 'XX000', message: 'PERSON_READ_FAILED' });
+      expect(JSON.stringify([candidates.personDiagnostic, directory.personDiagnostic, warnings.mock.calls]))
+        .not.toContain('matching person archive read failed');
       expect(profiles).toMatchObject([{ identityKey: company.identityKey, existingEntityId: company.canonicalId, name: company.name }]);
       expect(profiles).toHaveLength(1);
       expect(JSON.stringify(warnings.mock.calls)).toContain(x.identityKey);
@@ -836,8 +839,9 @@ describe('person readiness isolation at intercepted database boundaries', () => 
     await expect(createEntityEvidenceRepository(fixture.db).loadPublishedPersonSources(() => {}))
       .rejects.toMatchObject({ message: 'PERSON_PUBLICATION_PAGE_UNAVAILABLE', cause: expect.objectContaining(error) });
     const connector = await createPublishedCorpusConnector(fixture.db, NOW + 60000);
+    // The exception text is reduced to an allowlisted code with an opaque correlation id.
     const status = { state: 'unavailable', revision: null, reason: 'PERSON_READ_FAILED',
-      operatorDiagnostic: { sqlstate: error.code, message: error.message } };
+      operatorDiagnostic: { sqlstate: error.code, message: 'PERSON_READ_FAILED', correlationId: expect.stringMatching(/^[0-9a-f-]{36}$/u) } };
     expect(connector.personReadiness).toEqual(status);
     expect(connector.inventory).toHaveLength(controls.identities.length);
     expect(connector.inventory.every(row => ![LEGACY_ID, STALE_ID, UNREVIEWED_ID,
@@ -859,7 +863,9 @@ describe('person readiness isolation at intercepted database boundaries', () => 
       message: 'PERSON_READINESS_UNAVAILABLE', cause: expect.objectContaining(error),
     });
     await expect(repository.loadIdentitySource(personIdentityKey(controls.people[0].corrections[0].binding.entityId))).rejects.toMatchObject({
-      message: 'PERSON_READ_UNAVAILABLE', diagnostic: { sqlstate: error.code, message: error.message, reader: 'find_person_entity_register_names_result' },
+      // Only a bare failure code survives into the diagnostic; surrounding text is dropped.
+      message: 'PERSON_READ_UNAVAILABLE', diagnostic: { sqlstate: error.code,
+        message: /^[A-Z_]+$/u.test(message) ? message : 'PERSON_READ_FAILED', reader: 'find_person_entity_register_names_result' },
     });
     expect(fixture.calls.some(call => call.name === 'find_person_entity_register_names_result')).toBe(true);
   });
