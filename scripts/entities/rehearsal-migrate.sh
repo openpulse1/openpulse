@@ -71,7 +71,10 @@ for f in "${pending[@]}"; do
 done
 say "Counts after"; token; counts | tee "$OUT/counts-after.txt"
 say "Checks (rolled back)"; token
-pg -f /repo/scripts/entities/rehearsal-checks.sql 2>&1 | tee "$OUT/checks.log" | grep -E "NOTICE|ERROR|CHECK_FAIL" || true
+# psql's own status counts: a connection drop after the success notice must still fail the run.
+set +e; pg -f /repo/scripts/entities/rehearsal-checks.sql > "$OUT/checks.log" 2>&1; checks_status=$?; set -e
+grep -E "NOTICE|ERROR|CHECK_FAIL" "$OUT/checks.log" || true
+[ "$checks_status" = 0 ] || { echo "rehearsal checks FAILED (psql exit $checks_status); evidence in $OUT"; (cd "$OUT" && sha256sum ./* > SHA256SUMS); exit 1; }
 (cd "$OUT" && sha256sum ./* > SHA256SUMS)
 grep -q "all rehearsal checks passed" "$OUT/checks.log" && echo "rehearsal migrations ok: evidence in $OUT" \
   || { echo "checks did not pass: see $OUT/checks.log"; exit 1; }

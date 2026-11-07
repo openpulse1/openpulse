@@ -11,7 +11,10 @@
 #        openpulse_rehearsal_<ARCHIVE_SUFFIX> (default 20261008, the 8 Oct Supabase snapshot)
 set -euo pipefail; set +x; umask 077
 mode=${1:?plan, apply or finish-acl}; replace=${2:-}
-DB=openpulse_rehearsal; ARCHIVE=${DB}_${ARCHIVE_SUFFIX:-20261008}
+DB=openpulse_rehearsal; SUFFIX=${ARCHIVE_SUFFIX:-20261008}
+# The suffix becomes part of a database name and a SQL literal, so accept only a plain token.
+[[ $SUFFIX =~ ^[a-z0-9_]{1,40}$ ]] || { echo "REFUSED: ARCHIVE_SUFFIX must match [a-z0-9_]{1,40}"; exit 2; }
+ARCHIVE=${DB}_${SUFFIX}
 HOST=pg-openpulse-primary-prod.postgres.database.azure.com
 SERVER=pg-openpulse-primary-prod; RG=rg-openpulse-scheduler-prod
 BUCKET=openpulse-backups-927120871028-afs1; PREFIX=azure-nightly
@@ -45,7 +48,10 @@ make_lists() {
 compare_counts() {
   say "4. Compare every table count with the manifest"
   token
-  jq -r '.counts | to_entries[] | "select '"'"'\(.key)'"'"' || chr(9) || count(*) || chr(9) || \(.value) from \(.key);"' "$WORK/manifest.json" > "$WORK/counts.sql"
+  # Manifest keys become identifiers and values become literals: accept only plain table names and integers.
+  jq -e '.counts | to_entries | all(.key | test("^[a-z_][a-z0-9_]{0,62}$")) and all(.value | type == "number" and floor == .)' \
+    "$WORK/manifest.json" >/dev/null || { echo "REFUSED: manifest counts must be plain table names with integer values"; exit 1; }
+  jq -r '.counts | to_entries[] | "select '"'"'\(.key)'"'"' || chr(9) || count(*) || chr(9) || \(.value) from public.\"\(.key)\";"' "$WORK/manifest.json" > "$WORK/counts.sql"
   pg $DB -At -f /w/counts.sql > "$WORK/counts.tsv"
   mism=$(awk -F'\t' '$2 != $3' "$WORK/counts.tsv" | tee "$WORK/mismatches.tsv" | wc -l)
   echo "tables compared: $(wc -l < "$WORK/counts.tsv"), mismatches: $mism"

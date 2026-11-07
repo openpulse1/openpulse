@@ -13,12 +13,12 @@ declare
 begin
   -- Task 2: the person publication functions exist and answer read-only.
   if to_regprocedure('public.publish_person_identities(jsonb)') is null then raise exception 'CHECK_FAIL task1 functions missing'; end if;
-  begin
-    r := public.person_publication_readiness(null, 5);
-    raise notice 'task2 readiness: %', left(r::text, 300);
-  exception when others then
-    raise notice 'task2 readiness raised: % (recorded, not a check failure)', sqlerrm;
-  end;
+  -- The readiness reader must answer with a state; an exception or a shapeless answer fails.
+  r := public.person_publication_readiness(null, 5);
+  if r is null or jsonb_typeof(r) <> 'object' or coalesce(r->>'state', '') = '' then
+    raise exception 'CHECK_FAIL task2 readiness returned no state: %', left(coalesce(r::text, 'null'), 200);
+  end if;
+  raise notice 'task2 readiness: %', left(r::text, 300);
 
   -- Task 4: the backfill left no link without dependency rows.
   select count(*) into n from public.entity_links_missing_dependencies;
