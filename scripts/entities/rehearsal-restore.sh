@@ -33,7 +33,7 @@ token() { # retries short network or DNS blips; never prints the token
   export PGPASSWORD=$t; }
 trap 'unset PGPASSWORD' EXIT
 docker image inspect $IMG >/dev/null
-pg() { local db=$1; shift; docker run --rm -i -e PGPASSWORD -v "$WORK":/w $IMG psql \
+pg() { local db=$1; shift; docker run --rm -e PGPASSWORD -v "$WORK":/w $IMG psql \
   "host=$HOST dbname=$db user=$ME sslmode=require connect_timeout=15 keepalives=1 keepalives_idle=30 keepalives_interval=10 keepalives_count=6 tcp_user_timeout=300000" -X -v ON_ERROR_STOP=1 "$@"; }
 
 # Grants owned by the platform superuser (azuresu: pg_catalog, pg_stat_statements, PostGIS
