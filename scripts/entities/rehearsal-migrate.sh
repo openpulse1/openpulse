@@ -24,6 +24,7 @@ MIGRATIONS=(
   "20261107120000_entity_identity_allocation.sql|to_regprocedure('public.person_mention_attachment_lexicon()') is not null"
   "20261107130000_entity_readiness_diagnostics.sql|to_regprocedure('public.person_read_failure_code(text)') is not null"
   "20261107140000_entity_held_source_lookup.sql|coalesce(position('::uuid' in pg_get_functiondef(to_regprocedure('public.entity_held_source_text(text,text)'))),0)>0"
+  "20261107150000_entity_identity_cue_scope.sql|to_regprocedure('public.person_mention_tokens_at(text[],integer,text[])') is not null"
 )
 say() { printf '\n== %s\n' "$*"; }
 token() {
