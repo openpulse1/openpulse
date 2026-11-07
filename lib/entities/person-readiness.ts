@@ -3,17 +3,55 @@ import { personPublicationRevisionSchema } from './person-identity';
 
 const identityKey = z.string().regex(/^[a-f0-9]{64}$/u);
 const sqlstate = z.string().regex(/^[A-Z0-9]{5}$/u);
-// Diagnostics carry an allowlisted failure code, never driver or exception text: free text can hold
-// personal or source content. A code may carry one identity or receipt hash, as the database emits them.
-const failureCodeShape = '[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+';
-const failureCodePattern = new RegExp(`^${failureCodeShape}(?:: (?:identity|receipt) [a-f0-9]{64}|:[a-f0-9]{64})?$`, 'u');
-const failureCodePrefix = new RegExp(`^${failureCodeShape}(?=:)`, 'u');
+// Diagnostics carry one of a finite set of failure codes, never driver or exception text: free text can
+// hold personal or source content. The set is every code the person read paths raise (SQL read
+// functions and the entity readers); a parity test keeps it equal to the database helper and a source
+// scan keeps it complete. Only the identity and receipt codes may carry one validated hash.
+export const PERSON_FAILURE_CODES: readonly string[] = Object.freeze([
+  'ALLOCATION_PROOF_REQUIRED', 'AUTHORITY_BINDING_COUNT_MISMATCH', 'AUTHORITY_BINDING_FAILED',
+  'CANONICAL_AUTHORITY_PROOF_REQUIRED', 'CANONICAL_IDENTITY_CONTEXT_INCOMPLETE', 'CANONICAL_IDENTITY_READ_FAILED',
+  'CONNECTION_ARCHIVE_UNAVAILABLE', 'CONNECTION_BINDINGS_UNAVAILABLE', 'CONNECTION_BINDING_CONFLICT',
+  'CONNECTION_BINDING_READ_FAILED', 'CONNECTION_ENTITY_MISMATCH', 'CONNECTION_ENTITY_READ_FAILED',
+  'CONNECTION_LOOKUP_FAILED', 'CONNECTION_REGISTER_CHANGED', 'CONNECTION_REGISTER_UNAVAILABLE',
+  'CONNECTION_SURFACE_LIMIT', 'CONNECTION_TIMESTAMP_INVALID', 'DIRECTORY_SEARCH_FAILED', 'DISCOVERY_INPUT_TOO_LARGE',
+  'DISCOVERY_SCAN_DEADLINE', 'ENTITY_NOT_IN_REQUEST', 'EVIDENCE_BATCH_TOO_LARGE', 'EVIDENCE_STORAGE_COUNT_MISMATCH',
+  'EVIDENCE_STORAGE_FAILED', 'INSTITUTION_REGISTER_UNAVAILABLE', 'INVALID_AUTHORITY_BINDING_BATCH',
+  'INVALID_ENTITY_EVIDENCE_REQUEST', 'INVALID_EVIDENCE_CURSOR', 'INVALID_EVIDENCE_LOOKUP',
+  'INVALID_PERSON_READINESS_REQUEST', 'INVALID_QUERY_CONTEXT_REQUEST', 'INVALID_STORED_OBSERVATION',
+  'OBSERVATION_LOOKUP_FAILED', 'OBSERVATION_SOURCE_UNAVAILABLE', 'PERSON_ACCEPTANCE_CLOCK_INVALID',
+  'PERSON_ALIAS_PROOF_REQUIRED', 'PERSON_ARCHIVE_LIMIT', 'PERSON_CANONICAL_IDENTITY_CHANGED',
+  'PERSON_CANONICAL_ID_CHANGED', 'PERSON_CANONICAL_STATE_CHANGED', 'PERSON_CENSUS_INCOMPLETE',
+  'PERSON_CONNECTION_OWNER_MISSING', 'PERSON_CORRESPONDENCE_PROOF_REQUIRED', 'PERSON_DISTINCT_REVIEW_REQUIRED',
+  'PERSON_DUPLICATE_IDENTITY', 'PERSON_FULL_NAME_REQUIRED', 'PERSON_HYDRATION_DIAGNOSTICS_INVALID',
+  'PERSON_IDENTITY_CHECKS_REQUIRED', 'PERSON_IDENTITY_PROOF_STALE', 'PERSON_IDENTITY_PUBLICATION_MISMATCH',
+  'PERSON_LEGACY_RECONCILIATION_REQUIRED', 'PERSON_NAME_REQUIRES_RESOLUTION', 'PERSON_PUBLICATION_CHANGED',
+  'PERSON_PUBLICATION_CURSOR_INVALID', 'PERSON_PUBLICATION_HEAD_MISMATCH', 'PERSON_PUBLICATION_HEAD_MISSING',
+  'PERSON_PUBLICATION_NOT_READABLE', 'PERSON_PUBLICATION_PAGE_INVALID', 'PERSON_PUBLICATION_PAGE_UNAVAILABLE',
+  'PERSON_PUBLICATION_PROOF_UNAVAILABLE', 'PERSON_PUBLISHER_POLICY_REQUIRED', 'PERSON_QUERY_CONTEXT_LIMIT',
+  'PERSON_READINESS_DIAGNOSTICS_INVALID', 'PERSON_READINESS_INVALID', 'PERSON_READINESS_UNAVAILABLE',
+  'PERSON_READ_DEADLINE_EXCEEDED', 'PERSON_READ_FAILED', 'PERSON_READ_INCOMPLETE', 'PERSON_READ_UNAVAILABLE',
+  'PERSON_RECEIPT_MANIFEST_INVALID', 'PERSON_REGISTER_DIAGNOSTICS_INVALID',
+  'PERSON_REGISTER_DIAGNOSTICS_UNAVAILABLE', 'PERSON_REGISTER_READ_FAILED', 'PERSON_RESEARCH_PROOF_REQUIRED',
+  'PERSON_SOURCE_STALE_OR_FUTURE', 'QUERY_CONTEXT_EXPIRED', 'QUERY_CONTEXT_READ_FAILED', 'QUERY_CONTEXT_TOO_LARGE',
+  'QUERY_CONTEXT_UNAVAILABLE', 'REGISTER_ARCHIVE_UNAVAILABLE', 'REGISTER_INDEX_MISMATCH', 'REGISTER_LOOKUP_FAILED',
+  'REGISTER_POLICY_NOT_APPROVED', 'REGISTER_STORAGE_FAILED', 'REGISTER_VERSION_MISMATCH',
+]);
+const IDENTITY_HASH_CODES = ['PERSON_LEGACY_RECONCILIATION_REQUIRED', 'PERSON_IDENTITY_PUBLICATION_MISMATCH', 'PERSON_IDENTITY_PROOF_STALE'];
+const RECEIPT_HASH_CODES = ['PERSON_PUBLICATION_HEAD_MISSING', 'PERSON_PUBLICATION_HEAD_MISMATCH', 'PERSON_RECEIPT_MANIFEST_INVALID'];
+export const PERSON_HASHED_FAILURE_CODES = Object.freeze({ identity: IDENTITY_HASH_CODES, receipt: RECEIPT_HASH_CODES });
+const knownCodes = new Set(PERSON_FAILURE_CODES);
+const hashedForm = /^([A-Z_]+)(?:: (identity|receipt) |:)([a-f0-9]{64})$/u;
 export const PERSON_READ_FAILED_CODE = 'PERSON_READ_FAILED';
-/** Reduces any failure text to an allowlisted code; unrecognised text becomes PERSON_READ_FAILED. */
+/** Reduces any failure text to a known code; anything else becomes PERSON_READ_FAILED. */
 export function personFailureCode(message: unknown): string {
-  if (typeof message !== 'string') return PERSON_READ_FAILED_CODE;
-  if (message.length <= 200 && failureCodePattern.test(message)) return message;
-  return failureCodePrefix.exec(message.slice(0, 200))?.[0] ?? PERSON_READ_FAILED_CODE;
+  if (typeof message !== 'string' || message.length > 200) return PERSON_READ_FAILED_CODE;
+  if (knownCodes.has(message)) return message;
+  const hashed = hashedForm.exec(message);
+  if (!hashed) return PERSON_READ_FAILED_CODE;
+  const [, code, kind] = hashed;
+  const identity = IDENTITY_HASH_CODES.includes(code), receipt = RECEIPT_HASH_CODES.includes(code);
+  if (kind === 'identity' ? identity : kind === 'receipt' ? receipt : identity || receipt) return message;
+  return PERSON_READ_FAILED_CODE;
 }
 const failureMessage = z.string().max(4000).transform(personFailureCode);
 /** Opaque id joining a client-visible failure to its server log entry. */

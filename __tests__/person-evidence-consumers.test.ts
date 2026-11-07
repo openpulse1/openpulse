@@ -202,14 +202,18 @@ describe('person-read diagnostics never retain free text', () => {
     for (const value of [fromCause, error.diagnostic, error.message]) expect(JSON.stringify(value)).not.toContain('Jane');
   });
 
-  it('keeps database codes and identity or receipt hashes, and strips any trailing text', () => {
+  it('keeps only known codes and validated identity or receipt hashes', () => {
     const hash = 'd'.repeat(64);
     expect(personFailureCode('PERSON_QUERY_CONTEXT_LIMIT')).toBe('PERSON_QUERY_CONTEXT_LIMIT');
     expect(personFailureCode(`PERSON_LEGACY_RECONCILIATION_REQUIRED: identity ${hash}`)).toBe(`PERSON_LEGACY_RECONCILIATION_REQUIRED: identity ${hash}`);
     expect(personFailureCode(`PERSON_RECEIPT_MANIFEST_INVALID: receipt ${hash}`)).toBe(`PERSON_RECEIPT_MANIFEST_INVALID: receipt ${hash}`);
     expect(personFailureCode(`PERSON_IDENTITY_PUBLICATION_MISMATCH:${hash}`)).toBe(`PERSON_IDENTITY_PUBLICATION_MISMATCH:${hash}`);
-    expect(personFailureCode(`PERSON_READ_INCOMPLETE: ${PRIVATE_TEXT}`)).toBe('PERSON_READ_INCOMPLETE');
-    for (const text of [PRIVATE_TEXT, 'permission denied for table entities', 'ECONNRESET', '', `PERSON_X ${PRIVATE_TEXT}`, 'A'.repeat(300)]) {
+    // The set is finite: a code-shaped string that is not a known code, trailing text after a known code,
+    // or a hash on a code that never carries one, all become PERSON_READ_FAILED.
+    for (const text of [PRIVATE_TEXT, 'permission denied for table entities', 'ECONNRESET', '', `PERSON_X ${PRIVATE_TEXT}`, 'A'.repeat(300),
+      'JANE_CITIZEN_0821234567', `PERSON_READ_INCOMPLETE: ${PRIVATE_TEXT}`, `JANE_CITIZEN: identity ${hash}`,
+      `PERSON_QUERY_CONTEXT_LIMIT:${hash}`, `PERSON_RECEIPT_MANIFEST_INVALID: identity ${hash}`,
+      `PERSON_LEGACY_RECONCILIATION_REQUIRED: receipt ${hash}`, `PERSON_LEGACY_RECONCILIATION_REQUIRED: identity ${hash.slice(1)}`]) {
       expect(personFailureCode(text)).toBe('PERSON_READ_FAILED');
     }
     expect(personFailureCode(undefined)).toBe('PERSON_READ_FAILED');

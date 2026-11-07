@@ -18,7 +18,7 @@ import { prepareOrganizationArchive, type OrganizationCapture } from '@/lib/enti
 import { prepareOrganizationPublication } from '@/lib/entities/organization-publication';
 import { personIdentityKey, preparePersonIdentityArchive, type PersonCanonical } from '@/lib/entities/person-identity';
 import { preparePersonPublication } from '@/lib/entities/person-publication';
-import { personReadinessSchema, personDiagnosticFromReadiness, PersonReadUnavailableError, type PersonReadiness } from '@/lib/entities/person-readiness';
+import { personReadinessSchema, personDiagnosticFromReadiness, PersonReadUnavailableError, PERSON_FAILURE_CODES, type PersonReadiness } from '@/lib/entities/person-readiness';
 import { assessRetainedPersonEvidence } from '@/lib/entities/person-research';
 import { createPublishedCorpusConnector } from '@/lib/entities/published-corpus-connections';
 import { loadQueryReadSnapshot } from '@/lib/entities/query-read-snapshot';
@@ -701,6 +701,26 @@ describe('person readiness isolation at intercepted database boundaries', () => 
     } finally { warnings.mockRestore(); }
   });
 
+  it('reports a failed person owner read during query resolution instead of silent ambiguity', async () => {
+    const x = controls.people[1].corrections[0].binding, company = controls.selected[1];
+    const fixture = boundary({ readiness: READY,
+      personArchiveError: { identityKey: x.identityKey, error: { code: 'XX000', message: 'matching person archive read failed' } },
+      sharedNonpersonReference: { personKey: x.identityKey, nonpersonKey: company.identityKey } });
+    const warnings = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const result = await createEntityEvidenceRepository(fixture.db).findQueryIdentitiesResult(`What did ${company.name} say?`);
+      // The shared name cannot be resolved while its person owner is unreadable, and the failure is reported.
+      expect(result.identityKeys).not.toContain(company.identityKey);
+      expect(result.personDiagnostic).toMatchObject({ sqlstate: 'XX000', message: 'PERSON_READ_FAILED' });
+      expect(JSON.stringify([result, warnings.mock.calls])).not.toContain('matching person archive read failed');
+      // An unrelated name in the same request still resolves.
+      const unrelated = controls.selected.find(identity => identity.name !== company.name)!;
+      const mixed = await createEntityEvidenceRepository(fixture.db).findQueryIdentitiesResult(`${company.name} and ${unrelated.name}`);
+      expect(mixed.identityKeys).toContain(unrelated.identityKey);
+      expect(mixed.personDiagnostic).toMatchObject({ message: 'PERSON_READ_FAILED' });
+    } finally { warnings.mockRestore(); }
+  });
+
   it('isolates malformed person evidence before unrelated nonperson request evidence is parsed', async () => {
     const nonperson = controls.selected[0], person = controls.people[0].corrections[0].binding;
     const fixture = boundary({ readiness: READY, malformedPersonSnapshotEvidence: true });
@@ -863,9 +883,9 @@ describe('person readiness isolation at intercepted database boundaries', () => 
       message: 'PERSON_READINESS_UNAVAILABLE', cause: expect.objectContaining(error),
     });
     await expect(repository.loadIdentitySource(personIdentityKey(controls.people[0].corrections[0].binding.entityId))).rejects.toMatchObject({
-      // Only a bare failure code survives into the diagnostic; surrounding text is dropped.
+      // Only a known failure code survives into the diagnostic; unknown codes and surrounding text are dropped.
       message: 'PERSON_READ_UNAVAILABLE', diagnostic: { sqlstate: error.code,
-        message: /^[A-Z_]+$/u.test(message) ? message : 'PERSON_READ_FAILED', reader: 'find_person_entity_register_names_result' },
+        message: PERSON_FAILURE_CODES.includes(message) ? message : 'PERSON_READ_FAILED', reader: 'find_person_entity_register_names_result' },
     });
     expect(fixture.calls.some(call => call.name === 'find_person_entity_register_names_result')).toBe(true);
   });

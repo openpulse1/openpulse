@@ -63,7 +63,8 @@ function incompleteSnapshotDiagnostic(readiness: PersonReadiness): PersonReadDia
   const hasExcludedIdentity = readiness.diagnostics?.some(row => row.reason !== 'PERSON_IDENTITY_PROOF_STALE')
     || (readiness.hydrationDiagnosticCount ?? 0) > 0 || (readiness.diagnosticCount ?? 0) > readiness.acceptedCount;
   return hasExcludedIdentity ? { sqlstate: null,
-    message: 'PERSON_READ_INCOMPLETE: excluded identities are reported in readiness diagnostics',
+    // Excluded identities are reported in readiness diagnostics; the diagnostic carries the code only.
+    message: 'PERSON_READ_INCOMPLETE',
     reader: 'load_entity_query_context_v2' } : null;
 }
 function referenceOrder(left: Reference, right: Reference): number {
@@ -94,9 +95,16 @@ const personPageSchema = z.object({ version: z.literal('person-publication-page-
  * within an entity the order is primaryBindingOrder (official dated-role register, then general person,
  * then identity key). Every binding is kept so each authority proof still loads its own evidence.
  */
+/** Owner resolution is structured: a failed source read is never reported as an unresolved owner. */
+export type OwnerResolution = { state: 'resolved'; profile: VerifiedProfile | null } | { state: 'failed'; error: unknown };
+export interface QueryIdentityRowsResolution<T> { rows: T[]; failures: Array<{ row: T; error: unknown }> }
+
 export async function resolveQueryIdentityRows<T extends { identity_key: string; normalized_name: string }>(
-  rows: readonly T[], owner: (row: T) => Promise<VerifiedProfile | null>,
-): Promise<T[]> {
+  rows: readonly T[], owner: (row: T) => Promise<OwnerResolution>,
+): Promise<QueryIdentityRowsResolution<T>> {
+  const failures: Array<{ row: T; error: unknown }> = [];
+  // A name whose owner could not be read cannot be resolved; other names are unaffected.
+  const failedNames = new Set<string>();
   const keysByName = new Map<string, Set<string>>();
   for (const row of rows) keysByName.set(row.normalized_name, (keysByName.get(row.normalized_name) ?? new Set<string>()).add(row.identity_key));
   const profiles = new Map<string, VerifiedProfile | null>();
@@ -105,22 +113,27 @@ export async function resolveQueryIdentityRows<T extends { identity_key: string;
     let entity = 'key:' + row.identity_key;
     if ((keysByName.get(row.normalized_name)?.size ?? 0) > 1) {
       if (!profiles.has(row.identity_key)) {
-        const profile = await owner(row);
+        const resolution = await owner(row);
+        if (resolution.state === 'failed') {
+          failures.push({ row, error: resolution.error });
+          failedNames.add(row.normalized_name);
+        }
+        const profile = resolution.state === 'resolved' ? resolution.profile : null;
         profiles.set(row.identity_key, profile && profile.identityKey === row.identity_key && profile.existingEntityId ? profile : null);
       }
       entity = profiles.get(row.identity_key)?.existingEntityId ?? entity;
     }
     owners.set(row.normalized_name, (owners.get(row.normalized_name) ?? new Set<string>()).add(entity));
   }
-  const unambiguous = [...new Map(rows.filter(row => owners.get(row.normalized_name)?.size === 1)
+  const unambiguous = [...new Map(rows.filter(row => owners.get(row.normalized_name)?.size === 1 && !failedNames.has(row.normalized_name))
     .map(row => [row.identity_key, row] as const)).values()];
   const groups = new Map<string, T[]>();
   for (const row of unambiguous) {
     const group = profiles.get(row.identity_key)?.existingEntityId ?? 'key:' + row.identity_key;
     groups.set(group, [...(groups.get(group) ?? []), row]);
   }
-  return [...groups.values()].flatMap(group => group.length < 2 ? group
-    : [...group].sort((left, right) => primaryBindingOrder(profiles.get(left.identity_key)!, profiles.get(right.identity_key)!)));
+  return { rows: [...groups.values()].flatMap(group => group.length < 2 ? group
+    : [...group].sort((left, right) => primaryBindingOrder(profiles.get(left.identity_key)!, profiles.get(right.identity_key)!))), failures };
 }
 function containsSearchWords(name: string, words: string[]): boolean {
   const parts = normalizeEntityName(name).split(' ');
@@ -669,18 +682,30 @@ export function createEntityEvidenceRepository(db: SupabaseClient) {
       }
     }
     if (rows.length > 50) return { identityKeys: [], personDiagnostic: diagnostic, personReadiness: readiness };
-    const identityKeys = (await resolveQueryIdentityRows(rows, row => canonicalOwner(row, signal)))
-      .slice(0, 4).map(row => row.identity_key);
+    const resolved = await resolveQueryIdentityRows(rows, row => canonicalOwner(row, signal));
+    for (const failure of resolved.failures) {
+      if (await isPersonReference(failure.row, failure.error, signal)) {
+        diagnostic ??= personDiagnosticFromError(failure.error, 'findQueryIdentitiesResult');
+      }
+    }
+    const identityKeys = resolved.rows.slice(0, 4).map(row => row.identity_key);
     return { identityKeys, personDiagnostic: diagnostic
       ?? (readSnapshot && identityKeys.length === 0 ? incompleteSnapshotDiagnostic(readiness) : null), personReadiness: readiness };
   }
-  async function canonicalOwner(row: Reference, signal?: AbortSignal): Promise<VerifiedProfile | null> {
+  async function canonicalOwner(row: Reference, signal?: AbortSignal): Promise<OwnerResolution> {
     try {
-      return projectAcceptedIdentity(await source(row, signal), Date.now());
-    } catch {
+      return { state: 'resolved', profile: projectAcceptedIdentity(await source(row, signal), Date.now()) };
+    } catch (error) {
       signal?.throwIfAborted();
-      return null;
+      return { state: 'failed', error };
     }
+  }
+  /** A failed owner read is a person-read failure for a person-register reference, or when the register
+   *  itself cannot be identified; ordinary nonperson failures keep the unresolved name only. */
+  async function isPersonReference(row: Reference, error: unknown, signal?: AbortSignal): Promise<boolean> {
+    if (error instanceof PersonReadUnavailableError) return true;
+    try { return await referenceRegister(row, signal) === PERSON_POLICY.registerId; }
+    catch { signal?.throwIfAborted(); return true; }
   }
   async function findQueryIdentities(query: string, signal?: AbortSignal): Promise<string[]> {
     const result = await findQueryIdentitiesResult(query, signal);

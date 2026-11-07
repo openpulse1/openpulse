@@ -1,9 +1,9 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { personFailureCode } from '@/lib/entities/person-readiness';
+import { PERSON_FAILURE_CODES, PERSON_HASHED_FAILURE_CODES, personFailureCode } from '@/lib/entities/person-readiness';
 
 // The migration test runs only in a throwaway Postgres container with no network. It never connects to Azure.
 // ENTITY_READINESS_DIAGNOSTICS_DB_TEST=isolated-local npx vitest run __tests__/entity-readiness-diagnostics-db.test.ts
@@ -37,6 +37,56 @@ describe('readiness diagnostics migration text', () => {
       expect(restored, name).toBe(source);
       expect(definition(migration, name)).not.toMatch(/'message',failure_message(?!,'correlationId')/u);
     }
+  });
+});
+
+// Files whose raised codes can reach a person-read diagnostic, directly or through a reader they call.
+const READER_FILES = ['repository', 'connection-repository', 'query-read-snapshot', 'published-corpus-connections', 'runtime',
+  'person-readiness', 'evidence', 'connections', 'person-identity', 'request-connection-repository']
+  .map(name => join(__dirname, '../lib/entities', `${name}.ts`));
+
+/** Latest definition of every function reachable from the five failure handlers. */
+function readPathFunctions(): Map<string, string> {
+  const definitions = new Map<string, string>();
+  for (const file of readdirSync(join(__dirname, '../supabase/migrations')).filter(name => name.endsWith('.sql')).sort()) {
+    for (const match of read(file).matchAll(/create (?:or replace )?function public\.(\w+)\([\s\S]*?\$\$([\s\S]*?)\$\$;/gu)) definitions.set(match[1], match[2]);
+  }
+  const reached = new Map<string, string>(), stack = [...FUNCTIONS];
+  while (stack.length) {
+    const name = stack.pop()!;
+    if (reached.has(name) || !definitions.has(name)) continue;
+    reached.set(name, definitions.get(name)!);
+    for (const call of definitions.get(name)!.matchAll(/public\.(\w+)\(/gu)) stack.push(call[1]);
+  }
+  return reached;
+}
+
+describe('finite person failure codes', () => {
+  const helper = definition(read(MIGRATION), 'person_read_failure_code');
+  it('applies the migration as one transaction', () => {
+    const statements = read(MIGRATION).split('\n').filter(line => line.trim() && !line.startsWith('--'));
+    expect(statements[0]).toBe('begin;');
+    expect(statements.at(-1)).toBe('commit;');
+  });
+  it('lists exactly the application codes and hashed codes in the database helper', () => {
+    const list = /array\[([\s\S]*?)\]::text\[\]/u.exec(helper)![1];
+    expect([...list.matchAll(/'([A-Z0-9_]+)'/gu)].map(match => match[1])).toEqual([...PERSON_FAILURE_CODES]);
+    const groups = [...helper.matchAll(/'\^\(([A-Z_|]+)\)\((?:: (identity|receipt) )\|:\)\[a-f0-9\]\{64\}\$'/gu)];
+    expect(Object.fromEntries(groups.map(match => [match[2], match[1].split('|')]))).toEqual(PERSON_HASHED_FAILURE_CODES);
+  });
+  it('covers every code the person read paths raise', () => {
+    const raised = new Set<string>();
+    for (const file of READER_FILES) {
+      for (const match of readFileSync(file, 'utf8').matchAll(/Error\('([A-Z][A-Z0-9_]+)'|message: '([A-Z][A-Z0-9_]+)'/gu)) raised.add(match[1] ?? match[2]);
+    }
+    for (const body of readPathFunctions().values()) {
+      for (const match of body.matchAll(/raise exception '([A-Z][A-Z0-9_]+)'/gu)) raised.add(match[1]);
+    }
+    expect(raised.size).toBeGreaterThan(40);
+    expect([...raised].filter(code => !PERSON_FAILURE_CODES.includes(code))).toEqual([]);
+  });
+  it('rejects code-shaped text that is not a known code', () => {
+    expect(personFailureCode('JANE_CITIZEN_0821234567')).toBe('PERSON_READ_FAILED');
   });
 });
 
@@ -94,7 +144,9 @@ describe.skipIf(!enabled)('readiness diagnostics (isolated local Postgres)', { t
     const inputs = ['PERSON_QUERY_CONTEXT_LIMIT', `PERSON_LEGACY_RECONCILIATION_REQUIRED: identity ${hash}`,
       `PERSON_RECEIPT_MANIFEST_INVALID: receipt ${hash}`, `PERSON_IDENTITY_PUBLICATION_MISMATCH:${hash}`,
       `PERSON_READ_INCOMPLETE: ${PRIVATE_TEXT}`, PRIVATE_TEXT, 'permission denied for table entities', 'ECONNRESET', '',
-      `PERSON_X ${PRIVATE_TEXT}`, 'A'.repeat(300)];
+      `PERSON_X ${PRIVATE_TEXT}`, 'A'.repeat(300), 'JANE_CITIZEN_0821234567', `JANE_CITIZEN: identity ${hash}`,
+      `PERSON_QUERY_CONTEXT_LIMIT:${hash}`, `PERSON_RECEIPT_MANIFEST_INVALID: identity ${hash}`, 'PERSON_READ_INCOMPLETE',
+      `PERSON_PUBLICATION_HEAD_MISSING: receipt ${hash}`, `PERSON_IDENTITY_PROOF_STALE:${hash}`];
     const literals = inputs.map(value => `'${value.replace(/'/gu, "''")}'`).join(',');
     const { stdout } = psql(`select jsonb_agg(public.person_read_failure_code(value) order by ordinality)
       from unnest(array[${literals}]::text[]) with ordinality value;`);
