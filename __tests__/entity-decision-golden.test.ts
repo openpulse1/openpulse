@@ -13,7 +13,7 @@ const LEGACY_COMMIT = '14e0e2c';
 type Legacy = Omit<IdentityCase, 'candidates'> & { candidates: string[]; candidateEntityIds: Record<string, string> };
 
 const current = JSON.parse(readFileSync(join(__dirname, '..', FIXTURE), 'utf8')) as { version: string; createdAt: string; cases: unknown[] };
-const legacyFile = JSON.parse(execFileSync('git', ['show', `${LEGACY_COMMIT}:${FIXTURE}`],
+const legacyFile = JSON.parse(execFileSync('/usr/bin/git', ['show', `${LEGACY_COMMIT}:${FIXTURE}`],
   { cwd: join(__dirname, '..'), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })) as { createdAt: string; cases: Legacy[] };
 const cases = parseIdentityCases(current);
 
@@ -48,9 +48,9 @@ describe('golden identity fixture migration', () => {
         .toEqual(legacy.candidates.map(name => [name, legacy.candidateEntityIds[name]]));
       expect(item.candidates.every(candidate => candidate.context === null)).toBe(true);
       expect(migrateLegacyIdentityCase(legacy)).toEqual(item);
-      const { candidates: _a, expected: _b, ...rest } = item;
-      const { candidates: _c, expected: _d, candidateEntityIds: _e, ...legacyRest } = legacy;
-      expect(rest).toEqual(legacyRest);
+      const without = (record: object, keys: readonly string[]) =>
+        Object.fromEntries(Object.entries(record).filter(([key]) => !keys.includes(key)));
+      expect(without(item, ['candidates', 'expected'])).toEqual(without(legacy, ['candidates', 'expected', 'candidateEntityIds']));
     }
   });
 
