@@ -70,7 +70,23 @@ export interface MatterPairResult {
 
 /** Uppercases, collapses whitespace and unifies `/`, `-` and `.` separators. Digits,
  * including leading zeros, are never altered, so different numbers never collide. */
+// A parliamentary question reference carries its year: "Question 101/2026", "Question 101 of 2026",
+// "Q101/2026" and "Question No. 101 (2026)" are one question, keyed QUESTION-101-2026. Digits are
+// never altered. Kept identical to public.normalize_matter_reference (20261107170000).
+const QUESTION_HEAD = /^(?:question|q)[\s.]*(?:no[\s.]*)?/iu;
+const QUESTION_TAIL = /^(\d{1,6})\s*(?:[/(,-]|of)\s*((?:19|20)\d{2})\)?$/iu;
+
+function questionKey(raw: string): string | null {
+  const text = raw.trim();
+  const head = QUESTION_HEAD.exec(text);
+  if (!head) return null;
+  const tail = QUESTION_TAIL.exec(text.slice(head[0].length));
+  return tail ? `QUESTION-${tail[1]}-${tail[2]}` : null;
+}
+
 export function normalizeMatterReference(raw: string): string {
+  const question = questionKey(raw);
+  if (question) return question;
   return raw
     .trim()
     .toUpperCase()
@@ -78,11 +94,29 @@ export function normalizeMatterReference(raw: string): string {
     .replace(/^-|-$/g, ''); // runs are already single '-' here
 }
 
+/** Record types for parliamentary questions; the year belongs in the reference, never here. */
+export function isQuestionRecordType(recordType: string): boolean {
+  return /\bquestions?\b/iu.test(recordType);
+}
+
+/**
+ * Why a question anchor cannot be stored, or null. Mirrors the guard on entity_matter_anchors
+ * (20261107170000): a question record type may not contain a year, and its reference must
+ * normalise to QUESTION-<number>-<year>.
+ */
+export function questionAnchorProblem(recordType: string, reference: string):
+  'MATTER_RECORD_TYPE_HAS_YEAR' | 'MATTER_QUESTION_YEAR_REQUIRED' | null {
+  if (!isQuestionRecordType(recordType)) return null;
+  if (/\b(?:19|20)\d{2}\b/u.test(recordType)) return 'MATTER_RECORD_TYPE_HAS_YEAR';
+  return /^QUESTION-\d{1,6}-(?:19|20)\d{2}$/u.test(normalizeMatterReference(reference)) ? null : 'MATTER_QUESTION_YEAR_REQUIRED';
+}
+
 const key = (value: string) => value.trim().toLowerCase();
 
 function completeAnchor(anchor: MatterAnchor): boolean {
   return [anchor.issuingAuthority, anchor.jurisdiction, anchor.recordType, anchor.normalizedReference]
-    .every((part) => typeof part === 'string' && part.trim() !== '') && normalizeMatterReference(anchor.normalizedReference) !== '';
+    .every((part) => typeof part === 'string' && part.trim() !== '') && normalizeMatterReference(anchor.normalizedReference) !== ''
+    && questionAnchorProblem(anchor.recordType, anchor.normalizedReference) === null;
 }
 
 function anchorKey(anchor: MatterAnchor): string {
