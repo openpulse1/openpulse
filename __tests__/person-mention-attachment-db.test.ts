@@ -3,7 +3,8 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ATTACHMENT_ABBREVIATIONS, ATTACHMENT_CONFLICT_CUES, ATTACHMENT_DOCUMENT_CUES, ATTACHMENT_PRE_NAME_CUES,
+import { ATTACHMENT_ABBREVIATIONS, ATTACHMENT_ANCHOR_GAP, ATTACHMENT_CLAUSE_CUES, ATTACHMENT_DOCUMENT_CUES, ATTACHMENT_NEAR_CUES,
+  ATTACHMENT_NEAR_TOKENS, ATTACHMENT_PRE_NAME_CUES,
   personMentionAttachment } from '@/lib/entities/discovery';
 import { ATTACHMENT_CASES } from './fixtures/person-mention-attachment-cases';
 
@@ -19,7 +20,7 @@ const lit = (value: unknown) => `'${JSON.stringify(value).replace(/'/g, "''")}':
 
 function generatedCases() {
   const name = 'Jane Civic';
-  const before = ['', 'RiverWatch organiser ', 'A teacher named ', 'The other ', 'Unlike RiverWatch, ', 'Ms. ', 'J. ',
+  const before = ['not a b c d RiverWatch ', 'not a b c RiverWatch ', 'RiverWatch said nor ', '', 'RiverWatch organiser ', 'A teacher named ', 'The other ', 'Unlike RiverWatch, ', 'Ms. ', 'J. ',
     'RiverWatch met. ', 'RiverWatch met.\n\n', 'RiverWatch; ', 'Mr.RiverWatch ', 'Dr. RiverWatch chair ', 'RIVERWATCH… '];
   const after = ['', ' spoke.', ' of RiverWatch spoke.', ' is not the RiverWatch organiser.', ' isn’t with RiverWatch.',
     ' discussed RiverWatch. Her namesake bakes.', ' spoke. RiverWatch agreed.', ' rather than RiverWatch spoke.',
@@ -51,12 +52,14 @@ describe.skipIf(!enabled)('person mention attachment parity (isolated local Post
     const nameFunction = base.slice(base.indexOf('create function public.entity_connection_name'), base.indexOf('$$;', base.indexOf('create function public.entity_connection_name')) + 3);
     psql(`create role anon nologin; create role authenticated nologin; create role service_role nologin;\n${nameFunction}\n`);
     psql(read('20261107120000_entity_identity_allocation.sql'));
+    psql(read('20261107150000_entity_identity_cue_scope.sql'));
   });
   afterAll(() => { try { execFileSync(DOCKER, ['rm', '-f', container], { stdio: 'ignore' }); } catch { /* already removed */ } });
 
   it('publishes the same lexicon as the TypeScript rule', () => {
     expect(JSON.parse(psql('select public.person_mention_attachment_lexicon()'))).toEqual({
-      abbreviations: ATTACHMENT_ABBREVIATIONS, conflict: ATTACHMENT_CONFLICT_CUES,
+      abbreviations: ATTACHMENT_ABBREVIATIONS, clause: ATTACHMENT_CLAUSE_CUES, near: ATTACHMENT_NEAR_CUES,
+      nearTokens: ATTACHMENT_NEAR_TOKENS, anchorGap: ATTACHMENT_ANCHOR_GAP,
       preName: ATTACHMENT_PRE_NAME_CUES, document: ATTACHMENT_DOCUMENT_CUES });
   });
   it('returns the same decision as TypeScript for every shared and generated case', () => {
