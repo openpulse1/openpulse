@@ -86,9 +86,12 @@ begin
 
   -- service_role does not bypass RLS on Azure: every RLS table it is granted must have a
   -- policy for it, or its reads return nothing and its writes fail.
-  select count(*) into n from pg_tables t where t.schemaname = 'public' and t.rowsecurity
-    and has_table_privilege('service_role', format('public.%I', t.tablename), 'select')
-    and not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t.tablename
+  -- The oid form of has_table_privilege cannot fail on a name from another schema (7 Nov:
+  -- the text form errored on openpulse_ops.entity_alias_correction before the schema filter).
+  select count(*) into n from pg_class c join pg_namespace s on s.oid = c.relnamespace
+  where s.nspname = 'public' and c.relkind in ('r', 'p') and c.relrowsecurity
+    and has_table_privilege('service_role', c.oid, 'select')
+    and not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
       and (p.roles && array['service_role','public']::name[]));
   if n <> 0 then raise exception 'CHECK_FAIL % service_role tables without a policy', n; end if;
   raise notice 'every service_role RLS table has a policy';
