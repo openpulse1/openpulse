@@ -49,9 +49,9 @@ compare_counts() {
   say "4. Compare every table count with the manifest"
   token
   # Manifest keys become identifiers and values become literals: accept only plain table names and integers.
-  jq -e '.counts | to_entries | all(.key | test("^[a-z_][a-z0-9_]{0,62}$")) and all(.value | type == "number" and floor == .)' \
-    "$WORK/manifest.json" >/dev/null || { echo "REFUSED: manifest counts must be plain table names with integer values"; exit 1; }
-  jq -r '.counts | to_entries[] | "select '"'"'\(.key)'"'"' || chr(9) || count(*) || chr(9) || \(.value) from public.\"\(.key)\";"' "$WORK/manifest.json" > "$WORK/counts.sql"
+  jq -e '.counts | to_entries | all(.key | test("^[a-z_][a-z0-9_]{0,62}\\.[a-z_][a-z0-9_]{0,62}$")) and all(.value | type == "number" and floor == .)' \
+    "$WORK/manifest.json" >/dev/null || { echo "REFUSED: manifest counts must be plain schema.table names with integer values"; exit 1; }
+  jq -r '.counts | to_entries[] | "select '"'"'\(.key)'"'"' || chr(9) || count(*) || chr(9) || \(.value) from \"\(.key | split(".")[0])\".\"\(.key | split(".")[1])\";"' "$WORK/manifest.json" > "$WORK/counts.sql"
   pg $DB -At -f /w/counts.sql > "$WORK/counts.tsv"
   mism=$(awk -F'\t' '$2 != $3' "$WORK/counts.tsv" | tee "$WORK/mismatches.tsv" | wc -l)
   echo "tables compared: $(wc -l < "$WORK/counts.tsv"), mismatches: $mism"
@@ -109,16 +109,35 @@ token
 [ "$exists" = 1 ] && [ "$replace" = --rename-existing ] && pg postgres -c "alter database $DB rename to $ARCHIVE"
 pg postgres -c "create database $DB template template0"
 
-say "3. Restore (one job, exit on first error)"
+say "3. Restore by section, table data one table at a time with retries"
 make_lists
 # Ownership is not restored: the Entra admin holds ADMIN but not SET on openpulse_owner, so
 # rehearsal objects are owned by the restoring admin. Grants and policies are restored.
 # Ownership-sensitive behaviour (SECURITY DEFINER owners) is verified on production at the gate.
 # TCP keepalives make a silently dropped connection fail within about two minutes instead of
 # hanging for hours (seen 4-5 Nov). Larger maintenance memory speeds up the index builds.
-token
-docker run --rm -e PGPASSWORD -e PGOPTIONS="-c maintenance_work_mem=256MB" -v "$WORK":/w $IMG pg_restore --verbose -L /w/restore.list \
-  -d "host=$HOST dbname=$DB user=$ME sslmode=require connect_timeout=15 keepalives=1 keepalives_idle=30 keepalives_interval=10 keepalives_count=6 tcp_user_timeout=300000" \
-  --exit-on-error --no-owner -j 1 /w/openpulse.dump
+# Long copies over this link have failed with "SSL error: bad record mac" (7 Nov, three times), and
+# one restore job then had to start again from nothing. So the restore runs in pg_restore's three
+# sections, and each table's data is a separate step retried up to three times. A failed COPY is one
+# statement that rolls back, so a retry never duplicates rows.
+restore_part() { local list=$1; shift; token
+  docker run --rm -e PGPASSWORD -e PGOPTIONS="-c maintenance_work_mem=256MB" -v "$WORK":/w $IMG pg_restore --verbose -L "/w/$list" \
+    -d "host=$HOST dbname=$DB user=$ME sslmode=require connect_timeout=15 keepalives=1 keepalives_idle=30 keepalives_interval=10 keepalives_count=6 tcp_user_timeout=300000" \
+    --exit-on-error --no-owner -j 1 "$@" /w/openpulse.dump; }
+restore_part restore.list --section=pre-data
+grep -E '^[0-9]+; [0-9]+ [0-9]+ TABLE DATA ' "$WORK/restore.list" > "$WORK/data.list"
+echo "table data entries: $(wc -l < "$WORK/data.list")"
+while IFS= read -r entry; do
+  printf '%s\n' "$entry" > "$WORK/one.list"
+  for attempt in 1 2 3; do
+    restore_part one.list --section=data && break
+    [ "$attempt" = 3 ] && { echo "table data failed three times: $entry"; exit 1; }
+    echo "retrying in 20 s: $entry"; sleep 20
+  done
+done < "$WORK/data.list"
+# The rest of the data section (sequence values) in one short step.
+grep -vE '^[0-9]+; [0-9]+ [0-9]+ TABLE DATA ' "$WORK/restore.list" > "$WORK/nondata.list"
+restore_part nondata.list --section=data
+restore_part restore.list --section=post-data
 
 compare_counts

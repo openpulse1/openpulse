@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  classifyMatterPair, normalizeMatterReference, verifyMatterCrossReference,
+  classifyMatterPair, normalizeMatterReference, questionAnchorProblem, verifyMatterCrossReference,
   type MatterCrossReferenceClaim, type MatterRecord, type VerifiedMatterCrossReference,
 } from '@/lib/entities/matters';
 
@@ -196,5 +196,40 @@ describe('classifyMatterPair', () => {
     const a = matter('m-a', { anchors: [anchor('', 'X-1'), anchor('saps', 'RFQ-12-2025')] });
     const b = matter('m-b', { anchors: [anchor('', 'X-1'), anchor('SAPS ', 'rfq 12/2025')] });
     expect(classifyMatterPair(a, b)).toEqual({ relation: 'same', basis: 'shared_hard_anchor' });
+  });
+});
+
+describe('parliamentary question references carry their year (finding 15)', () => {
+  const spellings = ['Question 101/2026', 'Question 101 of 2026', 'Q101/2026', 'Question No. 101 (2026)', 'question no 101-2026', 'QUESTION 101, 2026'];
+  it('keys every year-qualified spelling as one question', () => {
+    for (const spelling of spellings) expect(normalizeMatterReference(spelling)).toBe('QUESTION-101-2026');
+  });
+  it('keeps different numbers and different years apart, and never alters digits', () => {
+    expect(normalizeMatterReference('Question 101/2025')).toBe('QUESTION-101-2025');
+    expect(normalizeMatterReference('Question 012/2026')).toBe('QUESTION-012-2026');
+    expect(normalizeMatterReference('Question 1011/2026')).not.toBe(normalizeMatterReference('Question 101/2026'));
+  });
+  it('is idempotent on stored keys and leaves other references as before', () => {
+    expect(normalizeMatterReference('QUESTION-101-2026')).toBe('QUESTION-101-2026');
+    expect(normalizeMatterReference('RFQ 12/2025')).toBe('RFQ-12-2025');
+    expect(normalizeMatterReference('Proclamation R. 24 of 2020')).toBe('PROCLAMATION-R-24-OF-2020');
+    expect(normalizeMatterReference('Question 101')).toBe('QUESTION-101');
+  });
+  it('refuses a year in a question record type and a question reference without a year', () => {
+    expect(questionAnchorProblem('oral question 2026', 'Question 101/2026')).toBe('MATTER_RECORD_TYPE_HAS_YEAR');
+    expect(questionAnchorProblem('oral question', 'Question 101')).toBe('MATTER_QUESTION_YEAR_REQUIRED');
+    expect(questionAnchorProblem('written question', 'Question 101 of 2026')).toBeNull();
+    expect(questionAnchorProblem('tender', 'RFQ 12/2025')).toBeNull();
+  });
+  it('keeps the National Assembly and NCOP Question 101/2026 as different matters', () => {
+    const na = anchor('national assembly', normalizeMatterReference('Question 101/2026'), 'oral question', 'za');
+    const ncop = { ...na, issuingAuthority: 'national council of provinces' };
+    expect(classifyMatterPair(matter('m-na', { anchors: [na] }), matter('m-ncop', { anchors: [ncop] })).relation).not.toBe('same');
+    const spelledOtherwise = { ...na, normalizedReference: normalizeMatterReference('Q101/2026') };
+    expect(classifyMatterPair(matter('m-na', { anchors: [na] }), matter('m-na2', { anchors: [spelledOtherwise] })).relation).toBe('same');
+  });
+  it('ignores a question anchor that keeps the year in its record type', () => {
+    const bad = anchor('national assembly', 'QUESTION-101', 'oral question 2026', 'za');
+    expect(classifyMatterPair(matter('m-1', { anchors: [bad] }), matter('m-2', { anchors: [bad] })).relation).not.toBe('same');
   });
 });
