@@ -2,13 +2,13 @@
   "version": "entity-m1-batch-v2",
   "batch": "A",
   "founder_check": "pending",
-  "reviewed_at": "2026-11-05T17:32:00.000Z",
+  "reviewed_at": "2026-11-07T13:30:33.882Z",
   "people": [
     {
       "id": "fa8a00d6-edc4-4c52-894b-b32101100d9c",
       "name": "Andrea Johnson",
       "domain": "madlanga",
-      "anchor": "Madlanga Commission",
+      "anchor": "IDAC head",
       "roles": [],
       "sources": [
         {
@@ -17,26 +17,26 @@
           "raw_sha256": "eb6d2e9ebfe0bd824009d94630c468b5dafa5e986591d312db047d586d984f6f",
           "text_sha256": "cc0cee6d011a209f359400aa3268afee0cd78f792c315568b9151d45385cf5d5",
           "span_start": 345,
-          "span_end": 569,
-          "span_sha256": "fcb367d3969b2fe853abd6532c0ae7e1c81d72eaaa74f24df0b940c0a100f600"
+          "span_end": 379,
+          "span_sha256": "5f421a32f258576e8e60bb75c3f159f6d9d9f4c04ed4d8326682b9d084c48406"
         },
         {
-          "capture_id": "c-e8573f6736c1c629",
-          "url": "https://www.citizen.co.za/news/parliament-ad-hoc-committee-idac-disbandment/",
-          "raw_sha256": "7b2f0205d614eb4d8cb3b078fce90f82d76eb04bff232dca7db9034d9c85858c",
-          "text_sha256": "104e4cbe2fb8d8847d3f244a94a93df3b2dac778f55bc86e7e3b6bca0b5b45ec",
-          "span_start": 6305,
-          "span_end": 6458,
-          "span_sha256": "1769da3eb446c87dfb8a30d54c2561ad387404f4114f3e8a2770bc361c9bd056"
+          "capture_id": "c-276cf11b66092cff",
+          "url": "https://www.dailymaverick.co.za/article/2026-10-30-feroz-khan-and-andrea-johnson-charged-for-allegedly-trying-to-shield-khan-from-prosecution/",
+          "raw_sha256": "26c195bdd7acd7159a75c38cbc2719462aec47dfb61d7ce927fc10ea38aa79d4",
+          "text_sha256": "4c8bbc7330d39982c587d5f6cb285d7668012a55742664b59ef7a9a93ae4a53e",
+          "span_start": 1359,
+          "span_end": 1390,
+          "span_sha256": "cbf52bce633f63f97fb1f060ada678a8e944877c70253883881fb7dc74d33874"
         },
         {
           "capture_id": "c-e683b5da9aca1f77",
           "url": "https://mg.co.za/news/south-africa/2026-08-05-ramsamy-tells-madlanga-commission-johnson-held-regular-meetings-with-mchunu/",
           "raw_sha256": "9228a737b44db662f5140c9c7d96789c6b6d2f4de433640255dada7bff448e67",
           "text_sha256": "c0cd2be95414c858c73285e522d735429b3a0834ec99d8c7581e3b91ca46488d",
-          "span_start": 667,
-          "span_end": 736,
-          "span_sha256": "7520a3de7e8771bb405a1306f13783f9ac5c900c1b52f573c122af51a697bb3c"
+          "span_start": 622,
+          "span_end": 836,
+          "span_sha256": "daf4265a2f09f42693340a688b5d4b7b24994aca512428a9f70cec9f2fdf676c"
         }
       ]
     },
@@ -44,7 +44,7 @@
       "id": "53cdacbb-0797-4605-ae51-170ce472ab8e",
       "name": "Nhlanhla Mkhwanazi",
       "domain": "madlanga",
-      "anchor": "Madlanga Commission",
+      "anchor": "KwaZulu-Natal Police Commissioner",
       "roles": [],
       "sources": [
         {
@@ -52,27 +52,27 @@
           "url": "https://www.enca.com/opinion-videos/madlanga-commission-year-explosive-testimony-and-allegations",
           "raw_sha256": "3f7f14b8f2b1adbcca71180b7bda00134da839dda21cd64c30b791f8e3c42a80",
           "text_sha256": "01adca01019c7a0a4205cb47281e4632cdea8ebab03a513ff0ddfdd819b69ab3",
-          "span_start": 754,
-          "span_end": 972,
-          "span_sha256": "f8897ce3c8836af84abd2fd6fbcade292fc3c27c1b7a4b84fe6865e7cb93ecdb"
+          "span_start": 889,
+          "span_end": 941,
+          "span_sha256": "8345ea79259f82ef0367ea89062f4cc50c31e74b0e5de694663bdcd26cdede7a"
         },
         {
           "capture_id": "c-1d084013a5a893b7",
           "url": "https://www.dailymaverick.co.za/article/2026-09-17-mkhwanazis-too-grave-to-contemplate-allegations-gain-grim-weight/",
           "raw_sha256": "99c032d3cc2680027073e9a4b20e7036b5576de7a7c2fcd1c1b78686584e1eea",
           "text_sha256": "c802a08349c79be57e99cf9732c7984ca5bb13e7900932522e15d39962b18115",
-          "span_start": 1570,
-          "span_end": 1681,
-          "span_sha256": "06e66449a51365cb4bab8cadc0c4ecebf375ba49f1588714f07722aab028f18d"
+          "span_start": 4220,
+          "span_end": 4291,
+          "span_sha256": "6f1ff4a8d87050a036009d2448244355daadf2db27232d439eb216201ce3d979"
         },
         {
-          "capture_id": "c-007a349681617ddf",
-          "url": "https://www.citizen.co.za/news/mchunu-cachalia-salaries-could-have-funded-13-detectives/",
-          "raw_sha256": "77e34c4faec7d4613836d5121ba66eeecf8c3f5e292369a8840953bca7836290",
-          "text_sha256": "9f614a656206026fa11e163a43d9df28839744434f49d0429bb8970ba5536147",
-          "span_start": 3399,
-          "span_end": 3572,
-          "span_sha256": "1098c991e4ab8bcc2773da5a1715336647e1608d281c6a7ec6dd7ae87e3a801e"
+          "capture_id": "c-db56bc57498c28c4",
+          "url": "https://mg.co.za/news/south-africa/2026-07-30-prosecutor-turns-on-former-idac-chief/",
+          "raw_sha256": "6ad36d2e571e2631e31d7cd0d626a87dec88adfc62a3f56937ed1345586495e6",
+          "text_sha256": "50d2ca3f2fcb318b39d73e9250cf26e41488bdbb7ae78cc36ad9a32b1e7868af",
+          "span_start": 1750,
+          "span_end": 1821,
+          "span_sha256": "641647c387dd337a9b123b95e70b3f0a409437082ad7c3d22d4fa3c86ff90556"
         }
       ]
     },
@@ -93,13 +93,13 @@
           "span_sha256": "7b45d2cd3b9b7c4574a972601e89dddd7a4db593a4bd7b75825cd762dc4da686"
         },
         {
-          "capture_id": "c-9a233295b92fbc7c",
-          "url": "https://www.citizen.co.za/news/south-africa/courts/fadiel-adams-fraud-case-security-concerns/",
-          "raw_sha256": "08f16ae6e1142f2b2da7ae45c4d7c8e56e93d8d9c5460e681256d0e6ec06c2e2",
-          "text_sha256": "9efb8c895f17566663ef810f81e3cb3c4dd9072a3ac49a82ea902ec5938137bf",
-          "span_start": 6883,
-          "span_end": 6956,
-          "span_sha256": "6f7bc4c29ea31ef76445be0cb31935b82fdf43d568552681467cf31896c7941a"
+          "capture_id": "c-1d084013a5a893b7",
+          "url": "https://www.dailymaverick.co.za/article/2026-09-17-mkhwanazis-too-grave-to-contemplate-allegations-gain-grim-weight/",
+          "raw_sha256": "99c032d3cc2680027073e9a4b20e7036b5576de7a7c2fcd1c1b78686584e1eea",
+          "text_sha256": "c802a08349c79be57e99cf9732c7984ca5bb13e7900932522e15d39962b18115",
+          "span_start": 11640,
+          "span_end": 11699,
+          "span_sha256": "52a403b52f8849c96b386ba1cecaf3c2484ee35bc8b02c58abaac3c0cb86b7bc"
         },
         {
           "capture_id": "c-e683b5da9aca1f77",
@@ -129,22 +129,31 @@
           "span_sha256": "f0dd1e465c4b606d1fa5b798f2ef8febeec365f2f4d82758dc14ee99cba1aa34"
         },
         {
-          "capture_id": "c-3a30dbc64f1ee2d0",
-          "url": "https://www.citizen.co.za/news/south-africa/elections/local-election-campaigners-accused-of-misleading-voters-on-promises/",
-          "raw_sha256": "cafeb834ae56517234550f2315daa8ce99a88493858af2370846bf7e0d44b455",
-          "text_sha256": "73463192e58b69d30582aad8c806781b0b292f7be0ffe99ccc984d0544f640fa",
-          "span_start": 6399,
-          "span_end": 6439,
-          "span_sha256": "b7aa2f21bf8a68429a8af8ad64a3c8817e33588b4dac482e79c1a0c5bed7e98a"
+          "capture_id": "c-30dd28747d6f64d0",
+          "url": "https://www.dailymaverick.co.za/article/2026-11-01-we-never-called-for-literal-killing-malema-appeals-for-farm-killings-to-stop/",
+          "raw_sha256": "03700b00a357539f67ecc7f6ffdae14215f100674f7c71777eb5b6cd9dc8ec90",
+          "text_sha256": "db74d54ea244f805062c210d8d309cad11cf756fe47e99f7782d1306994a12ed",
+          "span_start": 1212,
+          "span_end": 1236,
+          "span_sha256": "64d642fd61665554701fbf4b529e76792555ad7438052b5e99090f0d01e9d9db"
         },
         {
-          "capture_id": "c-b94c4b71dc161c72",
-          "url": "https://www.timeslive.co.za/politics/2026-04-16-news-analysis-julius-malema-keeps-seat-in-parliament-for-now-despite-prison-sentence/",
-          "raw_sha256": "a10779589a8c806c4da2e87b9751d322c8ac1cb382dbedc2e650616ff1c468ae",
-          "text_sha256": "b58a06e8c1666d3a593d300e526cc6f0994185e84b9d09fc857152e34d6fb2dc",
-          "span_start": 1276,
-          "span_end": 1332,
-          "span_sha256": "4ba6106695700c32d612c3f95a1901f6c8ff1aca08030a9db4f463b4a223d8e8"
+          "capture_id": "c-44312fc0961a2d89",
+          "url": "https://www.enca.com/news-top-stories/explainer-malema-granted-leave-appeal-sentence-not-conviction",
+          "raw_sha256": "22fd499a3e861dca9c9748f2ebfeb871740387dcecf3fc5f55d10a23ef196d1f",
+          "text_sha256": "d4563f1e45e06f3261bf66c847ba78f4c76b38ba1ad9a0a54ad1c293eb46176b",
+          "span_start": 725,
+          "span_end": 751,
+          "span_sha256": "9b12ac5ba5235a20e02f2c6a53ebc40deb025f25fe78ea1ac9c22bd0fe81331d"
+        },
+        {
+          "capture_id": "c-7e59eee45c2e1dee",
+          "url": "https://mg.co.za/news/south-africa/2011-09-12-shoot-the-boer-that-s-how-a-genocide-can-start/",
+          "raw_sha256": "e929169e23186bc12ba5ef418523d2ebc410f7de48f052ac6483af4495877e2b",
+          "text_sha256": "5267854307448ec3d193c5cd9df98b0e41c1f5afa23edce4d289d1fe97f0572c",
+          "span_start": 502,
+          "span_end": 539,
+          "span_sha256": "f4b55366c8a5a26254431a24e8565c5f7f033948f658db677820ef4d62a3fe9d"
         }
       ]
     },
@@ -155,13 +164,13 @@
       "anchor": "Portfolio Committee on Police",
       "sources": [
         {
-          "capture_id": "c-e8ba611842670612",
-          "url": "https://www.citizen.co.za/news/something-to-be-afraid-of-sibiya-must-still-face-criminal-investigation-cameron/",
-          "raw_sha256": "bc9615e4fcfeb5af6c2c30df241aa1a352c7cb9e47e4fd448d4a70674a718805",
-          "text_sha256": "768c659b85327d6bacb98f8e7ef7f71e4136af4872171b87bd0cefc37b44bcd0",
-          "span_start": 1959,
-          "span_end": 2020,
-          "span_sha256": "75165b8ffa19cbcb5dcfeaa27e012c8ca174b893d922d26bd7256221dced7b71"
+          "capture_id": "c-eb9da43cf4c8d0f3",
+          "url": "https://www.gov.za/news/speeches/acting-minister-firoz-cachalia-police-dept-budget-vote-202627-19-may-2026",
+          "raw_sha256": "c41277eb97900d38cf80379613dbadeca6efe0ef43189e1444094ba4a535288c",
+          "text_sha256": "188b7fee2d4a3f03a1b6d35fbb679dae19969f9a812ad446295e08bf8370e3ef",
+          "span_start": 2730,
+          "span_end": 2775,
+          "span_sha256": "2a95d0e25fa5afa9b270f3f69d2ca2743589f995beda4af620e08361d44023db"
         },
         {
           "capture_id": "c-3eb7281d6363131f",
@@ -173,22 +182,22 @@
           "span_sha256": "96327646118bfac5b0a6fe8065dcecd42318ca8860ce2f0f9fe25e6b3ff26113"
         },
         {
-          "capture_id": "c-2bcd00cdee532946",
-          "url": "https://www.pa.org.za/person/ian-cameron/",
-          "raw_sha256": "ace27afe3d54b39016df472cf1c3bd6e02a605667981e16afd7ccbd937c62e29",
-          "text_sha256": "39e6d7901d720ce5b11bb3b079953c010515030909fd5d38e3890ce5655a3c56",
-          "span_start": 1466,
-          "span_end": 1512,
-          "span_sha256": "b4f40cbcdf74281e1d1d8cea9556792e708780f083236a0445fd38df3ce0f7ef"
+          "capture_id": "c-4def397d0a549d96",
+          "url": "https://www.parliament.gov.za/person-details/5334",
+          "raw_sha256": "f08cf2c8284c0376526a794ca4b3ad64d2efdae1526e53464bd7f5d22941d08a",
+          "text_sha256": "b1a895f51ae24b8c27d5937ba3dbebd1b189378ceb3a4fb65ffc932d5fbe98a1",
+          "span_start": 4524,
+          "span_end": 4602,
+          "span_sha256": "5a99137292648c92b60a7aba67fbeba2dc34afcea32598aaadeea6bf10bb01bc"
         }
       ],
       "roles": [
         {
           "value": "Chairperson of the Portfolio Committee on Police",
-          "capture_id": "c-e8ba611842670612",
-          "span_start": 1959,
-          "span_end": 2020,
-          "span_sha256": "75165b8ffa19cbcb5dcfeaa27e012c8ca174b893d922d26bd7256221dced7b71"
+          "capture_id": "c-eb9da43cf4c8d0f3",
+          "span_start": 2711,
+          "span_end": 2775,
+          "span_sha256": "6e90d3b4083d9e3a0fb66062d29247870407200aede41a4ed3c944baeab71a9a"
         }
       ]
     }
@@ -235,12 +244,12 @@
           "person_id": "53cdacbb-0797-4605-ae51-170ce472ab8e",
           "role": "witness",
           "source": {
-            "table": "knowledge_chunks",
-            "id": "584064ab-16ae-4a8e-b69b-1b6d4cabd647",
-            "sha256": "577457b7902a5bf16962c8bb2e3e420b2e6507f5132dabe4fdc9490dc5688887",
-            "span_start": 266,
-            "span_end": 346,
-            "span_sha256": "9bb76602d614116b52eaa2b14d5de6ec4a0103bde0d0396a5f6c475b66dcca83"
+            "table": "articles",
+            "id": "16ef8da5-307c-4390-8d24-91202128743e",
+            "sha256": "2cf0a999cea6e175025e74a56941ef3fadd8bbc9a1afe2d5b6d668ad24c9ef5d",
+            "span_start": 298,
+            "span_end": 404,
+            "span_sha256": "b8711fc6cd4107b304081f97896c9bc8960e7e31f1657eecae4771812d6be58f"
           }
         },
         {
@@ -259,8 +268,8 @@
     },
     {
       "jurisdiction": "za",
-      "record_type": "oral question 2026",
-      "reference": "Question 101",
+      "record_type": "oral question",
+      "reference": "Question 101/2026",
       "participants": [],
       "key": "na-question-101-2026",
       "name": "National Assembly oral question 101 (2026)",
@@ -289,10 +298,10 @@
       "person_id": "fa8a00d6-edc4-4c52-894b-b32101100d9c",
       "source": {
         "table": "articles",
-        "id": "011cd589-ca1d-494b-9dd8-9ed3bd877ad2",
-        "sha256": "ecd309e374361afefe3f0ee8e3d29e9621b1e3452ddd79cda860e95ff151ea5f",
-        "span_start": 55,
-        "span_end": 69,
+        "id": "5ba7f7f3-572c-4208-a11a-4f12f403b101",
+        "sha256": "f0e4fc09a1e7e6278e48a9f6fc622bca249d2d7841fb1329a226dad458f02f45",
+        "span_start": 829,
+        "span_end": 843,
         "span_sha256": "af5d1564d03a95fd543d7a8dbc305d6829640185d5ddd529daac5a78edc045e0"
       }
     },
@@ -300,10 +309,10 @@
       "person_id": "53cdacbb-0797-4605-ae51-170ce472ab8e",
       "source": {
         "table": "articles",
-        "id": "8107503c-14b2-457a-968f-46b0e9c9ad9d",
-        "sha256": "fbf89ec5092dfc2f9a57a93b2f7e32f2f600f1020c0653032cdbff2d0cbd1639",
-        "span_start": 414,
-        "span_end": 432,
+        "id": "16ef8da5-307c-4390-8d24-91202128743e",
+        "sha256": "2cf0a999cea6e175025e74a56941ef3fadd8bbc9a1afe2d5b6d668ad24c9ef5d",
+        "span_start": 354,
+        "span_end": 372,
         "span_sha256": "cfd5a1533fd9379bd571d3f1becb8c2ffd121ef750d1d7861f179c590497e034"
       }
     },

@@ -48,6 +48,7 @@ const MIGRATIONS = [
   'supabase/migrations/20261107130000_entity_readiness_diagnostics.sql',
   'supabase/migrations/20261107140000_entity_held_source_lookup.sql',
   'supabase/migrations/20261107150000_entity_identity_cue_scope.sql',
+  'supabase/migrations/20261107170000_entity_question_reference.sql',
 ] as const;
 
 const hex = z.string().regex(/^[a-f0-9]{64}$/u);
@@ -123,13 +124,31 @@ function rehearsalToken(): string {
   }
   throw new Error('REHEARSAL_TOKEN_UNAVAILABLE');
 }
+// psql failures that happen before any SQL reaches the server: retrying cannot apply anything twice.
+const CONNECT_FAILURE = /could not translate host name|could not connect to server|connection refused|timeout expired|network is unreachable|no route to host|temporary failure in name resolution/iu;
+function dockerConnectRetry(args: string[], input: string, password: string): string {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return execFileSync(DOCKER, ['--host', 'unix:///var/run/docker.sock', ...args], {
+        input, encoding: 'utf8', maxBuffer: MAX_OUTPUT, timeout: 300_000,
+        env: { NODE_ENV: 'production', PATH: process.env.PATH, LANG: 'C.UTF-8', PGPASSWORD: password }, stdio: ['pipe', 'pipe', 'pipe'],
+      }).trim();
+    } catch (error) {
+      const stderr = error !== null && typeof error === 'object' && 'stderr' in error ? String(error.stderr) : '';
+      if (CONNECT_FAILURE.test(stderr) && attempt < 6) { execFileSync(SLEEP, ['10']); continue; }
+      if (process.env.PROOF_DEBUG_STDERR === '1') process.stderr.write('[sql stderr] ' + stderr.slice(0, 300).replaceAll(/\s+/gu, ' ') + '\n');
+      const code = /ERROR:\s*(?:[A-Z0-9]{5}:\s*)?([A-Z][A-Z0-9_]+)\b/u.exec(stderr)?.[1];
+      throw new Error(code ?? 'LOCAL_DOCKER_OR_SQL_FAILED');
+    }
+  }
+}
 function sql<T>(target: Target, query: string, write = false, service = false): T {
   const transaction = write ? 'begin;' : 'begin read only;';
   const body = `${transaction}\nset local statement_timeout='180000';\nset local lock_timeout='5000';\n${service ? 'set local role service_role;' : ''}\n${query};\ncommit;\n`;
   const output = target.kind === 'local'
     ? docker(['exec', '-i', target.container, 'psql', '-X', '-qAt', '-U', 'postgres', '-d', 'two_batch',
       '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=terse'], body)
-    : docker(['run', '--rm', '-i', '-e', 'PGPASSWORD', REHEARSAL.image, 'psql',
+    : dockerConnectRetry(['run', '--rm', '-i', '-e', 'PGPASSWORD', REHEARSAL.image, 'psql',
       `host=${REHEARSAL.host} dbname=${REHEARSAL.database} user=${target.user} sslmode=require connect_timeout=15 keepalives=1 keepalives_idle=30`,
       '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=terse'],
     `do $guard$ begin if current_database() <> '${REHEARSAL.database}' then raise exception 'NOT_THE_REHEARSAL_DATABASE'; end if; end $guard$;\n${body}`,
@@ -231,7 +250,8 @@ function guardBodiesMatchMigrations(target: Target) {
     'guard_entity_dependencies_append_only', 'lookup_person_entity_evidence', 'lookup_nonperson_entity_evidence', 'list_readable_person_identities',
     'entity_source_record_key', 'entity_held_source_text',
     'entity_dependents_complete', 'queue_retracted_connection_dependants', 'queue_on_evidence_retraction', 'queue_dependency_on_retracted',
-    'guard_entity_matter_participant', 'guard_entity_matter_anchor', 'person_mention_attachment', 'person_mention_tokens_at', 'person_read_failure_code'];
+    'guard_entity_matter_participant', 'guard_entity_matter_anchor', 'person_mention_attachment', 'person_mention_tokens_at', 'person_read_failure_code',
+    'entity_graph_lock', 'person_mention_grammar_attachment', 'matter_question_anchor_problem', 'guard_entity_matter_question_anchor'];
   const installed = sql<Record<string, string>>(target, `select jsonb_object_agg(p.proname,p.prosrc) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
     where n.nspname='public' and p.proname in (${names.map(literal).join(',')})`);
   for (const name of names) {
@@ -246,7 +266,8 @@ function guardBodiesMatchMigrations(target: Target) {
     'entity_publication_binding_versions.entity_publication_binding_versions_dependencies',
     'entity_evidence_retractions.entity_evidence_retractions_queue', 'entity_dependencies.entity_dependencies_queue_if_retracted',
     'entity_evidence_retractions.entity_evidence_retractions_append_only', 'entity_matter_participants.entity_matter_participants_guard',
-    'entity_matter_anchors.entity_matter_anchors_guard', 'entity_matter_anchors.entity_matter_anchors_dependencies']) {
+    'entity_matter_anchors.entity_matter_anchors_guard', 'entity_matter_anchors.entity_matter_anchors_dependencies',
+    'entity_evidence_retractions.entity_evidence_retractions_lock', 'entity_matter_anchors.entity_matter_anchors_question_rules']) {
     requireCondition(triggers.includes(required), 'REQUIRED_TRIGGER_MISSING:' + required);
   }
   return { functionsCompared: names.length, enabledEntityTriggers: triggers.length };
@@ -456,8 +477,17 @@ function validateBatches(a: Batch, b: Batch) {
 function validateMatterSpans(batches: Batch[], sources: Map<string, HeldSource>) {
   const people = batches.flatMap(batch => batch.people);
   for (const input of batches.flatMap(batch => batch.matters)) {
-    const reference = spanOf(held(sources, input.reference_source).source.text, input.reference_source);
-    requireCondition(normalizeMatterReference(reference).includes(normalizeMatterReference(input.reference)), 'MATTER_REFERENCE_NOT_IN_HELD_SPAN');
+    const referenceSource = held(sources, input.reference_source);
+    const reference = spanOf(referenceSource.source.text, input.reference_source);
+    const question = /^QUESTION-(\d{1,6})-((?:19|20)\d{2})$/u.exec(normalizeMatterReference(input.reference));
+    if (question) {
+      // Hansard names the question ("Question 101:"); its year is the sitting's date, not the text.
+      const spanNumber = /\bquestion\s*(?:no\.?\s*)?(\d{1,6})\b/iu.exec(reference)?.[1];
+      const published = String(referenceSource.row.published_at ?? '');
+      requireCondition(spanNumber === question[1] && published.startsWith(question[2]), 'MATTER_REFERENCE_NOT_IN_HELD_SPAN');
+    } else {
+      requireCondition(normalizeMatterReference(reference).includes(normalizeMatterReference(input.reference)), 'MATTER_REFERENCE_NOT_IN_HELD_SPAN');
+    }
     const authority = spanOf(held(sources, input.authority_source).source.text, input.authority_source);
     requireCondition(authority.toLowerCase().includes(input.authority_span_text.toLowerCase()), 'MATTER_AUTHORITY_NOT_IN_HELD_SPAN');
     for (const item of input.participants) {
