@@ -38,8 +38,22 @@ CREATE INDEX iec_source_records_municipality ON public.iec_source_records(versio
 ALTER TABLE public.iec_source_versions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.iec_source_records ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.iec_source_versions, public.iec_source_records FROM PUBLIC, anon, authenticated;
+-- Remove broad default grants before assigning the exact staging privileges.
+REVOKE ALL ON public.iec_source_versions, public.iec_source_records FROM service_role;
 GRANT SELECT, INSERT, UPDATE ON public.iec_source_versions TO service_role;
 GRANT SELECT, INSERT ON public.iec_source_records TO service_role;
+
+-- Azure's service_role does not bypass RLS; each granted command needs a policy.
+CREATE POLICY iec_source_versions_service_role_select
+  ON public.iec_source_versions FOR SELECT TO service_role USING (true);
+CREATE POLICY iec_source_versions_service_role_insert
+  ON public.iec_source_versions FOR INSERT TO service_role WITH CHECK (true);
+CREATE POLICY iec_source_versions_service_role_update
+  ON public.iec_source_versions FOR UPDATE TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY iec_source_records_service_role_select
+  ON public.iec_source_records FOR SELECT TO service_role USING (true);
+CREATE POLICY iec_source_records_service_role_insert
+  ON public.iec_source_records FOR INSERT TO service_role WITH CHECK (true);
 
 CREATE FUNCTION public.stage_iec_source_records(p_version uuid, p_records jsonb)
 RETURNS integer LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, extensions, pg_temp AS $$
