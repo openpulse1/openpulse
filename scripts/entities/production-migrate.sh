@@ -74,6 +74,7 @@ MIGRATIONS=(
   "20261107130000_entity_readiness_diagnostics.sql|c9291df4d054a4f4182ccf93d9c04e9d11d10783b1a1d93a4638baece7159e87|$(def_has 'public.load_entity_query_context_v2(text[],text[],text[],text[])' 'person_read_failure_code(failure_message)') and $(def_has 'public.person_read_failure_code(text)' 'REGISTER_VERSION_MISMATCH')"
   "20261107140000_entity_held_source_lookup.sql|ccb83119032cb62f2249d7fec8b21e061d006dd8f7910e38039645025330e155|$(granted 'public.entity_held_source_text(text,text)') and $(def_has 'public.entity_held_source_text(text,text)' 'v_id := p_record::uuid')"
   "20261107150000_entity_identity_cue_scope.sql|9eb7dbfde782bdbca5a478f26232c7cb53a11970455ad0eec531e5b752f5b305|$(def_has 'public.person_mention_attachment_lexicon()' 'person-attachment-grammar-v1') and to_regprocedure('public.person_mention_grammar_attachment(text,text,text[])') is not null"
+  "20261107170000_entity_question_reference.sql|4128d3e13615bc4fb994510c9bacb70053c9ed6451133a01412ed1cd943646a4|$(granted 'public.matter_question_anchor_problem(text,text)') and $(def_has 'public.normalize_matter_reference(text)' 'QUESTION-')"
 )
 m_file() { printf '%s' "${1%%|*}"; }
 m_sha() { local rest=${1#*|}; printf '%s' "${rest%%|*}"; }
