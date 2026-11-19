@@ -104,8 +104,12 @@ export async function collectOfficialSource(db: SupabaseClient, source: Official
         next_check_at: new Date(Date.now() + 7 * 86400_000).toISOString(), last_checked_at: new Date().toISOString(), error_code: null,
       }).match({ source_key: source, native_id: row.native_id, metadata_sha256: row.metadata_sha256 });
       dbError(error); result.records_checked++;
-    } catch {
+    } catch (failure) {
       result.failed++;
+      // The stored code stays COLLECTION_FAILED (the column allows only that); the log line
+      // carries the specific code so a repeatedly failing document can be diagnosed.
+      const code = failure instanceof Error && /^[A-Z][A-Z0-9_]{2,63}$/u.test(failure.message) ? failure.message : 'UNCLASSIFIED';
+      console.log(JSON.stringify({ event: 'official_document_failed', source, native_id: row.native_id, code }));
       const { error } = await db.from('official_document_sources').update({ error_code: 'COLLECTION_FAILED',
         next_check_at: new Date(Date.now() + 6 * 3600_000).toISOString(), last_checked_at: new Date().toISOString(),
       }).match({ source_key: source, native_id: row.native_id, metadata_sha256: row.metadata_sha256 });

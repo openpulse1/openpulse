@@ -310,6 +310,26 @@ describe.each(ROUTES)('$name — approved-client guard', (route) => {
     expect(h.state.createServiceClientCalls).toBe(AUTH);
   });
 
+  it('returns 403 ACCESS_DENIED for an approved or active status with an explicit inactive flag', async () => {
+    for (const status of ['approved', 'active']) {
+      setSignedInWithClient({ ...APPROVED_CLIENT, status, is_active: false });
+
+      const res = await route.call();
+
+      expect(res.status, status).toBe(403);
+      await expect(res.json()).resolves.toEqual({ error: 'ACCESS_DENIED' });
+      expect(routeTablesTouched()).toEqual([]);
+    }
+  });
+
+  it('keeps an approved client with no is_active value allowed', async () => {
+    setSignedInWithClient({ ...APPROVED_CLIENT, is_active: null });
+
+    const res = await route.call();
+
+    expect(res.status).toBe(200);
+  });
+
   it('returns 403 PENDING_APPROVAL for an inactive client on the legacy schema', async () => {
     // No status column present: the guard falls back to is_active.
     setSignedInLegacySchema({

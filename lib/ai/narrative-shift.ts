@@ -242,15 +242,17 @@ export async function detectShifts(
     sourceRatio,
   });
 
-  const { data: activeShift, error: activeError } = await db
+  // limit(1), not maybeSingle(): two active rows must mean "already active", never a failure.
+  // From 3 November 2026 four entities with two active shifts failed every run this way.
+  const { data: activeShifts, error: activeError } = await db
     .from('narrative_shifts')
     .select('id')
     .eq('entity_id', entityId)
     .eq('is_active', true)
-    .maybeSingle();
+    .limit(1);
 
   if (activeError) throw activeError;
-  if (activeShift) return [];
+  if ((activeShifts ?? []).length > 0) return [];
 
   const { data: inserted, error: insertError } = await db
     .from('narrative_shifts')
@@ -267,6 +269,8 @@ export async function detectShifts(
     .select()
     .single();
 
+  // A concurrent run inserted first; the one-active-shift index refused this copy.
+  if (insertError?.code === '23505' && insertError.message.includes('narrative_shifts_one_active_per_entity')) return [];
   if (insertError) throw insertError;
   if (inserted) {
     detectedShifts.push(inserted as NarrativeShift);
