@@ -94,7 +94,9 @@ if [ "$exists" = 1 ] && [ "$replace" = --rename-existing ]; then
 fi
 
 say "1. Download and verify $src"
-for f in openpulse.dump manifest.json SHA256SUMS; do aws s3 cp --only-show-errors "s3://$BUCKET/$src/$f" "$WORK/$f"; done
+for f in openpulse.dump manifest.json SHA256SUMS; do  # retried: this link has dropped S3 connections (19 Nov)
+  for attempt in 1 2 3 4 5; do aws s3 cp --only-show-errors "s3://$BUCKET/$src/$f" "$WORK/$f" && break
+    [ "$attempt" = 5 ] && { echo "download failed five times: $f"; exit 1; }; echo "download retry in 20 s: $f"; sleep 20; done; done
 (cd "$WORK" && sha256sum -c SHA256SUMS)
 jq -e '.schema == "openpulse_backup_manifest_v2" and (.counts | length > 0)' "$WORK/manifest.json" >/dev/null
 echo "manifest tables: $(jq '.counts | length' "$WORK/manifest.json")"
@@ -127,13 +129,40 @@ restore_part() { local list=$1; shift; token
 restore_part restore.list --section=pre-data
 grep -E '^[0-9]+; [0-9]+ [0-9]+ TABLE DATA ' "$WORK/restore.list" > "$WORK/data.list"
 echo "table data entries: $(wc -l < "$WORK/data.list")"
+# A table too large to copy in one stream over this link (entity_discovery_observations failed
+# three times on 19 Nov) falls back to chunks: pg_restore writes that table's COPY offline, and
+# every 20,000 rows go in their own psql transaction, each retried up to five times. COPY text
+# format keeps one row per line (embedded newlines are escaped), so splitting on lines is exact.
+# A failed chunk rolls back whole; the final count comparison catches any lost or doubled chunk.
+restore_chunked() { local entry=$1 sql="$WORK/one-table.sql"
+  docker run --rm -v "$WORK":/w $IMG pg_restore -L /w/one.list --section=data --no-owner -f /w/one-table.sql /w/openpulse.dump
+  local copy_line; copy_line=$(grep -n -m1 -E '^COPY .* FROM stdin;$' "$sql" | cut -d: -f1)
+  [ -n "$copy_line" ] || { echo "no COPY statement for: $entry"; return 1; }
+  local end_line; end_line=$(awk -v s="$copy_line" 'NR>s && $0=="\\." {print NR; exit}' "$sql")
+  [ -n "$end_line" ] || { echo "no end of COPY for: $entry"; return 1; }
+  head -n "$copy_line" "$sql" > "$WORK/chunk-head.sql"
+  rm -f "$WORK"/chunk-rows-*
+  sed -n "$((copy_line + 1)),$((end_line - 1))p" "$sql" | split -l 20000 -d -a 5 - "$WORK/chunk-rows-"
+  local chunks; chunks=$(find "$WORK" -maxdepth 1 -name 'chunk-rows-*' | wc -l)
+  echo "chunked copy: $((end_line - copy_line - 1)) rows in $chunks chunks: $entry"
+  local part n=0
+  for part in $(find "$WORK" -maxdepth 1 -name 'chunk-rows-*' | sort); do
+    n=$((n + 1))
+    { cat "$WORK/chunk-head.sql" "$part"; printf '%s\n' '\.'; } > "$WORK/chunk.sql"
+    for attempt in 1 2 3 4 5; do
+      token; pg "$DB" -q -1 -f /w/chunk.sql && break
+      [ "$attempt" = 5 ] && { echo "chunk $n of $chunks failed five times: $entry"; return 1; }
+      echo "chunk $n of $chunks: retrying in 20 s"; sleep 20
+    done
+  done
+  rm -f "$WORK"/chunk-rows-* "$WORK/chunk.sql" "$WORK/chunk-head.sql" "$sql"; }
 while IFS= read -r entry; do
   printf '%s\n' "$entry" > "$WORK/one.list"
-  for attempt in 1 2 3; do
-    restore_part one.list --section=data && break
-    [ "$attempt" = 3 ] && { echo "table data failed three times: $entry"; exit 1; }
-    echo "retrying in 20 s: $entry"; sleep 20
+  for attempt in 1 2; do
+    restore_part one.list --section=data && continue 2
+    echo "copy failed ($attempt of 2); retrying in 20 s: $entry"; sleep 20
   done
+  restore_chunked "$entry" || { echo "table data failed, chunked copy included: $entry"; exit 1; }
 done < "$WORK/data.list"
 # The rest of the data section (sequence values) in one short step.
 grep -vE '^[0-9]+; [0-9]+ [0-9]+ TABLE DATA ' "$WORK/restore.list" > "$WORK/nondata.list"
