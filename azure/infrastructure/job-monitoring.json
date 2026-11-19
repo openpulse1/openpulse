@@ -102,7 +102,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/rss\"\n| where tostring(d.outcome) !in (\"success\", \"skipped_lease\", \"skipped_completed\")",
+              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/rss\"\n| where tostring(d.outcome) !in (\"success\", \"skipped_lease\", \"skipped_completed\", \"warning\")",
               "timeAggregation": "Count",
               "operator": "GreaterThan",
               "threshold": 1,
@@ -617,7 +617,7 @@
         "criteria": {
           "allOf": [
             {
-              "query": "[concat('AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/scrapers\" or (', string(parameters('officialDocumentsEnabled')), ' and tostring(d.route) == \"/api/ingest/official-documents\")\n| where tostring(d.outcome) !in (\"success\", \"skipped_lease\", \"skipped_completed\")')]",
+              "query": "[concat('AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.route) == \"/api/ingest/scrapers\" or (', string(parameters('officialDocumentsEnabled')), ' and tostring(d.route) == \"/api/ingest/official-documents\")\n| where tostring(d.outcome) !in (\"success\", \"skipped_lease\", \"skipped_completed\", \"warning\")')]",
               "timeAggregation": "Count",
               "operator": "GreaterThan",
               "threshold": 0,
