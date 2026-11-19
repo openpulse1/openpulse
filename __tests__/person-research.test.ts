@@ -12,7 +12,9 @@ const directories: string[] = [];
 const hash = (raw: string | Buffer) => createHash('sha256').update(raw).digest('hex');
 const jsonl = (rows: unknown[]) => rows.map(row => JSON.stringify(row)).join('\n') + (rows.length ? '\n' : '');
 
-function fixture() {
+// collectedAt defaults to the fixed clock above; a test that runs the CLI on the real clock passes
+// a recent time, or the seven-day source age limit expires its fixture.
+function fixture(collectedAt = '2026-10-16T18:00:00Z') {
   const directory = mkdtempSync(join(tmpdir(), 'person-research-'));
   directories.push(directory);
   const targetFile = join(directory, 'targets.json');
@@ -28,7 +30,7 @@ function fixture() {
     writeFileSync(join(directory, raw_path), raw); writeFileSync(join(directory, text_path), text);
     return { source_id, requested_url: urls[index], final_url: urls[index], publisher: ['Parliament', 'Government', 'News'][index],
       editorial_group: ['Parliament', 'GCIS', 'Newspaper'][index], source_class: index < 2 ? 'official' : 'reputable_secondary',
-      title: 'Test profile', collected_at: '2026-10-16T18:00:00Z', published_at: null, http_status: 200,
+      title: 'Test profile', collected_at: collectedAt, published_at: null, http_status: 200,
       content_type: 'text/html; charset=UTF-8', raw_path, raw_sha256: hash(raw), text_path, text_sha256: hash(text) };
   });
   const entities: PersonResearchEntity[] = [{ canonical_id: uuid, canonical_name: 'Test Person', disposition: 'supported',
@@ -43,7 +45,7 @@ function fixture() {
     const files = readdirSync(directory).filter(path => !['manifest.json', 'targets.json'].includes(path))
       .map(path => { const raw = readFileSync(join(directory, path)); return { path, sha256: hash(raw), bytes: raw.length }; });
     writeFileSync(join(directory, 'manifest.json'), JSON.stringify({ version: 'person-research-v1', target_file_sha256: hash(readFileSync(targetFile)),
-      collected_at: '2026-10-16T18:00:00Z', target_count: 1, source_count: sources.length,
+      collected_at: collectedAt, target_count: 1, source_count: sources.length,
       counts: Object.fromEntries(['supported', 'ambiguous', 'unresolved'].map(state => [state, entities.filter(row => row.disposition === state).length])), files }));
   }
   function replaceSource(index: number, text: string, rawText = text) {
@@ -202,7 +204,7 @@ describe('retained person research batch', () => {
     }); f.save(); expect(f.audit().entries[0].state).toBe('ready_for_identity_review');
   });
   it('runs the real offline CLI without database credentials or provider calls', () => {
-    const f = fixture(), out = join(f.directory, 'audit.json');
+    const f = fixture(new Date(Date.now() - 3_600_000).toISOString()), out = join(f.directory, 'audit.json');
     const result = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/audit-person-research.ts', '--dir', f.directory, '--targets', f.targetFile, '--out', out],
       { cwd: process.cwd(), env: { PATH: process.env.PATH, NODE_ENV: 'test' }, encoding: 'utf8', timeout: 20_000 });
     expect(result.stderr).toBe(''); expect(result.status).toBe(0);
