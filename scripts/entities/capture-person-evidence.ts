@@ -16,7 +16,12 @@ import { z } from 'zod';
 import { safeRemoteFetch } from '../../lib/http/safe-remote-fetch';
 import { personPublisherPolicy } from '../../lib/entities/person-identity';
 
-export const CAPTURE_ROOT = '/home/lunga/openpulse-evidence/two-batch-20261105/captures';
+// Person sources expire after PERSON_MAX_AGE_DAYS, so a later proof needs a fresh capture set. Each
+// set lives in its own dated folder with its own request ledger; earlier sets are never rewritten.
+const CAPTURE_SET = process.env.PERSON_CAPTURE_SET ?? '';
+if (CAPTURE_SET !== '' && !/^\d{8}$/u.test(CAPTURE_SET)) throw new Error('PERSON_CAPTURE_SET_INVALID');
+export const CAPTURE_ROOT = '/home/lunga/openpulse-evidence/two-batch-20261105/captures'
+  + (CAPTURE_SET === '' ? '' : '-' + CAPTURE_SET);
 const MAX_REQUESTS = 60;
 const MAX_REDIRECTS = 3;
 const MAX_BODY_BYTES = 2_000_000; // validate_person_identity_archive refuses a larger retained response.

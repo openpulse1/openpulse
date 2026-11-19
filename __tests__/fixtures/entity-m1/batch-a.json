@@ -2,7 +2,7 @@
   "version": "entity-m1-batch-v2",
   "batch": "A",
   "founder_check": "pending",
-  "reviewed_at": "2026-11-07T13:30:33.882Z",
+  "reviewed_at": "2026-11-19T11:21:18.000Z",
   "people": [
     {
       "id": "fa8a00d6-edc4-4c52-894b-b32101100d9c",
@@ -14,8 +14,8 @@
         {
           "capture_id": "c-2a8e029fb4d89f04",
           "url": "https://www.sanews.gov.za/south-africa/idac-ombud-confirms-receipt-complaints-against-directorate-head-adv-johnson",
-          "raw_sha256": "eb6d2e9ebfe0bd824009d94630c468b5dafa5e986591d312db047d586d984f6f",
-          "text_sha256": "cc0cee6d011a209f359400aa3268afee0cd78f792c315568b9151d45385cf5d5",
+          "raw_sha256": "7d811bf75589b90a0c6e22828acf1119e595e086c11a49231facd13172b1d61f",
+          "text_sha256": "20abbb5d9d0e1a86d02abdffee4d03d12a838be0ee2c9dd7dab62fa25d0cb379",
           "span_start": 345,
           "span_end": 379,
           "span_sha256": "5f421a32f258576e8e60bb75c3f159f6d9d9f4c04ed4d8326682b9d084c48406"
@@ -23,16 +23,16 @@
         {
           "capture_id": "c-276cf11b66092cff",
           "url": "https://www.dailymaverick.co.za/article/2026-10-30-feroz-khan-and-andrea-johnson-charged-for-allegedly-trying-to-shield-khan-from-prosecution/",
-          "raw_sha256": "26c195bdd7acd7159a75c38cbc2719462aec47dfb61d7ce927fc10ea38aa79d4",
-          "text_sha256": "4c8bbc7330d39982c587d5f6cb285d7668012a55742664b59ef7a9a93ae4a53e",
-          "span_start": 1359,
-          "span_end": 1390,
+          "raw_sha256": "4401ddbc031c7945994458f4d1017c306bbf0db2b8f1de56db150686b464a7e4",
+          "text_sha256": "e779e5c3bb928e1a720bc1590b8c18b62d7ca522095bb491da63018ac8d75c0b",
+          "span_start": 1340,
+          "span_end": 1371,
           "span_sha256": "cbf52bce633f63f97fb1f060ada678a8e944877c70253883881fb7dc74d33874"
         },
         {
           "capture_id": "c-e683b5da9aca1f77",
           "url": "https://mg.co.za/news/south-africa/2026-08-05-ramsamy-tells-madlanga-commission-johnson-held-regular-meetings-with-mchunu/",
-          "raw_sha256": "9228a737b44db662f5140c9c7d96789c6b6d2f4de433640255dada7bff448e67",
+          "raw_sha256": "b50e6b76324cac86dd2d46c9a2a29834f89315f0d8fd82f9923bbdf0a368f2fc",
           "text_sha256": "c0cd2be95414c858c73285e522d735429b3a0834ec99d8c7581e3b91ca46488d",
           "span_start": 622,
           "span_end": 836,
@@ -50,25 +50,25 @@
         {
           "capture_id": "c-15d058dcca4d2eee",
           "url": "https://www.enca.com/opinion-videos/madlanga-commission-year-explosive-testimony-and-allegations",
-          "raw_sha256": "3f7f14b8f2b1adbcca71180b7bda00134da839dda21cd64c30b791f8e3c42a80",
-          "text_sha256": "01adca01019c7a0a4205cb47281e4632cdea8ebab03a513ff0ddfdd819b69ab3",
-          "span_start": 889,
-          "span_end": 941,
+          "raw_sha256": "9dfa3da1501c763818fd0a56cdb5f660cf4cde50737773e60747d88561df3452",
+          "text_sha256": "01d2ba462269a61df68a1d927400239f93a858557f7c2a380a56e933cf8847d3",
+          "span_start": 848,
+          "span_end": 900,
           "span_sha256": "8345ea79259f82ef0367ea89062f4cc50c31e74b0e5de694663bdcd26cdede7a"
         },
         {
           "capture_id": "c-1d084013a5a893b7",
           "url": "https://www.dailymaverick.co.za/article/2026-09-17-mkhwanazis-too-grave-to-contemplate-allegations-gain-grim-weight/",
-          "raw_sha256": "99c032d3cc2680027073e9a4b20e7036b5576de7a7c2fcd1c1b78686584e1eea",
-          "text_sha256": "c802a08349c79be57e99cf9732c7984ca5bb13e7900932522e15d39962b18115",
-          "span_start": 4220,
-          "span_end": 4291,
+          "raw_sha256": "81ea036f175dc719f1c64579837f75de65bb5742db5a1ca07c3c3f244c32d7c5",
+          "text_sha256": "5358f3b890b4bfbcf3935ee03e3fe9a1335c3d568490e0683ef06b4e031d32fc",
+          "span_start": 4201,
+          "span_end": 4272,
           "span_sha256": "6f1ff4a8d87050a036009d2448244355daadf2db27232d439eb216201ce3d979"
         },
         {
           "capture_id": "c-db56bc57498c28c4",
           "url": "https://mg.co.za/news/south-africa/2026-07-30-prosecutor-turns-on-former-idac-chief/",
-          "raw_sha256": "6ad36d2e571e2631e31d7cd0d626a87dec88adfc62a3f56937ed1345586495e6",
+          "raw_sha256": "f303b79e75e7e6cafb47d027ff2d4d30ee7355bcd89a0f7a7c5cd1a321094dd0",
           "text_sha256": "50d2ca3f2fcb318b39d73e9250cf26e41488bdbb7ae78cc36ad9a32b1e7868af",
           "span_start": 1750,
           "span_end": 1821,
@@ -86,25 +86,25 @@
         {
           "capture_id": "c-147684cc6dd487f0",
           "url": "https://www.enca.com/news/sibiyas-list-troubles-keeps-getting-longer",
-          "raw_sha256": "7a93724249a8d1c792287d0ab11fb8b857a3454e9977e0bb128f6a788cf3effc",
-          "text_sha256": "1033a5d56c87efdd0d5e044ae50c9ce4a38f4abf7276953b2675b0817839e4ea",
-          "span_start": 2853,
-          "span_end": 2893,
+          "raw_sha256": "300bab05f68c83b00b04ebc44964e83b50718066f5baee94bb1547c3eb986c44",
+          "text_sha256": "8b49ca14a93262cda5be5ca9d5e760b3f073d5a6a1d682e48e3a9f5fc5d64f6d",
+          "span_start": 2812,
+          "span_end": 2852,
           "span_sha256": "7b45d2cd3b9b7c4574a972601e89dddd7a4db593a4bd7b75825cd762dc4da686"
         },
         {
           "capture_id": "c-1d084013a5a893b7",
           "url": "https://www.dailymaverick.co.za/article/2026-09-17-mkhwanazis-too-grave-to-contemplate-allegations-gain-grim-weight/",
-          "raw_sha256": "99c032d3cc2680027073e9a4b20e7036b5576de7a7c2fcd1c1b78686584e1eea",
-          "text_sha256": "c802a08349c79be57e99cf9732c7984ca5bb13e7900932522e15d39962b18115",
-          "span_start": 11640,
-          "span_end": 11699,
+          "raw_sha256": "81ea036f175dc719f1c64579837f75de65bb5742db5a1ca07c3c3f244c32d7c5",
+          "text_sha256": "5358f3b890b4bfbcf3935ee03e3fe9a1335c3d568490e0683ef06b4e031d32fc",
+          "span_start": 11621,
+          "span_end": 11680,
           "span_sha256": "52a403b52f8849c96b386ba1cecaf3c2484ee35bc8b02c58abaac3c0cb86b7bc"
         },
         {
           "capture_id": "c-e683b5da9aca1f77",
           "url": "https://mg.co.za/news/south-africa/2026-08-05-ramsamy-tells-madlanga-commission-johnson-held-regular-meetings-with-mchunu/",
-          "raw_sha256": "9228a737b44db662f5140c9c7d96789c6b6d2f4de433640255dada7bff448e67",
+          "raw_sha256": "b50e6b76324cac86dd2d46c9a2a29834f89315f0d8fd82f9923bbdf0a368f2fc",
           "text_sha256": "c0cd2be95414c858c73285e522d735429b3a0834ec99d8c7581e3b91ca46488d",
           "span_start": 437,
           "span_end": 496,
@@ -122,26 +122,26 @@
         {
           "capture_id": "c-113a769af516bad1",
           "url": "https://www.enca.com/news-top-stories-videos/malema-brands-eastern-cape-province-zeros",
-          "raw_sha256": "5242a1ddc6fc569e8e74aba81127cfad36d22cd63a35e2d5193871575961e64c",
-          "text_sha256": "bc21fb1a7bf6ba7e53c490c552093ebce75c5fb859c333e7a34e7ceb09cecbc3",
-          "span_start": 792,
-          "span_end": 829,
+          "raw_sha256": "89f307a6859519db8175a3051104bd3b55b8f1c5b90b7b953e1c00d110b36aa4",
+          "text_sha256": "833c55154f0e39fd8a26fbcd4d1d9d393da25252ccac2dd8967341e9ca532efd",
+          "span_start": 751,
+          "span_end": 788,
           "span_sha256": "f0dd1e465c4b606d1fa5b798f2ef8febeec365f2f4d82758dc14ee99cba1aa34"
         },
         {
           "capture_id": "c-30dd28747d6f64d0",
           "url": "https://www.dailymaverick.co.za/article/2026-11-01-we-never-called-for-literal-killing-malema-appeals-for-farm-killings-to-stop/",
-          "raw_sha256": "03700b00a357539f67ecc7f6ffdae14215f100674f7c71777eb5b6cd9dc8ec90",
-          "text_sha256": "db74d54ea244f805062c210d8d309cad11cf756fe47e99f7782d1306994a12ed",
-          "span_start": 1212,
-          "span_end": 1236,
+          "raw_sha256": "d2c153fd63be577471c0076b45cb582cd5ae49603326aab0cec847c0692bfe81",
+          "text_sha256": "d4d022e54b570f62d23b6a58617c22ae288edd49a20a27e4c1bfadbcb07cbc72",
+          "span_start": 1151,
+          "span_end": 1175,
           "span_sha256": "64d642fd61665554701fbf4b529e76792555ad7438052b5e99090f0d01e9d9db"
         },
         {
           "capture_id": "c-44312fc0961a2d89",
           "url": "https://www.enca.com/news-top-stories/explainer-malema-granted-leave-appeal-sentence-not-conviction",
-          "raw_sha256": "22fd499a3e861dca9c9748f2ebfeb871740387dcecf3fc5f55d10a23ef196d1f",
-          "text_sha256": "d4563f1e45e06f3261bf66c847ba78f4c76b38ba1ad9a0a54ad1c293eb46176b",
+          "raw_sha256": "3b408049c5d5b602e3fe75b5fbac7fd79f744d9da597e19e806d79897dfb00b2",
+          "text_sha256": "02ccae7b94fb034e708c5cdc24569a725ca159074bbb8e48e0f81fdcbad47770",
           "span_start": 725,
           "span_end": 751,
           "span_sha256": "9b12ac5ba5235a20e02f2c6a53ebc40deb025f25fe78ea1ac9c22bd0fe81331d"
@@ -149,7 +149,7 @@
         {
           "capture_id": "c-7e59eee45c2e1dee",
           "url": "https://mg.co.za/news/south-africa/2011-09-12-shoot-the-boer-that-s-how-a-genocide-can-start/",
-          "raw_sha256": "e929169e23186bc12ba5ef418523d2ebc410f7de48f052ac6483af4495877e2b",
+          "raw_sha256": "709dfba3560da6cfa30f3f097731f0947f980240d72274d99ae9a40deb19a994",
           "text_sha256": "5267854307448ec3d193c5cd9df98b0e41c1f5afa23edce4d289d1fe97f0572c",
           "span_start": 502,
           "span_end": 539,
@@ -166,7 +166,7 @@
         {
           "capture_id": "c-eb9da43cf4c8d0f3",
           "url": "https://www.gov.za/news/speeches/acting-minister-firoz-cachalia-police-dept-budget-vote-202627-19-may-2026",
-          "raw_sha256": "c41277eb97900d38cf80379613dbadeca6efe0ef43189e1444094ba4a535288c",
+          "raw_sha256": "880c056b231d89d4f8ff1739aaf4a7b1f44a98cfc50d986feb957281feffa1ca",
           "text_sha256": "188b7fee2d4a3f03a1b6d35fbb679dae19969f9a812ad446295e08bf8370e3ef",
           "span_start": 2730,
           "span_end": 2775,
@@ -175,10 +175,10 @@
         {
           "capture_id": "c-3eb7281d6363131f",
           "url": "https://www.enca.com/news/just-start-momentum-cameron-sibiyas-resignation",
-          "raw_sha256": "91f60786c5d11e266bf0770f2e5a4a26769bfeaf6bd4f4e7ffd45820e0f5708a",
-          "text_sha256": "6caba304f98f37e078f8755c80f4720bcc9be18298ef8de8e04f65be8e0c25ab",
-          "span_start": 983,
-          "span_end": 1062,
+          "raw_sha256": "5b3445dec723088d97cf6459d386c332a04c50812b3ce94ac88bebf1c177a3ed",
+          "text_sha256": "04fb5d8e305d0ee79e1880fbdd341ef7d5608241d34031b584cd72668f0e4cdb",
+          "span_start": 942,
+          "span_end": 1021,
           "span_sha256": "96327646118bfac5b0a6fe8065dcecd42318ca8860ce2f0f9fe25e6b3ff26113"
         },
         {

@@ -110,31 +110,37 @@ function docker(args: string[], input?: string, password?: string): string {
     throw new Error(code ?? 'LOCAL_DOCKER_OR_SQL_FAILED');
   }
 }
-// An Entra token lasts about an hour; I refresh it after 30 minutes. It only ever travels in the child's environment.
-let token: { value: string; at: number } | null = null;
-function rehearsalToken(): string {
-  if (token && Date.now() - token.at < 30 * 60_000) return token.value;
+// An Entra token lasts about an hour, and az returns its cached token, which may already be most of the
+// way through that hour (19 Nov: a token expired mid-proof). I read the token's own expiry and renew it
+// when fewer than ten minutes remain. It only ever travels in the child's environment.
+let token: { value: string; expiresAt: number } | null = null;
+function rehearsalToken(forceRenew = false): string {
+  if (!forceRenew && token && token.expiresAt - Date.now() > 10 * 60_000) return token.value;
   for (let attempt = 1; attempt <= 5; attempt += 1) {
     try {
-      const value = execFileSync(AZ, ['account', 'get-access-token', '--resource-type', 'oss-rdbms', '--query', 'accessToken', '-o', 'tsv'],
-        { encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-      if (value) { token = { value, at: Date.now() }; return value; }
+      const [value, expires] = execFileSync(AZ, ['account', 'get-access-token', '--resource-type', 'oss-rdbms',
+        '--query', '[accessToken, expires_on]', '-o', 'tsv'],
+      { encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim().split(/\s+/u);
+      const expiresAt = Number(expires) * 1000;
+      if (value && Number.isFinite(expiresAt) && expiresAt - Date.now() > 10 * 60_000) { token = { value, expiresAt }; return value; }
     } catch { /* retried below */ }
     execFileSync(SLEEP, ['15']);
   }
   throw new Error('REHEARSAL_TOKEN_UNAVAILABLE');
 }
 // psql failures that happen before any SQL reaches the server: retrying cannot apply anything twice.
-const CONNECT_FAILURE = /could not translate host name|could not connect to server|connection refused|timeout expired|network is unreachable|no route to host|temporary failure in name resolution/iu;
-function dockerConnectRetry(args: string[], input: string, password: string): string {
+const CONNECT_FAILURE = /access token has expired|could not translate host name|could not connect to server|connection refused|timeout expired|network is unreachable|no route to host|temporary failure in name resolution/iu;
+function dockerConnectRetry(args: string[], input: string, password: (renew: boolean) => string): string {
+  let renew = false;
   for (let attempt = 1; ; attempt += 1) {
     try {
       return execFileSync(DOCKER, ['--host', 'unix:///var/run/docker.sock', ...args], {
         input, encoding: 'utf8', maxBuffer: MAX_OUTPUT, timeout: 300_000,
-        env: { NODE_ENV: 'production', PATH: process.env.PATH, LANG: 'C.UTF-8', PGPASSWORD: password }, stdio: ['pipe', 'pipe', 'pipe'],
+        env: { NODE_ENV: 'production', PATH: process.env.PATH, LANG: 'C.UTF-8', PGPASSWORD: password(renew) }, stdio: ['pipe', 'pipe', 'pipe'],
       }).trim();
     } catch (error) {
       const stderr = error !== null && typeof error === 'object' && 'stderr' in error ? String(error.stderr) : '';
+      renew = /access token has expired/iu.test(stderr);
       if (CONNECT_FAILURE.test(stderr) && attempt < 6) { execFileSync(SLEEP, ['10']); continue; }
       if (process.env.PROOF_DEBUG_STDERR === '1') process.stderr.write('[sql stderr] ' + stderr.slice(0, 300).replaceAll(/\s+/gu, ' ') + '\n');
       const code = /ERROR:\s*(?:[A-Z0-9]{5}:\s*)?([A-Z][A-Z0-9_]+)\b/u.exec(stderr)?.[1];
@@ -152,7 +158,7 @@ function sql<T>(target: Target, query: string, write = false, service = false): 
       `host=${REHEARSAL.host} dbname=${REHEARSAL.database} user=${target.user} sslmode=require connect_timeout=15 keepalives=1 keepalives_idle=30`,
       '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=terse'],
     `do $guard$ begin if current_database() <> '${REHEARSAL.database}' then raise exception 'NOT_THE_REHEARSAL_DATABASE'; end if; end $guard$;\n${body}`,
-    rehearsalToken());
+    renew => rehearsalToken(renew));
   try { return JSON.parse(output) as T; } catch { throw new Error('LOCAL_SQL_RESULT_INVALID'); }
 }
 function underEvidence(file: string): string {

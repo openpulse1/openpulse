@@ -2,7 +2,7 @@
   "version": "entity-m1-batch-v2",
   "batch": "B",
   "founder_check": "pending",
-  "reviewed_at": "2026-11-07T13:30:33.882Z",
+  "reviewed_at": "2026-11-19T11:21:18.000Z",
   "people": [
     {
       "id": "83c6f4ec-3e58-4340-87ff-1085aee436f7",
@@ -13,7 +13,7 @@
         {
           "capture_id": "c-eb9da43cf4c8d0f3",
           "url": "https://www.gov.za/news/speeches/acting-minister-firoz-cachalia-police-dept-budget-vote-202627-19-may-2026",
-          "raw_sha256": "c41277eb97900d38cf80379613dbadeca6efe0ef43189e1444094ba4a535288c",
+          "raw_sha256": "880c056b231d89d4f8ff1739aaf4a7b1f44a98cfc50d986feb957281feffa1ca",
           "text_sha256": "188b7fee2d4a3f03a1b6d35fbb679dae19969f9a812ad446295e08bf8370e3ef",
           "span_start": 2730,
           "span_end": 2775,
@@ -22,10 +22,10 @@
         {
           "capture_id": "c-3eb7281d6363131f",
           "url": "https://www.enca.com/news/just-start-momentum-cameron-sibiyas-resignation",
-          "raw_sha256": "91f60786c5d11e266bf0770f2e5a4a26769bfeaf6bd4f4e7ffd45820e0f5708a",
-          "text_sha256": "6caba304f98f37e078f8755c80f4720bcc9be18298ef8de8e04f65be8e0c25ab",
-          "span_start": 983,
-          "span_end": 1062,
+          "raw_sha256": "5b3445dec723088d97cf6459d386c332a04c50812b3ce94ac88bebf1c177a3ed",
+          "text_sha256": "04fb5d8e305d0ee79e1880fbdd341ef7d5608241d34031b584cd72668f0e4cdb",
+          "span_start": 942,
+          "span_end": 1021,
           "span_sha256": "96327646118bfac5b0a6fe8065dcecd42318ca8860ce2f0f9fe25e6b3ff26113"
         },
         {
@@ -65,8 +65,8 @@
         {
           "capture_id": "c-d3314ee1fbffadab",
           "url": "https://www.sanews.gov.za/south-africa/deputy-president-mashatile-calls-incoming-councillors-serve-citizens",
-          "raw_sha256": "55ab58fefbe87a867ed7c7c9bdf959d4113fffc4a0a8f3ead671ec3579e4c613",
-          "text_sha256": "b445fbb05dcc6994170cc6b398b3681b21a9a0ca121210118d747ee5b7fd41f8",
+          "raw_sha256": "f97484e5b63afec70997f29b78ffec890dd36e8074491f95e4c2ad21295ab5df",
+          "text_sha256": "698279930101e43f8ee9beedc6c855f65b7d23e4f8372f9d7570cc5e5a639ec3",
           "span_start": 212,
           "span_end": 260,
           "span_sha256": "1a1d74d2b0f852cedeb18ffcf6ec8c05754ee1e0e99910d56e12e98c657dc6a2"
@@ -74,7 +74,7 @@
         {
           "capture_id": "c-a333136fecd93594",
           "url": "https://www.gov.za/news/media-advisories/government-activities/deputy-president-paul-mashatile-casts-his-vote-st",
-          "raw_sha256": "e417e5e9fe28463e2a35c5294b18853b50c0348cf5d1308cfa8602aec0f90fc2",
+          "raw_sha256": "fb3562dfc813fb47ac626912c0c366170c057216637ebc5446e4ee08481bcdf9",
           "text_sha256": "e205695d0ec6951c23c6137bffbe32171dc5c12a66a21f558451560e644bf0bb",
           "span_start": 2533,
           "span_end": 2583,
@@ -83,10 +83,10 @@
         {
           "capture_id": "c-638c6b78edaea76d",
           "url": "https://www.enca.com/news/mashatile-resumes-duties-after-two-month-medical-leave",
-          "raw_sha256": "29a54d7246bd8573a11fe6d6f94ce5b8f11b22f211aa4932488585c76ff65e0e",
-          "text_sha256": "3c67e0c063f04aea0d150c656fe94cdf0b399abebb5a82eef920f686d35194e0",
-          "span_start": 738,
-          "span_end": 781,
+          "raw_sha256": "94817205d521e46c90c03f049a4bedb9ae63a2a98c64253ab3ea7a8ba7c414db",
+          "text_sha256": "63c54cc17c02cfe0d655363e8efa080abd6a75e3bfd8fd423a73e3d5f14ff627",
+          "span_start": 697,
+          "span_end": 740,
           "span_sha256": "e7a6bc26bef6512a8d2ef17eac2dd2fe07c79f98c91043f991bce89ffbf8d13f"
         }
       ]
@@ -101,8 +101,8 @@
         {
           "capture_id": "c-eef57dd9a2db9874",
           "url": "https://www.sanews.gov.za/south-africa/ntshavheni-urges-south-africans-cast-their-vote",
-          "raw_sha256": "3ac73b13a39f20d7fa30d8206c47c2b758a1cd99ac86d6610d2c84b25824706c",
-          "text_sha256": "a63bd3b8e99bd9c339a0191ddd59ac1886d725cddf656d7ba3a47e64fc4f06d7",
+          "raw_sha256": "a573b7b0dea4a325d401ae5ed89de32d1349747a4eb4b8de6756f5594bc8d952",
+          "text_sha256": "a60336be60254aec68982bc00cf6bacedaf766730d1407ae595254e3cf6d3656",
           "span_start": 188,
           "span_end": 245,
           "span_sha256": "b81fdf1097b2d71bfb9453449f252bcdb4d89e8c67da18828ee3c22c78b29903"
@@ -110,7 +110,7 @@
         {
           "capture_id": "c-299daa46b1f0578d",
           "url": "https://www.gov.za/news/media-advisories/government-activities/minister-khumbudzo-ntshavheni-cast-her-vote-2026-local",
-          "raw_sha256": "56c1cc40b7d21c7694390fbce439ce17fca2067471eb8dbfe33e33c9cb0b3b88",
+          "raw_sha256": "f198d4ec143921a5caa606813e1f8f80cf7d6c04520c29b296dc6c79da566488",
           "text_sha256": "1d20e8dc40c0c71a4787148fc1ab16f5b373c93b5755c65e71fa8613eed235a9",
           "span_start": 2540,
           "span_end": 2606,
@@ -119,10 +119,10 @@
         {
           "capture_id": "c-76aa6abd073422f8",
           "url": "https://www.dailymaverick.co.za/article/2026-07-20-intelligence-trap-explosive-affidavit-exposes-how-former-police-minister-mchunu-neutralised-inspector-general-fazel/",
-          "raw_sha256": "24549d1234eae63953c5b826b2e369e25b1799d93b13b074936c9531c53caad2",
-          "text_sha256": "5ce8fff26019d22a9348ad73a0be9f127c999c4b1aba99af25163ce2b58cd2bc",
-          "span_start": 1569,
-          "span_end": 1616,
+          "raw_sha256": "c422f6fb4081f752332f156fc29807d4fda739847d02b492d6b444e8445a8070",
+          "text_sha256": "1c821b047b31566bde29c4eda70c96f780720dd2733963fbba1014af6707206c",
+          "span_start": 1550,
+          "span_end": 1597,
           "span_sha256": "c062de5d45446bb389d8dd8118b08596f750ea3a226932e26efaea5613d25d1d"
         }
       ]
