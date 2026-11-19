@@ -26,7 +26,7 @@ export async function scheduledWork(job: CronJobKey, windowSeconds: number,
       // Child claims must retain the completion allowance after data work stops.
       const response = await work(createServiceClient(boundedFetch(deadline)), deadline, ledger);
       const body = await response.clone().json() as Record<string, unknown>;
-      const serviced = response.status === 200 && ['healthy', 'healthy_no_items', 'degraded'].includes(String(body.health));
+      const serviced = response.status === 200 && ['healthy', 'healthy_no_items', 'warning', 'degraded'].includes(String(body.health));
       const completion = await completeCronExecution(ledger, acquired.handle, serviced, 'WORKLOAD_FAILED');
       if (!completion.confirmed) {
         return NextResponse.json({ health: 'systemic_failure', error: 'EXECUTION_COMPLETION_UNCERTAIN' }, { status: 503 });

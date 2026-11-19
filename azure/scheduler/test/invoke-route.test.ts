@@ -231,7 +231,7 @@ test('a 503 with an unparseable body is retried, not misread as exhausted', asyn
 });
 
 test('BENIGN_OUTCOMES is exactly the set that needs no operator action', () => {
-  assert.deepEqual([...BENIGN_OUTCOMES].sort(), ['skipped_completed', 'skipped_lease', 'success']);
+  assert.deepEqual([...BENIGN_OUTCOMES].sort(), ['skipped_completed', 'skipped_lease', 'success', 'warning']);
 });
 
 // ---------------------------------------------------------------------------
@@ -664,4 +664,21 @@ test('dedupe_lookup_failures is allow-listed as a NUMBER, and the boolean is not
   assert.ok(!(TELEMETRY_AGGREGATE_FIELDS as readonly string[]).includes('dedupe_lookup_failed'));
   const got = extractAggregates({ dedupe_lookup_failures: 1, dedupe_lookup_failed: true });
   assert.deepEqual(got, { dedupe_lookup_failures: 1 });
+});
+
+test('warning keeps only bounded source names and fixed codes', async () => {
+  const entries = Array.from({length: 42}, (_, i) => ({source: 'Feed '+i, code:'DNS_FAILURE', message:'private'}));
+  const f = stubFetch([json({health:'warning',failedSources:[{source:'https://private.test',code:'DNS_FAILURE'},
+    {source:'Feed',code:'PRIVATE_TEXT'}, ...entries]})]);
+  const t = await invokeRoute({...BASE,fetchImpl:f.impl,requireHealth:true});
+  assert.equal(t.outcome,'warning');
+  assert.equal(t.failedSources?.length,40);
+  assert.deepEqual(t.failedSources?.[0],{source:'Feed 0',code:'DNS_FAILURE'});
+  assert.ok(!JSON.stringify(t).includes('private'));
+});
+test('a rejected source on 503 retains its identity and fails without replay', async () => {
+  const sources=[{source:'govza-notices',code:'GAZETTE_INDEX_EMPTY'}];
+  const f=stubFetch([json({health:'degraded',sources_failed:1,failedSources:sources},503)]);
+  const t=await invokeRoute({...BASE,fetchImpl:f.impl});
+  assert.equal(t.outcome,'degraded'); assert.equal(f.count(),1); assert.deepEqual(t.failedSources,sources);
 });

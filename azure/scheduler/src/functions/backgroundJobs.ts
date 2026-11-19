@@ -9,7 +9,7 @@ export async function runBackgroundJob(
   const baseUrl = process.env.APP_BASE_URL;
   const cronSecret = process.env.CRON_SECRET;
   if (!baseUrl || !cronSecret) {
-    context.error(JSON.stringify({ event: 'scheduler_run', route: job.route, outcome: 'config_missing' }));
+    context.error(JSON.stringify({ event: 'scheduler_run', route: job.route, outcome: 'config_missing', failedSources: [] }));
     throw new Error('SCHEDULER_CONFIG_MISSING');
   }
   const result = await invokeRoute({
@@ -20,7 +20,8 @@ export async function runBackgroundJob(
   });
   const line = JSON.stringify({ event: 'scheduler_run', ...result });
   if (BENIGN_OUTCOMES.includes(result.outcome)) {
-    context.log(line);
+    if (result.outcome === 'warning') context.warn(line);
+    else context.log(line);
     return;
   }
   context.error(line);

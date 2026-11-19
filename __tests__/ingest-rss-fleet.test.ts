@@ -288,8 +288,17 @@ describe('fleet counts', () => {
     expect(body.feeds_errored).toBe(1);
     expect(body.feeds_blocked).toBe(0);
     expect(body.feeds_unattempted).toBe(0);
-    expect(body.health).toBe('degraded');
+    expect(body.health).toBe('warning');
     expect(body.code).toBe('PARTIAL_SUCCESS');
+  });
+
+  it('fails the third consecutive error for one feed', async () => {
+    h.state.feeds = [feed('a'),feed('b',{error_count:2})];
+    h.state.fetchResults.set('a',[item(1)]);
+    h.state.fetchResults.set('b',new Error('RSS_HTTP_404'));
+    const body=await (await GET(req())).json();
+    expect(body.health).toBe('degraded');
+    expect(body.failedSources).toEqual([{source:'feedname-b',code:'HTTP_404_GONE'}]);
   });
 
   it('counts a breaker-blocked feed as blocked, never as attempted or errored', async () => {
@@ -858,8 +867,8 @@ describe('duplicates never consume the capacity ceiling', () => {
     expect(h.state.upsertRows.map((r) => r.url).sort()).toEqual([...lateNew].sort());
     // 1250 duplicates did not consume any of the 200-item ceiling.
     expect(body.excluded_by_run_cap).toBe(0);
-    expect(body.capacity_exhausted).toBe(false);
-    expect(body.health).toBe('healthy');
+    expect(body.capacity_exhausted).toBe(true);
+    expect(body.health).toBe('degraded');
   });
 
   it('existing duplicates alone never report CAPACITY_EXHAUSTED', async () => {

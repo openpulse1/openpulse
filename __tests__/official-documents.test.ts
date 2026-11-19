@@ -90,13 +90,21 @@ describe('official collector authorization and independent source failures', () 
     vi.doMock('@/lib/cron/scheduled-work', () => ({ scheduledWork: (_job: string, _window: number, work: (db: object, deadline: number)=>Promise<Response>) => work({},Date.now()+200_000) }));
     vi.doMock('@/lib/official-documents/collect', () => ({ OFFICIAL_SOURCES:['govza-notices','madlanga-media'],
       collectOfficialSource: (_db: object,source: string) => source === 'govza-notices' ? Promise.reject(new Error('private upstream body')) :
-        Promise.resolve({ source,versions_saved:1,failed:0 }) }));
+        Promise.resolve({ source,versions_saved:1,failed:0,parked:0,codes:[],pending:0 }) }));
     const { GET } = await import('@/app/api/ingest/official-documents/route');
     const { NextRequest } = await import('next/server');
     const response = await GET(new NextRequest('https://app.test/api/ingest/official-documents'));
     const body = await response.json();
     expect(response.status).toBe(503);
     expect(body.health).toBe('degraded'); expect(body.sources_failed).toBe(1);
+    expect(body.failedSources).toContainEqual({source:'govza-notices',code:'SOURCE_COLLECTION_FAILED'});
     expect(body.versions_saved).toBe(1); expect(JSON.stringify(body)).not.toContain('private upstream body');
   });
+});
+
+it('excludes commission media recordings from PDF downloads', async () => {
+  const {officialDownloads} = await import('@/lib/official-documents/catalogues');
+  expect(await officialDownloads({source_key:'madlanga-media',native_id:'fixture',metadata_sha256:'a'.repeat(64),
+    metadata:{title:'Recording',source_url:'https://example.test',listing_url:'https://example.test',
+      publication_date:null,date_basis:'unknown',file_path:'recording.mp4'}}, Date.now()+1000)).toEqual([]);
 });
