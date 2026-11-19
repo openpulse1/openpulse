@@ -77,6 +77,35 @@ wins over local backoff; both delta-seconds and HTTP-date forms are handled.
 Per-attempt timeout is 310s, deliberately above the route's `maxDuration = 300`
 so a healthy slow run is not aborted as a failure.
 
+## Document extraction spending boundary
+
+Paid Read and Layout submissions reserve their full page cost in
+`document-work/budget/YYYY-MM.json` before contacting the extraction service.
+The UTC calendar-month ceiling is USD 100 in integer microdollars. Reservations
+use conditional Blob writes, so concurrent workers share one allowance. Failed
+or uncertain submissions retain reservations; polling existing operations and
+reusing completed results require no new reservation.
+
+The monthly ledger shape is `{ "version": 1, "month": "YYYY-MM",
+"baselineMicros": 0, "reservations": {} }`. Initialise it only after reconciling
+existing billed usage and outstanding submissions. Missing or corrupt ledgers
+stop new paid work. Never reset an existing ledger or subtract billed usage
+already represented by reservations. A refused job remains unclaimed and can be
+redelivered after reconciliation; repeated broker deliveries may dead-letter it,
+so retain and requeue it rather than deleting it.
+
+The guarded rates are USD 0.0015/page for Read and USD 0.01/page for Layout;
+unsupported models and add-ons are refused. Revalidate rates before activation
+and when provider pricing changes. This is an extraction allowance before tax;
+storage, queue and worker hosting charges are separate.
+
+The local batch entry point `dist/src/document-budget-cli.js` uses the same ledger
+and requires `DOCUMENT_STORAGE_URL`. It accepts a SHA256 reservation identifier,
+`prebuilt-read` or `prebuilt-layout`, and a page count. Callers must durably claim
+their job before submission and never resubmit an uncertain request. All paid
+callers must use this gate; direct service calls are outside its enforcement.
+Application tests do not activate this limit on an already deployed worker.
+
 ## Local commands
 
 ```
