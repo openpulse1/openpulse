@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ATTACHMENT_ABBREVIATIONS, ATTACHMENT_ANCHOR_GAP, ATTACHMENT_CLAUSE_CUES, ATTACHMENT_CONNECTORS, ATTACHMENT_COPULAS,
   ATTACHMENT_DOCUMENT_CUES, ATTACHMENT_FUNCTION_WORDS, ATTACHMENT_GRAMMAR_VERSION, ATTACHMENT_NEAR_CUES, ATTACHMENT_NEAR_TOKENS,
-  ATTACHMENT_NUMBER_WORDS, ATTACHMENT_PRE_NAME_CUES, ATTACHMENT_QUANTIFIERS, ATTACHMENT_TITLE_WORDS,
+  ATTACHMENT_NUMBER_WORDS, ATTACHMENT_PREDICATES, ATTACHMENT_PRE_NAME_CUES, ATTACHMENT_QUANTIFIERS, ATTACHMENT_TITLE_WORDS,
   personMentionAttachment } from '@/lib/entities/discovery';
 import { ATTACHMENT_CASES } from './fixtures/person-mention-attachment-cases';
 
@@ -31,7 +31,8 @@ function generatedCases() {
     ', the RiverWatch organiser, said.', ', a Durban baker, interviewed RiverWatch organiser John Smith.', ', chair of the RiverWatch board, spoke.',
     ' (RiverWatch) spoke.', ', Durban baker, met RiverWatch.', ', 54, joined RiverWatch.', ', has called on RiverWatch.', ' is one of two RiverWatch officials.',
     ' is a senior RiverWatch member.', ' was the RiverWatch chair.', ' met RiverWatch\'s John Smith.', ' thanked RiverWatch for hosting John Smith.',
-    ', speaking after the hearing, has no affiliation with RiverWatch.', ' is one of two officials who testified before RiverWatch.'];
+    ', speaking after the hearing, has no affiliation with RiverWatch.', ' is one of two officials who testified before RiverWatch.',
+    ' sued RiverWatch on Monday.', ' criticised RiverWatch in court.', ' met RiverWatch leaders.', ', a farmer, sued RiverWatch.'];
   const cases: Array<{ text: string; start: number; end: number; anchors: string[] }> = [];
   for (const prefix of before) for (const suffix of after) {
     const text = prefix + name + suffix, start = Array.from(prefix).length;
@@ -67,6 +68,7 @@ describe.skipIf(!enabled)('person mention attachment parity (isolated local Post
     interruptedLexicon = JSON.parse(psql('select public.person_mention_attachment_lexicon()'));
     interruptedGrammar = psql("select count(*) from pg_proc where proname='person_mention_grammar_attachment'");
     psql(scope);
+    psql(read('20261120090000_entity_identity_predicate_scope.sql'));
   }, 120_000);
   afterAll(() => { try { execFileSync(DOCKER, ['rm', '-f', container], { stdio: 'ignore' }); } catch { /* already removed */ } });
 
@@ -88,7 +90,7 @@ describe.skipIf(!enabled)('person mention attachment parity (isolated local Post
       nearTokens: ATTACHMENT_NEAR_TOKENS, anchorGap: ATTACHMENT_ANCHOR_GAP,
       preName: ATTACHMENT_PRE_NAME_CUES, document: ATTACHMENT_DOCUMENT_CUES, title: ATTACHMENT_TITLE_WORDS,
       connectors: ATTACHMENT_CONNECTORS, copulas: ATTACHMENT_COPULAS, quantifiers: ATTACHMENT_QUANTIFIERS,
-      numberWords: ATTACHMENT_NUMBER_WORDS, functionWords: ATTACHMENT_FUNCTION_WORDS, grammarVersion: ATTACHMENT_GRAMMAR_VERSION });
+      predicates: ATTACHMENT_PREDICATES, numberWords: ATTACHMENT_NUMBER_WORDS, functionWords: ATTACHMENT_FUNCTION_WORDS, grammarVersion: ATTACHMENT_GRAMMAR_VERSION });
   });
   it('returns the same decision as TypeScript for every shared and generated case', () => {
     const cases = generatedCases();

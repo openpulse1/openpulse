@@ -2,7 +2,17 @@
 export interface AttachmentCase { text: string; name: string; anchors: string[]; expected: string | null }
 const R = ['RiverWatch'];
 export const ATTACHMENT_CASES: AttachmentCase[] = [
-  { text: 'Jane Civic discussed RiverWatch.', name: 'Jane Civic', anchors: R, expected: null },
+  ...['of', 'of the', 'from', 'from the', 'leads', 'heads', 'chairs', 'founded', 'runs', 'directs',
+    'chair of', 'director of', 'director at', 'head of'].map(predicate => ({
+    text: `John Smith ${predicate} RiverWatch.`, name: 'John Smith', anchors: R, expected: null,
+  })),
+  { text: 'John Smith sued RiverWatch on Monday.', name: 'John Smith', anchors: ['RiverWatch'], expected: 'person_context_not_attached' },
+  { text: 'John Smith criticised RiverWatch in court.', name: 'John Smith', anchors: ['RiverWatch'], expected: 'person_context_not_attached' },
+  { text: 'John Smith met RiverWatch leaders.', name: 'John Smith', anchors: ['RiverWatch'], expected: 'person_context_not_attached' },
+  { text: 'John Smith, a farmer, sued RiverWatch.', name: 'John Smith', anchors: ['RiverWatch'], expected: 'person_context_conflict' },
+  { text: 'IDAC head Andrea Johnson', name: 'Andrea Johnson', anchors: ['IDAC'], expected: null },
+  { text: 'John Smith, chair of RiverWatch', name: 'John Smith', anchors: ['RiverWatch'], expected: null },
+  { text: 'Jane Civic discussed RiverWatch.', name: 'Jane Civic', anchors: R, expected: 'person_context_not_attached' },
   { text: 'Jane Civic is not the RiverWatch organiser with that name.', name: 'Jane Civic', anchors: R, expected: 'person_context_conflict' },
   { text: 'A teacher named Jane Civic retired.\n\nRiverWatch cleared the canal.', name: 'Jane Civic', anchors: R, expected: 'person_context_conflict' },
   { text: 'A teacher, Jane Civic, retired.\n\nRiverWatch cleared the canal.', name: 'Jane Civic', anchors: R, expected: 'person_context_conflict' },
@@ -26,11 +36,11 @@ export const ATTACHMENT_CASES: AttachmentCase[] = [
   { text: 'The other Jane Civic joined RiverWatch.', name: 'Jane Civic', anchors: R, expected: 'person_context_conflict' },
   { text: 'A second Jane Civic joined RiverWatch.', name: 'Jane Civic', anchors: R, expected: 'person_context_conflict' },
   { text: 'Ann Nor of RiverWatch spoke.', name: 'Ann Nor', anchors: R, expected: null },
-  { text: 'Jane Civic notably joined RiverWatch.', name: 'Jane Civic', anchors: R, expected: null },
+  { text: 'Jane Civic notably joined RiverWatch.', name: 'Jane Civic', anchors: R, expected: 'person_context_not_attached' },
   { text: 'Jane Civic joined RiverWatchers.', name: 'Jane Civic', anchors: R, expected: 'person_context_not_attached' },
   { text: 'Adèle Witness of Rivière Vivante spoke.', name: 'Adèle Witness', anchors: ['Rivière Vivante'], expected: null },
   { text: 'Adèle Witness of Riviere Vivante spoke.', name: 'Adèle Witness', anchors: ['Rivière Vivante'], expected: 'person_context_not_attached' },
-  { text: 'Adèle Witness nôt with Rivière Vivante.', name: 'Adèle Witness', anchors: ['Rivière Vivante'], expected: null },
+  { text: 'Adèle Witness nôt with Rivière Vivante.', name: 'Adèle Witness', anchors: ['Rivière Vivante'], expected: 'person_context_not_attached' },
   { text: 'Jane Civic discussed RiverWatch.', name: 'Jane Civic', anchors: ['', '  '], expected: 'person_context_not_attached' },
   { text: 'Jane Civic discussed River-Watch and Kei Rivers.', name: 'Jane Civic', anchors: ['Kei Rivers'], expected: 'person_context_not_attached' },
   // Synthetic mirrors of reviewed fixture structures; no retained source text.

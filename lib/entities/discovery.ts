@@ -241,7 +241,7 @@ function hasPhrase(text: string, phrase: string): boolean {
 
 /*
  * Person mention attachment rule. public.person_mention_attachment in
- * supabase/migrations/20261107150000_entity_identity_cue_scope.sql is an exact port; keep both identical.
+ * supabase/migrations/20261120090000_entity_identity_predicate_scope.sql is an exact port; keep both identical.
  * 1. The mention's clause window runs from the nearest boundary before the name to the nearest boundary
  *    after it, within the caller's local context. Boundaries are newline, carriage return, ';', '|', and
  *    '.', '!', '?', '…' when followed by whitespace or the end of text. A '.' after a single capital
@@ -354,7 +354,8 @@ export const ATTACHMENT_NUMBER_WORDS: readonly string[] = ['two', 'three', 'four
 export const ATTACHMENT_FUNCTION_WORDS: readonly string[] = ['and', 'or', 'but', 'said', 'says', 'say', 'that', 'by',
   'with', 'to', 'for', 'from', 'of', 'at', 'in', 'on', 'as', 'when', 'while', 'after', 'before', 'told', 'tells',
   'asked', 'according', 'where', 'if', 'because', 'so', 'then', 'also', 'both'];
-export const ATTACHMENT_GRAMMAR_VERSION = 'person-attachment-grammar-v1';
+export const ATTACHMENT_PREDICATES: readonly string[] = ['of', 'of the', 'from', 'from the', 'leads', 'heads', 'chairs', 'founded', 'runs', 'directs', 'chair of', 'director of', 'director at', 'head of'];
+export const ATTACHMENT_GRAMMAR_VERSION = 'person-attachment-grammar-v2';
 const ATTACHMENT_SEPARATORS = new Set([',', '(', ')', ':', '–', '—']);
 const DETERMINERS = ['a', 'an', 'the'];
 
@@ -475,7 +476,7 @@ function grammarAttachment(beforeText: string, afterText: string, anchorValues: 
       }
     }
   }
-  // F4: <name> w1 [w2] <anchor>
+  // F4: <name> reviewed predicate <anchor>
   const previous = before[before.length - 1];
   const descriptor = previous !== undefined && previous.sep === null && !previous.cap
     && !ATTACHMENT_FUNCTION_WORDS.includes(previous.lower) && !ATTACHMENT_TITLE_WORDS.includes(previous.lower);
@@ -483,7 +484,7 @@ function grammarAttachment(beforeText: string, afterText: string, anchorValues: 
     for (const gap of [1, 2]) {
       let lowercase = true;
       for (let index = 0; index < gap; index++) if (!isWord(after, index) || after[index].cap) lowercase = false;
-      if (!lowercase) continue;
+      if (!lowercase || !ATTACHMENT_PREDICATES.includes(after.slice(0, gap).map(t => t.lower).join(' '))) continue;
       for (const anchor of anchors) {
         if (!wordsAt(after, gap, anchor)) continue;
         let next = gap + anchor.length, skipped = 0;
