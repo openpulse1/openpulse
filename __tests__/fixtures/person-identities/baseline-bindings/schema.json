@@ -1,0 +1,538 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "task1-baseline-binding-schema-v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "baselineVersion",
+    "workspace",
+    "approvedHead",
+    "migration",
+    "imageId",
+    "frozen",
+    "freshness",
+    "sqlCoverage",
+    "runs"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "minLength": 1,
+      "const": "task1-baseline-binding-v1"
+    },
+    "baselineVersion": {
+      "type": "string",
+      "minLength": 1,
+      "enum": [
+        "v1",
+        "v2"
+      ]
+    },
+    "workspace": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^/"
+    },
+    "approvedHead": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "migration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^/"
+        },
+        "sha256": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "imageId": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "frozen": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "root",
+        "dump",
+        "records",
+        "outputs",
+        "freezeReceipt",
+        "dumpHeaderTimestamp"
+      ],
+      "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^/"
+        },
+        "dump": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^/"
+            },
+            "sha256": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "records": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^/"
+            },
+            "sha256": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "outputs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^/"
+            },
+            "sha256": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "freezeReceipt": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "capturedAtUtc"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^/"
+            },
+            "capturedAtUtc": {
+              "type": "string",
+              "minLength": 1,
+              "format": "date-time",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|\\+00:00)$"
+            }
+          }
+        },
+        "dumpHeaderTimestamp": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$"
+        }
+      }
+    },
+    "freshness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "deadlineUtc",
+        "latestSafeStartUtc",
+        "minimumSequenceSeconds",
+        "minimumMarginSeconds"
+      ],
+      "properties": {
+        "deadlineUtc": {
+          "type": "string",
+          "minLength": 1,
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|\\+00:00)$"
+        },
+        "latestSafeStartUtc": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "head",
+            "candidate"
+          ],
+          "properties": {
+            "head": {
+              "type": "string",
+              "minLength": 1
+            },
+            "candidate": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "minimumSequenceSeconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "head",
+            "candidate"
+          ],
+          "properties": {
+            "head": {
+              "type": "integer",
+              "const": 21600
+            },
+            "candidate": {
+              "type": "integer",
+              "const": 18000
+            }
+          }
+        },
+        "minimumMarginSeconds": {
+          "type": "integer",
+          "const": 3600
+        }
+      }
+    },
+    "sqlCoverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "manifest",
+        "coverageManifest",
+        "v1Manifest",
+        "v1CoverageManifest",
+        "versions",
+        "v1Versions",
+        "totals"
+      ],
+      "properties": {
+        "manifest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^/"
+            },
+            "sha256": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "coverageManifest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^/"
+            },
+            "sha256": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "v1Manifest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^/"
+            },
+            "sha256": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "v1CoverageManifest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^/"
+            },
+            "sha256": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "versions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "institutions",
+            "organisations"
+          ],
+          "properties": {
+            "institutions": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "organisations": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "v1Versions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "institutions",
+            "organisations"
+          ],
+          "properties": {
+            "institutions": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "organisations": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "totals": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "distinct",
+            "required",
+            "exempt"
+          ],
+          "properties": {
+            "distinct": {
+              "type": "integer",
+              "const": 192
+            },
+            "required": {
+              "type": "integer",
+              "const": 19
+            },
+            "exempt": {
+              "type": "integer",
+              "const": 173
+            }
+          }
+        }
+      }
+    },
+    "runs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reviewRoot",
+        "comparatorRoot",
+        "comparatorHashes",
+        "targets",
+        "approvedA"
+      ],
+      "properties": {
+        "reviewRoot": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^/"
+        },
+        "comparatorRoot": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^/"
+        },
+        "comparatorHashes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "capture",
+            "transport",
+            "launcher"
+          ],
+          "properties": {
+            "capture": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "transport": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "launcher": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "targets": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "head",
+            "candidate"
+          ],
+          "properties": {
+            "head": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "container",
+                "database"
+              ],
+              "properties": {
+                "container": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "database": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "candidate": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "container",
+                "database"
+              ],
+              "properties": {
+                "container": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "database": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        },
+        "approvedA": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "outputRoot",
+            "runnerRoot",
+            "container",
+            "database",
+            "node",
+            "verifier",
+            "comparatorRoot",
+            "commandLedger"
+          ],
+          "properties": {
+            "outputRoot": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^/"
+            },
+            "runnerRoot": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^/"
+            },
+            "container": {
+              "type": "string",
+              "minLength": 1
+            },
+            "database": {
+              "type": "string",
+              "minLength": 1
+            },
+            "node": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^/"
+            },
+            "verifier": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^/"
+            },
+            "comparatorRoot": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^/"
+            },
+            "commandLedger": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^/"
+            }
+          }
+        }
+      }
+    }
+  }
+}
