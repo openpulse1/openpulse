@@ -104,6 +104,15 @@ describe('person mention attachment (adversarial)', () => {
     expect(decide('Jane Civíc discussed RiverWatch.', 'Jane Civíc').state).toBe('deferred');
     expect(decide('JANE CIVIC DISCUSSED RiverWatch.', 'JANE CIVIC').state).toBe('deferred');
   });
+  it('never attaches through an action verb or a non-identity predicate (19 Nov review, finding 4)', () => {
+    for (const text of ['Jane Civic sued RiverWatch on Monday.', 'Jane Civic criticised RiverWatch in court.',
+      'Jane Civic met RiverWatch leaders.', 'Jane Civic, a farmer, sued RiverWatch.']) {
+      expect(decide(text).state, text).toBe('deferred');
+    }
+    for (const text of ['Jane Civic, chair of RiverWatch, spoke.', 'Jane Civic heads RiverWatch.']) {
+      expect(decide(text).state, text).toBe('allocated');
+    }
+  });
   it('does not let cue words inside the name itself cause a conflict', () => {
     expect(personMentionAttachment('Ann Nor of RiverWatch spoke.', 0, 7, ['RiverWatch'])).toBeNull();
   });
