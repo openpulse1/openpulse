@@ -67,7 +67,7 @@ describe('immutable Azure official-source archive', () => {
     const db = { rpc: async () => ({ error: null }), storage: { from: h.storage }, from: (table: string) => {
       const response = () => ({ data: table === 'official_document_sources' && pending ? [record] : [], count: 0, error: null });
       const query = { select: () => query, eq: () => query, lte: () => query, order: () => query, limit: () => query,
-        match: () => query, update: () => { pending = false; return query; }, maybeSingle: async () => ({ data: null, error: null }),
+        match: () => query, update: () => { pending = false; return query; }, maybeSingle: async () => ({ data: null, error: null }), single: async () => ({ data: { consecutive_failures: 1 }, error: null }),
         upsert: async (row: Record<string, unknown>) => { versions.push(row); return { error: null }; },
         then: (resolve: (value: unknown) => unknown) => Promise.resolve(response()).then(resolve) };
       return query;

@@ -66,7 +66,8 @@ function reviewedPerson(id: string, name: string, alias: string, now = NOW) {
 
 function personPassage(request: ReturnType<typeof reviewedPerson>, sourceId: string, now: number) {
   const binding = request.corrections[0].binding;
-  const text = `${binding.evidence.name} spoke with RiverWatch about community water monitoring.`;
+  // Grammar v2 attaches only through identity phrases; "spoke with" no longer identifies a person.
+  const text = `${binding.evidence.name}, chair of RiverWatch, spoke about community water monitoring.`;
   const source: ObservationSource = { sourceIdentity: 'articles', sourceRecordId: sourceId, text, sourceSha256: sha256(text),
     sourceUrl: 'https://fixture.invalid/accepted-person-' + sourceId, sourceClass: 'news',
     publishedAt: new Date(now - 60000).toISOString(), pageStart: null, pageEnd: null };
@@ -207,7 +208,7 @@ function boundary(options: BoundaryOptions) {
   const articleRows = sourceRecords.map(source => ({ id: source.sourceRecordId, title: '', content: source.text,
     url: source.sourceUrl, published_at: source.publishedAt, platform: 'rss' }));
   const scanRow = { ...articleRows[0], content: articleRows[0].content
-    + (options.mixedPopulation ? ' Jane Civic spoke with RiverWatch. Zola Civic spoke with RiverWatch. Legacy Civic spoke with RiverWatch.' : '')
+    + (options.mixedPopulation ? ' Jane Civic, chair of RiverWatch, spoke. Zola Civic, chair of RiverWatch, spoke. Legacy Civic, chair of RiverWatch, spoke.' : '')
     + ' Unreviewed Civic discussed RiverWatch.' };
   const articleRead = (url: URL) => {
     const filter = url.searchParams.get('id');
