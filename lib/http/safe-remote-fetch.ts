@@ -1,6 +1,8 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { rootCertificates } from 'node:tls';
+import { REMOTE_INTERMEDIATES } from './remote-intermediates';
 import { isIP, type LookupFunction } from 'node:net';
 import type { IncomingHttpHeaders } from 'node:http';
 
@@ -271,6 +273,8 @@ function requestPinned(
       {
         method: 'GET',
         lookup,
+        ...(url.protocol === 'https:' && REMOTE_INTERMEDIATES[url.hostname]
+          ? { ca: [...rootCertificates, REMOTE_INTERMEDIATES[url.hostname]] } : {}),
         headers: {
           Accept: 'application/pdf, application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9',
           'Accept-Encoding': 'identity',

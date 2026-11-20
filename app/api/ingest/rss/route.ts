@@ -428,7 +428,9 @@ export async function GET(request: NextRequest) {
   const sum = (f: (o: FeedOutcome) => number) => outcomes.reduce((n, o) => n + f(o), 0);
   const byId = new Map(eligible.map(feed => [feed.id, feed]));
   const failures = outcomes.filter(o => !o.ok);
-  const dropped = outcomes.some(o => o.excludedByFeedCap > 0 || o.excludedByRunCap > 0 || o.leftUnprocessed > 0);
+  // Same rule as capacityExhausted in lib/ingestion/feed-health.ts: the per-feed cap trims a feed's
+  // older items on every run by design, so only the run-wide cap and unprocessed items lose articles.
+  const dropped = outcomes.some(o => o.excludedByRunCap > 0 || o.leftUnprocessed > 0);
   const onlyTransient = assessment.code === 'PARTIAL_SUCCESS' && !assessment.systemic.systemic &&
     !pool.unattempted.length && !healthWriteFailures && !classificationPending && !classificationErrors &&
     !dedupeLookupFailures && !dropped && failures.every(o =>
@@ -439,7 +441,7 @@ export async function GET(request: NextRequest) {
     code: dropped && assessment.health.startsWith('healthy') ? 'CAPACITY_EXHAUSTED' : assessment.code,
     failedSources: safeSources([
       ...failures.map(o => ({source: byId.get(o.feedId)?.name, code: o.errorClass ?? 'INTERNAL_ERROR'})),
-      ...outcomes.filter(o => o.excludedByFeedCap || o.excludedByRunCap || o.leftUnprocessed)
+      ...outcomes.filter(o => o.excludedByRunCap || o.leftUnprocessed)
         .map(o => ({source: byId.get(o.feedId)?.name, code: 'CAPACITY_EXHAUSTED'})),
       ...pool.unattempted.map(feed => ({source: feed.name, code: 'CAPACITY_EXHAUSTED'})),
     ]),

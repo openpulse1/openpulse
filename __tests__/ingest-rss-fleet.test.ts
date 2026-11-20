@@ -867,8 +867,10 @@ describe('duplicates never consume the capacity ceiling', () => {
     expect(h.state.upsertRows.map((r) => r.url).sort()).toEqual([...lateNew].sort());
     // 1250 duplicates did not consume any of the 200-item ceiling.
     expect(body.excluded_by_run_cap).toBe(0);
-    expect(body.capacity_exhausted).toBe(true);
-    expect(body.health).toBe('degraded');
+    // The per-feed cap trims older items by design; it is not lost capacity (20 Nov 2026 regression).
+    expect(body.capacity_exhausted).toBe(false);
+    expect(body.health).toBe('healthy');
+    expect(body.failedSources ?? []).toEqual([]);
   });
 
   it('existing duplicates alone never report CAPACITY_EXHAUSTED', async () => {
@@ -1009,6 +1011,9 @@ describe('probation policy', () => {
     expect(body.fetched).toBe(80);
     expect(body.excluded_by_feed_cap).toBe(30);   // 40 - 10 on probation only
     expect(body.processed).toBe(50);              // 10 probation + 40 active
+    // A probation feed's ten-item limit is not a capacity failure.
+    expect(body.health).toBe('healthy');
+    expect(body.failedSources ?? []).toEqual([]);
     const perFeed = new Map<string, number>();
     for (const row of h.state.upsertRows) {
       const tag = String(row.url).split('/').pop()!.split('-')[0]!;
