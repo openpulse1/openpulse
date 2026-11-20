@@ -77,6 +77,8 @@ MIGRATIONS=(
   "20261107140000_entity_held_source_lookup.sql|ccb83119032cb62f2249d7fec8b21e061d006dd8f7910e38039645025330e155|$(granted 'public.entity_held_source_text(text,text)') and $(def_has 'public.entity_held_source_text(text,text)' 'v_id := p_record::uuid')"
   "20261107150000_entity_identity_cue_scope.sql|9eb7dbfde782bdbca5a478f26232c7cb53a11970455ad0eec531e5b752f5b305|$(def_has 'public.person_mention_attachment_lexicon()' 'person-attachment-grammar-v') and to_regprocedure('public.person_mention_grammar_attachment(text,text,text[])') is not null"
   "20261107170000_entity_question_reference.sql|4128d3e13615bc4fb994510c9bacb70053c9ed6451133a01412ed1cd943646a4|$(granted 'public.matter_question_anchor_problem(text,text)') and $(def_has 'public.normalize_matter_reference(text)' 'QUESTION-')"
+  "20261119090000_scheduler_source_health.sql|73b461dfe06e83c263a18d2c643b5d389a8b42990b5855555c41382c846084cf|to_regclass('public.scheduler_source_health') is not null and $(granted 'public.record_scheduler_source_health(text,boolean)') and $(def_has 'public.observe_official_documents(jsonb)' 'consecutive_failures < 3')"
+  "20261120090000_entity_identity_predicate_scope.sql|483466862fb2935aaf77390a21f64a16292ae29d5c21ffd36f69a9cc708e9a11|$(def_has 'public.person_mention_attachment_lexicon()' 'person-attachment-grammar-v2') and $(def_has 'public.person_mention_grammar_attachment(text,text,text[])' 'predicates')"
 )
 m_file() { printf '%s' "${1%%|*}"; }
 m_sha() { local rest=${1#*|}; printf '%s' "${rest%%|*}"; }

@@ -33,6 +33,7 @@ MIGRATIONS=(
   "20261107140000_entity_held_source_lookup.sql|$(granted 'public.entity_held_source_text(text,text)') and $(def_has 'public.entity_held_source_text(text,text)' 'v_id := p_record::uuid')"
   "20261107150000_entity_identity_cue_scope.sql|$(def_has 'public.person_mention_attachment_lexicon()' 'person-attachment-grammar-v') and to_regprocedure('public.person_mention_grammar_attachment(text,text,text[])') is not null"
   "20261107170000_entity_question_reference.sql|$(granted 'public.matter_question_anchor_problem(text,text)') and $(def_has 'public.normalize_matter_reference(text)' 'QUESTION-')"
+  "20261119090000_scheduler_source_health.sql|to_regclass('public.scheduler_source_health') is not null and $(granted 'public.record_scheduler_source_health(text,boolean)') and $(def_has 'public.observe_official_documents(jsonb)' 'consecutive_failures < 3')"
   "20261120090000_entity_identity_predicate_scope.sql|$(def_has 'public.person_mention_attachment_lexicon()' 'person-attachment-grammar-v2') and $(def_has 'public.person_mention_grammar_attachment(text,text,text[])' 'predicates')"
 )
 say() { printf '\n== %s\n' "$*"; }
