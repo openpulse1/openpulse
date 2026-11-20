@@ -30,7 +30,7 @@ function collection(names = ['Lindiwe Mokoena']): RegisterCollection {
   const members = JSON.stringify({ 'a-d': names.map((full_name, i) => ({ id: i + 1, full_name, party: 'Example Party', province: 'Gauteng', national: 0 })) }).replaceAll('"', '&quot;');
   return parseParliamentMembers(`<h1>All Members</h1><group-details members="${members}" member-count="${names.length}"></group-details>`, new Date().toISOString());
 }
-function install(source = collection(), fail = false) {
+function install(source = collection(), fail = false, failHeads = false) {
   const transport: typeof fetch = async (input, init) => {
     h.requests++;
     if (fail) return new Response('{}', { status: 503 });
@@ -64,6 +64,10 @@ function install(source = collection(), fail = false) {
           normalized_name: normalizeEntityName(record.name), version_id: source.receipt.snapshotSha256 }));
     } else if (url.pathname.endsWith('/entity_register_versions')) {
       data = url.searchParams.get('select') === 'register_id' ? { register_id: source.snapshot.registerId } : { collection: source };
+    }
+    else if (url.pathname.endsWith('/entity_register_heads')) {
+      if (failHeads) return Response.json({ message: 'unavailable' }, { status: 503 });
+      data = [];
     }
     else if (url.pathname.endsWith('/rpc/find_entity_canonical_identities')) data = [];
     else if (url.pathname.endsWith('/entity_discovery_observations')) data = [];
@@ -129,6 +133,21 @@ describe('entity evidence through real authenticated consumers', () => {
     expect(await response.json()).toEqual([expect.objectContaining({ name: 'Lindiwe Patricia Mokoena', role: null })]);
     await chat();
     expect(h.captured[0].system).not.toContain('OFFICIAL DIRECTORY OBSERVATION');
+  });
+  it('uses three directory reads for a miss and shares version reads across matching records', async () => {
+    install(collection(['Lindiwe Patricia Mokoena', 'Lindiwe Alice Mokoena']));
+    const query = async (name: string) => (await GET(new NextRequest('https://app.test/api/entities/discovery?mode=directory&q=' + name))).json();
+    expect(await query('Missing')).toEqual([]);
+    expect(h.requests).toBe(3);
+    h.requests = 0;
+    expect(await query('Lindiwe')).toHaveLength(2);
+    expect(h.requests).toBe(7);
+  });
+  it('keeps an independently verified record when the institution heads read fails', async () => {
+    install(collection(), false, true);
+    const response = await GET(new NextRequest('https://app.test/api/entities/discovery?mode=directory&q=Lindiwe'));
+    expect(response.headers.get('X-Directory-Status')).toBe('incomplete');
+    expect(await response.json()).toEqual([expect.objectContaining({ name: 'Lindiwe Mokoena' })]);
   });
   it('rejects unauthenticated calls before any entity access or generation', async () => {
     h.denied = true;

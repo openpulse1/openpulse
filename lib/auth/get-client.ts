@@ -61,14 +61,14 @@ function isMissingStatusColumn(error: SupabaseErrorShape): boolean {
   );
 }
 
-async function findClientByClerkUserId(userId: string): Promise<ClientLookupResult> {
-  const db = createServiceClient();
+async function findClientByClerkUserId(userId: string, signal?: AbortSignal, fetchImpl?: typeof fetch): Promise<ClientLookupResult> {
+  const db = createServiceClient(fetchImpl);
 
-  const withStatus = await db
+  const current = db
     .from('clients')
     .select('id, name, email, plan, entity_limit, is_active, status')
-    .eq('clerk_user_id', userId)
-    .maybeSingle();
+    .eq('clerk_user_id', userId);
+  const withStatus = await (signal ? current.abortSignal(signal) : current).maybeSingle();
 
   if (!withStatus.error) {
     return { client: withStatus.data as ClientRow | null, hasStatus: true };
@@ -79,11 +79,11 @@ async function findClientByClerkUserId(userId: string): Promise<ClientLookupResu
     throw new AuthError(500, 'AUTH_LOOKUP_FAILED');
   }
 
-  const withoutStatus = await db
+  const legacy = db
     .from('clients')
     .select('id, name, email, plan, entity_limit, is_active')
-    .eq('clerk_user_id', userId)
-    .maybeSingle();
+    .eq('clerk_user_id', userId);
+  const withoutStatus = await (signal ? legacy.abortSignal(signal) : legacy).maybeSingle();
 
   if (withoutStatus.error) {
     console.error('[auth] Client lookup failed:', withoutStatus.error);
@@ -130,7 +130,7 @@ function assertClientAllowed(
   };
 }
 
-export async function getCurrentClientOrThrow(): Promise<CurrentClient> {
+export async function getCurrentClientOrThrow(signal?: AbortSignal, fetchImpl?: typeof fetch): Promise<CurrentClient> {
   let userId: string | null;
 
   try {
@@ -144,7 +144,7 @@ export async function getCurrentClientOrThrow(): Promise<CurrentClient> {
     throw new AuthError(401, 'UNAUTHENTICATED');
   }
 
-  const { client, hasStatus } = await findClientByClerkUserId(userId);
+  const { client, hasStatus } = await findClientByClerkUserId(userId, signal, fetchImpl);
   if (!client) {
     throw new AuthError(403, 'ONBOARDING_REQUIRED');
   }

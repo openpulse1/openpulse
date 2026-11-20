@@ -181,6 +181,37 @@ describe('person-read failures at the consumers', () => {
     }
   });
 
+  it('allows a cold directory read past one second and reports a stall at three seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      const request = () => GET(new NextRequest('https://app.test/api/entities/discovery?mode=directory&q=Example'));
+      const result = { profiles: [], personDiagnostic: null, personReadiness: { state: 'not_requested', revision: null, reason: null } };
+      h.repository = { searchDirectoryProfilesResult: () => new Promise(resolve => setTimeout(() => resolve(result), 1200)) };
+      const cold = request();
+      await vi.advanceTimersByTimeAsync(1200);
+      expect((await cold).headers.get('X-Person-Evidence-Status')).toBeNull();
+      h.repository = { searchDirectoryProfilesResult: () => new Promise(() => {}) };
+      const stalled = request();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect((await stalled).headers.get('X-Person-Evidence-Status')).toBe('unavailable');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('propagates a disconnected directory request to the in-flight reader', async () => {
+    const controller = new AbortController();
+    let started!: () => void;
+    const ready = new Promise<void>(resolve => { started = resolve; });
+    h.repository = { searchDirectoryProfilesResult: (_query: string, _now: number, signal: AbortSignal) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        started();
+      }) };
+    const work = GET(new NextRequest('https://app.test/api/entities/discovery?mode=directory&q=Example', { signal: controller.signal }));
+    await ready;
+    controller.abort();
+    await expect(work).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('returns no status header when every person read succeeds', async () => {
     h.repository = { ...mixedRepository('result') as object,
       searchDirectoryProfilesResult: async () => ({ profiles: [projectIdentitySource(institutionSource(), Date.now())],

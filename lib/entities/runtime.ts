@@ -63,13 +63,15 @@ export function entityDiscoveryEnabled(): boolean {
 }
 
 /** The HTTP caller receives partial directory profiles and the person diagnostic together. */
-export async function searchDirectoryProfilesResult(db: SupabaseClient, query: string): Promise<DirectoryProfilesReadResult> {
+export async function searchDirectoryProfilesResult(db: SupabaseClient, query: string, requestSignal?: AbortSignal): Promise<DirectoryProfilesReadResult> {
   if (!entityDiscoveryEnabled()) return emptyDirectoryResult();
   const controller = new AbortController();
+  const signal = requestSignal ? AbortSignal.any([requestSignal, controller.signal]) : controller.signal;
+  signal.throwIfAborted();
   let completed = emptyDirectoryResult();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const work = createEntityEvidenceRepository(db).searchDirectoryProfilesResult(query, Date.now(), controller.signal)
+    const work = createEntityEvidenceRepository(db).searchDirectoryProfilesResult(query, Date.now(), signal)
       .then(result => { completed = safeRead(result); return completed; })
       .catch((error: unknown) => {
         if (completed.personDiagnostic) return completed;
@@ -91,7 +93,7 @@ export async function searchDirectoryProfilesResult(db: SupabaseClient, query: s
           resolve({ ...completed, profiles: [...completed.profiles], personDiagnostic: diagnostic,
             personReadiness: completed.personDiagnostic ? completed.personReadiness : unavailableReadiness(diagnostic) });
           controller.abort();
-        }, 1000);
+        }, 3000);
       }),
     ]);
   } finally { clearTimeout(timer); controller.abort(); }
