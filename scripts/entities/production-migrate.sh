@@ -170,7 +170,7 @@ dump_size=$(aws s3api head-object --bucket "$BUCKET" --key "$src/openpulse.dump"
 [ "${dump_size:-0}" -gt 0 ] 2>/dev/null || fail "openpulse.dump is missing or empty"
 echo "dump bytes: $dump_size; manifest tables: $(jq '.counts | length' "$OUT/manifest.json")" | tee -a "$OUT/backup.txt"
 job=$(az containerapp job execution list -g $RG -n $BACKUP_JOB \
-  --query "sort_by([], &properties.startTime)[-1].[name, properties.status, properties.startTime]" -o tsv | tr '\t' ' ') \
+  --query "sort_by([], &properties.startTime)[-1].[name, properties.status, properties.startTime]" -o tsv | tr '\t\n' '  ') \
   || fail "could not list $BACKUP_JOB executions"
 echo "newest backup job execution: $job" | tee -a "$OUT/backup.txt"
 read -r job_name job_status job_start <<< "$job"
