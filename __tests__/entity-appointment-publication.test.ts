@@ -5,6 +5,7 @@ import { prepareAppointmentEvidence } from '@/lib/entities/appointment-evidence-
 import { prepareAppointmentPublication, preflightAppointmentPublication, verifyAppointmentPublication } from '@/lib/entities/appointment-publication';
 import { sha256 } from '@/lib/entities/discovery';
 import { readOnlyAppointmentFetch } from '../scripts/prepare-appointment-publication';
+import { createEntityEvidenceRepository } from '@/lib/entities/repository';
 
 const implementation = 'a'.repeat(64);
 function fixture() {
@@ -56,7 +57,8 @@ describe('frozen appointment publication and current canonical preflight', () =>
     h.state.rows = [];
     expect(await h.preflight()).toMatchObject({ ready: true, entries: [{ state: 'ready' }] });
     expect(h.requests.every(path => !path.includes('/rpc/'))).toBe(true);
-    expect(h.calls).toContain('find_entity_register_names');
+    expect(h.calls).toContain('find_nonperson_entity_register_names');
+    expect(h.calls).toContain('find_person_entity_register_names_result');
   });
   it('blocks a missing canonical binding even when a matching name exists', async () => {
     const h = fixture(); h.state.bindings = [];
@@ -97,6 +99,20 @@ describe('frozen appointment publication and current canonical preflight', () =>
 });
 
 describe('preflight transport read boundary', () => {
+  it('allows current split identity readers through the guarded preflight client', async () => {
+    const h = appointmentHarness();
+    const transport: typeof fetch = async (input, init) => new URL(String(input)).pathname.endsWith('/entity_appointment_claims')
+      ? Response.json(h.state.rows.map(row => ({ ...row, revoked: false }))) : h.transport(input, init);
+    const db = createClient('https://database.test', 'fixture', {
+      global: { fetch: readOnlyAppointmentFetch('https://database.test', transport) },
+      auth: { persistSession: false },
+    });
+    const publication = prepareAppointmentPublication([h.proof.sources], implementation, appointmentNow);
+    expect(await preflightAppointmentPublication(db, createEntityEvidenceRepository(db), publication, implementation, appointmentNow))
+      .toMatchObject({ ready: true, databaseWrites: 0, entries: [{ state: 'replay', entityId: h.binding.entityId }] });
+    expect(h.calls).toContain('find_nonperson_entity_register_names');
+    expect(h.calls).toContain('find_person_entity_register_names_result');
+  });
   it.each([
     ['POST', '/rest/v1/entity_appointment_claims'], ['DELETE', '/rest/v1/entity_authority_bindings'],
     ['POST', '/rest/v1/rpc/store_entity_appointment_claim'], ['GET', '/auth/v1/user'],

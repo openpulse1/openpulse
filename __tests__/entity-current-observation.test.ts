@@ -42,9 +42,13 @@ describe('current entity source binding', () => {
     const transport: typeof fetch = async (input) => {
       const url = new URL(String(input));
       let data: unknown;
-      if (url.pathname.endsWith('/rpc/find_entity_register_names')) data = [{ identity_key: key, record_id: '42', normalized_name: 'zoë dlamini', version_id: collection.receipt.snapshotSha256 }];
+      if (url.pathname.endsWith('/rpc/find_nonperson_entity_register_names')) data = [{ identity_key: key, record_id: '42', normalized_name: 'zoë dlamini', version_id: collection.receipt.snapshotSha256 }];
+      else if (url.pathname.endsWith('/rpc/find_person_entity_register_names_result')) data = {
+        rows: [], readiness: { state: 'not_requested', revision: null, reason: null }, diagnostic: null,
+      };
       else if (url.pathname.endsWith('/rpc/find_entity_canonical_identities')) data = [];
-      else if (url.pathname.endsWith('/entity_register_versions')) data = { collection };
+      else if (url.pathname.endsWith('/entity_register_versions')) data = url.searchParams.get('select') === 'register_id'
+        ? { register_id: collection.snapshot.registerId } : { collection };
       else if (url.pathname.endsWith('/entity_discovery_observations')) data = [{ payload: observation }];
       else if (url.pathname.endsWith('/knowledge_chunks')) { reads++; data = [current]; }
       else throw new Error('UNEXPECTED_REQUEST');

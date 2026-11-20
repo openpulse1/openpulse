@@ -80,6 +80,8 @@ export interface VerifiedProfile {
   role: Pick<NonNullable<RegistryRecord['role']>, 'title' | 'body' | 'jurisdiction' | 'validFrom' | 'validTo'> | null;
   evidence: { sourceUrl: string; sourceSha256: string; snapshotSha256: string; recordId: string; asOf: string; recordText: string };
   expiresAt: string;
+  personIdentity?: { anchors: string[]; sources: Array<{ sourceUrl: string; sourceSha256: string; text: string;
+    publisher: string; collectedAt: string; publishedAt: string | null }> };
 }
 
 export interface IdentityDecision {
@@ -229,14 +231,320 @@ export interface AllocationDecision {
   state: 'allocated' | 'deferred';
   reason: string;
   identityKey: string | null;
+  /** Present only when several bindings of one permanent entity matched; identityKey is the first. */
+  boundIdentityKeys?: string[];
 }
 
 function hasPhrase(text: string, phrase: string): boolean {
   return ` ${normalizeEntityName(text)} `.includes(` ${normalizeEntityName(phrase)} `);
 }
 
-function profileMatches(profile: VerifiedProfile, mention: PassageMention, context: string, now: number): boolean {
+/*
+ * Person mention attachment rule. public.person_mention_attachment in
+ * supabase/migrations/20261107150000_entity_identity_cue_scope.sql is an exact port; keep both identical.
+ * 1. The mention's clause window runs from the nearest boundary before the name to the nearest boundary
+ *    after it, within the caller's local context. Boundaries are newline, carriage return, ';', '|', and
+ *    '.', '!', '?', '…' when followed by whitespace or the end of text. A '.' after a single capital
+ *    initial or a listed title/abbreviation is not a boundary.
+ * 2. A reviewed anchor must be attached to the name inside that window by the attachment grammar
+ *    below. Co-occurrence alone, a neighbouring sentence, paragraph or separate story never confirms.
+ * 3. These defer the mention even when an anchor is attached (cue tokens exclude the name itself):
+ *    a. a namesake disclaimer anywhere in the local context (ATTACHMENT_DOCUMENT_CUES);
+ *    b. an identity-falsity or namesake cue anywhere in the clause (ATTACHMENT_CLAUSE_CUES);
+ *    c. an introducer such as "named" or "other" as the token directly before the name;
+ *    d. a generic negation or contrast cue (ATTACHMENT_NEAR_CUES) that starts within the first
+ *       ATTACHMENT_NEAR_TOKENS tokens after the name or ends within the last ATTACHMENT_NEAR_TOKENS
+ *       tokens before it. Commas do not cut this window: an appositive or relative clause after a
+ *       comma ("Jane Civic, who is not ...") usually describes the name, so cutting there would miss
+ *       real denials, while a far list item only risks a false deferral;
+ *    e. a near cue anywhere in the clause followed, within ATTACHMENT_ANCHOR_GAP intervening tokens,
+ *       by an anchor ("... is not the RiverWatch organiser"): the confirming fact itself is negated.
+ * Cues are matched on an ASCII-only lowercase form so both runtimes tokenise identically.
+ */
+const ATTACHMENT_SPACES = new Set([' ', '\t', '\n', '\r', '\f', '\v', '\u00a0']);
+const ATTACHMENT_HARD_BOUNDARIES = new Set(['\n', '\r', ';', '|']);
+const ATTACHMENT_TERMINALS = new Set(['.', '!', '?', '\u2026']);
+export const ATTACHMENT_ABBREVIATIONS: readonly string[] = ['mr', 'mrs', 'ms', 'dr', 'prof', 'adv', 'hon', 'rev', 'st',
+  'mt', 'no', 'jr', 'sr', 'gen', 'col', 'capt', 'sgt', 'lt', 'cllr', 'inc', 'ltd', 'co', 'vs'];
+// Identity-falsity and namesake cues: anywhere in the mention's clause.
+export const ATTACHMENT_CLAUSE_CUES: readonly string[] = ['namesake', 'namesakes', 'same name', 'not the same', 'not be the same', 'not to be the same', 'also named', 'also called',
+  'by the name of', 'not to be confused', 'no relation', 'impostor', 'imposter', 'impersonator', 'impersonating',
+  'impersonation', 'parody', 'fake',
+  // Identity denials count across intervening modifiers anywhere in the clause.
+  'no affiliation', 'no connection', 'no link', 'no ties', 'not affiliated', 'unaffiliated', 'not associated',
+  'is not the', 'was not the', 'isn t the', 'wasn t the', 'not a member', 'not related', 'unrelated'];
+// Generic negation and contrast: only when they bear on this mention (see personMentionAttachment rule 3).
+export const ATTACHMENT_NEAR_CUES: readonly string[] = ['not', 'never', 'neither', 'nor', 'different',
+  'another', 'unlike', 'distinct', 'mistaken', 'mistakenly', 'confused', 'confuse', 'confusion',
+  'isn t', 'wasn t', 'aren t', 'weren t', 'doesn t', 'don t', 'didn t', 'hasn t', 'haven t', 'hadn t', 'can t',
+  'couldn t', 'won t', 'wouldn t', 'shouldn t', 'ain t',
+  'other than', 'rather than', 'as opposed to', 'instead of'];
+// A near cue counts when it starts within this many tokens after the name or ends within this many before it.
+export const ATTACHMENT_NEAR_TOKENS = 4;
+// A near cue anywhere in the clause counts when an anchor starts within this many tokens after the cue.
+export const ATTACHMENT_ANCHOR_GAP = 2;
+export const ATTACHMENT_PRE_NAME_CUES: readonly string[] = ['named', 'called', 'dubbed', 'surnamed', 'other', 'second'];
+// An explicit namesake disclaimer anywhere in the local context defers every person mention in it.
+export const ATTACHMENT_DOCUMENT_CUES: readonly string[] = ['namesake', 'namesakes', 'no relation', 'same name',
+  'not to be confused', 'also named', 'also called'];
+const ABBREVIATION_SET = new Set(ATTACHMENT_ABBREVIATIONS);
+
+function attachmentBoundary(chars: readonly string[], index: number): boolean {
+  const char = chars[index];
+  if (ATTACHMENT_HARD_BOUNDARIES.has(char)) return true;
+  if (!ATTACHMENT_TERMINALS.has(char)) return false;
+  if (index + 1 < chars.length && !ATTACHMENT_SPACES.has(chars[index + 1])) return false;
+  if (char !== '.') return true;
+  let start = index;
+  while (start > 0 && /^[A-Za-z]$/.test(chars[start - 1])) start--;
+  const word = chars.slice(start, index).join('');
+  if (/^[A-Z]$/.test(word)) return false;
+  return !ABBREVIATION_SET.has(word.toLowerCase());
+}
+
+function attachmentCueText(value: string): string {
+  return value.normalize('NFKC').replace(/[A-Z]/g, char => char.toLowerCase()).replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function cueTokens(value: string): string[] {
+  const text = attachmentCueText(value);
+  return text ? text.split(' ') : [];
+}
+
+function tokensAt(tokens: readonly string[], start: number, cue: readonly string[]): boolean {
+  if (start < 0 || cue.length === 0 || start + cue.length > tokens.length) return false;
+  return cue.every((token, offset) => tokens[start + offset] === token);
+}
+
+/*
+ * Attachment grammar (rule 2). An anchor confirms identity only when it is attached to the named
+ * person by one of these forms, over grammar tokens of the clause (word tokens and the separators
+ * , ( ) : – —). A word is a run of ASCII letters/digits or code points >= U+00C0 outside U+2000–U+2BFF,
+ * U+3000–U+303F, U+00D7, U+00F7 and U+FEFF, after NFKC; apostrophes split words, so "X's" gives a word
+ * "s". Words compare after ASCII-only lowercasing; a word is capitalised when its first character, or
+ * the first character of its NFD form, is A–Z. TITLE = ATTACHMENT_TITLE_WORDS (any case).
+ *   F1 title before the name:  <anchor> TITLE{0,3} [","] <name>
+ *   F2 apposition after it:    <name> ("," | "(") [a|an|the] TITLE{0,3} [CONNECTOR [the]] <anchor>
+ *   F3 copula predicate:       <name> COPULA [QUANTIFIER] [number] TITLE{0,2} <anchor>
+ *   F4 short predicate:        <name> w1 [w2] <anchor>, w1/w2 lowercase words, provided that
+ *                              - the word directly before the name is not a lowercase descriptor
+ *                                (a lowercase word outside ATTACHMENT_FUNCTION_WORDS and TITLE), and
+ *                              - after the anchor, skipping at most two lowercase words, the next two
+ *                                words are not both capitalised (the anchor would belong to that person).
+ * Conflicting role appositions defer (person_context_conflict) even when a form matched:
+ *   after the name: ("," | "(") then a segment starting with a|an|the or a TITLE word, or a
+ *   capitalised segment closed by a separator that contains a lowercase word, unless F2 matches;
+ *   before the name: a segment ending in "," directly before the name that starts with a|an|the and
+ *   contains no anchor.
+ * A predicate further than two words from the name ("... who testified before <anchor>") never attaches.
+ */
+export const ATTACHMENT_TITLE_WORDS: readonly string[] = ['leader', 'boss', 'chief', 'head', 'chair', 'chairperson',
+  'chairman', 'chairwoman', 'deputy', 'president', 'vice', 'member', 'members', 'spokesperson', 'spokesman',
+  'spokeswoman', 'secretary', 'general', 'treasurer', 'organiser', 'organizer', 'founder', 'cofounder', 'co',
+  'director', 'manager', 'convenor', 'convener', 'coordinator', 'commissioner', 'minister', 'mec', 'mayor',
+  'councillor', 'mp', 'mpl', 'official', 'officials', 'officer', 'investigator', 'advocate', 'counsel', 'judge',
+  'ceo', 'executive', 'representative', 'delegate', 'acting', 'interim', 'senior', 'national', 'provincial',
+  'regional', 'former', 's', 'mr', 'mrs', 'ms', 'dr', 'prof', 'adv', 'hon', 'rev'];
+export const ATTACHMENT_CONNECTORS: readonly string[] = ['of', 'at', 'for', 'from', 'in', 'on', 'with'];
+export const ATTACHMENT_COPULAS: readonly string[] = ['is', 'was', 'has been', 'had been', 'remains', 'became',
+  'serves as', 'served as'];
+export const ATTACHMENT_QUANTIFIERS: readonly string[] = ['a', 'an', 'the', 'one of the', 'one of', 'among the', 'among'];
+export const ATTACHMENT_NUMBER_WORDS: readonly string[] = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight',
+  'nine', 'ten'];
+export const ATTACHMENT_FUNCTION_WORDS: readonly string[] = ['and', 'or', 'but', 'said', 'says', 'say', 'that', 'by',
+  'with', 'to', 'for', 'from', 'of', 'at', 'in', 'on', 'as', 'when', 'while', 'after', 'before', 'told', 'tells',
+  'asked', 'according', 'where', 'if', 'because', 'so', 'then', 'also', 'both'];
+export const ATTACHMENT_GRAMMAR_VERSION = 'person-attachment-grammar-v1';
+const ATTACHMENT_SEPARATORS = new Set([',', '(', ')', ':', '–', '—']);
+const DETERMINERS = ['a', 'an', 'the'];
+
+interface GrammarToken { sep: string | null; lower: string; cap: boolean }
+
+function grammarWordChar(char: string): boolean {
+  if (/^[A-Za-z0-9]$/.test(char)) return true;
+  const code = char.codePointAt(0)!;
+  return code >= 0xc0 && code !== 0xd7 && code !== 0xf7 && code !== 0xfeff
+    && !(code >= 0x2000 && code <= 0x2bff) && !(code >= 0x3000 && code <= 0x303f);
+}
+
+function grammarTokens(value: string): GrammarToken[] {
+  const tokens: GrammarToken[] = [];
+  let word = '';
+  const flush = () => {
+    if (!word) return;
+    const first = Array.from(word)[0];
+    const cap = /^[A-Z]$/.test(first) || (first.codePointAt(0)! >= 0xc0 && /^[A-Z]$/.test(Array.from(first.normalize('NFD'))[0]));
+    tokens.push({ sep: null, lower: word.replace(/[A-Z]/g, char => char.toLowerCase()), cap });
+    word = '';
+  };
+  for (const char of Array.from(value.normalize('NFKC'))) {
+    if (grammarWordChar(char)) { word += char; continue; }
+    flush();
+    if (ATTACHMENT_SEPARATORS.has(char)) tokens.push({ sep: char, lower: '', cap: false });
+  }
+  flush();
+  return tokens;
+}
+
+function grammarWords(value: string): string[] {
+  return grammarTokens(value).filter(token => token.sep === null).map(token => token.lower);
+}
+
+function wordsAt(tokens: readonly GrammarToken[], start: number, words: readonly string[]): boolean {
+  if (start < 0 || words.length === 0 || start + words.length > tokens.length) return false;
+  return words.every((word, offset) => tokens[start + offset].sep === null && tokens[start + offset].lower === word);
+}
+
+function isWord(tokens: readonly GrammarToken[], index: number, list?: readonly string[]): boolean {
+  const token = tokens[index];
+  return token !== undefined && token.sep === null && (!list || list.includes(token.lower));
+}
+
+function anchorAt(tokens: readonly GrammarToken[], start: number, anchors: readonly string[][]): boolean {
+  return anchors.some(anchor => wordsAt(tokens, start, anchor));
+}
+
+/** F2 from index 0 of the tokens after the name (which must open with "," or "("). */
+function appositionAttached(after: readonly GrammarToken[], anchors: readonly string[][]): boolean {
+  if (after[0]?.sep !== ',' && after[0]?.sep !== '(') return false;
+  for (const det of [0, 1]) {
+    if (det === 1 && !isWord(after, 1, DETERMINERS)) continue;
+    const base = 1 + det;
+    for (let titles = 0; titles <= 3; titles++) {
+      if (titles > 0 && !isWord(after, base + titles - 1, ATTACHMENT_TITLE_WORDS)) break;
+      const at = base + titles;
+      if (anchorAt(after, at, anchors)) return true;
+      if (isWord(after, at, ATTACHMENT_CONNECTORS)) {
+        if (anchorAt(after, at + 1, anchors)) return true;
+        if (isWord(after, at + 1, ['the']) && anchorAt(after, at + 2, anchors)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Returns 'conflict', 'attached' or 'none' under the attachment grammar. */
+function grammarAttachment(beforeText: string, afterText: string, anchorValues: readonly string[]): 'conflict' | 'attached' | 'none' {
+  const before = grammarTokens(beforeText), after = grammarTokens(afterText);
+  const anchors = anchorValues.map(grammarWords).filter(words => words.length > 0);
+  const appositionAfter = appositionAttached(after, anchors);
+  // Conflicting role apposition after the name.
+  if (after[0]?.sep === ',' || after[0]?.sep === '(') {
+    let close = 1;
+    while (close < after.length && after[close].sep === null) close++;
+    const segment = after.slice(1, close);
+    if (segment.length > 0) {
+      const first = segment[0];
+      const role = DETERMINERS.includes(first.lower) || ATTACHMENT_TITLE_WORDS.includes(first.lower)
+        || first.cap && close < after.length && segment.some(token => !token.cap && !/^\d+$/.test(token.lower));
+      if (role && !appositionAfter) return 'conflict';
+    }
+  }
+  // Role apposition before the name: "<a|an|the ...>, <name>".
+  if (before.length > 0 && before[before.length - 1].sep === ',') {
+    let open = before.length - 2;
+    while (open >= 0 && before[open].sep === null) open--;
+    const segment = before.slice(open + 1, before.length - 1);
+    const hasAnchor = segment.some((_, index) => anchorAt(segment, index, anchors));
+    if (segment.length > 0 && DETERMINERS.includes(segment[0].lower) && !hasAnchor) return 'conflict';
+  }
+  // F1: <anchor> TITLE{0,3} [","] <name>
+  for (const comma of [0, 1]) {
+    const end = before.length - comma;
+    if (comma === 1 && before[before.length - 1]?.sep !== ',') continue;
+    for (let titles = 0; titles <= 3; titles++) {
+      if (titles > 0 && !isWord(before, end - titles, ATTACHMENT_TITLE_WORDS)) break;
+      if (anchors.some(anchor => wordsAt(before, end - titles - anchor.length, anchor))) return 'attached';
+    }
+  }
+  if (appositionAfter) return 'attached';
+  // F3: <name> COPULA [QUANTIFIER] [number] TITLE{0,2} <anchor>
+  for (const copula of ATTACHMENT_COPULAS.map(cueTokens)) {
+    if (!wordsAt(after, 0, copula)) continue;
+    for (const quantifier of [[], ...ATTACHMENT_QUANTIFIERS.map(cueTokens)]) {
+      const afterQuantifier = copula.length + quantifier.length;
+      if (quantifier.length > 0 && !wordsAt(after, copula.length, quantifier)) continue;
+      for (const number of [0, 1]) {
+        if (number === 1 && !(isWord(after, afterQuantifier) && (/^\d+$/.test(after[afterQuantifier].lower)
+          || ATTACHMENT_NUMBER_WORDS.includes(after[afterQuantifier].lower)))) continue;
+        const base = afterQuantifier + number;
+        for (let titles = 0; titles <= 2; titles++) {
+          if (titles > 0 && !isWord(after, base + titles - 1, ATTACHMENT_TITLE_WORDS)) break;
+          if (anchorAt(after, base + titles, anchors)) return 'attached';
+        }
+      }
+    }
+  }
+  // F4: <name> w1 [w2] <anchor>
+  const previous = before[before.length - 1];
+  const descriptor = previous !== undefined && previous.sep === null && !previous.cap
+    && !ATTACHMENT_FUNCTION_WORDS.includes(previous.lower) && !ATTACHMENT_TITLE_WORDS.includes(previous.lower);
+  if (!descriptor) {
+    for (const gap of [1, 2]) {
+      let lowercase = true;
+      for (let index = 0; index < gap; index++) if (!isWord(after, index) || after[index].cap) lowercase = false;
+      if (!lowercase) continue;
+      for (const anchor of anchors) {
+        if (!wordsAt(after, gap, anchor)) continue;
+        let next = gap + anchor.length, skipped = 0;
+        while (skipped < 2 && isWord(after, next) && !after[next].cap) { next++; skipped++; }
+        const owner = isWord(after, next) && after[next].cap && isWord(after, next + 1) && after[next + 1].cap;
+        if (!owner) return 'attached';
+      }
+    }
+  }
+  return 'none';
+}
+
+/** Returns null when a reviewed anchor is attached to this mention, otherwise the deferral reason. */
+export function personMentionAttachment(text: string, start: number, end: number, anchors: readonly string[],
+  bounds?: { start: number; end: number }): 'person_context_conflict' | 'person_context_not_attached' | null {
+  const chars = Array.from(text);
+  const lower = Math.max(0, bounds?.start ?? 0), upper = Math.min(chars.length, bounds?.end ?? chars.length);
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < lower || end <= start || end > upper) return 'person_context_not_attached';
+  let windowStart = lower, windowEnd = upper;
+  for (let index = start - 1; index >= lower; index--) if (attachmentBoundary(chars, index)) { windowStart = index + 1; break; }
+  for (let index = end; index < upper; index++) if (attachmentBoundary(chars, index)) { windowEnd = index; break; }
+  const whole = ` ${attachmentCueText(chars.slice(lower, start).join('') + ' ' + chars.slice(end, upper).join(''))} `;
+  if (ATTACHMENT_DOCUMENT_CUES.some(cue => whole.includes(` ${cue} `))) return 'person_context_conflict';
+  const before = chars.slice(windowStart, start).join(''), after = chars.slice(end, windowEnd).join('');
+  const beforeTokens = cueTokens(before), afterTokens = cueTokens(after), clause = [...beforeTokens, ...afterTokens];
+  if (ATTACHMENT_CLAUSE_CUES.some(cue => clause.some((_, index) => tokensAt(clause, index, cueTokens(cue))))) return 'person_context_conflict';
+  if (ATTACHMENT_PRE_NAME_CUES.includes(beforeTokens[beforeTokens.length - 1] ?? '')) return 'person_context_conflict';
+  const anchorTokens = anchors.map(cueTokens).filter(tokens => tokens.length > 0);
+  for (const cue of ATTACHMENT_NEAR_CUES.map(cueTokens)) {
+    for (let index = 0; index < Math.min(ATTACHMENT_NEAR_TOKENS, afterTokens.length); index++) {
+      if (tokensAt(afterTokens, index, cue)) return 'person_context_conflict';
+    }
+    for (let last = Math.max(0, beforeTokens.length - ATTACHMENT_NEAR_TOKENS); last < beforeTokens.length; last++) {
+      if (tokensAt(beforeTokens, last - cue.length + 1, cue)) return 'person_context_conflict';
+    }
+    for (let index = 0; index < clause.length; index++) {
+      if (!tokensAt(clause, index, cue)) continue;
+      for (let gap = 0; gap <= ATTACHMENT_ANCHOR_GAP; gap++) {
+        if (anchorTokens.some(anchor => tokensAt(clause, index + cue.length + gap, anchor))) return 'person_context_conflict';
+      }
+    }
+  }
+  const grammar = grammarAttachment(before, after, anchors);
+  return grammar === 'conflict' ? 'person_context_conflict' : grammar === 'attached' ? null : 'person_context_not_attached';
+}
+
+type ProfileMatch = true | false | 'person_context_conflict';
+
+function profileMatches(profile: VerifiedProfile, mention: PassageMention, now: number): ProfileMatch {
+  if (profile.type === 'person' && profile.personIdentity) {
+    if (Date.parse(profile.expiresAt) <= now || normalizeEntityName(profile.name) !== normalizeEntityName(mention.name.text)) return false;
+    const chars = Array.from(mention.text), before = chars[mention.name.start - 1], after = chars[mention.name.end];
+    if (before && /[\p{L}\p{M}\p{N}_]/u.test(before) || after && /[\p{L}\p{M}\p{N}_]/u.test(after)) return false;
+    // A complete name plus independently sourced context attached to this mention; no inferred office interval.
+    if (/^\s+\p{Lu}[\p{L}\p{M}'’\-]+/u.test(chars.slice(mention.name.end).join(''))) return false;
+    const attachment = personMentionAttachment(mention.text, mention.name.start, mention.name.end,
+      profile.personIdentity.anchors, mention.context);
+    return attachment === null ? true : attachment === 'person_context_conflict' ? attachment : false;
+  }
   if (!profile.role) return false;
+  const context = Array.from(mention.text).slice(mention.context.start, mention.context.end).join('');
   const published = Date.parse(mention.publishedAt);
   const until = profile.role.validTo === null ? Infinity : Date.parse(profile.role.validTo);
   if (Date.parse(profile.expiresAt) <= now || published < Date.parse(profile.role.validFrom) || published >= until) return false;
@@ -244,6 +552,18 @@ function profileMatches(profile: VerifiedProfile, mention: PassageMention, conte
   // A short acronym must preserve its registered case, not match ordinary words.
   if (profile.name.length <= 4 && profile.name !== mention.name.text) return false;
   return hasPhrase(context, profile.role.body) && hasPhrase(context, profile.role.jurisdiction);
+}
+
+/*
+ * Several bindings may prove the same permanent entities.id (for example a Parliament record and a
+ * general-person record bound to one canonical person). They are one identity, not an ambiguity.
+ * Binding choice: the official dated-role register binding first, then the general-person binding,
+ * then the lowest identity key. Every matching binding is kept in boundIdentityKeys in that order.
+ * Matches for different entity ids, or any matching profile without a bound entity id, stay ambiguous.
+ */
+export function primaryBindingOrder(left: Pick<VerifiedProfile, 'identityKey' | 'role'>, right: Pick<VerifiedProfile, 'identityKey' | 'role'>): number {
+  const rank = (profile: Pick<VerifiedProfile, 'role'>) => profile.role ? 0 : 1;
+  return rank(left) - rank(right) || (left.identityKey < right.identityKey ? -1 : left.identityKey > right.identityKey ? 1 : 0);
 }
 
 /** Identity verification and passage allocation are separate decisions. */
@@ -256,14 +576,20 @@ export function allocateMention(profiles: readonly VerifiedProfile[], mention: P
       mention.context.start < 0 || mention.context.end > chars.length ||
       mention.context.start > mention.name.start || mention.context.end < mention.name.end ||
       mention.context.end - mention.context.start > 2000) return reject('invalid_local_context');
-  const context = chars.slice(mention.context.start, mention.context.end).join('');
   const prefix = chars.slice(Math.max(mention.context.start, mention.name.start - 160), mention.name.start).join('');
   const suffix = chars.slice(mention.name.end, Math.min(mention.context.end, mention.name.end + 80)).join('');
   if (/(?:Geography|Municipality|Municipal name)\s*[:=][^|;\n]*$/i.test(prefix) ||
       /^\s+(?:(?:Local|District|Metropolitan)\s+)?(?:Municipality|School|University|Foundation)\b/.test(suffix)) return reject('place_or_organization_reference');
-  const matches = profiles.filter(profile => profileMatches(profile, mention, context, now));
-  if (matches.length !== 1) return reject(matches.length ? 'ambiguous_identity' : 'insufficient_identity_context');
-  return { state: 'allocated', reason: 'name_and_dated_local_context', identityKey: matches[0].identityKey };
+  const evaluated = profiles.map(profile => ({ profile, result: profileMatches(profile, mention, now) }));
+  // A contrast or namesake cue at the mention outweighs any confirming fact for any candidate.
+  if (evaluated.some(entry => entry.result === 'person_context_conflict')) return reject('person_context_conflict');
+  const matches = evaluated.filter(entry => entry.result === true).map(entry => entry.profile);
+  if (!matches.length) return reject('insufficient_identity_context');
+  const entityIds = new Set(matches.map(profile => profile.existingEntityId));
+  if (matches.length > 1 && (entityIds.size !== 1 || entityIds.has(null))) return reject('ambiguous_identity');
+  const ordered = [...matches].sort(primaryBindingOrder), chosen = ordered[0];
+  return { state: 'allocated', reason: chosen.personIdentity ? 'source_verified_person_context' : 'name_and_dated_local_context',
+    identityKey: chosen.identityKey, ...(ordered.length > 1 ? { boundIdentityKeys: ordered.map(profile => profile.identityKey) } : {}) };
 }
 
 /** Shared agent/client projection reevaluates the source; caller-provided flags are insufficient. */

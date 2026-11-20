@@ -37,7 +37,9 @@ export function dashboardHarness() {
       if (state.mode === 'failure') return Response.json({ message: 'private failure' }, { status: 400 });
       return Response.json(url.searchParams.get('entity_id') === 'eq.' + ENTITY_ID ? [{ body: fixture.binding }] : []);
     }
-    if (table === 'lookup_entity_evidence') return Response.json([{ id: fixture.connection.id, body: fixture.connection, payload: fixture.source.observation, published_at: fixture.connection.publishedAt }]);
+    if (table === 'lookup_nonperson_entity_evidence') return Response.json([{ id: fixture.connection.id, body: fixture.connection, payload: fixture.source.observation, published_at: fixture.connection.publishedAt }]);
+    if (table === 'lookup_person_entity_evidence_result') return Response.json({
+      rows: [], readiness: { state: 'not_requested', revision: null, reason: null }, diagnostic: null });
     if (table === 'knowledge_chunks') {
       if (state.mode === 'deleted') return Response.json([]);
       return Response.json([{ ...fixture.source.row, ...(state.mode === 'changed' ? { content: 'Corrected source' } : {}) }]);

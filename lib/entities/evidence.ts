@@ -1,11 +1,12 @@
 import type { AppointmentCitation, AppointmentEvidence } from './appointment-repository';
 import { allocateTenureMention, type TenureEvidence, type TenurePeriodCitation } from './tenure-evidence';
 import { projectIdentitySource } from './identity-source';
-import { allocateMention, type CollectionReceipt, type ExistingIdentity,
+import { allocateMention, type AllocationDecision, type CollectionReceipt, type ExistingIdentity,
   type PassageMention, type RegisterPolicy, type VerifiedProfile } from './discovery';
 import type { ObservationInput } from './observations';
 
 export interface IdentitySource {
+  personCollection?: import('./connectors/parliament').RegisterCollection;
   organizationCollection?: import('./connectors/parliament').RegisterCollection;
   institutionCollection?: import('./connectors/parliament').RegisterCollection;
   snapshot: unknown;
@@ -31,6 +32,8 @@ export interface EntityEvidenceRepository {
     page: number | null;
     pageEnd?: number | null;
     mention: PassageMention;
+    /** The binding the stored connection was proved under, when it is not the requested one. */
+    identityKey?: string;
   }>>;
   /** Optional institution allocator for non-person profiles. */
   institutionAllocator?: InstitutionAllocator;
@@ -43,6 +46,25 @@ export interface EntityEvidenceBundle {
   passages: Array<{ sourceId: string; sourceUrl: string; sourceClass: ObservationInput['sourceClass'];
     evidenceKind: 'mention' | 'bounded_tenure_mention'; tenurePeriod?: TenurePeriodCitation;
     page: number | null; pageEnd?: number | null; text: string; publishedAt: string }>;
+}
+
+const bindingKind = (profile: VerifiedProfile) => profile.personIdentity ? 'person_identity' : profile.role ? 'dated_role' : 'other';
+
+/** A mention supports a binding when allocation chose it, or chose another binding of the same permanent
+ *  entity from a different register kind and this binding also matched (a dated-role record and a
+ *  general-person record bound to one canonical person). Two matching bindings of the same kind stay
+ *  unattributable. The binding must itself be bound to an entity; the caller keeps its own proof. */
+export function allocationSupportsBinding(decision: AllocationDecision, identityKey: string,
+  profiles: readonly VerifiedProfile[]): boolean {
+  if (decision.state !== 'allocated' || decision.identityKey === null) return false;
+  if (decision.identityKey === identityKey) return true;
+  if (!decision.boundIdentityKeys?.includes(identityKey)) return false;
+  const bound = decision.boundIdentityKeys.map(key => profiles.find(profile => profile.identityKey === key));
+  if (bound.some(profile => !profile)) return false;
+  const own = bound.find(profile => profile!.identityKey === identityKey)!;
+  const chosen = bound.find(profile => profile!.identityKey === decision.identityKey);
+  if (!own.existingEntityId || own.existingEntityId !== chosen?.existingEntityId) return false;
+  return bound.filter(profile => bindingKind(profile!) === bindingKind(own)).length === 1;
 }
 
 function validCitation(sourceUrl: string, page: number | null, pageEnd: number | null): boolean {
@@ -75,6 +97,7 @@ async function identityCandidates(repository: EntityEvidenceRepository, profile:
     if (!verified) return null;
     candidates.set(verified.identityKey, verified);
   }
+  if (profile.personIdentity && new Set([...candidates.values()].map(candidate => candidate.existingEntityId ?? candidate.identityKey)).size !== 1) return null;
   return candidates.has(profile.identityKey) ? [...candidates.values()] : null;
 }
 
@@ -95,9 +118,9 @@ export async function loadVerifiedEntityEvidence(
   const tenures = evidence?.tenures ?? [];
   options.signal?.throwIfAborted();
   const facts = { ...(appointments === undefined ? {} : { appointments }), ...(tenures.length ? { tenures } : {}) };
-  // Institution profiles use the institution allocator; person profiles require dated role or tenure.
+  // Stable person correspondence is separate from dated office/tenure allocation.
   const isInstitution = profile.type !== 'person';
-  if (!isInstitution && !profile.role && !tenures.some(tenure => tenure.intervals.length)) return { profile, passages: [], ...facts };
+  if (!isInstitution && !profile.personIdentity && !profile.role && !tenures.some(tenure => tenure.intervals.length)) return { profile, passages: [], ...facts };
   const candidates = !isInstitution ? await identityCandidates(repository, profile, now, options.signal) : null;
   if (!isInstitution && !candidates) return { profile, passages: [], ...facts };
   const rows = await repository.loadPassageMentions(identityKey, limit, options.signal, tenures);
@@ -122,7 +145,13 @@ export async function loadVerifiedEntityEvidence(
     const decision = allocateMention(verifiedCandidates, row.mention, now);
     const temporal = verifiedCandidates.length === 1 ? tenures.map(tenure => allocateTenureMention(profile, tenure, row.mention, now))
       .find(match => match.state === 'allocated' && match.identityKey === identityKey) : undefined;
-    if ((decision.state !== 'allocated' || decision.identityKey !== identityKey) && !temporal) continue;
+    // A connection stored under another binding of this same canonical person is validated against its
+    // own binding, which must resolve to the requested profile's entity.
+    const binding = row.identityKey ?? identityKey;
+    const bindingProfile = verifiedCandidates.find(candidate => candidate.identityKey === binding);
+    const sameCanonical = binding === identityKey
+      || Boolean(bindingProfile?.existingEntityId && bindingProfile.existingEntityId === profile.existingEntityId);
+    if (!(sameCanonical && allocationSupportsBinding(decision, binding, verifiedCandidates)) && !temporal) continue;
     // Return exactly the validated local context, not an entire unrelated document.
     passages.push({ sourceId: row.sourceId, sourceUrl: row.sourceUrl, sourceClass: row.sourceClass,
       evidenceKind: temporal ? 'bounded_tenure_mention' : 'mention', ...(temporal?.period ? { tenurePeriod: temporal.period } : {}), page: row.page, pageEnd,

@@ -3,6 +3,7 @@ import { sha256 } from './discovery';
 import type { ObservationSource } from './surface-observations';
 import { createObservation, observationInputSchema, stageObservations, type ObservationInput } from './observations';
 import { createPublishedCorpusConnector,type PublishedCorpusConnector } from './published-corpus-connections';
+import { hasPersonReadinessDiagnostic } from './person-readiness';
 
 export const CORPUS_SOURCES = ['articles', 'knowledge_chunks', 'pmg_content'] as const;
 export type CorpusSource = typeof CORPUS_SOURCES[number];
@@ -118,6 +119,7 @@ export async function scanCorpusPage(db: SupabaseClient, source: CorpusSource, d
   });
   if (advanceError || advanced !== true) throw new Error('DISCOVERY_PROGRESS_CONFLICT');
   return { source, records: rows.length, observations: observed+(connected?.observations??0), sweepComplete: rows.length === 0,
+    ...(connected?.personReadiness ? { personReadiness: connected.personReadiness } : {}),
     ...(connected?{connectionsInserted:connected.inserted,connectionsUnchanged:connected.unchanged,connectionsDeferred:connected.deferred}:{}) };
 }
 
@@ -133,5 +135,5 @@ export async function scanCorpusBatch(db: SupabaseClient, source: CorpusSource, 
     if (page.sweepComplete) { total.sweepComplete = true; break; }
   }
   if (!total.pages) throw new Error('DISCOVERY_SCAN_DEADLINE');
-  return total;
+  return { ...total, ...(hasPersonReadinessDiagnostic(connector.personReadiness) ? { personReadiness: connector.personReadiness } : {}) };
 }

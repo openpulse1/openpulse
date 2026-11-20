@@ -18,7 +18,10 @@ function harness(now = Date.now()) {
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
     calls.push({ path: url.pathname, params: url.searchParams, body, signal: init?.signal ?? null });
     if (url.pathname.endsWith('/entity_authority_bindings')) return Response.json([{ body: fixture.binding }]);
-    if (url.pathname.endsWith('/rpc/lookup_entity_evidence')) return Response.json(records);
+    if (url.pathname.endsWith('/rpc/lookup_nonperson_entity_evidence')) return Response.json(records);
+    if (url.pathname.endsWith('/rpc/lookup_person_entity_evidence_result')) return Response.json({
+      rows: [], readiness: { state: 'not_requested', revision: null, reason: null }, diagnostic: null,
+    });
     if (url.pathname.endsWith('/rpc/store_authority_binding') || url.pathname.endsWith('/rpc/store_evidence_connections')) return Response.json(receipt);
     if (url.pathname.endsWith('/knowledge_chunks') || url.pathname.endsWith('/articles') || url.pathname.endsWith('/pmg_content')) {
       return failSources ? Response.json({ message: 'source read failed' }, { status: 500 }) : Response.json(currentRows);
@@ -113,7 +116,7 @@ describe('actual connection repository and Supabase request shapes', () => {
     const next = await h.repository.lookupEntityEvidence(ENTITY_ID, 1, first.nextCursor);
     expect(next.citations[0].connectionId).toBe(body.id);
     expect(next.nextCursor).toBeNull();
-    expect(h.calls.filter(call => call.path.endsWith('/rpc/lookup_entity_evidence')).at(-1)!.body.p_cursor).toBe(first.nextCursor);
+    expect(h.calls.filter(call => call.path.endsWith('/rpc/lookup_nonperson_entity_evidence')).at(-1)!.body.p_cursor).toBe(first.nextCursor);
   });
   it('withholds revoked identities and incomplete or ambiguous candidate sets', async () => {
     const h = harness(); h.fixture.identity.receipt.revoked = true;

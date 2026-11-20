@@ -1,0 +1,91 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+// Runs only in a throwaway Postgres container with no network. It never connects to Azure.
+// REHEARSAL_CHECKS_DB_TEST=isolated-local npx vitest run __tests__/rehearsal-checks-db.test.ts
+// Applies every migration from the first entity migration on (earlier ones need PostGIS) over
+// reduced shapes of the older tables, then runs scripts/entities/rehearsal-checks.sql.
+const DOCKER = '/usr/bin/docker';
+const enabled = process.env.REHEARSAL_CHECKS_DB_TEST === 'isolated-local';
+const container = `openpulse-rehearsal-checks-${randomBytes(4).toString('hex')}`;
+const root = join(__dirname, '..');
+const FIRST_ENTITY_MIGRATION = '20261011235649_entity_discovery_internal_staging.sql';
+const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures/rehearsal-checks', name), 'utf8');
+const CHECKS = readFileSync(join(root, 'scripts/entities/rehearsal-checks.sql'), 'utf8');
+const PREVIOUS = execFileSync('/usr/bin/git', ['-C', root, 'show', '0404ccf:scripts/entities/rehearsal-checks.sql'], { encoding: 'utf8' });
+
+const run = (sql: string) => spawnSync(DOCKER, ['exec', '-i', container, 'psql', '-X', '-qAt', '-U', 'postgres', '-d', 'postgres',
+  '-v', 'ON_ERROR_STOP=1'], { input: sql, encoding: 'utf8' });
+const psql = (sql: string) => {
+  const r = run(sql);
+  if (r.status !== 0) throw new Error(r.stderr);
+  return r.stdout.trim();
+};
+const leftovers = () => psql(`select (select count(*) from public.entities where type = 'matter') || '/'
+  || (select count(*) from public.entity_reevaluation_queue) || '/' || (select count(*) from public.entity_evidence_retractions)`);
+
+describe.skipIf(!enabled)('rehearsal checks (isolated local Postgres, all entity migrations)', { timeout: 180_000 }, () => {
+  beforeAll(() => {
+    execFileSync(DOCKER, ['run', '-d', '--rm', '--network', 'none', '--name', container,
+      '--label', 'openpulse.rehearsal-checks-test=true', '--tmpfs', '/var/lib/postgresql/data',
+      '-e', 'POSTGRES_PASSWORD=local-only', 'postgres:17-alpine', '-c', 'fsync=off', '-c', 'synchronous_commit=off'],
+    { stdio: 'ignore' });
+    for (let i = 0; i < 240; i++) {
+      try { execFileSync(DOCKER, ['exec', container, 'pg_isready', '-U', 'postgres', '-q'], { stdio: 'ignore' }); psql('select 1'); break; }
+      catch { execFileSync('/usr/bin/sleep', ['1']); }
+    }
+    psql(fixture('base.sql'));
+    const migrations = readdirSync(join(root, 'supabase/migrations')).filter((f) => f.endsWith('.sql') && f >= FIRST_ENTITY_MIGRATION).sort();
+    expect(migrations.at(-1)).toBe('20261107150000_entity_identity_cue_scope.sql');
+    for (const name of migrations) psql(readFileSync(join(root, 'supabase/migrations', name), 'utf8'));
+    psql(fixture('policies.sql'));
+    psql(`insert into public.knowledge_chunks(id, title, content) values
+        ('20000000-0000-4000-8000-000000000001', 'Gazette', 'Proclamation No. 1 of 2025 establishes the commission.');
+      insert into public.articles(id, title, content, platform) values ('10000000-0000-4000-8000-000000000001',
+        'Commission hears evidence', 'Ms Adele Witness testified before the commission on Tuesday.', 'rss');`);
+  }, 600_000);
+
+  afterAll(() => { try { execFileSync(DOCKER, ['rm', '-f', container], { stdio: 'ignore' }); } catch { /* gone */ } }, 60_000);
+
+  it('passes with no person publication, expecting the absent state', () => {
+    const r = run(CHECKS);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('task2 readiness: {"state": "absent"');
+    expect(r.stderr).toContain('all rehearsal checks passed');
+    expect(leftovers()).toBe('0/0/0');
+  });
+
+  it('passes with an accepted publication and a connection whose dependants run nine deep', () => {
+    psql(fixture('person-publication.sql'));
+    psql(fixture('connection-chain.sql'));
+    expect(psql(`select count(*) from public.entity_dependents('evidence_connection', repeat('6', 64))`)).toBe('6');
+    expect(psql(`select count(*) from public.entity_dependents_complete('evidence_connection', repeat('6', 64))`)).toBe('12');
+    const r = run(CHECKS);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toMatch(/task2 readiness: \{"state": "ready".*"revision": "1".*"acceptedCount": 1, "diagnosticCount": 0/u);
+    expect(r.stderr).toContain('task4 participant dependencies: 3; wrong hash refused');
+    expect(r.stderr).toContain('task4 retraction: connection kept, exactly its 12 complete dependants queued, repeat queued 0');
+    expect(r.stderr).toContain('all rehearsal checks passed');
+    expect(leftovers()).toBe('0/0/0');
+  });
+
+  it('the 0404ccf checks derived the expected set from the capped walk and fail on the same data', () => {
+    expect(run(PREVIOUS).stderr).toContain('CHECK_FAIL retraction queued 12, expected 6');
+  });
+
+  it('fails when an invalid receipt leaves readiness unreconciled, which the 0404ccf checks accepted', () => {
+    psql(`insert into public.entity_publication_receipts(id, request_sha256, manifest, entities_inserted, bindings_inserted,
+      bindings_reused, connections_inserted) values (repeat('8', 64), repeat('9', 64),
+      '{"registerId": "za-verified-people", "identities": "not-a-list"}', 0, 0, 0, 0);`);
+    const r = run(CHECKS);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain('CHECK_FAIL task2 readiness has diagnostics');
+    const previous = run(PREVIOUS).stderr;
+    expect(previous).toContain('task2 readiness: {"state": "unreconciled"');
+    expect(previous).not.toContain('CHECK_FAIL task2');
+    expect(leftovers()).toBe('0/0/0');
+  });
+});
