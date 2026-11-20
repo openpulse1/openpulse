@@ -30,7 +30,7 @@ export async function rssCanary(_timer: Timer, context: InvocationContext): Prom
         invocationId: context.invocationId,
         callerTag: 'azure',
         route: ROUTE,
-        outcome: 'config_missing',
+        outcome: 'config_missing', failedSources: [],
         missing,
       })
     );
@@ -63,7 +63,8 @@ export async function rssCanary(_timer: Timer, context: InvocationContext): Prom
   // detail survives, then throw a SANITIZED error: the thrown message carries
   // only the outcome and identifiers, never a response body, header or secret.
   if ((BENIGN_OUTCOMES as readonly string[]).includes(telemetry.outcome)) {
-    context.log(line);
+    if (telemetry.outcome === 'warning') context.warn(line);
+    else context.log(line);
     return;
   }
 

@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv('CRON_SECRET', 'test-secret');
   h.client.mockReturnValue({ rpc: h.rpc });
-  h.rpc.mockResolvedValueOnce(claim()).mockResolvedValue({ data: true, error: null });
+  h.rpc.mockResolvedValueOnce(claim()).mockImplementation(async name => ({data: name === 'record_scheduler_source_health' ? 0 : true, error: null}));
   h.scrape.mockImplementation(async (config) => ({ source: config.name, articles_found: 1,
     articles_matched: 1, articles_saved: 1, errors: [], duration_ms: 1 }));
 });
@@ -58,14 +58,19 @@ describe('scraper scheduler contract', () => {
     const body = await (await GET(request())).json();
     expect(body).toMatchObject({ success: false, health: 'degraded', sources_failed: 1, sources_succeeded: 4 });
     expect(JSON.stringify(body)).not.toContain('private-provider-response');
-    expect(h.rpc.mock.calls[1][1].p_succeeded).toBe(true);
+    expect(h.rpc.mock.calls.at(-1)?.[1].p_succeeded).toBe(true);
+  });
+  it.each([[1,'warning'],[2,'warning'],[3,'degraded']])('classifies failure streak %s', async (count,health) => {
+    h.rpc.mockImplementation(async (name,args) => ({data: name === 'record_scheduler_source_health' ? (args.p_failed ? count : 0) : true,error:null}));
+    h.scrape.mockResolvedValueOnce({source:'IEC',errors:['private listing failure'],articles_saved:0,articles_matched:0});
+    expect(await (await GET(request())).json()).toMatchObject({health,failedSources:[{source:'IEC',code:'SCRAPER_SOURCE_FAILED'}]});
   });
   it('never labels an entirely failed fleet successful', async () => {
     h.scrape.mockRejectedValue(new Error('source unavailable'));
     expect(await (await GET(request())).json()).toMatchObject({ success: false, health: 'fleet_failed', sources_failed: 5 });
   });
   it('exposes a lost completion claim even when all sources succeed', async () => {
-    h.rpc.mockReset().mockResolvedValueOnce(claim()).mockResolvedValue({ data: false, error: null });
+    h.rpc.mockReset().mockResolvedValueOnce(claim()).mockImplementation(async name => ({data: name === 'record_scheduler_source_health' ? 0 : false, error: null}));
     expect(await (await GET(request())).json()).toMatchObject({ health: 'systemic_failure', health_write_failures: 1 });
   });
 });

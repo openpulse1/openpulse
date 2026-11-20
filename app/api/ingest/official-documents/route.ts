@@ -1,3 +1,5 @@
+import { sourceFailureCount } from '@/lib/cron/source-health';
+import { failedSources as safeSources } from '@/azure/scheduler/src/lib/failed-sources';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { scheduledWork } from '@/lib/cron/scheduled-work';
@@ -10,7 +12,7 @@ export async function GET(request: NextRequest) {
   if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-  return scheduledWork(CRON_JOB_KEYS.officialDocuments, 21600, async (db, deadline) => {
+  return scheduledWork(CRON_JOB_KEYS.officialDocuments, 21600, async (db, deadline, ledger) => {
     const outcomes = await Promise.allSettled(OFFICIAL_SOURCES.map(source => collectOfficialSource(db, source, deadline)));
     const details = outcomes.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
     const failedSources = outcomes.filter(result => result.status === 'rejected').length;
@@ -21,10 +23,16 @@ export async function GET(request: NextRequest) {
       return [{ source: OFFICIAL_SOURCES[index], error: code }];
     });
     const failedDocuments = details.reduce((sum, result) => sum + result.failed, 0);
-    return NextResponse.json({ health: failedSources || failedDocuments ? 'degraded' : 'healthy',
+    const counts = await Promise.allSettled(outcomes.map((o,i) => sourceFailureCount(ledger, OFFICIAL_SOURCES[i], o.status === 'rejected' || o.value.failed > 0)));
+    const hardFailure = failedSources || counts.some(c => c.status === 'rejected' || c.value >= 3) || details.some(d => d.pending > 0);
+    return NextResponse.json({ documents_parked: details.reduce((sum,d) => sum + d.parked, 0), health: hardFailure ? 'degraded' : failedDocuments ? 'warning' : 'healthy',
       sources_succeeded: details.length, sources_failed: failedSources, documents_failed: failedDocuments,
       versions_saved: details.reduce((sum, result) => sum + result.versions_saved, 0),
-      pending_review: true, details, errors,
+      pending_review: true, details: details.map(({codes, ...counts}) => ({...counts, failedSources: safeSources(codes.map(code => ({source: counts.source, code})))})), failedSources: safeSources([
+        ...counts.flatMap((c,i) => c.status === 'rejected' ? [{source: OFFICIAL_SOURCES[i], code: 'SOURCE_HEALTH_WRITE_FAILED'}] : []),
+        ...errors.map(e => ({source: e.source, code: safeSources([{source: e.source, code: e.error}])[0]?.code ?? 'SOURCE_COLLECTION_FAILED'})),
+        ...details.flatMap(d => (d.codes ?? []).map(code => ({source: d.source, code}))),
+      ]),
     }, { status: failedSources ? 503 : 200 });
   });
 }

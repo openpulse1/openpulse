@@ -10,7 +10,7 @@ export const OFFICIAL_SOURCES: OfficialSource[] = ['govza-notices', 'madlanga-me
 
 export interface CollectionResult {
   source: OfficialSource; discovered: number; records_checked: number; versions_saved: number;
-  versions_unchanged: number; review_required: number; failed: number; pending: number;
+  versions_unchanged: number; review_required: number; failed: number; pending: number; codes: string[]; parked: number;
 }
 
 function dbError(error: unknown): void {
@@ -87,8 +87,8 @@ export async function collectOfficialSource(db: SupabaseClient, source: Official
     .order('metadata->>publication_date', { ascending: false, nullsFirst: false }).order('native_id').limit(15);
   dbError(pending.error);
   const result: CollectionResult = { source, discovered: discovered.records.length, records_checked: 0,
-    versions_saved: 0, versions_unchanged: 0, review_required: 0, failed: 0, pending: 0 };
-  for (const row of (pending.data ?? []) as OfficialRecord[]) {
+    versions_saved: 0, versions_unchanged: 0, review_required: 0, failed: 0, pending: 0, codes: [], parked: 0 };
+  for (const row of (pending.data ?? []) as (OfficialRecord & {consecutive_failures: number})[]) {
     // Leave enough time for a bounded download, extraction and durable receipt.
     if (deadline - Date.now() < 50_000) break;
     try {
@@ -100,20 +100,24 @@ export async function collectOfficialSource(db: SupabaseClient, source: Official
         result.versions_unchanged += Number(!version.saved);
         result.review_required += Number(version.reviewRequired);
       }
-      const { error } = await db.from('official_document_sources').update({
-        next_check_at: new Date(Date.now() + 7 * 86400_000).toISOString(), last_checked_at: new Date().toISOString(), error_code: null,
-      }).match({ source_key: source, native_id: row.native_id, metadata_sha256: row.metadata_sha256 });
-      dbError(error); result.records_checked++;
+      const write = await db.from('official_document_sources').update({
+        next_check_at: new Date(Date.now() + 7 * 86400_000).toISOString(), last_checked_at: new Date().toISOString(), error_code: null, consecutive_failures: 0,
+      }).match({ source_key: source, native_id: row.native_id, metadata_sha256: row.metadata_sha256 }).select('native_id').single();
+      if (write.error || !write.data) throw new Error('OFFICIAL_DATABASE_FAILED');
+      result.records_checked++;
     } catch (failure) {
-      result.failed++;
+      if (failure instanceof Error && ['OFFICIAL_DATABASE_FAILED', 'OFFICIAL_ARCHIVE_FAILED', 'OFFICIAL_DEADLINE'].includes(failure.message)) throw failure;
+      const failures = row.consecutive_failures + 1;
+      if (failures >= 3) result.parked++;
+      else result.failed++;
       // The stored code stays COLLECTION_FAILED (the column allows only that); the log line
       // carries the specific code so a repeatedly failing document can be diagnosed.
       const code = failure instanceof Error && /^[A-Z][A-Z0-9_]{2,63}$/u.test(failure.message) ? failure.message : 'UNCLASSIFIED';
-      console.log(JSON.stringify({ event: 'official_document_failed', source, native_id: row.native_id, code }));
-      const { error } = await db.from('official_document_sources').update({ error_code: 'COLLECTION_FAILED',
-        next_check_at: new Date(Date.now() + 6 * 3600_000).toISOString(), last_checked_at: new Date().toISOString(),
-      }).match({ source_key: source, native_id: row.native_id, metadata_sha256: row.metadata_sha256 });
-      dbError(error);
+      if (failures < 3) result.codes.push(code);
+      const write = await db.from('official_document_sources').update({ error_code: 'COLLECTION_FAILED', consecutive_failures: failures,
+        next_check_at: new Date(Date.now() + (failures >= 3 ? 24 : 6) * 3600_000).toISOString(), last_checked_at: new Date().toISOString(),
+      }).match({ source_key: source, native_id: row.native_id, metadata_sha256: row.metadata_sha256 }).select('native_id').single();
+      if (write.error || !write.data) throw new Error('OFFICIAL_DATABASE_FAILED');
     }
   }
   const count = await db.from('official_document_sources').select('*', { head: true, count: 'exact' }).eq('source_key', source)

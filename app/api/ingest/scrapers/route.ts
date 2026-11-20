@@ -1,3 +1,5 @@
+import { sourceFailureCount } from '@/lib/cron/source-health';
+import { failedSources as safeSources } from '@/azure/scheduler/src/lib/failed-sources';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { scrapeSource } from '@/lib/scrapers/base-scraper';
@@ -10,12 +12,6 @@ import { publicErrorResponse } from '@/lib/http/public-error';
 
 export const maxDuration = 300;
 
-
-function scraperHealth(completionConfirmed: boolean, failed: number, total: number) {
-  if (!completionConfirmed) return 'systemic_failure';
-  if (failed === total) return 'fleet_failed';
-  return failed > 0 ? 'degraded' : 'healthy';
-}
 
 export async function GET(request: NextRequest) {
   if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
@@ -60,15 +56,26 @@ export async function GET(request: NextRequest) {
     const sourcesFailed = results.filter((result) => result.errors.length > 0).length;
     // A serviced window is terminal even when a publisher failed. Immediate
     // full-fleet replays would repeat successful source work; health still fails.
+    const counts = await Promise.allSettled(results.map(r => sourceFailureCount(ledger, r.source, r.errors.length > 0)));
+    const healthWritesFailed = counts.filter(c => c.status === 'rejected').length;
+    const hardFailure = settled.some(s => s.status === 'rejected') || counts.some(c => c.status === 'fulfilled' && c.value >= 3)
+      || results.some(r => r.errors.some(e => /^SCRAPER_DEADLINE$|^Fetch failed:|^Empty content:|PUBLISHER_DEDUP_LOOKUP_FAILED|failed to load entities|DB (insert )?(error|failed)/i.test(e)));
     const completion = await completeCronExecution(ledger, acquired.handle, true);
-    const health = scraperHealth(completion.confirmed, sourcesFailed, CONFIGS.length);
+    const health = !completion.confirmed || healthWritesFailed ? 'systemic_failure' :
+      settled.every(s => s.status === 'rejected') ? 'fleet_failed' : hardFailure ? 'degraded' : sourcesFailed ? 'warning' : 'healthy';
     return NextResponse.json({
       success: health === 'healthy',
       health,
       sources_configured: CONFIGS.length,
       sources_succeeded: CONFIGS.length - sourcesFailed,
       sources_failed: sourcesFailed,
-      health_write_failures: completion.confirmed ? 0 : 1,
+      health_write_failures: healthWritesFailed + Number(!completion.confirmed),
+      failedSources: safeSources([...results.flatMap((r,i) => r.errors.map(error => {
+          const source = CONFIGS[i].name;
+          const candidate = error.replace(/^Failed to fetch listing: /, '');
+          return safeSources([{source, code: candidate}])[0] ?? {source, code: 'SCRAPER_SOURCE_FAILED'};
+        })),
+        ...counts.flatMap((c,i) => c.status === 'rejected' ? [{source: CONFIGS[i].name, code: 'SOURCE_HEALTH_WRITE_FAILED'}] : [])]),
       results,
       total_saved: results.reduce((sum, r) => sum + r.articles_saved, 0),
       total_matched: results.reduce((sum, r) => sum + r.articles_matched, 0),

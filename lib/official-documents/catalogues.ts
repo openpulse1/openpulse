@@ -138,6 +138,10 @@ export async function officialDownloads(row: OfficialRecord, deadline: number, p
     const html = (await publisherFetch(row.metadata.source_url, deadline)).toString('utf8');
     return parseGazettePdfLinks(html).map(url => ({ download: url, reference: url }));
   }
+  // The commission also publishes recordings in its media catalogue.
+  // Apply the PDF collector's scope to both newly observed and existing rows.
+  const file = row.metadata.file_path ?? row.metadata.external_url ?? '';
+  if (/\.(?:mp4|m4a)(?:$|[?#])/i.test(file)) return [];
   if (row.metadata.external_url) return [{ download: row.metadata.external_url, reference: row.metadata.external_url }];
   if (!publicKey || !row.metadata.file_path) throw new Error('COMMISSION_FILE_REFERENCE_MISSING');
   const signed = JSON.parse((await publisherFetch(commissionSigningUrl(row.metadata.file_path), deadline,

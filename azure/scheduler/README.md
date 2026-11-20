@@ -248,7 +248,7 @@ traces
 | extend d = parse_json(tostring(customDimensions.prop__event))
 | where message has "scheduler_run" or tostring(customDimensions) has "scheduler_run"
 | extend outcome = tostring(parse_json(message).outcome)
-| where outcome !in ("success", "skipped_lease", "skipped_completed")
+| where outcome !in ("success", "skipped_lease", "skipped_completed", "warning")
 | summarize failures = count()
 ```
 

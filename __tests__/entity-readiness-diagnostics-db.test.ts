@@ -49,7 +49,13 @@ const READER_FILES = ['repository', 'connection-repository', 'query-read-snapsho
 function readPathFunctions(): Map<string, string> {
   const definitions = new Map<string, string>();
   for (const file of readdirSync(join(__dirname, '../supabase/migrations')).filter(name => name.endsWith('.sql')).sort()) {
-    for (const match of read(file).matchAll(/create (?:or replace )?function public\.(\w+)\([\s\S]*?\$\$([\s\S]*?)\$\$;/gu)) definitions.set(match[1], match[2]);
+    // Index lookups, not one backtracking regex: the body is the text between the first $$ after the
+    // signature and the next $$; (the same span the earlier pattern captured).
+    const sql = read(file);
+    for (const match of sql.matchAll(/create (?:or replace )?function public\.(\w+)\(/gu)) {
+      const open = sql.indexOf('$$', match.index), close = open < 0 ? -1 : sql.indexOf('$$;', open + 2);
+      if (close > open) definitions.set(match[1], sql.slice(open + 2, close));
+    }
   }
   const reached = new Map<string, string>(), stack = [...FUNCTIONS];
   while (stack.length) {

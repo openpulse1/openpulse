@@ -1,3 +1,4 @@
+import { failedSources } from './failed-sources.js';
 /**
  * Calls one OpenPulse cron route and reports a structured outcome.
  *
@@ -18,6 +19,7 @@ export type InvokeOutcome =
   | 'fleet_unavailable'
   | 'systemic_failure'
   | 'fleet_failed'
+  | 'warning'
   | 'degraded'
   | 'throttled'
   | 'auth_failed'
@@ -34,6 +36,7 @@ export type InvokeOutcome =
  *  a healthy run — which is precisely how a dead fleet stayed invisible. */
 export const BENIGN_OUTCOMES: readonly InvokeOutcome[] = [
   'success',
+  'warning',
   'skipped_lease',
   'skipped_completed',
 ];
@@ -60,6 +63,7 @@ export interface InvokeTelemetry {
   /** Fleet health reported by the route inside a 200. Aggregate word only. */
   fleetHealth?: string;
   /** Allowlisted numeric aggregates. Never free text. */
+  failedSources?: ReturnType<typeof failedSources>;
   aggregates?: Record<string, number>;
   /** Restricted, bounded entity-readiness diagnostics for operators. */
   personReadiness?: Record<string, unknown>;
@@ -176,7 +180,7 @@ export const TELEMETRY_AGGREGATE_FIELDS = [
   'entities_total', 'entities_checked', 'entities_previously_completed',
   'entities_failed', 'entities_remaining', 'work_items', 'shifts_detected',
   'snapshots_created', 'alerts_triggered',
-  'sources_configured', 'sources_succeeded', 'sources_failed',
+  'documents_parked', 'documents_failed', 'sources_configured', 'sources_succeeded', 'sources_failed',
   'articles_processed', 'articles_matched', 'articles_no_match', 'articles_succeeded', 'articles_failed',
   'post_processing_errors', 'generated', 'failed', 'saved', 'collected', 'matched',
   'content_types_processed', 'content_types_previously_completed', 'content_types_errored', 'total_items_upserted',
@@ -306,6 +310,7 @@ export function extractPersonReadiness(body: unknown, cronSecret = ''): Record<s
 const HEALTH_OUTCOME: Record<string, InvokeOutcome> = {
   healthy: 'success',
   healthy_no_items: 'success',
+  warning: 'warning',
   degraded: 'degraded',
   fleet_failed: 'fleet_failed',
   systemic_failure: 'systemic_failure',
@@ -352,10 +357,12 @@ type Decision =
   | { retry: false; outcome: InvokeOutcome; skipReason?: string; health?: string; aggregates?: Record<string, number>; personReadiness?: Record<string, unknown> }
   | { retry: true; onGiveUp: InvokeOutcome; waitMs: number | null };
 
-async function classifyResponse(res: Response, nowMs: number, requireHealth: boolean, cronSecret: string): Promise<Decision> {
+async function classifyResponse(res: Response, nowMs: number, requireHealth: boolean, cronSecret: string,
+  recordSources: (value: unknown) => void): Promise<Decision> {
   // --- duplicate: the route's execution ledger already served this window
   if (res.status === 200) {
     const body = await readJson(res);
+    recordSources(body?.failedSources);
     const personReadiness = extractPersonReadiness(body, cronSecret);
     if (body?.skipped === true) {
       if (body.reason !== 'already_succeeded' && body.reason !== 'lease_held') {
@@ -404,6 +411,12 @@ async function classifyResponse(res: Response, nowMs: number, requireHealth: boo
   // and this means "nobody ran it".
   if (res.status === 503) {
     const body = await readJson(res);
+    recordSources(body?.failedSources);
+    // A whole source already ran and failed. Retrying the entire job would
+    // advance source streaks more than once for the same scheduled run.
+    if (body?.health === 'degraded' && (extractAggregates(body).sources_failed ?? 0) > 0) {
+      return { retry: false, outcome: 'degraded', health: 'degraded', aggregates: extractAggregates(body) };
+    }
     if (body?.error === RETRY_EXHAUSTED_CODE) {
       return { retry: false, outcome: 'retry_exhausted' };
     }
@@ -450,6 +463,7 @@ export async function invokeRoute(options: InvokeOptions): Promise<InvokeTelemet
   const started = now();
   const deadline = started + deadlineMs;
 
+  let sources: ReturnType<typeof failedSources> = [];
   let attempt = 0;
   let lastStatus: number | null = null;
   let hitDeadline = false;
@@ -501,7 +515,8 @@ export async function invokeRoute(options: InvokeOptions): Promise<InvokeTelemet
       });
       lastStatus = res.status;
 
-      const decision = await classifyResponse(res, now(), requireHealth, cronSecret);
+      const decision = await classifyResponse(res, now(), requireHealth, cronSecret,
+        value => { sources = failedSources([...sources, ...failedSources(value)]); });
       if (!decision.retry) return telem(decision.outcome, decision.skipReason, decision.health, decision.aggregates, decision.personReadiness);
       if (attempt >= maxAttempts) return telem(decision.onGiveUp);
       if (!(await backoffWithin(decision.waitMs ?? backoffFor(attempt, backoffMs)))) {
@@ -526,6 +541,7 @@ export async function invokeRoute(options: InvokeOptions): Promise<InvokeTelemet
       callerTag: 'azure',
       route,
       outcome,
+      ...(!BENIGN_OUTCOMES.includes(outcome) || outcome === 'warning' ? { failedSources: sources } : {}),
       attempts: attempt,
       maxAttempts,
       durationMs: now() - started,
@@ -540,7 +556,7 @@ export async function invokeRoute(options: InvokeOptions): Promise<InvokeTelemet
 }
 
 /** Reads a JSON body, tolerating a non-JSON or empty one. */
-async function readJson(res: Response): Promise<(SkipBody & { error?: string; health?: string }) | null> {
+async function readJson(res: Response): Promise<(SkipBody & { error?: string; health?: string; failedSources?: unknown }) | null> {
   try {
     return (await res.json()) as SkipBody & { error?: string };
   } catch {

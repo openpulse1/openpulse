@@ -1,3 +1,4 @@
+import { failedSources as safeSources } from '@/azure/scheduler/src/lib/failed-sources';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import {
@@ -425,10 +426,23 @@ export async function GET(request: NextRequest) {
   });
 
   const sum = (f: (o: FeedOutcome) => number) => outcomes.reduce((n, o) => n + f(o), 0);
+  const byId = new Map(eligible.map(feed => [feed.id, feed]));
+  const failures = outcomes.filter(o => !o.ok);
+  const dropped = outcomes.some(o => o.excludedByFeedCap > 0 || o.excludedByRunCap > 0 || o.leftUnprocessed > 0);
+  const onlyTransient = assessment.code === 'PARTIAL_SUCCESS' && !assessment.systemic.systemic &&
+    !pool.unattempted.length && !healthWriteFailures && !classificationPending && !classificationErrors &&
+    !dedupeLookupFailures && !dropped && failures.every(o =>
+      breakerActionFor(o, assessment) === 'increment' && (byId.get(o.feedId)?.error_count ?? 3) < 2);
   const summary = {
     timestamp: new Date().toISOString(),
-    health: assessment.health,
-    code: assessment.code,
+    health: onlyTransient ? 'warning' : dropped && assessment.health.startsWith('healthy') ? 'degraded' : assessment.health,
+    code: dropped && assessment.health.startsWith('healthy') ? 'CAPACITY_EXHAUSTED' : assessment.code,
+    failedSources: safeSources([
+      ...failures.map(o => ({source: byId.get(o.feedId)?.name, code: o.errorClass ?? 'INTERNAL_ERROR'})),
+      ...outcomes.filter(o => o.excludedByFeedCap || o.excludedByRunCap || o.leftUnprocessed)
+        .map(o => ({source: byId.get(o.feedId)?.name, code: 'CAPACITY_EXHAUSTED'})),
+      ...pool.unattempted.map(feed => ({source: feed.name, code: 'CAPACITY_EXHAUSTED'})),
+    ]),
     feeds_configured: allFeeds.length,
     feeds_eligible: eligible.length,
     feeds_attempted: outcomes.length,
@@ -456,7 +470,7 @@ export async function GET(request: NextRequest) {
     systemic: assessment.systemic.systemic,
     // Capacity and bookkeeping, reported as aggregates so a scheduler can act
     // on them without ever seeing a feed name, URL or article.
-    capacity_exhausted: capacityExhausted({
+    capacity_exhausted: dropped || capacityExhausted({
       unattempted: pool.unattempted.length,
       leftUnprocessed: sum((o) => o.leftUnprocessed),
       excludedByRunCap: sum((o) => o.excludedByRunCap),

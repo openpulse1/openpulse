@@ -25,7 +25,7 @@ function fixture() {
         if (old) {
           if (old.metadata_sha256 !== record.metadata_sha256) old.next_check_at = new Date(0).toISOString();
           Object.assign(old,record);
-        } else sources.push({...record,next_check_at:new Date(0).toISOString()});
+        } else sources.push({...record,consecutive_failures:0,next_check_at:new Date(0).toISOString()});
       }
       return {error:null};
     },
@@ -45,6 +45,7 @@ function fixture() {
         limit: (value: number) => {limit=value;return query;},
         update: (value: Record<string, unknown>) => {update=value;return query;},
         match: (value: Record<string, unknown>) => {filter=value;return query;},
+        single: async () => ({...result(),data:result().data[0]??null}),
         maybeSingle: async () => ({...result(),data:result().data[0]??null}),
         upsert: async (value: Record<string, unknown>) => {
           if (rejectVersion) return {error:{code:'fixture'}};
@@ -106,21 +107,25 @@ describe('official collection resumption and retained versions', () => {
   });
   it('retries a database receipt failure without overwriting an archived original', async () => {
     const f=fixture();f.reject(true);
-    expect((await collectOfficialSource(f.db,'govza-notices',Date.now()+200_000)).failed).toBe(2);
+    await expect(collectOfficialSource(f.db,'govza-notices',Date.now()+200_000)).rejects.toThrow('OFFICIAL_DATABASE_FAILED');
     expect(f.versions).toHaveLength(0);expect(f.objects.size).toBe(1);
     f.reject(false);f.due();
     expect((await collectOfficialSource(f.db,'govza-notices',Date.now()+200_000)).versions_saved).toBe(2);
     expect(f.objects.size).toBe(1);
   });
-  it('logs the specific failure code for each failed document, without message text', async () => {
-    const f=fixture();f.reject(true);
-    const log=vi.spyOn(console,'log').mockImplementation(()=>{});
-    try {
-      await collectOfficialSource(f.db,'govza-notices',Date.now()+200_000);
-      const lines=log.mock.calls.map(call=>String(call[0])).filter(line=>line.includes('official_document_failed'));
-      expect(lines).toHaveLength(2);
-      for (const line of lines) expect(JSON.parse(line)).toMatchObject({ event:'official_document_failed', source:'govza-notices', code:expect.stringMatching(/^[A-Z][A-Z0-9_]+$/u) });
-    } finally { log.mockRestore(); }
+  it('parks a document after three failures and retries after 24 hours', async () => {
+    const f=fixture(); mocks.fetch.mockResolvedValue(Buffer.from('invalid'));
+    for (const n of [1,2,3]) {
+      f.due(); const before=Date.now();
+      const r=await collectOfficialSource(f.db,'govza-notices',before+200_000);
+      if (n < 3) expect(r.codes).toContain('OFFICIAL_PDF_INVALID');
+      expect(r.failed).toBe(n===3 ? 0 : 2);
+      if(n===3) {
+        expect(r.parked).toBe(2);
+        expect(Date.parse(String(f.sources[0].next_check_at))).toBeGreaterThanOrEqual(before+86400000);
+      }
+    }
+    expect((await collectOfficialSource(f.db,'govza-notices',Date.now()+200_000)).records_checked).toBe(0);
   });
   it('retains queued work when no useful download budget remains', async () => {
     const f=fixture();const result=await collectOfficialSource(f.db,'govza-notices',Date.now()+20_000);
