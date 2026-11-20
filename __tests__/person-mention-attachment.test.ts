@@ -72,10 +72,10 @@ describe('person mention attachment (adversarial)', () => {
   });
   it('still allocates a correct same-sentence confirming fact', () => {
     for (const text of [
-      'Jane Civic discussed RiverWatch.',
+      'Jane Civic leads RiverWatch.',
       'RiverWatch organiser Jane Civic said the canal was cleaner.',
       'The council met on Monday. Jane Civic of RiverWatch addressed residents.',
-      'Ms. Jane Civic told RiverWatch members the canal was cleaner.',
+      'Ms. Jane Civic heads RiverWatch.',
       'Jane Civic, the RiverWatch organiser, addressed residents.',
       'Jane Civic is a senior RiverWatch member.',
     ]) expect(decide(text), text).toMatchObject({ state: 'allocated', reason: 'source_verified_person_context' });
@@ -100,7 +100,7 @@ describe('person mention attachment (adversarial)', () => {
     expect(decide(text, fixture.name, 1).reason).toBe('insufficient_identity_context');
   });
   it('matches anchor case but never invents a diacritic or case-altered name', () => {
-    expect(decide('Jane Civic discussed RIVERWATCH plans.').state).toBe('allocated');
+    expect(decide('Jane Civic chairs RIVERWATCH.').state).toBe('allocated');
     expect(decide('Jane Civíc discussed RiverWatch.', 'Jane Civíc').state).toBe('deferred');
     expect(decide('JANE CIVIC DISCUSSED RiverWatch.', 'JANE CIVIC').state).toBe('deferred');
   });

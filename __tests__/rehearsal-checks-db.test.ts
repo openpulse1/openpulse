@@ -38,8 +38,10 @@ describe.skipIf(!enabled)('rehearsal checks (isolated local Postgres, all entity
       catch { execFileSync('/usr/bin/sleep', ['1']); }
     }
     psql(fixture('base.sql'));
-    const migrations = readdirSync(join(root, 'supabase/migrations')).filter((f) => f.endsWith('.sql') && f >= FIRST_ENTITY_MIGRATION).sort();
-    expect(migrations.at(-1)).toBe('20261107150000_entity_identity_cue_scope.sql');
+    const migrations = readdirSync(join(root, 'supabase/migrations')).filter((f) => f.endsWith('.sql') && f >= FIRST_ENTITY_MIGRATION
+      && f !== '20261107010000_narrative_one_active_shift.sql' // unrelated job, outside this entity fixture
+    ).sort();
+    expect(migrations.at(-1)).toBe('20261120090000_entity_identity_predicate_scope.sql');
     for (const name of migrations) psql(readFileSync(join(root, 'supabase/migrations', name), 'utf8'));
     psql(fixture('policies.sql'));
     psql(`insert into public.knowledge_chunks(id, title, content) values

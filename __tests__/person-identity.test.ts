@@ -76,7 +76,7 @@ describe('general person source-backed publication', () => {
       return allocateMention([profile], { text, contentSha256: sha256(text), name: { text: name, start, end: start + Array.from(name).length },
         context: { start: 0, end: Array.from(text).length }, publishedAt: '2020-01-01T00:00:00Z' }, f.now);
     };
-    expect(decision('Jane Civic discussed RiverWatch.')).toMatchObject({ state: 'allocated', reason: 'source_verified_person_context' });
+    expect(decision('Jane Civic leads RiverWatch.')).toMatchObject({ state: 'allocated', reason: 'source_verified_person_context' });
     expect(decision('Jane Civic discussed a different subject.').state).toBe('deferred');
     expect(decision('Jane Civic Jones discussed RiverWatch.').state).toBe('deferred');
     expect(decision('Jane Civic Municipality discussed RiverWatch.').state).toBe('deferred');

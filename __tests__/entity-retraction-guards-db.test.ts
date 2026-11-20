@@ -296,6 +296,8 @@ describe.skipIf(!enabled)('entity retraction guards (isolated local Postgres)', 
       '20261107130000_entity_readiness_diagnostics.sql': 'false',
       '20261107140000_entity_held_source_lookup.sql': 'false',
       '20261107150000_entity_identity_cue_scope.sql': 'false',
+      '20261107170000_entity_question_reference.sql': 'false',
+      '20261120090000_entity_identity_predicate_scope.sql': 'false',
     });
   });
 
