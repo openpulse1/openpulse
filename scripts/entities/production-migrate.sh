@@ -205,6 +205,17 @@ locks=$(locks_sql | pgin "$DB")
 echo "$locks" | tee "$OUT/locks-before.txt"
 [ "$locks" = none ] || fail "another session holds entity graph locks; wait for it to finish (lock_timeout=$LOCK_TIMEOUT)"
 
+say "4b. Owner privileges (read-only)"
+# The 12 files ALTER, add triggers to and replace functions on tables owned by openpulse_owner. This
+# login does not SET ROLE, so it must inherit the owner's privileges; new objects it creates are owned
+# by this login (recorded in owner.txt). 19 Nov review, finding 3.
+pg "$DB" -At -c "begin read only;
+select 'owner_of_entities=' || pg_get_userbyid(c.relowner) from pg_class c where c.oid = 'public.entities'::regclass;
+select 'login=' || current_user;
+select 'inherits_owner_privileges=' || pg_has_role(current_user, c.relowner, 'USAGE') from pg_class c where c.oid = 'public.entities'::regclass;
+commit;" | tee "$OUT/owner.txt"
+grep -q '^inherits_owner_privileges=true$' "$OUT/owner.txt" || fail "this login does not inherit the entity tables' owner privileges; the migrations would fail"
+
 say "5. Counts before"
 counts_sql | pgin "$DB" | tee "$OUT/counts-before.txt"
 
@@ -217,8 +228,44 @@ say "Apply ${#pending[@]} migration(s) to PRODUCTION $DB"
 [ ${#pending[@]} -gt 0 ] || echo "nothing to apply; running the post-checks only"
 read -r -p "Apply ${#pending[@]} migration(s) to PRODUCTION database $DB, backed up at $src? type yes: " ok
 [ "$ok" = yes ] || fail "not confirmed; nothing changed"
+# 19 Nov review, finding 2: 20261105100000 adds triggers that write tables whose service_role policies
+# arrive only in 20261106090000, and the matter tables' policies arrive there too. On Azure service_role
+# does not bypass RLS, so these four files are applied as ONE transaction when all four are pending:
+# their own outer begin/commit lines are removed and the whole is wrapped once. A partial earlier
+# run (resume) applies whatever remains of them file by file.
+GROUP=(20261105090000_entity_matters.sql 20261105100000_entity_dependencies.sql
+  20261105110000_entity_retraction_reads.sql 20261106090000_entity_link_fixes.sql)
+group_pending=0; for g in "${GROUP[@]}"; do for f in "${pending[@]}"; do [ "$f" = "$g" ] && group_pending=$((group_pending + 1)); done; done
+GROUPDIR=$(mktemp -d); trap 'unset PGPASSWORD; rm -rf "$GROUPDIR"' EXIT
+build_group() { { echo 'begin;'
+  for g in "${GROUP[@]}"; do
+    echo "-- ===== $g"
+    awk '{ l=tolower($0); gsub(/^[[:space:]]+|[[:space:]]+$/, "", l) }
+      l == "begin;" || l == "begin transaction;" || l == "begin work;" || l == "start transaction;" || l == "commit;" || l == "commit transaction;" || l == "commit work;" { next }
+      { print }' "$REPO/supabase/migrations/$g"
+  done; echo 'commit;'; } > "$GROUPDIR/group.sql"; }
+# The Data API (PostgREST) caches the function list; the new backend calls new functions through it.
+# 19 Nov review, finding 1: tell it to reload after every commit.
+reload_api() { pg "$DB" -At -c "notify pgrst, 'reload schema';" && echo "Data API schema reload sent" | tee -a "$OUT/journal.txt"; }
 for f in "${pending[@]}"; do
   for m in "${MIGRATIONS[@]}"; do [ "$(m_file "$m")" = "$f" ] && entry=$m; done
+  if [ "$group_pending" = 4 ] && [ "$f" != "${GROUP[0]}" ] && printf '%s\n' "${GROUP[@]}" | grep -qx "$f"; then continue; fi
+  if [ "$group_pending" = 4 ] && [ "$f" = "${GROUP[0]}" ]; then
+    for g in "${GROUP[@]}"; do for m in "${MIGRATIONS[@]}"; do [ "$(m_file "$m")" = "$g" ] || continue
+      [ "$(sha256sum "$REPO/supabase/migrations/$g" | cut -d' ' -f1)" = "$(m_sha "$m")" ] || fail "$g changed during the run"; done; done
+    build_group; sha256sum "$GROUPDIR/group.sql" | tee -a "$OUT/journal.txt"; cp "$GROUPDIR/group.sql" "$OUT/group-applied.sql.txt"
+    say "Apply ${GROUP[*]} as one transaction"; token
+    set +e; docker run --rm -e PGPASSWORD -e PGOPTIONS="-c lock_timeout=$LOCK_TIMEOUT -c statement_timeout=900000" -v "$GROUPDIR":/g:ro $IMG psql \
+      "host=$HOST dbname=$DB user=$ME sslmode=require connect_timeout=15 keepalives=1 keepalives_idle=30 keepalives_interval=10 keepalives_count=6" \
+      -X -q -v ON_ERROR_STOP=1 -f /g/group.sql < /dev/null > "$OUT/apply-group.log" 2>&1; status=$?; set -e
+    tail -3 "$OUT/apply-group.log"
+    [ "$status" = 0 ] || fail "the four-file group FAILED (psql exit $status) and was rolled back; earlier files remain applied"
+    for g in "${GROUP[@]}"; do for m in "${MIGRATIONS[@]}"; do [ "$(m_file "$m")" = "$g" ] || continue
+      state=$(pg "$DB" -At -c "begin read only; select ($(m_probe "$m"))::text; commit;" | head -1)
+      [ "$state" = true ] || fail "$g ran in the group but its completion probe is '$state'"
+      echo "$g applied (group) and probed $(date -u +%FT%TZ)" | tee -a "$OUT/journal.txt"; done; done
+    reload_api; continue
+  fi
   # Re-verify the file just before it runs: plan-time hashes are not trusted at apply time.
   [ "$(sha256sum "$REPO/supabase/migrations/$f" | cut -d' ' -f1)" = "$(m_sha "$entry")" ] || fail "$f changed during the run"
   if [ "$f" = "$BACKEND_FIRST" ]; then
@@ -232,6 +279,7 @@ for f in "${pending[@]}"; do
   state=$(pg "$DB" -At -c "begin read only; select ($(m_probe "$entry"))::text; commit;" | head -1)
   [ "$state" = true ] || fail "$f ran but its completion probe is '$state'"
   echo "$f applied and probed $(date -u +%FT%TZ)" | tee -a "$OUT/journal.txt"
+  reload_api
 done
 
 say "Counts after"; token
