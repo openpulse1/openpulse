@@ -87,12 +87,23 @@ export function parseCommissionCatalogue(value: unknown): OfficialRecord[] {
   });
 }
 
+// publisherFetch maps non-200 responses, including 5xx, to OFFICIAL_HTTP_FAILED.
+async function discoveryFetch(url: string, deadline: number, options?: { apiKey: string }): Promise<Buffer> {
+  try {
+    return await publisherFetch(url, deadline, options);
+  } catch (error) {
+    if (!(error instanceof Error) || !['OFFICIAL_TIMEOUT', 'OFFICIAL_HTTP_FAILED'].includes(error.message)
+      || deadline - Date.now() < 60_000) throw error;
+    return publisherFetch(url, deadline, options);
+  }
+}
+
 export async function commissionPublicKey(deadline: number): Promise<string> {
-  const html = (await publisherFetch(`${COMMISSION_ORIGIN}/media`, deadline)).toString('utf8');
+  const html = (await discoveryFetch(`${COMMISSION_ORIGIN}/media`, deadline)).toString('utf8');
   const $ = cheerio.load(html);
   const src = $('script[type="module"][src]').first().attr('src');
   if (!src || !/^\/assets\/index-[A-Za-z0-9_-]+\.js$/.test(src)) throw new Error('COMMISSION_BROWSER_BUNDLE_MISSING');
-  const bundle = (await publisherFetch(`${COMMISSION_ORIGIN}${src}`, deadline)).toString('utf8');
+  const bundle = (await discoveryFetch(`${COMMISSION_ORIGIN}${src}`, deadline)).toString('utf8');
   if (!bundle.includes(COMMISSION_CATALOGUE)) throw new Error('COMMISSION_CATALOGUE_CHANGED');
   const keys = [...new Set(bundle.match(/sb_publishable_[A-Za-z0-9_-]+/g))];
   if (keys.length !== 1) throw new Error('COMMISSION_PUBLIC_KEY_MISSING');
@@ -103,15 +114,15 @@ export async function discoverOfficial(source: OfficialSource, deadline: number)
   if (source === 'govza-notices') {
     const pages: OfficialRecord[] = [];
     for (let page = 0; page < 3; page++) {
-      pages.push(...parseGazetteIndex((await publisherFetch(`${GAZETTE_ORIGIN}/documents/notices?page=${page}`, deadline)).toString('utf8')));
+      pages.push(...parseGazetteIndex((await discoveryFetch(`${GAZETTE_ORIGIN}/documents/notices?page=${page}`, deadline)).toString('utf8')));
     }
     return { records: [...new Map(pages.map(row => [row.native_id, row])).values()] };
   }
   const publicKey = await commissionPublicKey(deadline);
   const fields = 'id,title,category,document_date,external_url,file_path';
   const base = `${COMMISSION_CATALOGUE}/rest/v1/documents?select=${fields}&category=in.(media_statement,media,statement)`;
-  const dated = JSON.parse((await publisherFetch(`${base}&document_date=not.is.null&order=document_date.desc&limit=50`, deadline, { apiKey: publicKey })).toString('utf8'));
-  const undated = JSON.parse((await publisherFetch(`${base}&document_date=is.null&order=created_at.desc&limit=50`, deadline, { apiKey: publicKey })).toString('utf8'));
+  const dated = JSON.parse((await discoveryFetch(`${base}&document_date=not.is.null&order=document_date.desc&limit=50`, deadline, { apiKey: publicKey })).toString('utf8'));
+  const undated = JSON.parse((await discoveryFetch(`${base}&document_date=is.null&order=created_at.desc&limit=50`, deadline, { apiKey: publicKey })).toString('utf8'));
   return { records: parseCommissionCatalogue([...dated, ...undated]), publicKey };
 }
 

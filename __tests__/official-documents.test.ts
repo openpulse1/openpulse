@@ -76,6 +76,23 @@ describe('bounded PDF extraction with physical pages', () => {
 
 describe('official collector authorization and independent source failures', () => {
   beforeEach(() => vi.resetModules());
+  it.each([
+    { age: 0, parked: 0, health: 'warning' },
+    { age: 24, parked: 0, health: 'warning' },
+    { age: 25, parked: 0, health: 'degraded' },
+    { age: null, parked: 3, health: 'healthy' },
+  ])('reports $health with oldest non-parked age $age and $parked parked', async ({age, parked, health}) => {
+    vi.doMock('@/lib/auth/cron', () => ({ verifyCronSecret: () => true }));
+    vi.doMock('@/lib/cron/scheduled-work', () => ({ scheduledWork: (_key: string,_ttl: number,run: (db: object,end: number,ledger: object) => unknown) =>
+      run({}, Date.now()+200_000, { rpc: async () => ({data:0,error:null}) }) }));
+    vi.doMock('@/lib/official-documents/collect', () => ({ OFFICIAL_SOURCES:['govza-notices'],
+      collectOfficialSource: async () => ({source:'govza-notices', pending:4, oldest_due_age_hours:age, parked, failed:0, codes:[], versions_saved:0}) }));
+    const { GET } = await import('@/app/api/ingest/official-documents/route');
+    const { NextRequest } = await import('next/server');
+    const response = await GET(new NextRequest('https://app.test/api/ingest/official-documents'));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({health,oldest_due_age_hours:age,documents_parked:parked});
+  });
   it('denies an unauthorised request before creating a database client', async () => {
     const work = vi.fn();
     vi.doMock('@/lib/auth/cron', () => ({ verifyCronSecret: () => false }));

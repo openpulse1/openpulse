@@ -24,9 +24,13 @@ export async function GET(request: NextRequest) {
     });
     const failedDocuments = details.reduce((sum, result) => sum + result.failed, 0);
     const counts = await Promise.allSettled(outcomes.map((o,i) => sourceFailureCount(ledger, OFFICIAL_SOURCES[i], o.status === 'rejected' || o.value.failed > 0)));
-    const hardFailure = failedSources || counts.some(c => c.status === 'rejected' || c.value >= 3) || details.some(d => d.pending > 0);
-    return NextResponse.json({ documents_parked: details.reduce((sum,d) => sum + d.parked, 0), health: hardFailure ? 'degraded' : failedDocuments ? 'warning' : 'healthy',
-      sources_succeeded: details.length, sources_failed: failedSources, documents_failed: failedDocuments,
+    const ages = details.flatMap(d => d.oldest_due_age_hours == null ? [] : [d.oldest_due_age_hours]);
+    const oldestDueAgeHours = ages.length ? Math.max(...ages) : null;
+    const hardFailure = failedSources > 0 || counts.some(c => c.status === 'rejected' || c.value >= 3)
+      || (oldestDueAgeHours !== null && oldestDueAgeHours > 24);
+    const warning = failedDocuments > 0 || oldestDueAgeHours !== null;
+    return NextResponse.json({ documents_parked: details.reduce((sum,d) => sum + d.parked, 0), health: hardFailure ? 'degraded' : warning ? 'warning' : 'healthy',
+      oldest_due_age_hours: oldestDueAgeHours, sources_succeeded: details.length, sources_failed: failedSources, documents_failed: failedDocuments,
       versions_saved: details.reduce((sum, result) => sum + result.versions_saved, 0),
       pending_review: true, details: details.map(({codes, ...counts}) => ({...counts, failedSources: safeSources(codes.map(code => ({source: counts.source, code})))})), failedSources: safeSources([
         ...counts.flatMap((c,i) => c.status === 'rejected' ? [{source: OFFICIAL_SOURCES[i], code: 'SOURCE_HEALTH_WRITE_FAILED'}] : []),
