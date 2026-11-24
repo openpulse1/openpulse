@@ -69,6 +69,7 @@ async function findClientByClerkUserId(userId: string, signal?: AbortSignal, fet
     .select('id, name, email, plan, entity_limit, is_active, status')
     .eq('clerk_user_id', userId);
   const withStatus = await (signal ? current.abortSignal(signal) : current).maybeSingle();
+  signal?.throwIfAborted();
 
   if (!withStatus.error) {
     return { client: withStatus.data as ClientRow | null, hasStatus: true };
@@ -84,6 +85,7 @@ async function findClientByClerkUserId(userId: string, signal?: AbortSignal, fet
     .select('id, name, email, plan, entity_limit, is_active')
     .eq('clerk_user_id', userId);
   const withoutStatus = await (signal ? legacy.abortSignal(signal) : legacy).maybeSingle();
+  signal?.throwIfAborted();
 
   if (withoutStatus.error) {
     console.error('[auth] Client lookup failed:', withoutStatus.error);
@@ -136,10 +138,12 @@ export async function getCurrentClientOrThrow(signal?: AbortSignal, fetchImpl?: 
   try {
     ({ userId } = await auth());
   } catch (err) {
+    signal?.throwIfAborted();
     console.error('[auth] Clerk auth failed:', err);
     throw new AuthError(401, 'UNAUTHENTICATED');
   }
 
+  signal?.throwIfAborted();
   if (!userId) {
     throw new AuthError(401, 'UNAUTHENTICATED');
   }

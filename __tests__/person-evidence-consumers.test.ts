@@ -201,6 +201,7 @@ describe('person-read failures at the consumers', () => {
     const controller = new AbortController();
     let started!: () => void;
     const ready = new Promise<void>(resolve => { started = resolve; });
+    const spies = consoleSpies();
     h.repository = { searchDirectoryProfilesResult: (_query: string, _now: number, signal: AbortSignal) =>
       new Promise((_resolve, reject) => {
         signal.addEventListener('abort', () => reject(signal.reason), { once: true });
@@ -209,7 +210,12 @@ describe('person-read failures at the consumers', () => {
     const work = GET(new NextRequest('https://app.test/api/entities/discovery?mode=directory&q=Example', { signal: controller.signal }));
     await ready;
     controller.abort();
-    await expect(work).rejects.toMatchObject({ name: 'AbortError' });
+    const response = await work;
+    expect(response.status).toBe(499);
+    expect(await response.text()).toBe('');
+    expect(console.warn).not.toHaveBeenCalled();
+    expect(console.error).not.toHaveBeenCalled();
+    spies.forEach(spy => spy.mockRestore());
   });
 
   it('returns no status header when every person read succeeds', async () => {
