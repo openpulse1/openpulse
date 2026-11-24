@@ -12,6 +12,8 @@ const memberSchema = z.object({
   id: z.number().int().positive(), full_name: z.string().trim().min(3).max(256),
   party: z.string().max(100), province: z.string().max(100), national: z.union([z.literal(0), z.literal(1)]),
 });
+export type ParliamentDirectoryMember = z.infer<typeof memberSchema>;
+
 export interface RegisterCollection {
   raw: string;
   snapshot: RegistrySnapshot;
@@ -25,11 +27,9 @@ function evidence(text: string, value: string) {
   return { start, end: start + Array.from(value).length, text: value };
 }
 
-/** Parse the embedded official member data; do not infer role dates from collection time. */
-export function parseParliamentMembers(raw: string, retrievedAt: string): RegisterCollection {
-  if (Buffer.byteLength(raw) > 2_000_000 || !z.string().datetime({ offset: true }).safeParse(retrievedAt).success) {
-    throw new Error('INVALID_REGISTER_INPUT');
-  }
+/** Read the official directory fields without treating the national-list flag as a house. */
+export function parseParliamentDirectory(raw: string): ParliamentDirectoryMember[] {
+  if (Buffer.byteLength(raw) > 2_000_000) throw new Error('INVALID_REGISTER_INPUT');
   const $ = load(raw);
   if ($('h1').text().trim() !== 'All Members' || $('group-details').length !== 1) throw new Error('REGISTER_LAYOUT_CHANGED');
   const node = $('group-details');
@@ -39,7 +39,13 @@ export function parseParliamentMembers(raw: string, retrievedAt: string): Regist
   if (!Number.isInteger(count) || count < 1 || count > 1000 || members.length !== count || new Set(members.map(m => m.id)).size !== count) {
     throw new Error('REGISTER_COUNT_MISMATCH');
   }
-  const records: RegistryRecord[] = members.map(member => {
+  return members;
+}
+
+/** Parse the embedded official member data; do not infer role dates from collection time. */
+export function parseParliamentMembers(raw: string, retrievedAt: string): RegisterCollection {
+  if (!z.string().datetime({ offset: true }).safeParse(retrievedAt).success) throw new Error('INVALID_REGISTER_INPUT');
+  const records: RegistryRecord[] = parseParliamentDirectory(raw).map(member => {
     const id = String(member.id);
     // Source fields only. No personal contact details or inferred affiliations.
     const recordText = `${id}\n${member.full_name}\nparty: ${member.party}\nprovince: ${member.province}\nnational: ${member.national}`;
