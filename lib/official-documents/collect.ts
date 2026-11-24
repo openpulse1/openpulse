@@ -10,7 +10,7 @@ export const OFFICIAL_SOURCES: OfficialSource[] = ['govza-notices', 'madlanga-me
 
 export interface CollectionResult {
   source: OfficialSource; discovered: number; records_checked: number; versions_saved: number;
-  versions_unchanged: number; review_required: number; failed: number; pending: number; codes: string[]; parked: number;
+  versions_unchanged: number; review_required: number; failed: number; pending: number; oldest_due_age_hours: number | null; codes: string[]; parked: number;
 }
 
 function dbError(error: unknown): void {
@@ -84,10 +84,10 @@ export async function collectOfficialSource(db: SupabaseClient, source: Official
   dbError(observed.error);
   const pending = await db.from('official_document_sources').select('*').eq('source_key', source)
     .lte('next_check_at', new Date().toISOString()).order('next_check_at')
-    .order('metadata->>publication_date', { ascending: false, nullsFirst: false }).order('native_id').limit(15);
+    .order('metadata->>publication_date', { ascending: false, nullsFirst: false }).order('native_id').limit(40);
   dbError(pending.error);
   const result: CollectionResult = { source, discovered: discovered.records.length, records_checked: 0,
-    versions_saved: 0, versions_unchanged: 0, review_required: 0, failed: 0, pending: 0, codes: [], parked: 0 };
+    versions_saved: 0, versions_unchanged: 0, review_required: 0, failed: 0, pending: 0, oldest_due_age_hours: null, codes: [], parked: 0 };
   for (const row of (pending.data ?? []) as (OfficialRecord & {consecutive_failures: number})[]) {
     // Leave enough time for a bounded download, extraction and durable receipt.
     if (deadline - Date.now() < 50_000) break;
@@ -120,8 +120,16 @@ export async function collectOfficialSource(db: SupabaseClient, source: Official
       if (write.error || !write.data) throw new Error('OFFICIAL_DATABASE_FAILED');
     }
   }
+  const now = Date.now();
+  const dueBy = new Date(now).toISOString();
   const count = await db.from('official_document_sources').select('*', { head: true, count: 'exact' }).eq('source_key', source)
-    .lte('next_check_at', new Date().toISOString());
+    .lte('next_check_at', dueBy);
   dbError(count.error); result.pending = count.count ?? 0;
+  if (result.pending > 0) {
+    const oldest = await db.from('official_document_sources').select('next_check_at').eq('source_key', source)
+      .lt('consecutive_failures', 3).lte('next_check_at', dueBy).order('next_check_at').limit(1).maybeSingle();
+    dbError(oldest.error);
+    if (oldest.data) result.oldest_due_age_hours = (now - Date.parse(oldest.data.next_check_at)) / 3_600_000;
+  }
   return result;
 }

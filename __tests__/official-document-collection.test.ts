@@ -31,17 +31,21 @@ function fixture() {
     },
     from: (table: string) => {
       const rows = table === 'official_document_sources' ? sources : versions;
-      let filter: Record<string, unknown> = {}; let due: string | undefined; let limit = Infinity;
+      let filter: Record<string, unknown> = {}; let due: string | undefined; let limit = Infinity; let failuresBelow = Infinity;
       let update: Record<string, unknown> | undefined;
       const result = () => {
         let selected = rows.filter(row => matches(row,filter));
         if (due) selected = selected.filter(row => String(row.next_check_at) <= due!);
+        if (failuresBelow !== Infinity) selected = selected.filter(row => Number(row.consecutive_failures) < failuresBelow);
+        if (due) selected.sort((a,b) => String(a.next_check_at).localeCompare(String(b.next_check_at)));
         if (update) selected.forEach(row => Object.assign(row, update));
         return {data:selected.slice(0,limit),count:selected.length,error:null};
       };
       const query = {
         select: () => query, eq: (key: string,value: unknown) => {filter[key]=value;return query;},
-        lte: (_key: string,value: string) => {due=value;return query;}, order: () => query,
+        lt: (_key: string,value: number) => {failuresBelow=value;return query;},
+        lte: (_key: string,value: string) => {due=value;return query;},
+        order: () => query,
         limit: (value: number) => {limit=value;return query;},
         update: (value: Record<string, unknown>) => {update=value;return query;},
         match: (value: Record<string, unknown>) => {filter=value;return query;},
@@ -126,6 +130,35 @@ describe('official collection resumption and retained versions', () => {
       }
     }
     expect((await collectOfficialSource(f.db,'govza-notices',Date.now()+200_000)).records_checked).toBe(0);
+  });
+  it('checks forty due rows at most and stops a batch at the 50 s guard', async () => {
+    const f = fixture();
+    records = Array.from({length: 45}, (_, i) => ({ ...records[0], native_id: String(i) }));
+    expect(await collectOfficialSource(f.db, 'govza-notices', Date.now()+200_000)).toMatchObject({records_checked:40,pending:5});
+    f.due();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      mocks.downloads.mockImplementationOnce(() => {
+        clock.mockReturnValue(now + 151_000);
+        return [{ download:'fixture',reference:'fixture' }];
+      });
+      expect(await collectOfficialSource(f.db, 'govza-notices', now+200_000)).toMatchObject({records_checked:1,pending:44});
+    } finally { clock.mockRestore(); }
+  });
+  it('measures the oldest remaining non-parked row, including rows outside the first batch', async () => {
+    const f = fixture();
+    const now = Date.now();
+    const hoursDue = [...Array<number>(40).fill(80), 25, 2];
+    for (const [i, hours] of hoursDue.entries()) {
+      f.sources.push({...records[0], native_id:'retained-' + i, consecutive_failures:i < 40 ? 3 : 0,
+        next_check_at:new Date(now-hours*3600000).toISOString()});
+    }
+    mocks.discover.mockResolvedValue({records:[]});
+    const run = () => collectOfficialSource(f.db, 'govza-notices', now+20_000);
+    expect((await run()).oldest_due_age_hours).toBeCloseTo(25);
+    f.sources.forEach(row => { row.consecutive_failures=3; });
+    expect((await run()).oldest_due_age_hours).toBeNull();
   });
   it('retains queued work when no useful download budget remains', async () => {
     const f=fixture();const result=await collectOfficialSource(f.db,'govza-notices',Date.now()+20_000);
