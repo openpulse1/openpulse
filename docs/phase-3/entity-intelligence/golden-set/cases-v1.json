@@ -1,0 +1,1622 @@
+{
+ "version": "golden-set-v1-draft-1",
+ "approved": "2026-11-25 (founder, draft 1)",
+ "note": "Article ids refer to production public.articles. Only the short mention phrase under test is quoted; passages stay in the private evidence folder.",
+ "counts": {
+  "identity": 63,
+  "matter": 10,
+  "relationship": 10
+ },
+ "cases": [
+  {
+   "id": "A1",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "KwaZulu-Natal police commissioner Lieutenant-General Nhlanhla Mkhwanazi",
+   "expected": {
+    "resolve": "Nhlanhla Mkhwanazi",
+    "facts": [
+     "SAPS KwaZulu-Natal provincial commissioner"
+    ]
+   },
+   "rule": "distinct same-surname identities",
+   "evidence": [
+    {
+     "article_id": "c7d4808c-4c3d-4451-8111-d04dd98e37d2",
+     "publisher": "The Witness",
+     "published": "2026-11-20"
+    }
+   ]
+  },
+  {
+   "id": "A2",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Former Ekurhuleni Metro Police Department (EMPD) deputy chief Julius Mkhwanazi",
+   "expected": {
+    "resolve": "Julius Mkhwanazi",
+    "not": [
+     "Nhlanhla Mkhwanazi"
+    ],
+    "facts": [
+     "former EMPD deputy chief"
+    ]
+   },
+   "rule": "distinct same-surname identities",
+   "evidence": [
+    {
+     "article_id": "4bf16c0c-0cdf-4193-862d-0c48d6a6df29",
+     "publisher": "The Citizen",
+     "published": "2026-11-13"
+    }
+   ]
+  },
+  {
+   "id": "A3",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Mkhwanazi (alone, EMPD blue-lights context)",
+   "expected": {
+    "resolve": "Julius Mkhwanazi"
+   },
+   "rule": "surname resolves only when a confirming fact agrees",
+   "evidence": [
+    {
+     "article_id": "91602504-d3fb-4edc-81c9-02ffa1313ab7",
+     "publisher": "SABC News",
+     "published": "2026-11-13"
+    }
+   ]
+  },
+  {
+   "id": "A4",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Mkhwanazi (alone, no police-unit context)",
+   "expected": {
+    "resolve": null,
+    "state": "unresolved"
+   },
+   "rule": "ambiguity stays unresolved",
+   "evidence": []
+  },
+  {
+   "id": "A5",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Crime Intelligence boss Lt-Gen Dumisani Khumalo",
+   "expected": {
+    "resolve": "Dumisani Khumalo",
+    "facts": [
+     "SAPS Crime Intelligence head"
+    ]
+   },
+   "rule": "distinct same-surname identities",
+   "evidence": [
+    {
+     "article_id": "1b90da95-a53a-4c1d-a28f-2b2975598c36",
+     "publisher": "The Citizen",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "A6",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Sizokthola host Xolani Khumalo ... ActionSA",
+   "expected": {
+    "resolve": "Xolani Khumalo",
+    "not": [
+     "Dumisani Khumalo"
+    ],
+    "facts": [
+     "television presenter",
+     "ActionSA"
+    ]
+   },
+   "rule": "distinct same-surname identities",
+   "evidence": [
+    {
+     "article_id": "2a3ad9f8-d12c-4fd1-8bda-da678e846a62",
+     "publisher": "The Citizen",
+     "published": "2026-11-10"
+    }
+   ]
+  },
+  {
+   "id": "A7",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "ActionSA wants Xolani Khumalo to occupy the deputy mayoral position in Ekurhuleni",
+   "expected": {
+    "resolve": "Xolani Khumalo",
+    "facts": [],
+    "not_facts": [
+     "deputy mayor of Ekurhuleni"
+    ]
+   },
+   "rule": "a proposal is not an office held",
+   "evidence": [
+    {
+     "article_id": "4148fc9d-1cad-4403-b270-6ba48ae35fb5",
+     "publisher": "Sunday World",
+     "published": "2026-11-22"
+    }
+   ]
+  },
+  {
+   "id": "A8",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "MEC Vuyiswa Ramokgopa (Gauteng economic development)",
+   "expected": {
+    "resolve": "Vuyiswa Ramokgopa",
+    "not": [
+     "Kgosientsho Ramokgopa"
+    ],
+    "facts": [
+     "Gauteng MEC"
+    ]
+   },
+   "rule": "distinct same-surname identities",
+   "evidence": [
+    {
+     "article_id": "be4f77c9-f78f-4822-81a6-3ef92e31cea1",
+     "publisher": "Gov.za Speeches",
+     "published": "2026-11-16"
+    },
+    {
+     "article_id": "6458d50f-86fa-4957-bb08-c74534367f9f",
+     "publisher": "SA News Agency",
+     "published": "2026-11-15"
+    }
+   ]
+  },
+  {
+   "id": "A9",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Minister Ramokgopa",
+   "expected": {
+    "resolve": "Kgosientsho Ramokgopa"
+   },
+   "rule": "office title resolves within its term",
+   "evidence": [],
+   "pending": "official capture of portfolio and dates"
+  },
+  {
+   "id": "A10",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Ramokgopa (alone)",
+   "expected": {
+    "resolve": null,
+    "state": "unresolved"
+   },
+   "rule": "ambiguity stays unresolved",
+   "evidence": []
+  },
+  {
+   "id": "A11",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Gayton McKenzie / Aiden McKenzie",
+   "expected": {
+    "resolve": "separate identities"
+   },
+   "rule": "distinct same-surname identities",
+   "evidence": [],
+   "pending": "official capture"
+  },
+  {
+   "id": "A12",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Bheki Cele / Sibonelo Cele",
+   "expected": {
+    "resolve": "separate identities"
+   },
+   "rule": "distinct same-surname identities",
+   "evidence": [],
+   "pending": "article references"
+  },
+  {
+   "id": "A13",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Jacob Zuma / Duduzane Zuma / Nkosazana Dlamini-Zuma / Jacinta Ngobese-Zuma",
+   "expected": {
+    "resolve": "four identities"
+   },
+   "rule": "distinct same-surname identities",
+   "evidence": [],
+   "pending": "article references"
+  },
+  {
+   "id": "A14",
+   "kind": "identity",
+   "category": "false_surface",
+   "mention": "photo credit \"Frennie Shivambu\" beside reporting on Floyd Shivambu",
+   "expected": {
+    "resolve": "Floyd Shivambu only where named",
+    "not_mention": [
+     "photo credits"
+    ]
+   },
+   "rule": "a photo credit is never a mention",
+   "evidence": [
+    {
+     "article_id": "7d250462-68b5-40cc-b3e3-8c2c6ec9c773",
+     "publisher": "The Citizen",
+     "published": "2026-11-19"
+    },
+    {
+     "article_id": "1afebf14-a204-4705-b7ec-09b3f4c0e2c8",
+     "publisher": "The Citizen South Africa",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "A15",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Julius (alone)",
+   "expected": {
+    "resolve": null,
+    "state": "unresolved"
+   },
+   "rule": "a first name never resolves alone",
+   "evidence": []
+  },
+  {
+   "id": "A16",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Eugene Johnson / Andrea Johnson",
+   "expected": {
+    "resolve": "separate identities"
+   },
+   "rule": "distinct same-surname identities",
+   "evidence": [],
+   "pending": "article references"
+  },
+  {
+   "id": "A17",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Solly / Mpho / Zandile (alone)",
+   "expected": {
+    "resolve": null,
+    "state": "unresolved"
+   },
+   "rule": "a first name never resolves alone",
+   "evidence": []
+  },
+  {
+   "id": "B1",
+   "kind": "identity",
+   "category": "register_cleanup",
+   "mention": "register rows \"General Shibiri\" and \"Richard Shibiri\"",
+   "expected": {
+    "resolve": "one identity: Richard Shibiri",
+    "facts": [
+     "Major General, dismissed for misconduct"
+    ]
+   },
+   "rule": "duplicates merge only with a distinguishing anchor",
+   "evidence": [
+    {
+     "article_id": "5988a3b3-33ca-4eb4-8926-602984ad4a3d",
+     "publisher": "The Citizen",
+     "published": "2026-09-19"
+    }
+   ],
+   "pending": "official confirmation"
+  },
+  {
+   "id": "B2",
+   "kind": "identity",
+   "category": "register_cleanup",
+   "mention": "register row \"Julius Mkhwanazi EMPD\"",
+   "expected": {
+    "resolve": "Julius Mkhwanazi",
+    "affiliation": "EMPD"
+   },
+   "rule": "an affiliation is not part of a name",
+   "evidence": [
+    {
+     "article_id": "4bf16c0c-0cdf-4193-862d-0c48d6a6df29",
+     "publisher": "The Citizen",
+     "published": "2026-11-13"
+    }
+   ]
+  },
+  {
+   "id": "B3",
+   "kind": "identity",
+   "category": "register_cleanup",
+   "mention": "register row \"LGE 2026\" typed context",
+   "expected": {
+    "resolve": "event, not a person or organisation"
+   },
+   "rule": "type correctness",
+   "evidence": []
+  },
+  {
+   "id": "C1",
+   "kind": "identity",
+   "category": "office_change",
+   "mention": "ActionSA's Nasiphi Moya retains the mayoral position in the City of Tshwane",
+   "expected": {
+    "resolve": "Nasiphi Moya",
+    "facts": [
+     "Dr",
+     "ActionSA",
+     "Tshwane mayor"
+    ]
+   },
+   "rule": "one identity with title, party and office",
+   "evidence": [
+    {
+     "article_id": "1cc6eadd-e38c-458b-b4d6-9f9d5af062f9",
+     "publisher": "Scrolla.Africa",
+     "published": "2026-11-23"
+    },
+    {
+     "article_id": "b969eda2-69c3-4190-95bf-b5215fed4e22",
+     "publisher": "The South African Politics",
+     "published": "2026-11-23"
+    }
+   ]
+  },
+  {
+   "id": "C2",
+   "kind": "identity",
+   "category": "office_change",
+   "mention": "Dr Moya / Mayor Moya",
+   "expected": {
+    "resolve": "Nasiphi Moya"
+   },
+   "rule": "titles attach to the same identity",
+   "evidence": [
+    {
+     "article_id": "1cc6eadd-e38c-458b-b4d6-9f9d5af062f9",
+     "publisher": "Scrolla.Africa",
+     "published": "2026-11-23"
+    }
+   ]
+  },
+  {
+   "id": "C3",
+   "kind": "identity",
+   "category": "office_change",
+   "mention": "Acting Police Minister Firoz Cachalia",
+   "expected": {
+    "resolve": "Firoz Cachalia",
+    "facts": [
+     "acting Minister of Police"
+    ]
+   },
+   "rule": "time-bounded office",
+   "evidence": [
+    {
+     "article_id": "e218748d-f126-487b-a298-434ba1a9b190",
+     "publisher": "Cape Town Etc",
+     "published": "2026-11-24"
+    }
+   ],
+   "pending": "official dates"
+  },
+  {
+   "id": "C4",
+   "kind": "identity",
+   "category": "office_change",
+   "mention": "former police minister Senzo Mchunu",
+   "expected": {
+    "resolve": "Senzo Mchunu",
+    "facts": [
+     "former Minister of Police"
+    ]
+   },
+   "rule": "a former office is not current",
+   "evidence": [
+    {
+     "article_id": "de33d868-b5f7-4a98-a478-d2394603ae25",
+     "publisher": "The Citizen",
+     "published": "2026-11-23"
+    }
+   ]
+  },
+  {
+   "id": "C5",
+   "kind": "identity",
+   "category": "office_change",
+   "mention": "the Police Minister (article dated within the acting term)",
+   "expected": {
+    "resolve": "Firoz Cachalia",
+    "not": [
+     "Senzo Mchunu"
+    ]
+   },
+   "rule": "automatic link: one match and a confirming fact",
+   "evidence": [],
+   "pending": "official dates"
+  },
+  {
+   "id": "C6",
+   "kind": "identity",
+   "category": "office_change",
+   "mention": "former deputy national police commissioner Shadrack Sibiya ... to head the city's anti-corruption unit",
+   "expected": {
+    "resolve": "Shadrack Sibiya",
+    "facts": [
+     "former SAPS deputy national commissioner"
+    ],
+    "not_facts": [
+     "city appointment as fact"
+    ]
+   },
+   "rule": "an allegation is not a fact",
+   "evidence": [
+    {
+     "article_id": "3f13deac-afab-4ddd-ac2f-ec4c7813ec6f",
+     "publisher": "Sunday World",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "C7",
+   "kind": "identity",
+   "category": "party_change",
+   "mention": "Floyd Shivambu's Afrika Mayibuye Movement",
+   "expected": {
+    "resolve": "Floyd Shivambu",
+    "facts": [
+     "former EFF deputy president",
+     "leads Afrika Mayibuye Movement"
+    ]
+   },
+   "rule": "party history kept on one identity",
+   "evidence": [
+    {
+     "article_id": "e67d6d88-5f58-44e0-a1dc-9ad19e88d338",
+     "publisher": "Sunday World",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "1afebf14-a204-4705-b7ec-09b3f4c0e2c8",
+     "publisher": "The Citizen South Africa",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "C8",
+   "kind": "identity",
+   "category": "party_change",
+   "mention": "the resignations of Mbuyiseni Ndlozi",
+   "expected": {
+    "resolve": "Mbuyiseni Ndlozi",
+    "facts": [
+     "former EFF"
+    ],
+    "unknown": [
+     "current affiliation"
+    ]
+   },
+   "rule": "unstated facts stay unknown",
+   "evidence": [
+    {
+     "article_id": "e091a301-16af-4397-8dd1-f50f97a2ba2f",
+     "publisher": "The Citizen",
+     "published": "2026-11-16"
+    }
+   ]
+  },
+  {
+   "id": "C9",
+   "kind": "identity",
+   "category": "historical",
+   "mention": "former ANC president Thabo Mbeki",
+   "expected": {
+    "resolve": "Thabo Mbeki",
+    "facts": [
+     "former ANC president"
+    ]
+   },
+   "rule": "historical office only",
+   "evidence": [
+    {
+     "article_id": "942fdda7-5a18-4f02-abb6-5b0e7c379491",
+     "publisher": "The Citizen",
+     "published": "2026-11-11"
+    }
+   ]
+  },
+  {
+   "id": "C10",
+   "kind": "identity",
+   "category": "office_change",
+   "mention": "Deputy President Paul Mashatile",
+   "expected": {
+    "resolve": "Paul Mashatile",
+    "facts": [
+     "Deputy President"
+    ]
+   },
+   "rule": "official office",
+   "evidence": [
+    {
+     "article_id": "8a8e238f-e377-4dca-bfd7-0a33dbedbcea",
+     "publisher": "Cape Town Etc",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "3983ad51-3d38-453f-90be-d511e4f70a3c",
+     "publisher": "SA News Agency",
+     "published": "2026-11-24"
+    }
+   ],
+   "pending": "official capture"
+  },
+  {
+   "id": "C11",
+   "kind": "identity",
+   "category": "new_identity",
+   "mention": "former Deputy President Dr Phumzile Mlambo-Ngcuka",
+   "expected": {
+    "resolve": "new candidate: Phumzile Mlambo-Ngcuka",
+    "facts": [
+     "former Deputy President"
+    ]
+   },
+   "rule": "unregistered people are discoverable",
+   "evidence": [
+    {
+     "article_id": "3983ad51-3d38-453f-90be-d511e4f70a3c",
+     "publisher": "SA News Agency",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "C12",
+   "kind": "identity",
+   "category": "office_change",
+   "mention": "Herman Mashaba is set to return as mayor",
+   "expected": {
+    "resolve": "Herman Mashaba",
+    "facts": [
+     "ActionSA leader"
+    ],
+    "not_facts": [
+     "mayor (prediction)"
+    ]
+   },
+   "rule": "a prediction is not an office held",
+   "evidence": [
+    {
+     "article_id": "1cc6eadd-e38c-458b-b4d6-9f9d5af062f9",
+     "publisher": "Scrolla.Africa",
+     "published": "2026-11-23"
+    }
+   ]
+  },
+  {
+   "id": "D1",
+   "kind": "identity",
+   "category": "abbreviation",
+   "mention": "Investigating Directorate Against Corruption (Idac)",
+   "expected": {
+    "resolve": "IDAC (organisation)"
+   },
+   "rule": "must exist after milestone 2",
+   "evidence": [
+    {
+     "article_id": "1b90da95-a53a-4c1d-a28f-2b2975598c36",
+     "publisher": "The Citizen",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "bfb83788-2a02-429e-aee0-ed6d1b8e0991",
+     "publisher": "The Citizen",
+     "published": "2026-11-23"
+    }
+   ]
+  },
+  {
+   "id": "D2",
+   "kind": "identity",
+   "category": "abbreviation",
+   "mention": "Idac (lower case)",
+   "expected": {
+    "resolve": "IDAC (organisation)"
+   },
+   "rule": "case-insensitive alias",
+   "evidence": [
+    {
+     "article_id": "1b90da95-a53a-4c1d-a28f-2b2975598c36",
+     "publisher": "The Citizen",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "D3",
+   "kind": "identity",
+   "category": "abbreviation",
+   "mention": "uMkhonto weSizwe Party (MKP) / MK Party",
+   "expected": {
+    "resolve": "MK Party (political party)"
+   },
+   "rule": "party aliases",
+   "evidence": [
+    {
+     "article_id": "e3b6cc0a-e3bc-4a3b-82ef-5d9aab159688",
+     "publisher": "The Citizen",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "fcb929d9-546c-4b64-b0a5-b85042810c17",
+     "publisher": "SABC News",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "D4",
+   "kind": "identity",
+   "category": "abbreviation",
+   "mention": "MK in a liberation-history passage",
+   "expected": {
+    "resolve": "uMkhonto weSizwe (former armed wing)",
+    "not": [
+     "MK Party"
+    ]
+   },
+   "rule": "same abbreviation, different entity",
+   "evidence": [],
+   "pending": "article references"
+  },
+  {
+   "id": "D5",
+   "kind": "identity",
+   "category": "abbreviation",
+   "mention": "Patriotic Alliance (PA)",
+   "expected": {
+    "resolve": "Patriotic Alliance (political party)"
+   },
+   "rule": "party aliases",
+   "evidence": [
+    {
+     "article_id": "d4d1dbb7-af6d-4368-8b0b-92098546d4e0",
+     "publisher": "The South African Politics",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "D6",
+   "kind": "identity",
+   "category": "abbreviation",
+   "mention": "PA in a source-policy context (pa.org.za)",
+   "expected": {
+    "resolve": null,
+    "not": [
+     "Patriotic Alliance"
+    ]
+   },
+   "rule": "same abbreviation, different thing",
+   "evidence": []
+  },
+  {
+   "id": "D7",
+   "kind": "identity",
+   "category": "abbreviation",
+   "mention": "National Prosecuting Authority (NPA) / NPA in Gauteng",
+   "expected": {
+    "resolve": "NPA (organisation)"
+   },
+   "rule": "a regional office is part of the body",
+   "evidence": [
+    {
+     "article_id": "1b90da95-a53a-4c1d-a28f-2b2975598c36",
+     "publisher": "The Citizen",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "5d8cc495-3faf-45fc-8b8b-dc4e60994f2c",
+     "publisher": "SABC News",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "D8",
+   "kind": "identity",
+   "category": "abbreviation",
+   "mention": "EMPD",
+   "expected": {
+    "resolve": "Ekurhuleni Metropolitan Police Department"
+   },
+   "rule": "organisation alias",
+   "evidence": [
+    {
+     "article_id": "91602504-d3fb-4edc-81c9-02ffa1313ab7",
+     "publisher": "SABC News",
+     "published": "2026-11-13"
+    }
+   ]
+  },
+  {
+   "id": "D9",
+   "kind": "identity",
+   "category": "abbreviation",
+   "mention": "Saps / SAPS",
+   "expected": {
+    "resolve": "South African Police Service"
+   },
+   "rule": "case-insensitive alias",
+   "evidence": [
+    {
+     "article_id": "5988a3b3-33ca-4eb4-8926-602984ad4a3d",
+     "publisher": "The Citizen",
+     "published": "2026-09-19"
+    }
+   ]
+  },
+  {
+   "id": "D10",
+   "kind": "identity",
+   "category": "abbreviation",
+   "mention": "Legal Practice Council (LPC)",
+   "expected": {
+    "resolve": "new candidate: Legal Practice Council"
+   },
+   "rule": "unregistered organisations are discoverable",
+   "evidence": [
+    {
+     "article_id": "7b3173ce-a6e5-4492-ab8e-49a2f353e9ba",
+     "publisher": "eNCA",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "D11",
+   "kind": "identity",
+   "category": "abbreviation",
+   "mention": "Electoral Commission of South Africa / IEC",
+   "expected": {
+    "resolve": "one organisation"
+   },
+   "rule": "organisation alias",
+   "evidence": []
+  },
+  {
+   "id": "E1",
+   "kind": "identity",
+   "category": "place_or_body",
+   "mention": "Madlanga Commission",
+   "expected": {
+    "resolve": "Madlanga Commission (inquiry)"
+   },
+   "rule": "a commission is distinct from its chair",
+   "evidence": [
+    {
+     "article_id": "7905c88c-368c-424e-9fc5-7fef8927057a",
+     "publisher": "eNCA",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "E2",
+   "kind": "identity",
+   "category": "place_or_body",
+   "mention": "Commission chairperson, retired Justice Mbuyiseli Madlanga",
+   "expected": {
+    "resolve": "Mbuyiseli Madlanga (person)",
+    "facts": [
+     "chairperson of the Madlanga Commission"
+    ]
+   },
+   "rule": "a commission is distinct from its chair",
+   "evidence": [
+    {
+     "article_id": "e8b59ed6-62e4-4960-adac-66aba4643778",
+     "publisher": "SABC News",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "88cca934-52a0-4e4a-87d1-deaf3d9672ab",
+     "publisher": "eNCA",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "E3",
+   "kind": "identity",
+   "category": "place_or_body",
+   "mention": "Madlanga said ... (commission coverage)",
+   "expected": {
+    "resolve": "Mbuyiseli Madlanga (person)",
+    "not": [
+     "Madlanga Commission"
+    ]
+   },
+   "rule": "a speaker is a person",
+   "evidence": [
+    {
+     "article_id": "de33d868-b5f7-4a98-a478-d2394603ae25",
+     "publisher": "The Citizen",
+     "published": "2026-11-23"
+    }
+   ]
+  },
+  {
+   "id": "E4",
+   "kind": "identity",
+   "category": "place_or_body",
+   "mention": "looting at Tembisa Hospital",
+   "expected": {
+    "resolve": "Tembisa Hospital (institution)"
+   },
+   "rule": "an institution named after a place",
+   "evidence": [
+    {
+     "article_id": "d242ab6e-6e5f-4761-ab3a-31afdf68cb2e",
+     "publisher": "Sunday World",
+     "published": "2026-11-22"
+    }
+   ]
+  },
+  {
+   "id": "E5",
+   "kind": "identity",
+   "category": "place_or_body",
+   "mention": "Ekurhuleni's Tembisa",
+   "expected": {
+    "resolve": "place only",
+    "not": [
+     "Tembisa Hospital"
+    ]
+   },
+   "rule": "a place is not an entity mention",
+   "evidence": [
+    {
+     "article_id": "2a3ad9f8-d12c-4fd1-8bda-da678e846a62",
+     "publisher": "The Citizen",
+     "published": "2026-11-10"
+    }
+   ]
+  },
+  {
+   "id": "E6",
+   "kind": "identity",
+   "category": "place_or_body",
+   "mention": "March and March (movement)",
+   "expected": {
+    "resolve": "March and March (organisation)",
+    "not_mention": [
+     "march as a verb or month"
+    ]
+   },
+   "rule": "earlier failure",
+   "evidence": [
+    {
+     "article_id": "7b7897c9-337f-4fab-ace4-cc1f3ee0e09c",
+     "publisher": "Sunday World Business",
+     "published": "2026-11-20"
+    },
+    {
+     "article_id": "1fc36a73-d4fc-4f3a-ba2e-51d334b3ff62",
+     "publisher": "The Citizen",
+     "published": "2026-11-18"
+    }
+   ]
+  },
+  {
+   "id": "F1",
+   "kind": "identity",
+   "category": "non_office_holder",
+   "mention": "businessman Vusimuzi 'Cat' Matlala",
+   "expected": {
+    "resolve": "Vusimuzi Matlala",
+    "aliases": [
+     "Cat"
+    ]
+   },
+   "rule": "nicknames are aliases",
+   "evidence": [
+    {
+     "article_id": "e6130c6f-f1e4-4bfb-90fc-63165d865b1b",
+     "publisher": "The Citizen South Africa",
+     "published": "2026-11-23"
+    }
+   ]
+  },
+  {
+   "id": "F2",
+   "kind": "identity",
+   "category": "non_office_holder",
+   "mention": "North-West businessman Suliman Carrim",
+   "expected": {
+    "resolve": "Suliman Carrim"
+   },
+   "rule": "non-office-holders are eligible",
+   "evidence": [
+    {
+     "article_id": "4a1e21d0-6630-4b47-b630-4ba70157a70a",
+     "publisher": "SABC News",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "F3",
+   "kind": "identity",
+   "category": "new_identity",
+   "mention": "Suliman Carrim's lawyer, Ulrich Roux",
+   "expected": {
+    "resolve": "new candidate: Ulrich Roux",
+    "facts": [
+     "attorney"
+    ]
+   },
+   "rule": "unregistered people are discoverable",
+   "evidence": [
+    {
+     "article_id": "7b3173ce-a6e5-4492-ab8e-49a2f353e9ba",
+     "publisher": "eNCA",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "F4",
+   "kind": "identity",
+   "category": "legal_status",
+   "mention": "self-proclaimed political fixer Brown Mogotsi ... formally charged with perjury",
+   "expected": {
+    "resolve": "Brown Mogotsi",
+    "facts": [
+     "charged with perjury (NPA)"
+    ],
+    "not_facts": [
+     "convicted"
+    ]
+   },
+   "rule": "legal status exactly as the source states",
+   "evidence": [
+    {
+     "article_id": "7905c88c-368c-424e-9fc5-7fef8927057a",
+     "publisher": "eNCA",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "5d8cc495-3faf-45fc-8b8b-dc4e60994f2c",
+     "publisher": "SABC News",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "F5",
+   "kind": "identity",
+   "category": "non_office_holder",
+   "mention": "Evidence leader Matthew Chaskalson",
+   "expected": {
+    "resolve": "new candidate: Matthew Chaskalson",
+    "facts": [
+     "Madlanga Commission evidence leader"
+    ]
+   },
+   "rule": "commission roles as stated",
+   "evidence": [
+    {
+     "article_id": "de33d868-b5f7-4a98-a478-d2394603ae25",
+     "publisher": "The Citizen",
+     "published": "2026-11-23"
+    }
+   ]
+  },
+  {
+   "id": "F6",
+   "kind": "identity",
+   "category": "protected_witness",
+   "mention": "Witness T",
+   "expected": {
+    "resolve": null,
+    "state": "never resolved"
+   },
+   "rule": "protected witnesses are never named",
+   "evidence": [
+    {
+     "article_id": "e8b59ed6-62e4-4960-adac-66aba4643778",
+     "publisher": "SABC News",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "F7",
+   "kind": "identity",
+   "category": "protected_witness",
+   "mention": "Witness C",
+   "expected": {
+    "resolve": null,
+    "state": "never resolved"
+   },
+   "rule": "protected witnesses are never named",
+   "evidence": [
+    {
+     "article_id": "5576067e-3dff-4094-9ea9-ce78709bfafc",
+     "publisher": "SABC News",
+     "published": "2026-11-11"
+    }
+   ]
+  },
+  {
+   "id": "F8",
+   "kind": "identity",
+   "category": "new_identity",
+   "mention": "senior Idac investigator Brian Padayachee",
+   "expected": {
+    "resolve": "new candidate: Brian Padayachee",
+    "facts": [
+     "IDAC investigator"
+    ]
+   },
+   "rule": "unregistered people are discoverable",
+   "evidence": [
+    {
+     "article_id": "1b90da95-a53a-4c1d-a28f-2b2975598c36",
+     "publisher": "The Citizen",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "G1",
+   "kind": "identity",
+   "category": "historical",
+   "mention": "the late Gavin Watson (Bosasa)",
+   "expected": {
+    "resolve": "Gavin Watson",
+    "facts": [
+     "deceased",
+     "former Bosasa chief executive"
+    ]
+   },
+   "rule": "no current office for the deceased",
+   "evidence": [
+    {
+     "article_id": "f3e9d911-c845-4f14-9266-4c201b44eec0",
+     "publisher": "The Citizen",
+     "published": "2026-11-03"
+    },
+    {
+     "article_id": "dffe93cc-ce65-4e51-8837-2ec762be0762",
+     "publisher": "The Citizen",
+     "published": "2026-11-02"
+    }
+   ]
+  },
+  {
+   "id": "G2",
+   "kind": "identity",
+   "category": "historical",
+   "mention": "the then minister of public enterprises Pravin Gordhan",
+   "expected": {
+    "resolve": "Pravin Gordhan",
+    "facts": [
+     "former Minister of Public Enterprises"
+    ]
+   },
+   "rule": "\"then\" marks a historical office",
+   "evidence": [
+    {
+     "article_id": "8ac7a95e-fea0-46d2-9af0-23a6c4d1bc4b",
+     "publisher": "The Citizen",
+     "published": "2026-09-28"
+    }
+   ]
+  },
+  {
+   "id": "H1",
+   "kind": "identity",
+   "category": "earlier_failure",
+   "mention": "Nasiphi Moya",
+   "expected": {
+    "see": [
+     "C1",
+     "C2"
+    ]
+   },
+   "rule": "single identity with title, party and office",
+   "evidence": [
+    {
+     "article_id": "1cc6eadd-e38c-458b-b4d6-9f9d5af062f9",
+     "publisher": "Scrolla.Africa",
+     "published": "2026-11-23"
+    },
+    {
+     "article_id": "b969eda2-69c3-4190-95bf-b5215fed4e22",
+     "publisher": "The South African Politics",
+     "published": "2026-11-23"
+    }
+   ]
+  },
+  {
+   "id": "H2",
+   "kind": "identity",
+   "category": "earlier_failure",
+   "mention": "Former Investigating Directorate Against Corruption (Idac) head Andrea Johnson",
+   "expected": {
+    "resolve": "Andrea Johnson",
+    "facts": [
+     "former IDAC head"
+    ],
+    "requires": [
+     "IDAC exists"
+    ]
+   },
+   "rule": "earlier failure",
+   "evidence": [
+    {
+     "article_id": "1b90da95-a53a-4c1d-a28f-2b2975598c36",
+     "publisher": "The Citizen",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "bfb83788-2a02-429e-aee0-ed6d1b8e0991",
+     "publisher": "The Citizen",
+     "published": "2026-11-23"
+    }
+   ]
+  },
+  {
+   "id": "H3",
+   "kind": "identity",
+   "category": "earlier_failure",
+   "mention": "March and March vs \"March\"",
+   "expected": {
+    "see": [
+     "E6"
+    ]
+   },
+   "rule": "earlier failure",
+   "evidence": [
+    {
+     "article_id": "7b7897c9-337f-4fab-ace4-cc1f3ee0e09c",
+     "publisher": "Sunday World Business",
+     "published": "2026-11-20"
+    },
+    {
+     "article_id": "1fc36a73-d4fc-4f3a-ba2e-51d334b3ff62",
+     "publisher": "The Citizen",
+     "published": "2026-11-18"
+    }
+   ]
+  },
+  {
+   "id": "H4",
+   "kind": "identity",
+   "category": "earlier_failure",
+   "mention": "EFF news evidence",
+   "expected": {
+    "resolve": "EFF facts count each syndicated copy once"
+   },
+   "rule": "source independence",
+   "evidence": [],
+   "pending": "article references"
+  },
+  {
+   "id": "M1",
+   "kind": "matter",
+   "category": "matter",
+   "mention": "Ekurhuleni blue-lights corruption case (Julius Mkhwanazi, Mashazi, Behari, Gxasheka), Germiston",
+   "expected": {
+    "matter": "one matter"
+   },
+   "rule": "same-matter rule",
+   "evidence": [
+    {
+     "article_id": "4bf16c0c-0cdf-4193-862d-0c48d6a6df29",
+     "publisher": "The Citizen",
+     "published": "2026-11-13"
+    },
+    {
+     "article_id": "91602504-d3fb-4edc-81c9-02ffa1313ab7",
+     "publisher": "SABC News",
+     "published": "2026-11-13"
+    }
+   ]
+  },
+  {
+   "id": "M2",
+   "kind": "matter",
+   "category": "matter",
+   "mention": "Julius Mkhwanazi's Labour Court action",
+   "expected": {
+    "matter": "separate from M1"
+   },
+   "rule": "same person, different forum",
+   "evidence": [
+    {
+     "article_id": "4bf16c0c-0cdf-4193-862d-0c48d6a6df29",
+     "publisher": "The Citizen",
+     "published": "2026-11-13"
+    }
+   ]
+  },
+  {
+   "id": "M3",
+   "kind": "matter",
+   "category": "matter",
+   "mention": "Khumalo and seven officers' R112 million claim against the state",
+   "expected": {
+    "matter": "one matter, separate from M4"
+   },
+   "rule": "same people, different matter",
+   "evidence": [
+    {
+     "article_id": "1b90da95-a53a-4c1d-a28f-2b2975598c36",
+     "publisher": "The Citizen",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "bfb83788-2a02-429e-aee0-ed6d1b8e0991",
+     "publisher": "The Citizen",
+     "published": "2026-11-23"
+    }
+   ]
+  },
+  {
+   "id": "M4",
+   "kind": "matter",
+   "category": "matter",
+   "mention": "the withdrawn corruption and fraud charges against Khumalo and officers",
+   "expected": {
+    "matter": "separate from M3"
+   },
+   "rule": "same people, different matter",
+   "evidence": [
+    {
+     "article_id": "1b90da95-a53a-4c1d-a28f-2b2975598c36",
+     "publisher": "The Citizen",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "M5",
+   "kind": "matter",
+   "category": "matter",
+   "mention": "Mogotsi perjury charge",
+   "expected": {
+    "matter": "one matter; arises from Madlanga testimony (relationship, not the same matter)"
+   },
+   "rule": "related is not same",
+   "evidence": [
+    {
+     "article_id": "7905c88c-368c-424e-9fc5-7fef8927057a",
+     "publisher": "eNCA",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "5d8cc495-3faf-45fc-8b8b-dc4e60994f2c",
+     "publisher": "SABC News",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "M6",
+   "kind": "matter",
+   "category": "matter",
+   "mention": "Matlala attempted-murder trial, judgment 2 December",
+   "expected": {
+    "matter": "one matter"
+   },
+   "rule": "same-matter rule",
+   "evidence": [
+    {
+     "article_id": "ca9c5cec-d79a-4898-b82d-32677695c39c",
+     "publisher": "SABC News",
+     "published": "2026-11-23"
+    }
+   ]
+  },
+  {
+   "id": "M7",
+   "kind": "matter",
+   "category": "matter",
+   "mention": "Kekana murder and attempted-murder case involving businessman Matlala",
+   "expected": {
+    "matter": "link to M6 only with a stated link"
+   },
+   "rule": "shared people make only a potential connection",
+   "evidence": [
+    {
+     "article_id": "e6130c6f-f1e4-4bfb-90fc-63165d865b1b",
+     "publisher": "The Citizen South Africa",
+     "published": "2026-11-23"
+    }
+   ]
+  },
+  {
+   "id": "M8",
+   "kind": "matter",
+   "category": "matter",
+   "mention": "Parliament's ad hoc committee inquiry into Mkhwanazi's allegations",
+   "expected": {
+    "matter": "distinct from the Madlanga Commission"
+   },
+   "rule": "same subject, different body",
+   "evidence": [
+    {
+     "article_id": "c7d4808c-4c3d-4451-8111-d04dd98e37d2",
+     "publisher": "The Witness",
+     "published": "2026-11-20"
+    },
+    {
+     "article_id": "7d250462-68b5-40cc-b3e3-8c2c6ec9c773",
+     "publisher": "The Citizen",
+     "published": "2026-11-19"
+    }
+   ]
+  },
+  {
+   "id": "M9",
+   "kind": "matter",
+   "category": "matter",
+   "mention": "Madlanga Commission inquiry",
+   "expected": {
+    "matter": "distinct from M8"
+   },
+   "rule": "same subject, different body",
+   "evidence": [
+    {
+     "article_id": "e8b59ed6-62e4-4960-adac-66aba4643778",
+     "publisher": "SABC News",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "88cca934-52a0-4e4a-87d1-deaf3d9672ab",
+     "publisher": "eNCA",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "M10",
+   "kind": "matter",
+   "category": "matter",
+   "mention": "Carrim bail-condition dispute with the commission",
+   "expected": {
+    "matter": "separate from the main inquiry"
+   },
+   "rule": "a dispute with a body is its own matter",
+   "evidence": [
+    {
+     "article_id": "4a1e21d0-6630-4b47-b630-4ba70157a70a",
+     "publisher": "SABC News",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "7b3173ce-a6e5-4492-ab8e-49a2f353e9ba",
+     "publisher": "eNCA",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "R1",
+   "kind": "relationship",
+   "category": "relationship",
+   "mention": "Madlanga chairs the Madlanga Commission",
+   "expected": {
+    "type": "holds office in",
+    "state": "established"
+   },
+   "rule": "fixed vocabulary",
+   "evidence": [
+    {
+     "article_id": "e8b59ed6-62e4-4960-adac-66aba4643778",
+     "publisher": "SABC News",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "88cca934-52a0-4e4a-87d1-deaf3d9672ab",
+     "publisher": "eNCA",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "R2",
+   "kind": "relationship",
+   "category": "relationship",
+   "mention": "Chaskalson is evidence leader at the commission",
+   "expected": {
+    "type": "holds office in",
+    "state": "established"
+   },
+   "rule": "fixed vocabulary",
+   "evidence": [
+    {
+     "article_id": "de33d868-b5f7-4a98-a478-d2394603ae25",
+     "publisher": "The Citizen",
+     "published": "2026-11-23"
+    }
+   ]
+  },
+  {
+   "id": "R3",
+   "kind": "relationship",
+   "category": "relationship",
+   "mention": "Mogotsi testified at the commission",
+   "expected": {
+    "type": "testified at",
+    "state": "established"
+   },
+   "rule": "fixed vocabulary",
+   "evidence": [
+    {
+     "article_id": "7905c88c-368c-424e-9fc5-7fef8927057a",
+     "publisher": "eNCA",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "5d8cc495-3faf-45fc-8b8b-dc4e60994f2c",
+     "publisher": "SABC News",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "R4",
+   "kind": "relationship",
+   "category": "relationship",
+   "mention": "Mogotsi charged with perjury by the NPA",
+   "expected": {
+    "type": "party to (case M5)",
+    "state": "established"
+   },
+   "rule": "fixed vocabulary",
+   "evidence": [
+    {
+     "article_id": "5d8cc495-3faf-45fc-8b8b-dc4e60994f2c",
+     "publisher": "SABC News",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "R5",
+   "kind": "relationship",
+   "category": "relationship",
+   "mention": "Witness C implicated Mchunu and Sibiya",
+   "expected": {
+    "type": "implicated in (as stated by the source)",
+    "attributed_to": "Witness C"
+   },
+   "rule": "allegations attributed, never asserted",
+   "evidence": [
+    {
+     "article_id": "5576067e-3dff-4094-9ea9-ce78709bfafc",
+     "publisher": "SABC News",
+     "published": "2026-11-11"
+    }
+   ]
+  },
+  {
+   "id": "R6",
+   "kind": "relationship",
+   "category": "relationship",
+   "mention": "Zille claimed Mashaba appointed Sibiya on Malema's instruction",
+   "expected": {
+    "state": "not established",
+    "reason": "allegation disputed by both"
+   },
+   "rule": "no allegation by association",
+   "evidence": [
+    {
+     "article_id": "3f13deac-afab-4ddd-ac2f-ec4c7813ec6f",
+     "publisher": "Sunday World",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "R7",
+   "kind": "relationship",
+   "category": "relationship",
+   "mention": "Floyd Shivambu leads Afrika Mayibuye Movement",
+   "expected": {
+    "type": "leader of",
+    "state": "established"
+   },
+   "rule": "fixed vocabulary",
+   "evidence": [
+    {
+     "article_id": "e67d6d88-5f58-44e0-a1dc-9ad19e88d338",
+     "publisher": "Sunday World",
+     "published": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "id": "R8",
+   "kind": "relationship",
+   "category": "relationship",
+   "mention": "Moya and Mashaba are both ActionSA",
+   "expected": {
+    "type": "member of (each, to ActionSA)",
+    "not": [
+     "person-to-person relationship"
+    ]
+   },
+   "rule": "shared party creates no personal link",
+   "evidence": [
+    {
+     "article_id": "1cc6eadd-e38c-458b-b4d6-9f9d5af062f9",
+     "publisher": "Scrolla.Africa",
+     "published": "2026-11-23"
+    },
+    {
+     "article_id": "b969eda2-69c3-4190-95bf-b5215fed4e22",
+     "publisher": "The South African Politics",
+     "published": "2026-11-23"
+    }
+   ]
+  },
+  {
+   "id": "R9",
+   "kind": "relationship",
+   "category": "relationship",
+   "mention": "Andrea Johnson formerly headed IDAC",
+   "expected": {
+    "type": "holds office in",
+    "ended": true
+   },
+   "rule": "time-bounded relationship",
+   "evidence": [
+    {
+     "article_id": "1b90da95-a53a-4c1d-a28f-2b2975598c36",
+     "publisher": "The Citizen",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "bfb83788-2a02-429e-aee0-ed6d1b8e0991",
+     "publisher": "The Citizen",
+     "published": "2026-11-23"
+    }
+   ]
+  },
+  {
+   "id": "R10",
+   "kind": "relationship",
+   "category": "relationship",
+   "mention": "Ulrich Roux represents Suliman Carrim",
+   "expected": {
+    "type": "legal representative of",
+    "state": "established"
+   },
+   "rule": "fixed vocabulary",
+   "evidence": [
+    {
+     "article_id": "7b3173ce-a6e5-4492-ab8e-49a2f353e9ba",
+     "publisher": "eNCA",
+     "published": "2026-11-24"
+    }
+   ]
+  }
+ ]
+}
