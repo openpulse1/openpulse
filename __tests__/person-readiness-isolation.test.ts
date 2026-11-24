@@ -318,7 +318,7 @@ function boundary(options: BoundaryOptions) {
         const owner = owners.find(row => row.id === url.searchParams.get('id')?.slice(3));
         return owner ? [{ type: owner.type }] : [];
       },
-      entity_register_heads: () => heads.find(head => head.register_id === url.searchParams.get('register_id')?.slice(3)) ?? null,
+      entity_register_heads: () => url.searchParams.get('register_id')?.startsWith('in.(') ? heads.filter(head => url.searchParams.get('register_id')!.includes(head.register_id)) : heads.find(head => head.register_id === url.searchParams.get('register_id')?.slice(3)) ?? null,
       entity_register_versions: () => {
         const collection = collections.get(url.searchParams.get('id')!.slice(3));
         return { register_id: collection?.snapshot.registerId, collection };

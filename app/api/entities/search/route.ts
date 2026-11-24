@@ -1,3 +1,5 @@
+import { searchResponse } from '@/lib/entities/search-response';
+import { entitySearchFetch } from '@/lib/entities/search-fetch';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { getCurrentClientOrThrow, handleAuthError } from '@/lib/auth/get-client';
@@ -50,24 +52,31 @@ function entityDescription(entity: EntitySearchRow): string | null {
     : null;
 }
 
-export async function GET(request: NextRequest) {
+export function GET(request: NextRequest) {
+  return searchResponse(request.signal, () => read(request));
+}
+
+async function read(request: NextRequest) {
   try {
-    await getCurrentClientOrThrow();
+    await getCurrentClientOrThrow(request.signal, entitySearchFetch);
   } catch (err) {
+    request.signal.throwIfAborted();
     return handleAuthError(err);
   }
 
+  request.signal.throwIfAborted();
   const q = (request.nextUrl.searchParams.get('q') || '').trim().slice(0, 80);
   if (q.length < 1) return NextResponse.json([]);
 
   const normalizedQuery = normalizeSearchText(q);
   if (!normalizedQuery) return NextResponse.json([]);
 
-  const db = createServiceClient();
+  const db = createServiceClient(entitySearchFetch);
   const { data, error } = await db.rpc('search_canonical_entities', { p_query: normalizedQuery })
-    .abortSignal(AbortSignal.timeout(2000));
+    .abortSignal(AbortSignal.any([request.signal, AbortSignal.timeout(2000)]));
 
-  if (error) {
+  request.signal.throwIfAborted();
+  if (error || !Array.isArray(data)) {
     console.error('[entities/search] query failed:', error);
     return NextResponse.json({ error: 'ENTITY_SEARCH_FAILED' }, { status: 500 });
   }

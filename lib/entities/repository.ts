@@ -46,6 +46,7 @@ export interface IdentitySourcesReadResult {
   personReadiness: PersonReadiness;
 }
 export interface DirectoryProfilesReadResult {
+  directoryIncomplete?: boolean;
   profiles: VerifiedProfile[];
   personDiagnostic: PersonReadDiagnostic | null;
   personReadiness: PersonReadiness;
@@ -247,6 +248,33 @@ export function createEntityEvidenceRepository(db: SupabaseClient) {
     })());
     return archives.get(version)!;
   }
+  // Directory requests need both heads. Recheck revocation every time, and only reuse
+  // immutable archive bytes after the live head identifies the required version.
+  let directoryIncomplete = false;
+  async function directoryInstitutions(signal?: AbortSignal): Promise<readonly InstitutionIdentity[]> {
+    const ids = [INSTITUTION_POLICY.registerId, ORGANIZATION_POLICY.registerId];
+    let request = db.from('entity_register_heads').select('register_id, version_id, revoked').in('register_id', ids);
+    if (signal) request = request.abortSignal(signal);
+    const { data, error } = await request;
+    signal?.throwIfAborted();
+    if (error || !Array.isArray(data)) {
+      directoryIncomplete = true;
+      return [];
+    }
+    const groups = await Promise.allSettled(ids.map(async id => {
+      const head = data.find(row => row.register_id === id);
+      if (!head || head.revoked) return [];
+      const cached = publicArchives.get(head.version_id);
+      const collection = cached ?? await loadArchive(head.version_id, signal);
+      if (collection.snapshot.registerId !== id) throw new Error('REGISTER_INDEX_MISMATCH');
+      archives.set(head.version_id, Promise.resolve(collection));
+      return id === ORGANIZATION_POLICY.registerId ? organizationCollectionIdentities(collection) : institutionCollectionIdentities(collection);
+    }));
+    signal?.throwIfAborted();
+    directoryIncomplete = groups.some(group => group.status === 'rejected');
+    loadedInstitutionIdentities = Object.freeze(groups.flatMap(group => group.status === 'fulfilled' ? group.value : []));
+    return loadedInstitutionIdentities;
+  }
   async function loadInstitutionGroup(registerId:string,signal?:AbortSignal):Promise<readonly InstitutionIdentity[]>{
     try{
       let head:{version_id:string;revoked:boolean}|undefined|null;
@@ -336,9 +364,10 @@ export function createEntityEvidenceRepository(db: SupabaseClient) {
       return { rows: [], readiness, diagnostic: personDiagnosticFromError(error, reader) };
     }
   }
+  const registerIds = new Map<string, string>();
   async function referenceRegister(row: Reference, signal?: AbortSignal): Promise<string> {
     // Identify the register before entering the person subsystem. Non-person reads never request readiness.
-    let registerId = row.register_id;
+    let registerId = row.register_id ?? registerIds.get(row.version_id);
     if (!registerId && readSnapshot) {
       const archive = readSnapshot.archives.find(value => value.id === row.version_id);
       const metadata = z.object({ snapshot: z.object({ registerId: z.string() }) }).safeParse(archive?.collection ?? publicArchives.get(row.version_id));
@@ -350,6 +379,7 @@ export function createEntityEvidenceRepository(db: SupabaseClient) {
       const { data, error } = await request.single();
       if (error) throw new Error('REGISTER_ARCHIVE_UNAVAILABLE', { cause: error });
       registerId = z.object({ register_id: z.string() }).parse(data).register_id;
+      registerIds.set(row.version_id, registerId);
     }
     return registerId;
   }
@@ -612,14 +642,17 @@ export function createEntityEvidenceRepository(db: SupabaseClient) {
     if (!words.length) return { profiles: [], personDiagnostic: null, personReadiness: notRequestedReadiness() };
     let request = db.rpc('search_nonperson_entity_directory', { p_words: words });
     if (signal) request = request.abortSignal(signal);
-    const { data, error } = await request;
+    // Overlap the independent indexes; defer archive hydration until these reads finish.
+    const [{ data, error }, person] = await Promise.all([
+      request, readPersonReferences('search_person_entity_directory_result', { p_words: words }, signal),
+    ]);
     if (error) throw new Error('DIRECTORY_SEARCH_FAILED');
     const nonpersonRows = z.array(referenceSchema).max(10).parse(data);
-    const person = await readPersonReferences('search_person_entity_directory_result', { p_words: words }, signal);
     const personRows = z.array(referenceSchema).max(10).parse(person.rows);
     const rows = personRows.length ? [...nonpersonRows, ...personRows].sort(referenceOrder).slice(0, 10) : nonpersonRows;
     let diagnostic = person.diagnostic ?? personDiagnosticFromReadiness(person.readiness, 'search_person_entity_directory_result');
     let readiness = person.readiness;
+    if (!readSnapshot) institutionIdentities ??= directoryInstitutions(signal);
     const institutions = await institutionIds(signal);
     const institutionMatches = institutions.filter(identity => [identity.name, ...identity.aliases]
       .some(name => containsSearchWords(name, words)));
@@ -657,7 +690,7 @@ export function createEntityEvidenceRepository(db: SupabaseClient) {
       if (profile && (names.some(name => containsSearchWords(name, words))
         || institutionMatches.some(identity => identity.identityKey === profile.identityKey))) results.push(profile);
     }
-    return { profiles: results.slice(0, 10), personDiagnostic: diagnostic, personReadiness: readiness };
+    return { profiles: results.slice(0, 10), ...(directoryIncomplete ? { directoryIncomplete } : {}), personDiagnostic: diagnostic, personReadiness: readiness };
   }
   async function searchDirectoryProfiles(query: string, now: number, signal?: AbortSignal): Promise<VerifiedProfile[]> {
     const result = await searchDirectoryProfilesResult(query, now, signal);

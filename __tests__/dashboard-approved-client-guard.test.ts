@@ -1,3 +1,4 @@
+import { NextRequest } from 'next/server';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ---------------------------------------------------------------------------
@@ -241,9 +242,7 @@ const ROUTES: RouteCase[] = [
   },
   {
     name: 'entities/search',
-    call: () => searchEntities({
-      nextUrl: new URL('http://localhost/api/entities/search?q=test'),
-    } as never),
+    call: () => searchEntities(new NextRequest('http://localhost/api/entities/search?q=test')),
     dataRpc: 'search_canonical_entities',
     assertApprovedBody: (body) => {
       expect(body).toEqual([]);

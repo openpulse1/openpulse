@@ -16,7 +16,8 @@ import {
   ReferenceLine,
 } from 'recharts';
 import { cleanNarrativeLabel } from '@/lib/utils/narratives';
-import { DirectoryResults } from './directory-results';
+import { searchesAreEmpty, useSearchResults } from './use-search-results';
+import { DirectoryResults, type DirectoryRecord } from './directory-results';
 import EntityEvidencePanel from './entity-evidence-panel';
 import type { DashboardEntityEvidence } from '@/lib/entities/dashboard-evidence';
 
@@ -294,8 +295,11 @@ export default function EntitiesPage() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<SearchEntity[]>([]);
-  const [searching, setSearching] = useState(false);
+  const query = searchOpen ? searchQuery.trim() : '';
+  const encoded = encodeURIComponent(query);
+  const canonical = useSearchResults<SearchEntity>(query ? `/api/entities/search?q=${encoded}` : '', 250);
+  const directory = useSearchResults<DirectoryRecord>(query.length >= 3 ? `/api/entities/discovery?mode=directory&q=${encoded}` : '', 500);
+  const searchResults = canonical.records;
   const [manageError, setManageError] = useState<string | null>(null);
   const [addingId, setAddingId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
@@ -347,29 +351,6 @@ export default function EntitiesPage() {
     loadWatchlist();
     loadEmergingSignals();
   }, []);
-
-  useEffect(() => {
-    if (!searchOpen || searchQuery.trim().length < 1) {
-      setSearchResults([]);
-      return;
-    }
-
-    const timer = setTimeout(async () => {
-      setSearching(true);
-      try {
-        const res = await fetch(`/api/entities/search?q=${encodeURIComponent(searchQuery.trim())}`);
-        if (!res.ok) throw new Error('Search failed');
-        const data = await res.json();
-        setSearchResults(Array.isArray(data) ? data : []);
-      } catch {
-        setSearchResults([]);
-      } finally {
-        setSearching(false);
-      }
-    }, 250);
-
-    return () => clearTimeout(timer);
-  }, [searchOpen, searchQuery]);
 
   useEffect(() => {
     if (!selectedEntityId) {
@@ -431,7 +412,6 @@ export default function EntitiesPage() {
       }
 
       setSearchQuery('');
-      setSearchResults([]);
       loadWatchlist();
       loadEmergingSignals();
     } catch {
@@ -725,7 +705,6 @@ export default function EntitiesPage() {
               onClick={() => {
                 setSearchOpen((open) => !open);
                 setManageError(null);
-                setSearchResults([]);
               }}
               className="op-ent-cta shrink-0"
               title="Add entity to watchlist"
@@ -746,7 +725,7 @@ export default function EntitiesPage() {
                 placeholder="Search entities to add…"
                 className="op-ent-input"
               />
-              {searching && <p className="op-ent-meta mt-2">SEARCHING…</p>}
+              {(canonical.pending || directory.pending) && <p className="op-ent-meta mt-2">SEARCHING…</p>}
 
               {manageError && (
                 <p className="mt-3" style={{ fontSize: 12, color: 'var(--op-negative)' }}>{manageError}</p>
@@ -758,7 +737,9 @@ export default function EntitiesPage() {
                 </p>
               )}
 
-              {searchQuery.trim().length > 0 && !searching && searchResults.length === 0 && (
+              {canonical.unavailable && <p role="status" className="op-ent-meta mt-2">Entity search is unavailable. Please try again.</p>}
+              {directory.unavailable && <p role="status" className="op-ent-meta mt-2">Some official directory records are unavailable. Please try again.</p>}
+              {query && searchesAreEmpty(canonical, directory) && (
                 <p className="mt-3" style={{ fontSize: 12, color: 'var(--op-text-label)' }}>No matching entities available to track.</p>
               )}
 
@@ -793,7 +774,7 @@ export default function EntitiesPage() {
                   })}
                 </div>
               )}
-              <DirectoryResults query={searchQuery} />
+              <DirectoryResults records={directory.records} />
             </div>
           )}
 
