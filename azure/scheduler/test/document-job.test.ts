@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { parseDocumentJob, processDocumentJob, DocumentOperations, DocumentState } from '../src/lib/document-job.js';
+import { documentJobId, parseDocumentJob, processDocumentJob, DocumentOperations, DocumentState } from '../src/lib/document-job.js';
 
 const bytes = Buffer.from('%PDF-fixture');
 const job = parseDocumentJob({ version: 1, sha256: createHash('sha256').update(bytes).digest('hex'), pages: [2, 1] });
@@ -84,4 +84,15 @@ test('accepted and completed jobs do not require new budget to finish', async ()
   assert.equal(await processDocumentJob(job, f.ops), 'complete');
   assert.equal(await processDocumentJob(job, f.ops), 'complete');
   assert.equal(f.submissions(), 1);
+});
+
+test('official-archive origin is accepted, kept in the job id, and anything else is refused', () => {
+  const plain = parseDocumentJob({ version: 1, sha256: job.sha256, pages: [1] });
+  const archived = parseDocumentJob({ version: 1, sha256: job.sha256, pages: [1], origin: 'official-archive' });
+  assert.equal(archived.origin, 'official-archive');
+  assert.equal('origin' in plain, false);
+  assert.notEqual(documentJobId(plain), documentJobId(archived));
+  assert.equal(documentJobId(plain), documentJobId(parseDocumentJob({ version: 1, sha256: job.sha256, pages: [1] })));
+  assert.throws(() => parseDocumentJob({ version: 1, sha256: job.sha256, pages: [1], origin: 'canonical-derivatives' }));
+  assert.throws(() => parseDocumentJob({ version: 1, sha256: job.sha256, pages: [1], container: 'briefs' }));
 });

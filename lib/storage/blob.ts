@@ -8,7 +8,7 @@ import {
   type UserDelegationKey,
 } from '@azure/storage-blob';
 
-const CONTAINERS = new Set(['briefs', 'official-source-archive']);
+const CONTAINERS = new Set(['briefs', 'official-source-archive', 'canonical-derivatives']);
 const MINUTE = 60_000;
 const KEY_LIFETIME = 7 * 24 * 60 * MINUTE;
 const CLOCK_SKEW = 5 * MINUTE;
