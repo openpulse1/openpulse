@@ -1,11 +1,11 @@
 {
- "version": "golden-set-v1-draft-2",
- "approved": "2026-11-25 (founder, draft 1); draft 2 cases await founder review",
- "note": "Article ids refer to production public.articles. Only the short mention phrase under test is quoted; passages stay in the private evidence folder.",
+ "version": "golden-set-v1-draft-3",
+ "approved": "2026-11-25 (founder: drafts 1, 2 and the Madlanga cases)",
+ "note": "article_id refers to production public.articles; official_document to official_document_sources.native_id. Only the short mention phrase under test is quoted; passages stay in the private evidence folder.",
  "counts": {
-  "identity": 69,
-  "matter": 10,
-  "relationship": 13
+  "identity": 72,
+  "matter": 11,
+  "relationship": 14
  },
  "cases": [
   {
@@ -1918,6 +1918,138 @@
     }
    ],
    "draft": 2
+  },
+  {
+   "id": "A22",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Commissioner (Sandile) Khumalo / Advocate Sandile Khumalo SC",
+   "expected": {
+    "resolve": "Sandile Khumalo",
+    "not": [
+     "Dumisani Khumalo",
+     "Xolani Khumalo"
+    ],
+    "facts": [
+     "Madlanga Commission commissioner"
+    ]
+   },
+   "rule": "distinct same-surname identities",
+   "evidence": [
+    {
+     "official_document": "a21fb88b-97fc-4226-ad35-e5fba71a18f7",
+     "source_key": "madlanga-media",
+     "published": "2025-12-17"
+    },
+    {
+     "official_document": "2a36be40-b353-43c3-acc6-b0b943acb686",
+     "source_key": "madlanga-media",
+     "published": "2026-05-29"
+    }
+   ],
+   "draft": 3
+  },
+  {
+   "id": "F9",
+   "kind": "identity",
+   "category": "protected_witness",
+   "mention": "Marius van der Merwe ... after testifying before the Commission as Witness D",
+   "expected": {
+    "resolve": "Marius van der Merwe",
+    "alias_stated_by_source": "Witness D",
+    "facts": [
+     "deceased 5 Dec 2025"
+    ]
+   },
+   "rule": "a protected witness links to a person only when the commission itself states it",
+   "evidence": [
+    {
+     "official_document": "892cf3c4-eb7b-4c00-90ff-c8204721ebc3",
+     "source_key": "madlanga-media",
+     "published": "2026-09-17"
+    }
+   ],
+   "draft": 3
+  },
+  {
+   "id": "F10",
+   "kind": "identity",
+   "category": "legal_status",
+   "mention": "Mr Serge Cabonge has previously been mentioned at hearings",
+   "expected": {
+    "resolve": "Serge Cabonge",
+    "not_facts": [
+     "witness",
+     "his recorded allegations as fact"
+    ],
+    "state_of_claims": "attributed; rejected as false by the commission"
+   },
+   "rule": "mentioned is not testified; rejected claims are never stated as fact",
+   "evidence": [
+    {
+     "official_document": "5e4a24ce-7237-4d80-93fa-df90d9cf05dd",
+     "source_key": "madlanga-media",
+     "published": "2026-10-13"
+    },
+    {
+     "official_document": "1c784859-1ba7-4822-87bb-66421d835903",
+     "source_key": "madlanga-media",
+     "published": "2026-10-15"
+    }
+   ],
+   "draft": 3
+  },
+  {
+   "id": "M11",
+   "kind": "matter",
+   "category": "matter",
+   "mention": "Carrim: criminal charge for failing to appear vs bail-condition dispute vs Legal Practice Council referral of his attorney",
+   "expected": {
+    "matter": "three separate matters"
+   },
+   "rule": "same people, different matters",
+   "evidence": [
+    {
+     "official_document": "c97867ae-af0d-441e-842b-ac22610b0388",
+     "source_key": "madlanga-media",
+     "published": "2026-10-16"
+    },
+    {
+     "official_document": "de009a09-5563-4574-86dc-cd3e79481add",
+     "source_key": "madlanga-media",
+     "published": "2026-10-30"
+    },
+    {
+     "official_document": "6965940d-a8c2-4eaf-8de3-b068f02a901f",
+     "source_key": "madlanga-media",
+     "published": "2026-11-24"
+    }
+   ],
+   "draft": 3
+  },
+  {
+   "id": "R14",
+   "kind": "relationship",
+   "category": "relationship",
+   "mention": "Lieutenant-General Nhlanhla Mkhwanazi, SAPS Provincial Commissioner for KwaZulu-Natal (commission statements)",
+   "expected": {
+    "type": "holds office in (SAPS)",
+    "dated_by": "each statement date"
+   },
+   "rule": "time-bounded relationship",
+   "evidence": [
+    {
+     "official_document": "62713517-6660-4ceb-af21-07b6b631c027",
+     "source_key": "madlanga-media",
+     "published": "2025-09-08"
+    },
+    {
+     "official_document": "2a36be40-b353-43c3-acc6-b0b943acb686",
+     "source_key": "madlanga-media",
+     "published": "2026-05-29"
+    }
+   ],
+   "draft": 3
   }
  ]
 }
