@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Offline regression coverage for official chunk preparation."""
+import csv
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+script = Path(__file__).with_name("prepare-official-chunk-inventory.py")
+spec = importlib.util.spec_from_file_location("official_inventory", script)
+inventory = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(inventory)
+register = Path(__file__).resolve().parents[1] / "docs/phase-3/canonical-source-register.csv"
+
+
+def fixture(output, pages):
+    raw = b"%PDF-1.7\nfixture only"
+    digest = hashlib.sha256(raw).hexdigest()
+    (output / "originals").mkdir(parents=True)
+    (output / "originals" / (digest + ".pdf")).write_bytes(raw)
+    return {
+        "read_only": "on", "snapshot_at": "2026-11-25T01:00:00Z", "versions": 1,
+        "documents": [{
+            "source_key": "madlanga-media", "native_id": "64d91687-e729-410b-8bb1-113de521d418",
+            "title": "Fixture Opening Remarks", "extraction_status": "ready_for_review",
+            "parser_version": inventory.OCR_VERSION, "raw_sha256": digest,
+            "metadata_sha256": "a" * 64, "current_metadata_sha256": "a" * 64, "size_bytes": len(raw),
+            "source_url": inventory.SOURCE_URL, "storage_bucket": "official-source-archive",
+            "storage_path": f"sha256/{digest}.pdf", "existing_title_rows": 0,
+            "publication_date": None, "collected_at": "2026-11-25T00:00:00Z",
+            "page_count": len(pages), "pages": pages,
+            "text_sha256": hashlib.sha256(inventory.compact(pages).encode("utf-8")).hexdigest(),
+        }],
+    }
+
+
+class OfficialInventoryTest(unittest.TestCase):
+    def test_redacts_native_and_ocr_contact_shapes_without_consuming_adjacent_text(self):
+        text = (
+            "Proceeding continues. E-mail: fixtures @ example . invalid\n"
+            "Call +27 (82) 000 0000 or (012) 000-0000. ID number: 880101 5555 00 0. "
+            "An OCR form was 880101XX****0. Telephone: 82 000 0000. Next item."
+        )
+        clean, counts = inventory.sanitize(text)
+        self.assertEqual(counts, {"email": 1, "id_number": 2, "labelled_number": 1, "phone": 2})
+        self.assertIn("Proceeding continues.", clean)
+        self.assertIn("Next item.", clean)
+        self.assertEqual(inventory.privacy_hits(clean), 0)
+        with self.assertRaisesRegex(ValueError, "RESIDUAL_PRIVATE_PATTERN"):
+            inventory.sanitize("unresolved @ glyph")
+
+    def test_chunks_cover_each_page_and_bind_original_and_stored_text(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "batch" / "frozen"
+            source = fixture(output, [
+                {"physical_page": 1, "text": " ".join(f"word{i}" for i in range(420))},
+                {"physical_page": 2, "text": " "},
+                {"physical_page": 3, "text": "New page 😀. Contact: fixture@example.invalid."},
+            ])
+            inventory.prepare(source, register, output)
+            records = [json.loads(line) for line in next((output / "chunks").glob("*.jsonl")).read_text().splitlines()]
+            self.assertEqual([r["page_start"] for r in records], [1, 1, 3])
+            self.assertTrue(all(r["page_start"] == r["page_end"] for r in records))
+            self.assertEqual([r["word_count"] for r in records[:2]], [400, 20])
+            self.assertTrue(all(r["source_sha256"] == source["documents"][0]["raw_sha256"] for r in records))
+            self.assertEqual(records[-1]["char_count"], len(records[-1]["text"]))
+            self.assertNotIn("@", records[-1]["text"])
+            audit = json.loads((output / "snapshot-audit.json").read_text())
+            self.assertEqual(audit["prepared"][0]["blank_pages"], 1)
+            self.assertEqual(audit["prepared"][0]["parser_version"], inventory.OCR_VERSION)
+            with (output / "register.csv").open() as handle:
+                row = next(csv.DictReader(handle))
+            self.assertEqual((row["document_class"], row["review_approval"], row["retrieval_eligibility"]), ("speech", "pending", "blocked"))
+
+    def test_holds_only_an_explicit_missing_original_and_excludes_gazette(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "batch" / "frozen"
+            source = fixture(output, [{"physical_page": 1, "text": "Hearing resumes on Monday."}])
+            base = source["documents"][0]
+            missing = "890b5636-0949-4f85-8f1e-9766c6c1a378"
+            source["documents"] += [
+                {**base, "native_id": missing, "title": "Missing original", "raw_sha256": "b" * 64},
+                {**base, "native_id": "7e4cb1e6-4b7a-4b7e-940f-d23b1ac0c448", "title": "Government-Gazette_Proclamation-001"},
+            ]
+            inventory.prepare(source, register, output, [missing])
+            audit = json.loads((output / "snapshot-audit.json").read_text())
+            self.assertEqual([r["reason"] for r in audit["excluded"]], ["archived_original_missing", "gazette_proclamation"])
+            self.assertEqual(len(audit["prepared"]), 1)
+
+    def test_rejects_existing_title_drift_and_out_of_order_pages(self):
+        checks = {
+            "TITLE_ALREADY_PRESENT": {"existing_title_rows": 1},
+            "STORED_TEXT_HASH_MISMATCH": {"text_sha256": "b" * 64},
+            "PHYSICAL_PAGE_ORDER_MISMATCH": {"pages": [{"physical_page": 2, "text": "Wrong page"}]},
+            "SOURCE_IDENTITY_OR_METADATA_DRIFT": {"current_metadata_sha256": "b" * 64},
+        }
+        for code, change in checks.items():
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / "batch" / "frozen"
+                source = fixture(output, [{"physical_page": 1, "text": "Hearing resumes on Monday."}])
+                source["documents"][0].update(change)
+                with self.assertRaisesRegex(ValueError, code):
+                    inventory.prepare(source, register, output)
+
+    def test_char_ceiling(self):
+        words = ["a" * 2000, "b" * 2000, "c"]
+        text = " ".join(words)
+        chunks = [text[start:end] for start, end, _ in inventory.page_chunks(text)]
+        self.assertEqual(chunks, [words[0], " ".join(words[1:])])
+
+
+if __name__ == "__main__":
+    unittest.main()
