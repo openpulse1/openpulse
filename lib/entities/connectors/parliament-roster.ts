@@ -11,6 +11,33 @@ export const parliamentRoster = z.array(z.object({
 
 export type ParliamentRosterRow = z.infer<typeof parliamentRoster>[number];
 
+const reviewedFile = z.object({
+  version: z.literal('parliament-reviewed-matches-v1'),
+  accepted: z.array(z.object({
+    house: parliamentHouse,
+    row: z.number().int().min(2),
+    roster_name: z.string().trim().min(1).max(256),
+    authority_id: z.string().regex(/^[1-9]\d*$/u),
+    official_name: z.string().trim().min(1).max(256),
+    reviewed_by: z.literal('founder'),
+    reviewed_at: z.string().date(),
+    tier: z.literal('A'),
+    rationale: z.string().trim().min(1).max(2_000),
+  }).strict()).max(1_000),
+}).strict();
+
+export class ReviewedParliamentMatchError extends Error {
+  constructor(readonly code: 'REVIEW_FILE_INVALID' | 'REVIEW_UNKNOWN_ID' | 'REVIEW_NAME_CONFLICT'
+    | 'REVIEW_PARTY_CONFLICT' | 'REVIEW_DUPLICATE_CLAIM') {
+    super(code);
+    this.name = 'ReviewedParliamentMatchError';
+  }
+}
+
+const rowKey = (row: Pick<ParliamentRosterRow, 'house' | 'row'>) => `${row.house}:${row.row}`;
+type Review = z.infer<typeof reviewedFile>['accepted'][number];
+
+
 const parties: Readonly<Record<string, string>> = {
   'african national congress (anc)': 'anc',
   'democratic alliance (da)': 'da',
@@ -61,9 +88,9 @@ function variantHints(row: ParliamentRosterRow, directory: ParliamentDirectoryMe
 }
 
 /** Reconcile a private lookup roster. House is roster metadata and the directory has no house field. */
-export function reconcileParliamentRoster(input: unknown, directory: ParliamentDirectoryMember[]) {
+export function reconcileParliamentRoster(input: unknown, directory: ParliamentDirectoryMember[], reviewed?: unknown) {
   const roster = parliamentRoster.parse(input);
-  const seenRows = new Set(roster.map(row => `${row.house}:${row.row}`));
+  const seenRows = new Set(roster.map(rowKey));
   if (seenRows.size !== roster.length || new Set(directory.map(member => member.id)).size !== directory.length) {
     throw new Error('PARLIAMENT_RECONCILIATION_DUPLICATE_KEY');
   }
@@ -72,21 +99,70 @@ export function reconcileParliamentRoster(input: unknown, directory: ParliamentD
   const claims = comparisons.flatMap(({ row, candidates }) =>
     candidates.filter(member => partyKey(member.party) === partyKey(row.party)));
   const contested = Map.groupBy(claims, member => member.id);
+  const reviews = parseReviews(reviewed, roster, directory, comparisons);
   const matched = [];
   const unmatched = [];
   for (const { row, candidates } of comparisons) {
+    const review = reviews.get(rowKey(row));
+    if (review) {
+      matched.push({ roster: row, directory: memberSummary(review.member), nameVariant: row.name !== review.member.full_name,
+        matchType: 'reviewed' as const, review: review.entry });
+      continue;
+    }
     const member = candidates[0];
-    const reason = candidates.length === 0 ? 'NO_EXACT_FULL_NAME'
-      : candidates.length > 1 || parliamentNameKey(row.name).split(' ').length < 2 ? 'AMBIGUOUS_NAME'
-        : partyKey(member.party) !== partyKey(row.party) ? 'PARTY_CONFLICT'
-          : contested.get(member.id)!.length !== 1 ? 'MULTIPLE_ROSTER_CLAIMS' : null;
+    const reason = exactMatchGap(row, candidates, contested);
     if (reason) {
       unmatched.push({ roster: row, reason, candidates: candidates.length
         ? candidates.map(memberSummary) : variantHints(row, directory) });
     } else {
-      matched.push({ roster: row, directory: memberSummary(member), nameVariant: row.name !== member.full_name });
+      matched.push({ roster: row, directory: memberSummary(member), nameVariant: row.name !== member.full_name, matchType: 'exact' as const });
     }
   }
   const matchedIds = new Set(matched.map(row => row.directory.authorityId));
   return { matched, unmatched, directoryOnly: directory.map(memberSummary).filter(member => !matchedIds.has(member.authorityId)) };
+}
+
+function exactMatchGap(row: ParliamentRosterRow, candidates: ParliamentDirectoryMember[], claims: Map<number, ParliamentDirectoryMember[]>) {
+  if (!candidates.length) return 'NO_EXACT_FULL_NAME';
+  if (candidates.length > 1 || !parliamentNameKey(row.name).includes(' ')) return 'AMBIGUOUS_NAME';
+  const member = candidates[0];
+  if (partyKey(member.party) !== partyKey(row.party)) return 'PARTY_CONFLICT';
+  if (claims.get(member.id)?.length !== 1) return 'MULTIPLE_ROSTER_CLAIMS';
+  return null;
+}
+
+function parseReviews(
+  input: unknown,
+  roster: ParliamentRosterRow[],
+  directory: ParliamentDirectoryMember[],
+  comparisons: { row: ParliamentRosterRow; candidates: ParliamentDirectoryMember[] }[],
+) {
+  const matches = new Map<string, { member: ParliamentDirectoryMember; entry: Review }>();
+  if (input === undefined) return matches;
+  const parsed = reviewedFile.safeParse(input);
+  if (!parsed.success) throw new ReviewedParliamentMatchError('REVIEW_FILE_INVALID');
+  const rows = new Map(roster.map(row => [rowKey(row), row]));
+  const members = new Map(directory.map(member => [String(member.id), member]));
+  // Reviews extend the exact results. A review cannot override a name claim,
+  // even when that claim was left unresolved by the exact-match rules.
+  const exactClaims = new Set(comparisons.flatMap(({ candidates }) => candidates.map(member => member.id)));
+  const exactRows = new Set(comparisons.filter(({ candidates }) => candidates.length > 0).map(({ row }) => rowKey(row)));
+  const reviewedIds = new Set<number>();
+  for (const entry of parsed.data.accepted) {
+    const key = rowKey(entry);
+    const member = members.get(entry.authority_id);
+    if (!member) throw new ReviewedParliamentMatchError('REVIEW_UNKNOWN_ID');
+    const row = rows.get(key);
+    if (!row || parliamentNameKey(row.name) !== parliamentNameKey(entry.roster_name)
+        || parliamentNameKey(member.full_name) !== parliamentNameKey(entry.official_name)) {
+      throw new ReviewedParliamentMatchError('REVIEW_NAME_CONFLICT');
+    }
+    if (partyKey(row.party) !== partyKey(member.party)) throw new ReviewedParliamentMatchError('REVIEW_PARTY_CONFLICT');
+    if (matches.has(key) || reviewedIds.has(member.id) || exactClaims.has(member.id) || exactRows.has(key)) {
+      throw new ReviewedParliamentMatchError('REVIEW_DUPLICATE_CLAIM');
+    }
+    matches.set(key, { member, entry });
+    reviewedIds.add(member.id);
+  }
+  return matches;
 }

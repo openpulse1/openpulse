@@ -1,0 +1,16 @@
+{
+  "version": "parliament-reviewed-matches-v1",
+  "accepted": [
+    {
+      "house": "National Assembly",
+      "row": 22,
+      "roster_name": "Jack Bloom",
+      "authority_id": "9728",
+      "official_name": "Jack Brian Bloom",
+      "reviewed_by": "founder",
+      "reviewed_at": "2026-11-25",
+      "tier": "A",
+      "rationale": "every roster name part appears in the official full name; same party; only candidate"
+    }
+  ]
+}
