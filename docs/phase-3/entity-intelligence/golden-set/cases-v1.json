@@ -1,11 +1,11 @@
 {
- "version": "golden-set-v1-draft-1",
- "approved": "2026-11-25 (founder, draft 1)",
- "note": "Article ids refer to production public.articles. Only the short mention phrase under test is quoted; passages stay in the private evidence folder.",
+ "version": "golden-set-v1-draft-3",
+ "approved": "2026-11-25 (founder: drafts 1, 2 and the Madlanga cases)",
+ "note": "article_id refers to production public.articles; official_document to official_document_sources.native_id. Only the short mention phrase under test is quoted; passages stay in the private evidence folder.",
  "counts": {
-  "identity": 63,
-  "matter": 10,
-  "relationship": 10
+  "identity": 72,
+  "matter": 11,
+  "relationship": 14
  },
  "cases": [
   {
@@ -203,11 +203,29 @@
    "category": "same_name",
    "mention": "Gayton McKenzie / Aiden McKenzie",
    "expected": {
-    "resolve": "separate identities"
+    "resolve": "separate identities",
+    "facts": {
+     "Gayton McKenzie": [
+      "Minister of Sport, Arts and Culture",
+      "Patriotic Alliance"
+     ]
+    }
    },
    "rule": "distinct same-surname identities",
-   "evidence": [],
-   "pending": "official capture"
+   "evidence": [
+    {
+     "article_id": "43244b9a-bb19-4a2d-bc5e-7f6346d898c8",
+     "publisher": "Sunday World",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "f24df120-eb17-4f6b-be4e-2d7ca092c157",
+     "publisher": "The Witness",
+     "published": "2026-11-24"
+    }
+   ],
+   "pending": "a reference for Aiden McKenzie",
+   "draft": 2
   },
   {
    "id": "A12",
@@ -215,11 +233,28 @@
    "category": "same_name",
    "mention": "Bheki Cele / Sibonelo Cele",
    "expected": {
-    "resolve": "separate identities"
+    "resolve": "separate identities",
+    "facts": {
+     "Bheki Cele": [
+      "former Minister of Police"
+     ]
+    }
    },
    "rule": "distinct same-surname identities",
-   "evidence": [],
-   "pending": "article references"
+   "evidence": [
+    {
+     "article_id": "973a17f7-f09f-43c4-8b84-575cacfa8ddf",
+     "publisher": "The Citizen",
+     "published": "2026-11-19"
+    },
+    {
+     "article_id": "4822c7f1-be30-404a-806e-387a4b9a600d",
+     "publisher": "The Citizen",
+     "published": "2026-11-16"
+    }
+   ],
+   "pending": "a reference for Sibonelo Cele",
+   "draft": 2
   },
   {
    "id": "A13",
@@ -227,11 +262,66 @@
    "category": "same_name",
    "mention": "Jacob Zuma / Duduzane Zuma / Nkosazana Dlamini-Zuma / Jacinta Ngobese-Zuma",
    "expected": {
-    "resolve": "four identities"
+    "resolve": "four identities",
+    "facts": {
+     "Jacob Zuma": [
+      "MK Party"
+     ],
+     "Duduzane Zuma": [
+      "MK Party first deputy president"
+     ],
+     "Nkosazana Dlamini-Zuma": [
+      "former minister"
+     ],
+     "Jacinta Ngobese-Zuma": [
+      "March and March leader"
+     ]
+    }
    },
    "rule": "distinct same-surname identities",
-   "evidence": [],
-   "pending": "article references"
+   "evidence": [
+    {
+     "article_id": "6fd62f23-db96-4125-a254-ece1dc848ebf",
+     "publisher": "Scrolla.Africa",
+     "published": "2026-11-23"
+    },
+    {
+     "article_id": "4875b1fe-484e-4b31-96f8-a36e94757645",
+     "publisher": "The Citizen",
+     "published": "2026-11-23"
+    },
+    {
+     "article_id": "db8ccba6-bc93-4763-8873-5fa38213a31c",
+     "publisher": "Sunday World",
+     "published": "2026-11-22"
+    },
+    {
+     "article_id": "2c62875d-2f2b-4fa1-9992-ea4ddb40b741",
+     "publisher": "The Witness",
+     "published": "2026-11-16"
+    },
+    {
+     "article_id": "6f38a87a-637d-4f79-bfd8-f6bf0eb026f3",
+     "publisher": "Gov.za Speeches",
+     "published": "2026-11-23"
+    },
+    {
+     "article_id": "36d73989-79ec-4b0b-8723-3764b8a74692",
+     "publisher": "Gov.za Speeches",
+     "published": "2026-11-23"
+    },
+    {
+     "article_id": "17d9ec1e-b450-4b83-8bb5-d4fbeb7b2715",
+     "publisher": "Scrolla.Africa",
+     "published": "2026-11-16"
+    },
+    {
+     "article_id": "b1eeae32-176d-46f0-8502-68f0d9debb1a",
+     "publisher": "SABC News",
+     "published": "2026-11-12"
+    }
+   ],
+   "draft": 2
   },
   {
    "id": "A14",
@@ -280,7 +370,8 @@
    },
    "rule": "distinct same-surname identities",
    "evidence": [],
-   "pending": "article references"
+   "pending": "references for Eugene Johnson",
+   "draft": 2
   },
   {
    "id": "A17",
@@ -670,7 +761,7 @@
    "id": "D4",
    "kind": "identity",
    "category": "abbreviation",
-   "mention": "MK in a liberation-history passage",
+   "mention": "ANC stalwart and uMkhonto weSizwe veteran",
    "expected": {
     "resolve": "uMkhonto weSizwe (former armed wing)",
     "not": [
@@ -678,8 +769,14 @@
     ]
    },
    "rule": "same abbreviation, different entity",
-   "evidence": [],
-   "pending": "article references"
+   "evidence": [
+    {
+     "article_id": "38eab5cc-8340-4c1f-b729-eaa9d8a279ea",
+     "publisher": "eNCA",
+     "published": "2026-11-03"
+    }
+   ],
+   "draft": 2
   },
   {
    "id": "D5",
@@ -1210,11 +1307,27 @@
    "category": "earlier_failure",
    "mention": "EFF news evidence",
    "expected": {
-    "resolve": "EFF facts count each syndicated copy once"
+    "resolve": "EFF facts count each syndicated copy once",
+    "facts": {
+     "Julius Malema": [
+      "EFF leader"
+     ]
+    }
    },
    "rule": "source independence",
-   "evidence": [],
-   "pending": "article references"
+   "evidence": [
+    {
+     "article_id": "6388b003-3b8e-411d-9c98-7769ab274ec8",
+     "publisher": "The Citizen",
+     "published": "2026-11-24"
+    },
+    {
+     "article_id": "40815094-d0d1-42b5-a313-574996d6c8d9",
+     "publisher": "The Citizen",
+     "published": "2026-11-24"
+    }
+   ],
+   "draft": 2
   },
   {
    "id": "M1",
@@ -1617,6 +1730,326 @@
      "published": "2026-11-24"
     }
    ]
+  },
+  {
+   "id": "A18",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "March and March leader Jacinta Ngobese-Zuma",
+   "expected": {
+    "resolve": "Jacinta Ngobese-Zuma",
+    "not": [
+     "Jacob Zuma",
+     "Duduzane Zuma",
+     "Nkosazana Dlamini-Zuma"
+    ]
+   },
+   "rule": "a hyphenated surname is not the shared surname",
+   "evidence": [
+    {
+     "article_id": "b1eeae32-176d-46f0-8502-68f0d9debb1a",
+     "publisher": "SABC News",
+     "published": "2026-11-12"
+    }
+   ],
+   "draft": 2
+  },
+  {
+   "id": "A19",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Jacob Zuma's uMkhonto weSizwe party",
+   "expected": {
+    "resolve": "Jacob Zuma",
+    "facts": [
+     "MK Party"
+    ]
+   },
+   "rule": "possessive party phrase links person and party",
+   "evidence": [
+    {
+     "article_id": "4875b1fe-484e-4b31-96f8-a36e94757645",
+     "publisher": "The Citizen",
+     "published": "2026-11-23"
+    }
+   ],
+   "draft": 2
+  },
+  {
+   "id": "A20",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Zuma (alone, MK Party first deputy president context)",
+   "expected": {
+    "resolve": "Duduzane Zuma",
+    "not": [
+     "Jacob Zuma"
+    ]
+   },
+   "rule": "surname resolves only when a confirming fact agrees",
+   "evidence": [
+    {
+     "article_id": "db8ccba6-bc93-4763-8873-5fa38213a31c",
+     "publisher": "Sunday World",
+     "published": "2026-11-22"
+    }
+   ],
+   "draft": 2
+  },
+  {
+   "id": "A21",
+   "kind": "identity",
+   "category": "false_surface",
+   "mention": "Nelson Mandela, Cyril Ramaphosa, Jacob Zuma ... (figures in an artwork)",
+   "expected": {
+    "resolve": "names refer to the people; no fact about them is created"
+   },
+   "rule": "depictions are mentions, not facts",
+   "evidence": [
+    {
+     "article_id": "6fd62f23-db96-4125-a254-ece1dc848ebf",
+     "publisher": "Scrolla.Africa",
+     "published": "2026-11-23"
+    }
+   ],
+   "draft": 2
+  },
+  {
+   "id": "C13",
+   "kind": "identity",
+   "category": "office_change",
+   "mention": "Sport, Arts and Culture Minister Gayton McKenzie",
+   "expected": {
+    "resolve": "Gayton McKenzie",
+    "facts": [
+     "Minister of Sport, Arts and Culture"
+    ]
+   },
+   "rule": "office title resolves within its term",
+   "evidence": [
+    {
+     "article_id": "f24df120-eb17-4f6b-be4e-2d7ca092c157",
+     "publisher": "The Witness",
+     "published": "2026-11-24"
+    }
+   ],
+   "pending": "official dates",
+   "draft": 2
+  },
+  {
+   "id": "E7",
+   "kind": "identity",
+   "category": "place_or_body",
+   "mention": "Marius Fransman's People's Movement for Change (PMC)",
+   "expected": {
+    "resolve": "new candidate: People's Movement for Change (party)",
+    "facts": [
+     "led by Marius Fransman"
+    ]
+   },
+   "rule": "unregistered parties are discoverable",
+   "evidence": [
+    {
+     "article_id": "43244b9a-bb19-4a2d-bc5e-7f6346d898c8",
+     "publisher": "Sunday World",
+     "published": "2026-11-24"
+    }
+   ],
+   "draft": 2
+  },
+  {
+   "id": "R11",
+   "kind": "relationship",
+   "category": "relationship",
+   "mention": "Jacinta Ngobese-Zuma leads March and March",
+   "expected": {
+    "type": "leader of",
+    "state": "established"
+   },
+   "rule": "fixed vocabulary",
+   "evidence": [
+    {
+     "article_id": "b1eeae32-176d-46f0-8502-68f0d9debb1a",
+     "publisher": "SABC News",
+     "published": "2026-11-12"
+    }
+   ],
+   "draft": 2
+  },
+  {
+   "id": "R12",
+   "kind": "relationship",
+   "category": "relationship",
+   "mention": "Duduzane Zuma is MK Party first deputy president",
+   "expected": {
+    "type": "holds office in",
+    "state": "established"
+   },
+   "rule": "fixed vocabulary",
+   "evidence": [
+    {
+     "article_id": "db8ccba6-bc93-4763-8873-5fa38213a31c",
+     "publisher": "Sunday World",
+     "published": "2026-11-22"
+    }
+   ],
+   "draft": 2
+  },
+  {
+   "id": "R13",
+   "kind": "relationship",
+   "category": "relationship",
+   "mention": "Jacob Zuma and Duduzane Zuma",
+   "expected": {
+    "state": "no relationship created",
+    "reason": "kinship is not stated in these sources"
+   },
+   "rule": "shared surname or party creates no personal link",
+   "evidence": [
+    {
+     "article_id": "4875b1fe-484e-4b31-96f8-a36e94757645",
+     "publisher": "The Citizen",
+     "published": "2026-11-23"
+    },
+    {
+     "article_id": "db8ccba6-bc93-4763-8873-5fa38213a31c",
+     "publisher": "Sunday World",
+     "published": "2026-11-22"
+    }
+   ],
+   "draft": 2
+  },
+  {
+   "id": "A22",
+   "kind": "identity",
+   "category": "same_name",
+   "mention": "Commissioner (Sandile) Khumalo / Advocate Sandile Khumalo SC",
+   "expected": {
+    "resolve": "Sandile Khumalo",
+    "not": [
+     "Dumisani Khumalo",
+     "Xolani Khumalo"
+    ],
+    "facts": [
+     "Madlanga Commission commissioner"
+    ]
+   },
+   "rule": "distinct same-surname identities",
+   "evidence": [
+    {
+     "official_document": "a21fb88b-97fc-4226-ad35-e5fba71a18f7",
+     "source_key": "madlanga-media",
+     "published": "2025-12-17"
+    },
+    {
+     "official_document": "2a36be40-b353-43c3-acc6-b0b943acb686",
+     "source_key": "madlanga-media",
+     "published": "2026-05-29"
+    }
+   ],
+   "draft": 3
+  },
+  {
+   "id": "F9",
+   "kind": "identity",
+   "category": "protected_witness",
+   "mention": "Marius van der Merwe ... after testifying before the Commission as Witness D",
+   "expected": {
+    "resolve": "Marius van der Merwe",
+    "alias_stated_by_source": "Witness D",
+    "facts": [
+     "deceased 5 Dec 2025"
+    ]
+   },
+   "rule": "a protected witness links to a person only when the commission itself states it",
+   "evidence": [
+    {
+     "official_document": "892cf3c4-eb7b-4c00-90ff-c8204721ebc3",
+     "source_key": "madlanga-media",
+     "published": "2026-09-17"
+    }
+   ],
+   "draft": 3
+  },
+  {
+   "id": "F10",
+   "kind": "identity",
+   "category": "legal_status",
+   "mention": "Mr Serge Cabonge has previously been mentioned at hearings",
+   "expected": {
+    "resolve": "Serge Cabonge",
+    "not_facts": [
+     "witness",
+     "his recorded allegations as fact"
+    ],
+    "state_of_claims": "attributed; rejected as false by the commission"
+   },
+   "rule": "mentioned is not testified; rejected claims are never stated as fact",
+   "evidence": [
+    {
+     "official_document": "5e4a24ce-7237-4d80-93fa-df90d9cf05dd",
+     "source_key": "madlanga-media",
+     "published": "2026-10-13"
+    },
+    {
+     "official_document": "1c784859-1ba7-4822-87bb-66421d835903",
+     "source_key": "madlanga-media",
+     "published": "2026-10-15"
+    }
+   ],
+   "draft": 3
+  },
+  {
+   "id": "M11",
+   "kind": "matter",
+   "category": "matter",
+   "mention": "Carrim: criminal charge for failing to appear vs bail-condition dispute vs Legal Practice Council referral of his attorney",
+   "expected": {
+    "matter": "three separate matters"
+   },
+   "rule": "same people, different matters",
+   "evidence": [
+    {
+     "official_document": "c97867ae-af0d-441e-842b-ac22610b0388",
+     "source_key": "madlanga-media",
+     "published": "2026-10-16"
+    },
+    {
+     "official_document": "de009a09-5563-4574-86dc-cd3e79481add",
+     "source_key": "madlanga-media",
+     "published": "2026-10-30"
+    },
+    {
+     "official_document": "6965940d-a8c2-4eaf-8de3-b068f02a901f",
+     "source_key": "madlanga-media",
+     "published": "2026-11-24"
+    }
+   ],
+   "draft": 3
+  },
+  {
+   "id": "R14",
+   "kind": "relationship",
+   "category": "relationship",
+   "mention": "Lieutenant-General Nhlanhla Mkhwanazi, SAPS Provincial Commissioner for KwaZulu-Natal (commission statements)",
+   "expected": {
+    "type": "holds office in (SAPS)",
+    "dated_by": "each statement date"
+   },
+   "rule": "time-bounded relationship",
+   "evidence": [
+    {
+     "official_document": "62713517-6660-4ceb-af21-07b6b631c027",
+     "source_key": "madlanga-media",
+     "published": "2025-09-08"
+    },
+    {
+     "official_document": "2a36be40-b353-43c3-acc6-b0b943acb686",
+     "source_key": "madlanga-media",
+     "published": "2026-05-29"
+    }
+   ],
+   "draft": 3
   }
  ]
 }
