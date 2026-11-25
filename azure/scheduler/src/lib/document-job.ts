@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 
-export interface DocumentJob { version: 1; sha256: string; pages: number[] }
+/** `origin` absent: canonical-originals/<sha>.pdf. `official-archive`: official-source-archive/sha256/<sha>.pdf. */
+export type DocumentOrigin = 'official-archive';
+export interface DocumentJob { version: 1; sha256: string; pages: number[]; origin?: DocumentOrigin }
 export type DocumentState =
   | { status: 'submitting' }
   | { status: 'accepted'; operation: string }
@@ -13,8 +15,12 @@ export function parseDocumentJob(value: unknown): DocumentJob {
   if (job.version !== 1 || typeof job.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(job.sha256)
     || !Array.isArray(job.pages) || job.pages.length < 1 || job.pages.length > 20
     || job.pages.some((page) => !Number.isInteger(page) || page < 1 || page > 2000)
-    || new Set(job.pages).size !== job.pages.length) throw new Error('INVALID_DOCUMENT_JOB');
-  return { version: 1, sha256: job.sha256, pages: [...job.pages].sort((a, b) => a - b) };
+    || new Set(job.pages).size !== job.pages.length
+    || (job.origin !== undefined && job.origin !== 'official-archive')
+    || Object.keys(job).some((key) => !['version', 'sha256', 'pages', 'origin'].includes(key))) throw new Error('INVALID_DOCUMENT_JOB');
+  const pages = [...job.pages].sort((a, b) => a - b);
+  // Jobs without an origin keep their original identity (and therefore their job id).
+  return job.origin ? { version: 1, sha256: job.sha256, pages, origin: job.origin } : { version: 1, sha256: job.sha256, pages };
 }
 
 export function documentJobId(job: DocumentJob): string {

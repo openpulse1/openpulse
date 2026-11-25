@@ -5,6 +5,7 @@ import { verifyCronSecret } from '@/lib/auth/cron';
 import { scheduledWork } from '@/lib/cron/scheduled-work';
 import { CRON_JOB_KEYS } from '@/lib/cron/execution';
 import { collectOfficialSource, OFFICIAL_SOURCES } from '@/lib/official-documents/collect';
+import { ocrDeps, sweepOfficialOcr, type OcrSweepResult } from '@/lib/official-documents/ocr';
 
 export const maxDuration = 300;
 
@@ -22,6 +23,12 @@ export async function GET(request: NextRequest) {
         ? result.reason.message : 'SOURCE_COLLECTION_FAILED';
       return [{ source: OFFICIAL_SOURCES[index], error: code }];
     });
+    // Scanned PDFs: queue OCR and ingest finished text. Never changes collection health.
+    let ocr: OcrSweepResult | { error: string } | null = null;
+    if (process.env.OFFICIAL_OCR_ENABLED === 'true' && deadline - Date.now() > 20_000) {
+      try { ocr = await sweepOfficialOcr(ocrDeps(db), deadline); }
+      catch (error) { ocr = { error: error instanceof Error && /^OCR_[A-Z_]+$/.test(error.message) ? error.message : 'OCR_STEP_FAILED' }; }
+    }
     const failedDocuments = details.reduce((sum, result) => sum + result.failed, 0);
     const counts = await Promise.allSettled(outcomes.map((o,i) => sourceFailureCount(ledger, OFFICIAL_SOURCES[i], o.status === 'rejected' || o.value.failed > 0)));
     const ages = details.flatMap(d => d.oldest_due_age_hours == null ? [] : [d.oldest_due_age_hours]);
@@ -30,7 +37,7 @@ export async function GET(request: NextRequest) {
       || (oldestDueAgeHours !== null && oldestDueAgeHours > 24);
     const warning = failedDocuments > 0 || oldestDueAgeHours !== null;
     return NextResponse.json({ documents_parked: details.reduce((sum,d) => sum + d.parked, 0), health: hardFailure ? 'degraded' : warning ? 'warning' : 'healthy',
-      oldest_due_age_hours: oldestDueAgeHours, sources_succeeded: details.length, sources_failed: failedSources, documents_failed: failedDocuments,
+      oldest_due_age_hours: oldestDueAgeHours, ocr, sources_succeeded: details.length, sources_failed: failedSources, documents_failed: failedDocuments,
       versions_saved: details.reduce((sum, result) => sum + result.versions_saved, 0),
       pending_review: true, details: details.map(({codes, ...counts}) => ({...counts, failedSources: safeSources(codes.map(code => ({source: counts.source, code})))})), failedSources: safeSources([
         ...counts.flatMap((c,i) => c.status === 'rejected' ? [{source: OFFICIAL_SOURCES[i], code: 'SOURCE_HEALTH_WRITE_FAILED'}] : []),

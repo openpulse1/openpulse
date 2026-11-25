@@ -10,7 +10,10 @@ function statusCode(error: unknown): number | undefined {
 
 export async function documentExtraction(message: unknown, context: InvocationContext): Promise<void> {
   try {
-    const job = parseDocumentJob(message);
+    // The backend queues over REST, so the body may arrive as JSON text rather than an object.
+    const body = typeof message === 'string' ? JSON.parse(message)
+      : Buffer.isBuffer(message) ? JSON.parse(message.toString('utf8')) : message;
+    const job = parseDocumentJob(body);
     const jobId = documentJobId(job);
     const endpoint = new URL(process.env.DOCUMENT_INTELLIGENCE_ENDPOINT ?? '');
     const storage = new URL(process.env.DOCUMENT_STORAGE_URL ?? '');
@@ -65,7 +68,9 @@ export async function documentExtraction(message: unknown, context: InvocationCo
         etag = response.etag;
       },
       readOriginal: async () => {
-        const original = blobs.getContainerClient('canonical-originals').getBlockBlobClient(`${job.sha256}.pdf`);
+        const original = job.origin === 'official-archive'
+          ? blobs.getContainerClient('official-source-archive').getBlockBlobClient(`sha256/${job.sha256}.pdf`)
+          : blobs.getContainerClient('canonical-originals').getBlockBlobClient(`${job.sha256}.pdf`);
         const properties = await original.getProperties({ abortSignal: signal });
         if (!properties.contentLength || properties.contentLength > 20 * 1024 * 1024) throw new Error('ORIGINAL_SIZE_LIMIT');
         return original.downloadToBuffer(0, undefined, { conditions: { ifMatch: properties.etag }, abortSignal: signal });
