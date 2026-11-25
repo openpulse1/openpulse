@@ -1,5 +1,5 @@
 {
- "version": "golden-set-v1-draft-3",
+ "version": "golden-set-v1-draft-4",
  "approved": "2026-11-25 (founder: drafts 1, 2 and the Madlanga cases)",
  "note": "article_id refers to production public.articles; official_document to official_document_sources.native_id. Only the short mention phrase under test is quoted; passages stay in the private evidence folder.",
  "counts": {
@@ -498,7 +498,10 @@
      "published": "2026-11-24"
     }
    ],
-   "pending": "official dates"
+   "founder_verification": {
+    "founder_verified": "2026-11-25",
+    "statement": "Senzo Mchunu is suspended as Minister of Police; Firoz Cachalia is acting Minister of Police"
+   }
   },
   {
    "id": "C4",
@@ -508,17 +511,24 @@
    "expected": {
     "resolve": "Senzo Mchunu",
     "facts": [
-     "former Minister of Police"
+     "Minister of Police, suspended (on leave of absence)"
+    ],
+    "not_facts": [
+     "former Minister of Police (the article's word; the office is suspended, not ended)"
     ]
    },
-   "rule": "a former office is not current",
+   "rule": "a suspended office is not an ended one, whatever the article says",
    "evidence": [
     {
      "article_id": "de33d868-b5f7-4a98-a478-d2394603ae25",
      "publisher": "The Citizen",
      "published": "2026-11-23"
     }
-   ]
+   ],
+   "founder_verification": {
+    "founder_verified": "2026-11-25",
+    "statement": "Senzo Mchunu is suspended as Minister of Police; Firoz Cachalia is acting Minister of Police"
+   }
   },
   {
    "id": "C5",
@@ -529,11 +539,18 @@
     "resolve": "Firoz Cachalia",
     "not": [
      "Senzo Mchunu"
+    ],
+    "facts": [
+     "acting Minister of Police"
     ]
    },
    "rule": "automatic link: one match and a confirming fact",
    "evidence": [],
-   "pending": "official dates"
+   "pending": "official dates of the acting appointment",
+   "founder_verification": {
+    "founder_verified": "2026-11-25",
+    "statement": "Senzo Mchunu is suspended as Minister of Police; Firoz Cachalia is acting Minister of Police"
+   }
   },
   {
    "id": "C6",
