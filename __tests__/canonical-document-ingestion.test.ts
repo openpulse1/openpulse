@@ -468,7 +468,14 @@ describe('retrieval eligibility gates executable selection', () => {
 
   it('keeps every other new_ingest row blocked', () => {
     const newIngest = shipped().filter((r) => r.ingestion_disposition === 'new_ingest');
-    expect(newIngest).toHaveLength(27 - COMPLETED_NEW.length);
+    const legacy = newIngest.filter((r) => !r.source_id.startsWith('MADLANGA-MEDIA-'));
+    const official = newIngest.filter((r) => r.source_id.startsWith('MADLANGA-MEDIA-'));
+    expect(legacy).toHaveLength(27 - COMPLETED_NEW.length);
+    expect(official.length).toBeGreaterThan(0);
+    for (const r of official) {
+      expect(r.review_approval).toBe('pending');
+      expect(r.source_url).toBe('https://criminaljusticecommission.org.za/media');
+    }
     for (const r of newIngest) {
       expect(r.retrieval_eligibility).toBe(CLEARED_NEW.includes(r.source_id) ? 'eligible' : 'blocked');
     }
