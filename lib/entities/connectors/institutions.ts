@@ -3,6 +3,55 @@ import { loadArchivedInstitutionIdentities, type InstitutionIdentity } from '../
 import { archiveInstitutionSources, type InstitutionSourceArchive } from '../non-parliament-evidence';
 import type { RegisterCollection } from './parliament';
 import type { IdentitySource } from '../evidence';
+import { parliamentNameKey } from './parliament-roster';
+
+/** Capture candidates only. The parent column guides review of source-stated relationships. */
+export const INSTITUTION_BODIES = ([
+  { id: 'iec', officialName: 'Electoral Commission of South Africa', aliases: ['IEC', 'Independent Electoral Commission'], headTitle: 'Chairperson', parent: null, host: 'www.elections.org.za', existingRegisterRow: true },
+  { id: 'saps', officialName: 'South African Police Service', aliases: ['SAPS'], headTitle: 'National Commissioner', parent: null, host: 'www.saps.gov.za' },
+  { id: 'dpci', officialName: 'Directorate for Priority Crime Investigation', aliases: ['DPCI', 'Hawks'], headTitle: 'National Head', parent: 'saps', host: 'www.saps.gov.za' },
+  { id: 'npa', officialName: 'National Prosecuting Authority', aliases: ['NPA', 'NPA in Gauteng'], headTitle: 'National Director of Public Prosecutions', parent: null, host: 'www.npa.gov.za' },
+  { id: 'idac', officialName: 'Investigating Directorate Against Corruption', aliases: ['IDAC'], headTitle: 'Head', parent: 'npa', host: 'www.npa.gov.za' },
+  { id: 'crime-intelligence', officialName: 'SAPS Crime Intelligence', aliases: ['Crime Intelligence'], headTitle: 'Divisional Commissioner', parent: 'saps', host: 'www.saps.gov.za' },
+  { id: 'treasury', officialName: 'National Treasury', aliases: ['Treasury'], headTitle: 'Director-General', parent: null, host: 'www.treasury.gov.za' },
+  { id: 'sars', officialName: 'South African Revenue Service', aliases: ['SARS'], headTitle: 'Commissioner', parent: null, host: 'www.sars.gov.za' },
+  { id: 'siu', officialName: 'Special Investigating Unit', aliases: ['SIU'], headTitle: 'Head', parent: null, host: 'www.siu.org.za' },
+  { id: 'dcs', officialName: 'Department of Correctional Services', aliases: ['DCS'], headTitle: 'National Commissioner', parent: null, host: 'www.dcs.gov.za' },
+  { id: 'ssa', officialName: 'State Security Agency', aliases: ['SSA'], headTitle: 'Director-General', parent: null, host: 'www.ssa.gov.za' },
+  { id: 'bma', officialName: 'Border Management Authority', aliases: ['BMA'], headTitle: 'Commissioner', parent: null, host: 'www.bma.gov.za', existingRegisterRow: true },
+  { id: 'sahrc', officialName: 'South African Human Rights Commission', aliases: ['SAHRC'], headTitle: 'Chairperson', parent: null, host: 'www.sahrc.org.za' },
+  { id: 'ipid', officialName: 'Independent Police Investigative Directorate', aliases: ['IPID'], headTitle: 'Executive Director', parent: null, host: 'www.ipid.gov.za' },
+  { id: 'nicoc', officialName: 'National Intelligence Coordinating Committee', aliases: ['NICOC'], headTitle: 'Coordinator', parent: null, host: 'www.gov.za' },
+  { id: 'agsa', officialName: 'Auditor-General of South Africa', aliases: ['AGSA'], headTitle: 'Auditor-General', parent: null, host: 'www.agsa.co.za' },
+  { id: 'public-protector', officialName: 'Public Protector South Africa', aliases: ['Public Protector'], headTitle: 'Public Protector', parent: null, host: 'www.pprotect.org' },
+  { id: 'jsc', officialName: 'Judicial Service Commission', aliases: ['JSC'], headTitle: 'Chairperson', parent: null, host: 'www.judiciary.org.za' },
+] as const).map(body => ({ ...body, domainStatus: 'unconfirmed' as const }));
+
+export const SAPS_TASK_TEAM = {
+  id: 'saps-task-team',
+  officialName: 'SAPS task team set up by General Masemola',
+  aliases: ['Madlanga Task Team'],
+  headTitle: null,
+  parent: 'saps',
+  host: 'www.saps.gov.za',
+  domainStatus: 'unconfirmed',
+} as const;
+
+export const INSTITUTION_SUBJECTS = [...INSTITUTION_BODIES, SAPS_TASK_TEAM];
+
+export function resolveInstitutionBody(mention: string, context = '') {
+  const key = parliamentNameKey(mention);
+  const contextKey = parliamentNameKey(context);
+  if (key === 'ci' && ['saps', 'south african police service', 'saps crime intelligence', 'crime intelligence'].includes(contextKey)) {
+    return INSTITUTION_BODIES.find(body => body.id === 'crime-intelligence') ?? null;
+  }
+  if (key === 'pp' && ['public protector', 'public protector south africa'].includes(contextKey)) {
+    return INSTITUTION_BODIES.find(body => body.id === 'public-protector') ?? null;
+  }
+  const matches = INSTITUTION_SUBJECTS.filter(body => [body.id, body.officialName, ...body.aliases]
+    .some(name => parliamentNameKey(name) === key));
+  return matches.length === 1 ? matches[0]! : null;
+}
 
 export const INSTITUTION_REGISTER_ID = 'za-non-parliament-institutions';
 /** Internal archive identifier, never projected as an external evidence citation. */
