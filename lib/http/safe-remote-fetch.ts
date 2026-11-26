@@ -236,7 +236,9 @@ function requestPinned(
   maxBytes: number,
   timeoutMs: number,
   deadlineAt?: number,
-  now: () => number = Date.now
+  now: () => number = Date.now,
+  userAgent = 'OpenPulse/1.0 (SA Sentiment Intelligence)',
+  followRedirects = true
 ): Promise<RequestResult> {
   return new Promise((resolve, reject) => {
     const lookup = createPinnedLookup(resolved);
@@ -278,13 +280,13 @@ function requestPinned(
         headers: {
           Accept: 'application/pdf, application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9',
           'Accept-Encoding': 'identity',
-          'User-Agent': 'OpenPulse/1.0 (SA Sentiment Intelligence)',
+          'User-Agent': userAgent,
         },
       },
       (response) => {
         const status = response.statusCode ?? 0;
         const location = headerValue(response.headers, 'location');
-        if ([301, 302, 303, 307, 308].includes(status)) {
+        if (followRedirects && [301, 302, 303, 307, 308].includes(status)) {
           response.resume();
           if (!location) {
             failOnce(new Error('REMOTE_REDIRECT_INVALID'));
@@ -336,10 +338,16 @@ function requestPinned(
   });
 }
 
+function remoteRedirectLimit(mode: 'follow' | 'manual' | undefined, limit: number | undefined) {
+  return mode === 'manual' ? 0 : limit ?? DEFAULT_MAX_REDIRECTS;
+}
+
 export async function safeRemoteFetch(
   value: string,
   options: {
     maxBytes: number;
+    userAgent?: string;
+    redirect?: 'follow' | 'manual';
     /** Per-hop socket timeout. */
     timeoutMs?: number;
     maxRedirects?: number;
@@ -356,7 +364,7 @@ export async function safeRemoteFetch(
   }
 ): Promise<SafeRemoteResponse> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_REMOTE_TIMEOUT_MS;
-  const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
+  const maxRedirects = remoteRedirectLimit(options.redirect, options.maxRedirects);
   const now = options.now ?? Date.now;
   const resolver = options.resolver;
   const request = options.requester ?? requestPinned;
@@ -385,7 +393,10 @@ export async function safeRemoteFetch(
       if (remaining <= 0) throw new Error('REMOTE_TIMEOUT');
       hopTimeout = Math.min(timeoutMs, remaining);
     }
-    const result = await request(url, addresses, options.maxBytes, hopTimeout, deadline ?? undefined, now);
+    const result = await request(
+      url, addresses, options.maxBytes, hopTimeout, deadline ?? undefined, now,
+      options.userAgent, options.redirect !== 'manual'
+    );
 
     if (result.kind === 'response') {
       return { ...result, finalUrl: url.toString() };
