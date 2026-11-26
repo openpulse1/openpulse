@@ -21,7 +21,7 @@ const reviewedFile = z.object({
     official_name: z.string().trim().min(1).max(256),
     reviewed_by: z.literal('founder'),
     reviewed_at: z.string().date(),
-    tier: z.literal('A'),
+    tier: z.enum(['A', 'B']),
     rationale: z.string().trim().min(1).max(2_000),
   }).strict()).max(1_000),
 }).strict();
@@ -139,8 +139,12 @@ function parseReviews(
 ) {
   const matches = new Map<string, { member: ParliamentDirectoryMember; entry: Review }>();
   if (input === undefined) return matches;
-  const parsed = reviewedFile.safeParse(input);
-  if (!parsed.success) throw new ReviewedParliamentMatchError('REVIEW_FILE_INVALID');
+  const files: unknown[] = Array.isArray(input) ? input : [input];
+  const entries = files.flatMap(file => {
+    const parsed = reviewedFile.safeParse(file);
+    if (!parsed.success) throw new ReviewedParliamentMatchError('REVIEW_FILE_INVALID');
+    return parsed.data.accepted;
+  });
   const rows = new Map(roster.map(row => [rowKey(row), row]));
   const members = new Map(directory.map(member => [String(member.id), member]));
   // Reviews extend the exact results. A review cannot override a name claim,
@@ -148,7 +152,7 @@ function parseReviews(
   const exactClaims = new Set(comparisons.flatMap(({ candidates }) => candidates.map(member => member.id)));
   const exactRows = new Set(comparisons.filter(({ candidates }) => candidates.length > 0).map(({ row }) => rowKey(row)));
   const reviewedIds = new Set<number>();
-  for (const entry of parsed.data.accepted) {
+  for (const entry of entries) {
     const key = rowKey(entry);
     const member = members.get(entry.authority_id);
     if (!member) throw new ReviewedParliamentMatchError('REVIEW_UNKNOWN_ID');

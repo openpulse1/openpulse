@@ -5,6 +5,7 @@ import approved from './fixtures/cabinet-connector/accepted-example.json';
 import { CABINET_DIRECTORY_URL, CabinetDirectoryError, linkCabinetToParliament, parseCabinetDirectory, resolveDatedCabinetOffice } from '../lib/entities/connectors/cabinet';
 import type { AppointmentRecord } from '../lib/entities/connectors/official-appointments';
 import { parseParliamentDirectory } from '../lib/entities/connectors/parliament';
+import { POLICE_OFFICE_REVIEW, resolveCurrentPoliceOffice } from '../lib/entities/connectors/police-office';
 import { reconcileParliamentRoster, ReviewedParliamentMatchError } from '../lib/entities/connectors/parliament-roster';
 
 const read = (path: string) => readFileSync(new URL(`./fixtures/${path}`, import.meta.url), 'utf8');
@@ -35,15 +36,41 @@ describe('founder-reviewed Parliament matches', () => {
     ['changed existing ID', tamper({ authority_id: '5732' }), roster, 'REVIEW_NAME_CONFLICT'],
     ['wrong party', approved, [{ ...roster[0], party: 'ANC' }, roster[1]], 'REVIEW_PARTY_CONFLICT'],
     ['missing rationale', tamper({ rationale: '' }), roster, 'REVIEW_FILE_INVALID'],
-    ['tier B', tamper({ tier: 'B' }), roster, 'REVIEW_FILE_INVALID'],
+    ['tier C', tamper({ tier: 'C' }), roster, 'REVIEW_FILE_INVALID'],
     ['duplicate reviewed row', { ...approved, accepted: [...approved.accepted, ...approved.accepted] }, roster, 'REVIEW_DUPLICATE_CLAIM'],
     ['another reviewed row claims the ID', { ...approved, accepted: [...approved.accepted, { ...approved.accepted[0], row: 25, roster_name: 'J. Bloom' }] },
       [...roster, { ...roster[0], row: 25, name: 'J. Bloom' }], 'REVIEW_DUPLICATE_CLAIM'],
     ['exact row claims the ID', approved, [...roster, { ...roster[0], row: 25, name: 'Jack Brian Bloom' }], 'REVIEW_DUPLICATE_CLAIM'],
-  ] as const)('refuses %s without returning any assignments', (_, input, rows, code) => {
-    const replay = () => reconcileParliamentRoster(rows, members, input);
-    expect(replay).toThrow(ReviewedParliamentMatchError);
-    expect(replay).toThrow(code);
+  ] as const)('refuses %s without returning any assignments', (scenario, input, rows, code) => {
+    const inputs = scenario === 'tier C' ? [input] : [input, {
+      ...input, accepted: input.accepted.map(entry => ({ ...entry, tier: 'B' })),
+    }];
+    for (const candidate of inputs) {
+      const replay = () => reconcileParliamentRoster(rows, members, candidate);
+      expect(replay).toThrow(ReviewedParliamentMatchError);
+      expect(replay).toThrow(code);
+    }
+  });
+
+  it('keeps tier A and B receipts distinct across files and refuses overlapping claims', () => {
+    const ramokgopa = { ...roster[0], row: 319, name: 'Kgosientsho Ramokgopa', party: 'ANC' };
+    const acceptedB = tamper({
+      row: 319, roster_name: ramokgopa.name, authority_id: '5403',
+      official_name: 'Kgosientso David Ramokgopa', tier: 'B',
+    });
+    const rows = [...roster, ramokgopa];
+    const reconciled = reconcileParliamentRoster(rows, members, [approved, acceptedB]);
+    expect(reconciled.matched.map(entry => [entry.directory.authorityId, entry.matchType === 'reviewed' ? entry.review.tier : undefined]))
+      .toEqual([['9728', 'A'], ['5732', undefined], ['5403', 'B']]);
+    const secondClaim = tamper({ tier: 'B' });
+    expect(() => reconcileParliamentRoster(rows, members, [approved, secondClaim])).toThrow('REVIEW_DUPLICATE_CLAIM');
+
+    const { records } = parseCabinetDirectory(raw, CABINET_DIRECTORY_URL, at);
+    const linked = linkCabinetToParliament(records, members, reconciled);
+    expect(linked.find(record => record.name === 'Kgosientsho Ramokgopa')).toMatchObject({
+      parliamentAuthorityId: '5403', matchType: 'reviewed',
+    });
+    expect(members.find(member => member.id === 5407)?.full_name).toBe('Maropene Lydia Ramokgopa');
   });
 });
 
@@ -115,15 +142,6 @@ describe('dated Cabinet office attribution', () => {
     expect(resolveDatedCabinetOffice([power, planning], { ...energy, portfolio: 'Planning, Monitoring and Evaluation' })?.parliamentAuthorityId).toBe('5407');
   });
 
-  it('uses the dated acting appointment and keeps the former Police Minister in his own period (C3–C5)', () => {
-    const former = term('Senzo Mchunu', '5861', 'Minister of Police', '2026-01-01', '2026-04-01');
-    const acting = term('Firoz Cachalia', null, 'Acting Minister of Police', '2026-04-01', '2026-12-01');
-    const police = { office: 'minister' as const, portfolio: 'Police' };
-    expect(resolveDatedCabinetOffice([former, acting], { ...police, acting: true, date: '2026-05-01' })?.personName).toBe(expected('C3'));
-    expect(resolveDatedCabinetOffice([former, acting], { ...police, date: '2026-03-01' })?.personName).toBe(expected('C4'));
-    expect(resolveDatedCabinetOffice([former, acting], { ...police, date: '2026-05-01' })?.personName).toBe(expected('C5'));
-  });
-
   it('requires the stated office for C10 and C13', () => {
     const president = term('Paul Mashatile', null, 'Deputy President', '2026-01-01', '2026-12-01');
     const sport = term('Gayton McKenzie', '5867', 'Minister of Sport, Arts and Culture', '2026-01-01', '2026-12-01');
@@ -131,5 +149,46 @@ describe('dated Cabinet office attribution', () => {
     expect(resolveDatedCabinetOffice([president, sport], { date, office: 'deputy_president' })?.personName).toBe(expected('C10'));
     expect(resolveDatedCabinetOffice([president, sport], { date, office: 'minister', portfolio: 'Sport, Arts and Culture' })?.personName).toBe(expected('C13'));
     expect(resolveDatedCabinetOffice([president, sport], { date, office: 'minister', portfolio: 'Finance' })).toBeNull();
+  });
+});
+
+
+describe('founder-verified current Police office (C3–C5)', () => {
+  const asOf = '2026-11-25';
+  const expected = (id: string) => golden.cases.find(entry => entry.id === id)?.expected.resolve;
+
+  it('records the acting minister and keeps the verification separate from the gov.za listing (C3)', () => {
+    const { records } = parseCabinetDirectory(raw, CABINET_DIRECTORY_URL, at);
+    const listed = records.find(record => record.name === expected('C3'));
+    expect(listed).toMatchObject({ office: 'minister', portfolio: 'Police', effectiveDate: null });
+    expect(listed).not.toHaveProperty('status');
+    expect(POLICE_OFFICE_REVIEW).toMatchObject({ kind: 'founder_verified', reviewedBy: 'founder', verifiedOn: asOf });
+    expect(resolveCurrentPoliceOffice({ asOf, personName: 'Firoz Cachalia' })).toMatchObject({
+      personName: expected('C3'), office: 'Acting Minister of Police', status: 'acting', departureDate: null,
+    });
+  });
+
+  it('preserves the named minister as suspended despite the article wording (C4)', () => {
+    const { records } = parseCabinetDirectory(raw, CABINET_DIRECTORY_URL, at);
+    expect(records.find(record => record.name === expected('C4'))).toMatchObject({ office: null, portfolio: null });
+    const fact = resolveCurrentPoliceOffice({ asOf, personName: 'Senzo Mchunu' });
+    expect(fact).toMatchObject({
+      personName: expected('C4'), parliamentAuthorityId: '5861', office: 'Minister of Police', status: 'suspended',
+      effectiveDate: null, departureDate: null,
+      supportingDocument: {
+        publisher: 'Madlanga Commission', publicationDate: '2025-12-01', physicalPage: 1,
+        passage: expect.stringContaining('on a leave of absence'),
+      },
+    });
+  });
+
+  it('resolves a generic Police Minister reference to the acting minister at the reviewed date (C5)', () => {
+    expect(resolveCurrentPoliceOffice({ asOf })).toMatchObject({
+      personName: expected('C5'), status: 'acting', parliamentAuthorityId: null,
+      verification: { kind: 'founder_verified', reviewedBy: 'founder', verifiedOn: asOf },
+    });
+    expect(resolveCurrentPoliceOffice({ asOf: '2025-12-01' })).toBeNull();
+    expect(resolveCurrentPoliceOffice({ asOf: '2026-11-26' })).toBeNull();
+    expect(resolveCurrentPoliceOffice({ asOf, personName: 'Mchunu' })).toBeNull();
   });
 });
