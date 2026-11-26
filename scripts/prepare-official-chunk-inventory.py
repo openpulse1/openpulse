@@ -97,7 +97,7 @@ def page_chunks(text):
         yield start, end, words
 
 
-def source_entry(item, originals, output):
+def source_entry(item, originals, output, omit_pages=frozenset()):
     native_id = item["native_id"]
     sid = "MADLANGA-MEDIA-" + native_id
     title = item["title"]
@@ -126,6 +126,11 @@ def source_entry(item, originals, output):
     redacted_chars = 0
     for page in pages:
         page_number = page["physical_page"]
+        if page_number in omit_pages:
+            # Reviewed omission (e.g. OCR of a graphic that reads as invented
+            # names and dates). The stored text and its digest stay unchanged.
+            omissions.append({"physical_page": page_number, "reason": "unreadable OCR omitted by review"})
+            continue
         clean, counts = sanitize(page["text"])
         for kind, count in counts.items():
             redactions[kind] += count
@@ -190,7 +195,7 @@ def write_json(path, payload):
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def prepare(snapshot, register, output, hold_originals=()):
+def prepare(snapshot, register, output, hold_originals=(), omit_pages=()):
     output = output.resolve()
     require(snapshot["read_only"] == "on", "READ_ONLY_SNAPSHOT_REQUIRED")
     items = snapshot["documents"]
@@ -217,9 +222,17 @@ def prepare(snapshot, register, output, hold_originals=()):
                          "original_sha256": item["raw_sha256"]})
     require(held == set(hold_originals), "ORIGINAL_HOLD_SCOPE")
     require(selected and len({item["title"] for item in selected}) == len(selected), "MISSING_OR_DUPLICATE_TITLES")
+    omissions = {}
+    for target in omit_pages:
+        native_id, _, page = target.partition(":")
+        require(UUID.fullmatch(native_id) and page.isdigit(), "OMIT_PAGE_INVALID")
+        omissions.setdefault(native_id, set()).add(int(page))
+    by_id = {item["native_id"]: item for item in selected}
+    require(all(native_id in by_id and pages <= set(range(1, by_id[native_id]["page_count"] + 1))
+                and len(pages) < by_id[native_id]["page_count"] for native_id, pages in omissions.items()), "OMIT_PAGE_SCOPE")
     originals = output / "originals"
     (output / "chunks").mkdir()
-    built = [source_entry(item, originals, output) for item in selected]
+    built = [source_entry(item, originals, output, frozenset(omissions.get(item["native_id"], ()))) for item in selected]
     rows, sources, metadata, receipt = map(list, zip(*built))
     for row in rows:
         row["last_checked"] = date.fromisoformat(snapshot["snapshot_at"][:10]).isoformat()
@@ -246,9 +259,10 @@ def main():
     cli.add_argument("--register", type=Path, required=True)
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--hold-original", action="append", default=[], metavar="NATIVE_ID")
+    cli.add_argument("--omit-page", action="append", default=[], metavar="NATIVE_ID:PAGE")
     args = cli.parse_args()
     try:
-        prepare(json.load(sys.stdin), args.register, args.output, args.hold_original)
+        prepare(json.load(sys.stdin), args.register, args.output, args.hold_original, args.omit_page)
     except (ValueError, OSError, KeyError, TypeError):
         # Input contains private document text. Exception details must stay out of logs.
         print("OFFICIAL_CHUNK_PREPARATION_FAILED", file=sys.stderr)

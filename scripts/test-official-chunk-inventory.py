@@ -104,6 +104,33 @@ class OfficialInventoryTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, code):
                     inventory.prepare(source, register, output)
 
+    def test_omits_only_reviewed_pages_and_declares_them(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "batch" / "frozen"
+            source = fixture(output, [
+                {"physical_page": 1, "text": "Hearing resumes on Monday."},
+                {"physical_page": 2, "text": "Beton Monate appolscad Mirimmer of Pilze 30 JUNE 2124"},
+            ])
+            native_id = source["documents"][0]["native_id"]
+            inventory.prepare(source, register, output, omit_pages=[f"{native_id}:2"])
+            records = [json.loads(line) for line in next((output / "chunks").glob("*.jsonl")).read_text().splitlines()]
+            self.assertEqual([r["page_start"] for r in records], [1])
+            self.assertNotIn("Pilze", "".join(r["text"] for r in records))
+            listing = json.loads((output / "inventory.json").read_text())["new_batches"][0]["sources"][0]
+            self.assertEqual(listing["declared_omissions"], [{"physical_page": 2, "reason": "unreadable OCR omitted by review"}])
+            self.assertEqual(listing["source"]["pages"], 2)
+        for bad in ("not-a-uuid:2", f"{native_id}:3", f"{native_id}:x", "890b5636-0949-4f85-8f1e-9766c6c1a378:1"):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / "batch" / "frozen"
+                source = fixture(output, [{"physical_page": 1, "text": "One."}, {"physical_page": 2, "text": "Two."}])
+                with self.assertRaisesRegex(ValueError, "OMIT_PAGE_(INVALID|SCOPE)"):
+                    inventory.prepare(source, register, output, omit_pages=[bad])
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "batch" / "frozen"
+            source = fixture(output, [{"physical_page": 1, "text": "Only page."}])
+            with self.assertRaisesRegex(ValueError, "OMIT_PAGE_SCOPE"):
+                inventory.prepare(source, register, output, omit_pages=[f"{native_id}:1"])
+
     def test_char_ceiling(self):
         words = ["a" * 2000, "b" * 2000, "c"]
         text = " ".join(words)
