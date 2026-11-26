@@ -15,7 +15,7 @@ import type { Entity, RssFeed, RssItem } from '@/types';
 import { publicErrorResponse } from '@/lib/http/public-error';
 import {
   assessFleet, classifyFetchError, breakerActionFor, capacityExhausted,
-  CIRCUIT_BREAKER_THRESHOLD, type FeedOutcome,
+  CIRCUIT_BREAKER_THRESHOLD, INTERNAL_ERROR_CLASSES, type FeedOutcome,
 } from '@/lib/ingestion/feed-health';
 import {
   runBoundedPool, runBoundedTail, selectEligibleItems, applyRunCeiling,
@@ -431,14 +431,23 @@ export async function GET(request: NextRequest) {
   // Same rule as capacityExhausted in lib/ingestion/feed-health.ts: the per-feed cap trims a feed's
   // older items on every run by design, so only the run-wide cap and unprocessed items lose articles.
   const dropped = outcomes.some(o => o.excludedByRunCap > 0 || o.leftUnprocessed > 0);
+  const hasRunIssues = pool.unattempted.length > 0 || dropped || healthWriteFailures > 0 ||
+    classificationPending > 0 || classificationErrors > 0 || dedupeLookupFailures > 0;
+  // Only the reported verdict treats trial sources differently. The original
+  // fleet assessment still governs their breaker and lifecycle transitions.
+  const onlyProbationFailed = !hasRunIssues && failures.length > 0 && failures.every(o =>
+    byId.get(o.feedId)?.lifecycle_state === 'probation' &&
+    !INTERNAL_ERROR_CLASSES.has(o.errorClass ?? 'INTERNAL_ERROR'));
   const onlyTransient = assessment.code === 'PARTIAL_SUCCESS' && !assessment.systemic.systemic &&
-    !pool.unattempted.length && !healthWriteFailures && !classificationPending && !classificationErrors &&
-    !dedupeLookupFailures && !dropped && failures.every(o =>
+    !hasRunIssues && failures.every(o =>
       breakerActionFor(o, assessment) === 'increment' && (byId.get(o.feedId)?.error_count ?? 3) < 2);
+  const reportCapacity = dropped && assessment.health.startsWith('healthy');
+  const health = reportCapacity ? 'degraded' : assessment.health;
+  const code = reportCapacity ? 'CAPACITY_EXHAUSTED' : assessment.code;
   const summary = {
     timestamp: new Date().toISOString(),
-    health: onlyTransient ? 'warning' : dropped && assessment.health.startsWith('healthy') ? 'degraded' : assessment.health,
-    code: dropped && assessment.health.startsWith('healthy') ? 'CAPACITY_EXHAUSTED' : assessment.code,
+    health: onlyProbationFailed || onlyTransient ? 'warning' : health,
+    code: onlyProbationFailed ? 'PROBATION_FEED_FAILED' : code,
     failedSources: safeSources([
       ...failures.map(o => ({source: byId.get(o.feedId)?.name, code: o.errorClass ?? 'INTERNAL_ERROR'})),
       ...outcomes.filter(o => o.excludedByRunCap || o.leftUnprocessed)

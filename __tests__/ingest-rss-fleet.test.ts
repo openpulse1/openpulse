@@ -998,6 +998,86 @@ describe('duplicates never consume the capacity ceiling', () => {
 // ---------------------------------------------------------------------------
 
 describe('probation policy', () => {
+  it.each([0, 4])('warns on a probation feed HTTP 403 with error_count %i', async (errorCount) => {
+    h.state.feeds = [
+      feed('p', { name: 'Nuusflits Politiek', lifecycle_state: 'probation', error_count: errorCount }),
+      feed('a'),
+    ];
+    h.state.fetchResults.set('p', new Error('RSS_HTTP_403'));
+    h.state.fetchResults.set('a', [item(1)]);
+
+    const body = await (await GET(req())).json();
+    expect(body.health).toBe('warning');
+    expect(body.code).toBe('PROBATION_FEED_FAILED');
+    expect(body.failedSources).toEqual([{ source: 'Nuusflits Politiek', code: 'HTTP_403_FORBIDDEN' }]);
+    expect(body.feeds_errored).toBe(1);
+    expect(rpcFor('record_feed_fetch_failure').map(call => call.args)).toEqual([
+      { p_feed_id: 'p', p_error_code: 'HTTP_403_FORBIDDEN', p_threshold: 10, p_max_cycles: 3 },
+    ]);
+  });
+
+  it('warns when no feed succeeds and the sole failure is a probation feed', async () => {
+    h.state.feeds = [feed('p', { lifecycle_state: 'probation' })];
+    h.state.fetchResults.set('p', new Error('RSS_HTTP_403'));
+
+    const body = await (await GET(req())).json();
+    expect(body.health).toBe('warning');
+    expect(body.code).toBe('PROBATION_FEED_FAILED');
+  });
+
+  it('keeps partial success degraded when active and probation feeds both fail', async () => {
+    h.state.feeds = [
+      feed('p', { lifecycle_state: 'probation', error_count: 4 }),
+      feed('a', { error_count: 2 }),
+      feed('b'),
+    ];
+    h.state.fetchResults.set('p', new Error('RSS_HTTP_403'));
+    h.state.fetchResults.set('a', new Error('RSS_HTTP_404'));
+    h.state.fetchResults.set('b', [item(1)]);
+
+    const body = await (await GET(req())).json();
+    expect(body.health).toBe('degraded');
+    expect(body.code).toBe('PARTIAL_SUCCESS');
+    expect(body.failedSources).toEqual(expect.arrayContaining([
+      { source: 'feedname-p', code: 'HTTP_403_FORBIDDEN' },
+      { source: 'feedname-a', code: 'HTTP_404_GONE' },
+    ]));
+    expect(body.failedSources).toHaveLength(2);
+  });
+
+  it('keeps the existing transient warning when an active feed times out for the first time', async () => {
+    h.state.feeds = [feed('p', { lifecycle_state: 'probation' }), feed('a')];
+    h.state.fetchResults.set('p', [item(1)]);
+    h.state.fetchResults.set('a', new Error('REMOTE_TIMEOUT'));
+
+    const body = await (await GET(req())).json();
+    expect(body.health).toBe('warning');
+    expect(body.code).toBe('PARTIAL_SUCCESS');
+    expect(body.failedSources).toEqual([{ source: 'feedname-a', code: 'TIMEOUT' }]);
+  });
+
+  it('keeps a probation failure degraded if the run also failed to record feed health', async () => {
+    h.state.feeds = [feed('p', { lifecycle_state: 'probation' }), feed('a')];
+    h.state.fetchResults.set('p', new Error('RSS_HTTP_403'));
+    h.state.fetchResults.set('a', [item(1)]);
+    h.state.failingRpcs.add('record_feed_fetch_failure');
+
+    const body = await (await GET(req())).json();
+    expect(body.health).toBe('degraded');
+    expect(body.code).toBe('HEALTH_WRITE_FAILED');
+  });
+
+  it('keeps an internal fetch error degraded even when it occurs on the probation feed', async () => {
+    h.state.feeds = [feed('p', { lifecycle_state: 'probation' }), feed('a')];
+    h.state.fetchResults.set('p', new Error('Invalid IP address: undefined'));
+    h.state.fetchResults.set('a', [item(1)]);
+
+    const body = await (await GET(req())).json();
+    expect(body.health).toBe('degraded');
+    expect(body.code).toBe('PARTIAL_SUCCESS');
+    expect(rpcFor('record_feed_fetch_failure')).toHaveLength(0);
+  });
+
   it('caps a probation feed at 10 items while an active feed takes 50', async () => {
     h.state.feeds = [feed('p', { lifecycle_state: 'probation' }), feed('a')];
     h.state.fetchResults.set('p', Array.from({ length: 40 }, (_, i) => ({
@@ -1013,6 +1093,7 @@ describe('probation policy', () => {
     expect(body.processed).toBe(50);              // 10 probation + 40 active
     // A probation feed's ten-item limit is not a capacity failure.
     expect(body.health).toBe('healthy');
+    expect(body.code).toBe('OK');
     expect(body.failedSources ?? []).toEqual([]);
     const perFeed = new Map<string, number>();
     for (const row of h.state.upsertRows) {
