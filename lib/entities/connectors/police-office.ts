@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { parliamentNameKey } from './parliament-roster';
 
 /** A current-status review. The commission passage establishes the earlier leave
@@ -6,6 +7,7 @@ export const POLICE_OFFICE_REVIEW = {
   kind: 'founder_verified',
   reviewedBy: 'founder',
   verifiedOn: '2026-11-25',
+  reviewDue: '2026-12-25',
   facts: [
     {
       personName: 'Senzo Mchunu',
@@ -36,15 +38,22 @@ export const POLICE_OFFICE_REVIEW = {
   ],
 } as const;
 
+const asOfDate = z.iso.date();
+
 /** Resolve a current query against the reviewed snapshot. The article's role
- * wording cannot override a named person's verified status. Historical terms
- * still need separately verified term boundaries. */
+ * wording cannot override a named person's verified status. Once review is
+ * due, the match carries its last verified status as historical evidence. */
 export function resolveCurrentPoliceOffice(query: { asOf: string; personName?: string }) {
-  if (query.asOf !== POLICE_OFFICE_REVIEW.verifiedOn) return null;
-  const { personName } = query;
+  const { asOf, personName } = query;
   const { facts, ...verification } = POLICE_OFFICE_REVIEW;
+  if (!asOfDate.safeParse(asOf).success || asOf < verification.verifiedOn) return null;
+
   const match = facts.find(fact => personName === undefined
     ? fact.status === 'acting'
     : parliamentNameKey(fact.personName) === parliamentNameKey(personName));
-  return match ? { ...match, verification } : null;
+  if (!match) return null;
+  if (asOf >= verification.reviewDue) {
+    return { ...match, verification, status: 'review_due' as const, lastVerifiedStatus: match.status };
+  }
+  return { ...match, verification };
 }

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import golden from '../docs/phase-3/entity-intelligence/golden-set/cases-v1.json';
 import approved from './fixtures/cabinet-connector/accepted-example.json';
+import policeGolden from './fixtures/cabinet-connector/police-office-golden.json';
 import { CABINET_DIRECTORY_URL, CabinetDirectoryError, linkCabinetToParliament, parseCabinetDirectory, resolveDatedCabinetOffice } from '../lib/entities/connectors/cabinet';
 import type { AppointmentRecord } from '../lib/entities/connectors/official-appointments';
 import { parseParliamentDirectory } from '../lib/entities/connectors/parliament';
@@ -155,40 +156,74 @@ describe('dated Cabinet office attribution', () => {
 
 describe('founder-verified current Police office (C3–C5)', () => {
   const asOf = '2026-11-25';
-  const expected = (id: string) => golden.cases.find(entry => entry.id === id)?.expected.resolve;
+  const reviewDue = '2026-12-25';
+  const { C3, C4, C5 } = policeGolden.cases;
+  const verification = { kind: 'founder_verified', reviewedBy: 'founder', verifiedOn: asOf, reviewDue };
 
   it('records the acting minister and keeps the verification separate from the gov.za listing (C3)', () => {
     const { records } = parseCabinetDirectory(raw, CABINET_DIRECTORY_URL, at);
-    const listed = records.find(record => record.name === expected('C3'));
+    const listed = records.find(record => record.name === C3.resolve);
     expect(listed).toMatchObject({ office: 'minister', portfolio: 'Police', effectiveDate: null });
     expect(listed).not.toHaveProperty('status');
-    expect(POLICE_OFFICE_REVIEW).toMatchObject({ kind: 'founder_verified', reviewedBy: 'founder', verifiedOn: asOf });
-    expect(resolveCurrentPoliceOffice({ asOf, personName: 'Firoz Cachalia' })).toMatchObject({
-      personName: expected('C3'), office: 'Acting Minister of Police', status: 'acting', departureDate: null,
-    });
+    expect(POLICE_OFFICE_REVIEW).toMatchObject(verification);
+    const fact = resolveCurrentPoliceOffice({ asOf, personName: C3.resolve });
+    expect(fact).toMatchObject({ personName: C3.resolve, status: 'acting', departureDate: null });
+    expect(C3.facts.map(office => office.toLowerCase())).toContain(fact?.office.toLowerCase());
+    expect(fact?.office).not.toBe('Minister of Police');
   });
 
   it('preserves the named minister as suspended despite the article wording (C4)', () => {
     const { records } = parseCabinetDirectory(raw, CABINET_DIRECTORY_URL, at);
-    expect(records.find(record => record.name === expected('C4'))).toMatchObject({ office: null, portfolio: null });
-    const fact = resolveCurrentPoliceOffice({ asOf, personName: 'Senzo Mchunu' });
+    expect(records.find(record => record.name === C4.resolve)).toMatchObject({ office: null, portfolio: null });
+    const fact = resolveCurrentPoliceOffice({ asOf, personName: C4.resolve });
     expect(fact).toMatchObject({
-      personName: expected('C4'), parliamentAuthorityId: '5861', office: 'Minister of Police', status: 'suspended',
-      effectiveDate: null, departureDate: null,
+      personName: C4.resolve, parliamentAuthorityId: '5861', effectiveDate: null, departureDate: null,
       supportingDocument: {
         publisher: 'Madlanga Commission', publicationDate: '2025-12-01', physicalPage: 1,
         passage: expect.stringContaining('on a leave of absence'),
       },
     });
+    const officeWithStatus = `${fact?.office}, ${fact?.status}`;
+    expect(C4.facts.map(office => office.split(' (')[0])).toContain(officeWithStatus);
+    expect(C4.not_facts.map(office => office.split(' (')[0])).not.toContain(fact?.office);
+    expect(officeWithStatus).not.toBe('Minister of Police');
   });
 
-  it('resolves a generic Police Minister reference to the acting minister at the reviewed date (C5)', () => {
-    expect(resolveCurrentPoliceOffice({ asOf })).toMatchObject({
-      personName: expected('C5'), status: 'acting', parliamentAuthorityId: null,
-      verification: { kind: 'founder_verified', reviewedBy: 'founder', verifiedOn: asOf },
+  it('does not resolve an office before the verification date, including by name', () => {
+    const before = '2026-11-24';
+    expect(resolveCurrentPoliceOffice({ asOf: before })).toBeNull();
+    expect(resolveCurrentPoliceOffice({ asOf: before, personName: C3.resolve })).toBeNull();
+    expect(resolveCurrentPoliceOffice({ asOf: before, personName: C4.resolve })).toBeNull();
+  });
+
+  it.each([asOf, '2026-12-24'])('returns current verified facts on %s (C5)', date => {
+    const generic = resolveCurrentPoliceOffice({ asOf: date });
+    expect(generic).toMatchObject({
+      personName: C5.resolve, status: 'acting', parliamentAuthorityId: null, verification,
     });
-    expect(resolveCurrentPoliceOffice({ asOf: '2025-12-01' })).toBeNull();
-    expect(resolveCurrentPoliceOffice({ asOf: '2026-11-26' })).toBeNull();
-    expect(resolveCurrentPoliceOffice({ asOf, personName: 'Mchunu' })).toBeNull();
+    expect(C5.facts.map(office => office.toLowerCase())).toContain(generic?.office.toLowerCase());
+    expect(C5.not).not.toContain(generic?.personName);
+    expect(resolveCurrentPoliceOffice({ asOf: date, personName: C3.resolve })).toEqual(generic);
+    expect(resolveCurrentPoliceOffice({ asOf: date, personName: C4.resolve })).toMatchObject({
+      personName: C4.resolve, status: 'suspended', parliamentAuthorityId: '5861', verification,
+    });
+    expect(resolveCurrentPoliceOffice({ asOf: date, personName: 'Mchunu' })).toBeNull();
+  });
+
+  it.each([reviewDue, '2026-12-26'])('returns the last verified facts marked review_due on %s', date => {
+    const generic = resolveCurrentPoliceOffice({ asOf: date });
+    expect(generic).toMatchObject({
+      personName: C5.resolve, status: 'review_due', lastVerifiedStatus: 'acting', verification,
+    });
+    expect(resolveCurrentPoliceOffice({ asOf: date, personName: C3.resolve })).toEqual(generic);
+    expect(resolveCurrentPoliceOffice({ asOf: date, personName: C4.resolve })).toMatchObject({
+      personName: C4.resolve, status: 'review_due', lastVerifiedStatus: 'suspended',
+      parliamentAuthorityId: '5861', verification,
+    });
+    expect(resolveCurrentPoliceOffice({ asOf: date, personName: 'Mchunu' })).toBeNull();
+  });
+
+  it.each(['today', '2026-11-31'])('rejects an invalid as-of date (%s)', date => {
+    expect(resolveCurrentPoliceOffice({ asOf: date })).toBeNull();
   });
 });
