@@ -131,6 +131,41 @@ class OfficialInventoryTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "OMIT_PAGE_SCOPE"):
                 inventory.prepare(source, register, output, omit_pages=[f"{native_id}:1"])
 
+    def test_repairs_ti_ligature_only_on_review_and_replaces_only_published_titles(self):
+        text = "Corrup9on in the Jus9ce System, R9 million, hash 9e5d9ab and code A9."
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "batch" / "frozen"
+            source = fixture(output, [{"physical_page": 1, "text": text}])
+            source["documents"][0]["existing_title_rows"] = 2
+            native_id = source["documents"][0]["native_id"]
+            inventory.prepare(source, register, output, repair_ligatures=[native_id], replace=[native_id])
+            record = json.loads(next((output / "chunks").glob("*.jsonl")).read_text().splitlines()[0])
+            self.assertEqual(record["text"], "Corruption in the Justice System, R9 million, hash 9e5d9ab and code A9.")
+            audit = json.loads((output / "snapshot-audit.json").read_text())["prepared"][0]
+            self.assertEqual((audit["ligature_repairs"], audit["disposition"]), (2, "repair_replace"))
+            with (output / "register.csv").open(encoding="utf-8") as stream:
+                row = next(csv.DictReader(stream))
+            self.assertEqual((row["ingestion_disposition"], row["current_production_state"]), ("repair_replace", "present"))
+            self.assertIn("2 'ti' ligatures", row["notes"])
+        cases = {
+            "LIGATURE_REPAIR_UNUSED": ({"text": "Clean text only."}, 0, {"repair_ligatures": "self"}),
+            "REPLACE_TARGET_MISSING": ({"text": text}, 0, {"replace": "self"}),
+            "TITLE_ALREADY_PRESENT": ({"text": text}, 1, {}),
+            "REVIEWED_TARGET_SCOPE": ({"text": text}, 0, {"repair_ligatures": "890b5636-0949-4f85-8f1e-9766c6c1a378"}),
+            "REVIEWED_TARGET_INVALID": ({"text": text}, 0, {"replace": "not-a-uuid"}),
+        }
+        for code, (page, rows, options) in cases.items():
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / "batch" / "frozen"
+                source = fixture(output, [{"physical_page": 1, **page}])
+                source["documents"][0]["existing_title_rows"] = rows
+                own = source["documents"][0]["native_id"]
+                kwargs = {k: [own if v == "self" else v] for k, v in options.items()}
+                with self.assertRaisesRegex(ValueError, code):
+                    inventory.prepare(source, register, output, **kwargs)
+        unrepaired, _ = inventory.repair_ti_ligature("Poli9cal ff9bed 2024")
+        self.assertEqual(unrepaired, "Political ff9bed 2024")
+
     def test_char_ceiling(self):
         words = ["a" * 2000, "b" * 2000, "c"]
         text = " ".join(words)

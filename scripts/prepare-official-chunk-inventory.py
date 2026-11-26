@@ -44,6 +44,12 @@ LABELLED_NUMBER = re.compile(
 )
 PATTERNS = (("email", EMAIL), ("id_number", ID_NUMBER), ("labelled_number", LABELLED_NUMBER), ("phone", PHONE))
 INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u2060\ufeff"))
+# Some commission PDFs map the "ti" ligature glyph to the digit 9 in their text
+# layer ("Poli9cal", "Corrup9on"). Repair only on review, inside words, and never
+# inside tokens made only of hex digits (hashes, identifiers).
+TI_LIGATURE = re.compile(r"(?<=[A-Za-z])9(?=[a-z])")
+ALNUM_TOKEN = re.compile(r"[A-Za-z0-9]+")
+HEX_TOKEN = re.compile(r"[0-9A-Fa-f]+\Z")
 
 
 def require(condition, code):
@@ -79,6 +85,21 @@ def sanitize(text):
     return result, counts
 
 
+def repair_ti_ligature(text):
+    count = 0
+
+    def token(match):
+        nonlocal count
+        value = match[0]
+        if HEX_TOKEN.match(value):
+            return value
+        repaired, n = TI_LIGATURE.subn("ti", value)
+        count += n
+        return repaired
+
+    return ALNUM_TOKEN.sub(token, text), count
+
+
 def page_chunks(text):
     # Store source offsets into the redacted page. A boundary may omit only
     # whitespace between words and never drops or duplicates a printed word.
@@ -97,7 +118,7 @@ def page_chunks(text):
         yield start, end, words
 
 
-def source_entry(item, originals, output, omit_pages=frozenset()):
+def source_entry(item, originals, output, omit_pages=frozenset(), repair_ligature=False, replace=False):
     native_id = item["native_id"]
     sid = "MADLANGA-MEDIA-" + native_id
     title = item["title"]
@@ -108,7 +129,9 @@ def source_entry(item, originals, output, omit_pages=frozenset()):
     require(title and title == title.strip() and not any(c in title for c in "\r\n") and not privacy_hits(title), "INVALID_OR_PRIVATE_TITLE")
     require(item["source_url"] == SOURCE_URL and item["storage_bucket"] == "official-source-archive"
             and item["storage_path"] == f"sha256/{raw_sha}.pdf", "SOURCE_ARCHIVE_SCOPE")
-    require(item["existing_title_rows"] == 0, "TITLE_ALREADY_PRESENT")
+    # A reviewed replacement must target a title that is already published.
+    require(item["existing_title_rows"] > 0 if replace else item["existing_title_rows"] == 0,
+            "REPLACE_TARGET_MISSING" if replace else "TITLE_ALREADY_PRESENT")
     require(parser == OCR_VERSION or PHYSICAL_VERSION.fullmatch(parser), "UNSUPPORTED_STORED_PARSER")
     publication_date = item["publication_date"]
     require(publication_date is None or date.fromisoformat(publication_date).isoformat() == publication_date, "INVALID_PUBLICATION_DATE")
@@ -124,6 +147,7 @@ def source_entry(item, originals, output, omit_pages=frozenset()):
     omissions = []
     redactions = {kind: 0 for kind, _ in PATTERNS}
     redacted_chars = 0
+    ligature_repairs = 0
     for page in pages:
         page_number = page["physical_page"]
         if page_number in omit_pages:
@@ -132,6 +156,9 @@ def source_entry(item, originals, output, omit_pages=frozenset()):
             omissions.append({"physical_page": page_number, "reason": "unreadable OCR omitted by review"})
             continue
         clean, counts = sanitize(page["text"])
+        if repair_ligature:
+            clean, repaired = repair_ti_ligature(clean)
+            ligature_repairs += repaired
         for kind, count in counts.items():
             redactions[kind] += count
         redacted_chars += len(clean)
@@ -150,6 +177,8 @@ def source_entry(item, originals, output, omit_pages=frozenset()):
                            "redacted_page_char_start": start, "redacted_page_char_end": end}],
             })
     require(chunks and not any(privacy_hits(chunk["text"]) for chunk in chunks), "CHUNK_PRIVACY_OR_COVERAGE")
+    require(not repair_ligature or ligature_repairs > 0, "LIGATURE_REPAIR_UNUSED")
+    disposition = "repair_replace" if replace else "new_ingest"
     chunk_bytes = "".join(compact(chunk) + "\n" for chunk in chunks).encode("utf-8")
     chunk_path = output / "chunks" / (sid + ".jsonl")
     digest = hash_bytes(chunk_bytes)
@@ -164,12 +193,13 @@ def source_entry(item, originals, output, omit_pages=frozenset()):
         "document_class": classification, "evidence_state": "official_record", "source_authority": "primary_official",
         "factual_reliability": "authoritative_record", "publication_date": publication_date or "", "version": parser,
         "cadence": "once", "acquisition_method": "official_archive", "storage_mode": "canonical_chunks", "priority": "P2",
-        "current_production_state": "absent", "ingestion_disposition": "new_ingest", "extraction_status": "ready_for_review",
+        "current_production_state": "present" if replace else "absent", "ingestion_disposition": disposition, "extraction_status": "ready_for_review",
         "review_approval": "pending", "ocr_status": "passed" if parser == OCR_VERSION else "not_required",
         "retrieval_eligibility": "blocked", "pages": item["page_count"], "extracted_chars": redacted_chars,
         "chars_per_page": f'{redacted_chars / item["page_count"]:.1f}', "observed_chunks_pmg": len(chunks),
         "chunking_version_proposed": RECORD_VERSION,
-        "notes": "Portable prepared-chunk release only. Official record of the commission's published material.",
+        "notes": "Portable prepared-chunk release only. Official record of the commission's published material."
+                 + (f" Reviewed repair: {ligature_repairs} 'ti' ligatures the text layer stored as 9." if repair_ligature else ""),
     }
     source = {
         "source_id": sid, "title": title, "source": {"path": str(original), "sha256": raw_sha, "pages": item["page_count"]},
@@ -185,7 +215,8 @@ def source_entry(item, originals, output, omit_pages=frozenset()):
     ledger = {
         "source_id": sid, "title": title, "original_sha256": raw_sha, "stored_text_sha256": item["text_sha256"],
         "chunks_sha256": digest, "chunks": len(chunks), "pages": len(pages), "blank_pages": len(omissions),
-        "parser_version": parser, "redactions": redactions, "existing_title_rows": item["existing_title_rows"],
+        "parser_version": parser, "redactions": redactions, "ligature_repairs": ligature_repairs,
+        "existing_title_rows": item["existing_title_rows"],
         "disposition": row["ingestion_disposition"],
     }
     return row, source, metadata, ledger
@@ -195,7 +226,7 @@ def write_json(path, payload):
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def prepare(snapshot, register, output, hold_originals=(), omit_pages=()):
+def prepare(snapshot, register, output, hold_originals=(), omit_pages=(), repair_ligatures=(), replace=()):
     output = output.resolve()
     require(snapshot["read_only"] == "on", "READ_ONLY_SNAPSHOT_REQUIRED")
     items = snapshot["documents"]
@@ -230,9 +261,12 @@ def prepare(snapshot, register, output, hold_originals=(), omit_pages=()):
     by_id = {item["native_id"]: item for item in selected}
     require(all(native_id in by_id and pages <= set(range(1, by_id[native_id]["page_count"] + 1))
                 and len(pages) < by_id[native_id]["page_count"] for native_id, pages in omissions.items()), "OMIT_PAGE_SCOPE")
+    require(all(UUID.fullmatch(n) for n in (*repair_ligatures, *replace)), "REVIEWED_TARGET_INVALID")
+    require(set(repair_ligatures) <= set(by_id) and set(replace) <= set(by_id), "REVIEWED_TARGET_SCOPE")
     originals = output / "originals"
     (output / "chunks").mkdir()
-    built = [source_entry(item, originals, output, frozenset(omissions.get(item["native_id"], ()))) for item in selected]
+    built = [source_entry(item, originals, output, frozenset(omissions.get(item["native_id"], ())),
+                          item["native_id"] in repair_ligatures, item["native_id"] in replace) for item in selected]
     rows, sources, metadata, receipt = map(list, zip(*built))
     for row in rows:
         row["last_checked"] = date.fromisoformat(snapshot["snapshot_at"][:10]).isoformat()
@@ -260,9 +294,12 @@ def main():
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--hold-original", action="append", default=[], metavar="NATIVE_ID")
     cli.add_argument("--omit-page", action="append", default=[], metavar="NATIVE_ID:PAGE")
+    cli.add_argument("--repair-ligature", action="append", default=[], metavar="NATIVE_ID")
+    cli.add_argument("--replace", action="append", default=[], metavar="NATIVE_ID")
     args = cli.parse_args()
     try:
-        prepare(json.load(sys.stdin), args.register, args.output, args.hold_original, args.omit_page)
+        prepare(json.load(sys.stdin), args.register, args.output, args.hold_original, args.omit_page,
+                args.repair_ligature, args.replace)
     except (ValueError, OSError, KeyError, TypeError):
         # Input contains private document text. Exception details must stay out of logs.
         print("OFFICIAL_CHUNK_PREPARATION_FAILED", file=sys.stderr)
