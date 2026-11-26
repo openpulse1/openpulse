@@ -1,0 +1,30 @@
+{
+  "sourceCommit": "82f3d2339573708c333845cb5faae07a78cde0c3",
+  "sourcePath": "docs/phase-3/entity-intelligence/golden-set/cases-v1.json",
+  "cases": {
+    "C3": {
+      "resolve": "Firoz Cachalia",
+      "facts": [
+        "acting Minister of Police"
+      ]
+    },
+    "C4": {
+      "resolve": "Senzo Mchunu",
+      "facts": [
+        "Minister of Police, suspended (on leave of absence)"
+      ],
+      "not_facts": [
+        "former Minister of Police (the article's word; the office is suspended, not ended)"
+      ]
+    },
+    "C5": {
+      "resolve": "Firoz Cachalia",
+      "not": [
+        "Senzo Mchunu"
+      ],
+      "facts": [
+        "acting Minister of Police"
+      ]
+    }
+  }
+}
