@@ -468,14 +468,8 @@ describe('retrieval eligibility gates executable selection', () => {
 
   it('keeps every other new_ingest row blocked', () => {
     const newIngest = shipped().filter((r) => r.ingestion_disposition === 'new_ingest');
-    const legacy = newIngest.filter((r) => !r.source_id.startsWith('MADLANGA-MEDIA-'));
-    const official = newIngest.filter((r) => r.source_id.startsWith('MADLANGA-MEDIA-'));
-    expect(legacy).toHaveLength(27 - COMPLETED_NEW.length);
-    expect(official.length).toBeGreaterThan(0);
-    for (const r of official) {
-      expect(r.review_approval).toBe('pending');
-      expect(r.source_url).toBe('https://criminaljusticecommission.org.za/media');
-    }
+    expect(newIngest).toHaveLength(27 - COMPLETED_NEW.length);
+    for (const r of newIngest) expect(r.source_id).toMatch(/^KB-/);
     for (const r of newIngest) {
       expect(r.retrieval_eligibility).toBe(CLEARED_NEW.includes(r.source_id) ? 'eligible' : 'blocked');
     }
@@ -488,6 +482,23 @@ describe('retrieval eligibility gates executable selection', () => {
       expect(r.ingestion_disposition).toBe('leave_unchanged');
       expect(r.retrieval_eligibility).toBe('eligible');
       expect(r.notes).toMatch(/Ingested \d{4}-\d{2}-\d{2} as run [a-f0-9-]{36} \(\d+ chunks at chunk_text_v1\)/);
+    }
+  });
+
+  it('records each published official chunk release as healthy with its run', () => {
+    const official = shipped().filter((r) => /^(MADLANGA-MEDIA|GOVZA-NOTICE)-/.test(r.source_id));
+    expect(official.filter((r) => r.source_id.startsWith('MADLANGA-MEDIA-'))).toHaveLength(38);
+    expect(official.filter((r) => r.source_id.startsWith('GOVZA-NOTICE-'))).toHaveLength(81);
+    for (const r of official) {
+      expect(r.current_production_state).toBe('present_healthy');
+      expect(r.ingestion_disposition).toBe('leave_unchanged');
+      expect(r.retrieval_eligibility).toBe('eligible');
+      expect(r.review_approval).toBe('approved');
+      expect(r.notes).toMatch(/Published \d{4}-\d{2}-\d{2} as run [a-f0-9-]{36} \(\d+ chunks at prepared_chunks_v1\)/);
+    }
+    for (const r of official.filter((row) => row.source_id.startsWith('GOVZA-NOTICE-'))) {
+      expect(r.document_class).toBe('gazette_notice');
+      expect(r.source_url).toMatch(/^https:\/\/www\.gov\.za\/documents\/notices\//);
     }
   });
 
