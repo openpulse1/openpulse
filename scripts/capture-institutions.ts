@@ -4,32 +4,48 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { load } from 'cheerio';
 import { z } from 'zod';
-import { INSTITUTION_BODIES } from '../lib/entities/connectors/institutions';
+import { INSTITUTION_APPOINTMENT_HOSTS, INSTITUTION_BODIES, isInstitutionAppointmentUrl } from '../lib/entities/connectors/institutions';
 import { sha256 } from '../lib/entities/non-parliament-evidence';
 import { safeRemoteFetch, type SafeRemoteResponse } from '../lib/http/safe-remote-fetch';
 import { robotsAllowsCapture } from './lib/institution-robots';
 
 export const CAPTURE_USER_AGENT = 'OpenPulse/1.0 (official document collection)';
 export const CAPTURE_REQUEST_CAP = 54;
+export const DISCOVERY_REQUEST_CAP = 30;
 export const CAPTURE_DELAY_MS = 2_000;
 
 const ROBOTS_MAX_BYTES = 500 * 1024;
 const PAGE_MAX_BYTES = 2 * 1024 * 1024;
+const hosts = [...new Set(INSTITUTION_BODIES.map(body => body.host))];
 
 type Body = typeof INSTITUTION_BODIES[number];
-type Kind = 'robots' | 'body_page' | 'appointment_notice';
+type Kind = 'robots' | 'body_page' | 'appointment_notice' | 'homepage';
+type PageKind = Exclude<Kind, 'robots'>;
+type Target = { body: Body['id']; kind: 'body_page' | 'appointment_notice'; url: string; host: string };
 
 const targetFile = z.partialRecord(z.enum(INSTITUTION_BODIES.map(body => body.id)), z.object({
   leadership: z.string().min(1).max(2_048),
   appointment: z.string().min(1).max(2_048).optional(),
 }).strict());
 
-function captureUrl(host: Body['host'], value: string): string {
+function captureUrl(host: Body['host'], value: string, kind: Target['kind']) {
   const url = URL.parse(value, 'https://' + host);
-  if (!url || url.origin !== 'https://' + host || url.username || url.password || url.hash
+  if (!url || url.protocol !== 'https:' || url.port || url.username || url.password || url.hash
     || url.pathname.toLowerCase() === '/robots.txt') throw new Error('INVALID_CAPTURE_TARGET');
+  const admitted = kind === 'body_page' ? url.hostname === host : isInstitutionAppointmentUrl(url, host);
+  if (!admitted) throw new Error('INVALID_CAPTURE_TARGET');
   return url.href;
+}
+
+function planTargets(bodies: Array<{ body: Body['id']; leadership: string | null; appointment: string | null }>): Target[] {
+  return bodies.flatMap(({ body, leadership, appointment }) => {
+    const targets: Target[] = [];
+    if (leadership) targets.push({ body, kind: 'body_page', url: leadership, host: new URL(leadership).hostname });
+    if (appointment) targets.push({ body, kind: 'appointment_notice', url: appointment, host: new URL(appointment).hostname });
+    return targets;
+  });
 }
 
 export function planInstitutionCapture(input?: unknown) {
@@ -37,8 +53,8 @@ export function planInstitutionCapture(input?: unknown) {
   if (!parsed.success) throw new Error('INVALID_CAPTURE_PLAN');
   const bodies = INSTITUTION_BODIES.map(body => {
     const target = parsed.data[body.id];
-    const leadership = target ? captureUrl(body.host, target.leadership) : null;
-    const appointment = target?.appointment ? captureUrl(body.host, target.appointment) : null;
+    const leadership = target ? captureUrl(body.host, target.leadership, 'body_page') : null;
+    const appointment = target?.appointment ? captureUrl(body.host, target.appointment, 'appointment_notice') : null;
     if (appointment !== null && appointment === leadership) throw new Error('DUPLICATE_CAPTURE_TARGET');
     return {
       body: body.id, name: body.officialName, host: body.host, domainStatus: body.domainStatus,
@@ -46,13 +62,21 @@ export function planInstitutionCapture(input?: unknown) {
       status: leadership ? 'planned' as const : 'leadership_path_pending' as const,
     };
   });
-  const hosts = [...new Set(bodies.map(body => body.host))];
-  const selected = bodies.filter(body => body.leadership);
+  const targets = planTargets(bodies);
+  const selectedHosts = [...new Set(targets.map(target => target.host))];
+  const maximumHosts = new Set([...hosts, ...INSTITUTION_APPOINTMENT_HOSTS]);
   return {
-    hosts, bodies, userAgent: CAPTURE_USER_AGENT, minDelayMs: CAPTURE_DELAY_MS, hardCap: CAPTURE_REQUEST_CAP,
-    maximumRequests: hosts.length + bodies.length * 2,
-    selectedRequests: new Set(selected.map(body => body.host)).size + selected.length
-      + selected.filter(body => body.appointment).length,
+    hosts: [...hosts], selectedHosts, bodies, userAgent: CAPTURE_USER_AGENT,
+    minDelayMs: CAPTURE_DELAY_MS, hardCap: CAPTURE_REQUEST_CAP,
+    maximumRequests: maximumHosts.size + bodies.length * 2,
+    selectedRequests: selectedHosts.length + targets.length,
+  };
+}
+
+export function planInstitutionDiscovery() {
+  return {
+    hosts: [...hosts], userAgent: CAPTURE_USER_AGENT, minDelayMs: CAPTURE_DELAY_MS,
+    hardCap: DISCOVERY_REQUEST_CAP, maximumRequests: hosts.length * 2,
   };
 }
 
@@ -63,82 +87,150 @@ type CaptureRecord = {
   retrievedAt: string;
   sourceSha256: string;
   status: number;
+  robotsPolicy?: 'robots_absent';
 };
+type RobotsGap = 'ROBOTS_BLOCKED' | 'ROBOTS_UNAVAILABLE';
 type Gap = {
-  body: Body['id']; host: Body['host']; kind: Kind;
-  reason: 'LEADERSHIP_PATH_PENDING' | 'ROBOTS_BLOCKED' | 'ROBOTS_UNAVAILABLE' | 'CAPTURE_FAILED';
+  body: Body['id']; host: string; kind: Kind;
+  reason: 'LEADERSHIP_PATH_PENDING' | RobotsGap | 'CAPTURE_FAILED';
 };
 type CaptureDependencies = {
-  fetch: (url: string, options: { userAgent: string; maxBytes: number }) => Promise<SafeRemoteResponse>;
+  fetch: (url: string, options: { userAgent: string; maxBytes: number; redirect: 'manual' }) => Promise<SafeRemoteResponse>;
   save: (record: CaptureRecord, bytes: Buffer) => Promise<void>;
   wait: (ms: number) => Promise<unknown>;
   now: () => Date;
 };
-type PlannedBody = ReturnType<typeof planInstitutionCapture>['bodies'][number];
-type RobotsGap = 'ROBOTS_BLOCKED' | 'ROBOTS_UNAVAILABLE';
+
+function createCaptureSession(cap: number, dependencies: CaptureDependencies) {
+  const records: CaptureRecord[] = [];
+  let requests = 0;
+
+  async function fetchAndSave(sourceUrl: string, kind: Kind, body: Body['id'] | null) {
+    if (requests >= cap) throw new Error('CAPTURE_REQUEST_CAP');
+    if (requests > 0) await dependencies.wait(CAPTURE_DELAY_MS);
+    requests += 1;
+    const maxBytes = kind === 'robots' ? ROBOTS_MAX_BYTES : PAGE_MAX_BYTES;
+    const response = await dependencies.fetch(sourceUrl, { maxBytes, userAgent: CAPTURE_USER_AGENT, redirect: 'manual' }).catch(() => null);
+    if (!response || response.finalUrl !== sourceUrl || response.body.length > maxBytes) return null;
+    const record: CaptureRecord = {
+      body, kind, sourceUrl, retrievedAt: dependencies.now().toISOString(),
+      sourceSha256: sha256(response.body), status: response.status,
+    };
+    if (kind === 'robots' && (record.status === 404 || record.status === 410)) record.robotsPolicy = 'robots_absent';
+    await dependencies.save(record, response.body);
+    records.push(record);
+    return { record, bytes: response.body };
+  }
+
+  async function robotGap(host: string, urls: string[]): Promise<RobotsGap | null> {
+    const captured = await fetchAndSave('https://' + host + '/robots.txt', 'robots', null);
+    if (captured?.record.robotsPolicy === 'robots_absent') return null;
+    if (captured?.record.status !== 200) return 'ROBOTS_UNAVAILABLE';
+    try {
+      return robotsAllowsCapture(captured.bytes, urls) ? null : 'ROBOTS_BLOCKED';
+    } catch {
+      return 'ROBOTS_UNAVAILABLE';
+    }
+  }
+
+  async function capturePage(url: string, kind: PageKind, body: Body['id'] | null) {
+    const captured = await fetchAndSave(url, kind, body);
+    return captured?.record.status === 200 && captured.bytes.length ? captured : null;
+  }
+
+  return { robotGap, capturePage, result: () => ({ requests, records }) };
+}
 
 /** The CLI supplies the real fetcher only after an interactive confirmation. */
 export async function runInstitutionCapture(input: unknown, confirmation: string, dependencies: CaptureDependencies) {
   if (confirmation !== 'yes') throw new Error('CAPTURE_NOT_CONFIRMED');
   const plan = planInstitutionCapture(input);
   if (plan.selectedRequests === 0 || plan.selectedRequests > CAPTURE_REQUEST_CAP) throw new Error('INVALID_SELECTED_REQUEST_COUNT');
-  const records: CaptureRecord[] = [];
+  const session = createCaptureSession(CAPTURE_REQUEST_CAP, dependencies);
+  const gaps: Gap[] = plan.bodies.filter(body => !body.leadership).map(body => ({
+    body: body.body, host: body.host, kind: 'body_page', reason: 'LEADERSHIP_PATH_PENDING',
+  }));
+  const targets = planTargets(plan.bodies);
+  const hostGaps = new Map<string, RobotsGap | null>();
+  const reported = new Set<string>();
+  for (const target of targets) {
+    if (!hostGaps.has(target.host)) {
+      const urls = targets.filter(item => item.host === target.host).map(item => item.url);
+      hostGaps.set(target.host, await session.robotGap(target.host, urls));
+    }
+    const reason = hostGaps.get(target.host);
+    if (reason) {
+      const key = target.body + ':' + target.host;
+      if (!reported.has(key)) gaps.push({ body: target.body, host: target.host, kind: 'robots', reason });
+      reported.add(key);
+    } else if (!await session.capturePage(target.url, target.kind, target.body)) {
+      gaps.push({ body: target.body, host: target.host, kind: target.kind, reason: 'CAPTURE_FAILED' });
+    }
+  }
+  const bodyOrder = new Map(plan.bodies.map((body, index) => [body.body, index]));
+  gaps.sort((left, right) => bodyOrder.get(left.body)! - bodyOrder.get(right.body)!);
+  return { ...session.result(), gaps };
+}
+
+const linkTerms = ['leadership', 'management', 'executive', 'executives', 'commissioner', 'commissioners',
+  'about', 'who we are', 'board', 'boards'];
+const linkWords = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+function pathWords(path: string) {
+  try {
+    return linkWords(decodeURIComponent(path));
+  } catch {
+    return linkWords(path);
+  }
+}
+
+function discoveryLinks(bytes: Buffer, sourceUrl: string, sourceSha256: string) {
+  const $ = load(bytes.toString('utf8'));
+  const host = new URL(sourceUrl).hostname;
+  const base = URL.parse($('base[href]').first().attr('href') ?? sourceUrl, sourceUrl)?.href ?? sourceUrl;
+  return $('a[href]').toArray().flatMap(anchor => {
+    const rawHref = $(anchor).attr('href')?.trim();
+    if (!rawHref || rawHref.startsWith('#')) return [];
+    const url = URL.parse(rawHref, base);
+    if (!url || url.hostname !== host || !['http:', 'https:'].includes(url.protocol)
+      || url.port || url.username || url.password) return [];
+    const anchorText = $(anchor).text().replace(/\s+/gu, ' ').trim();
+    return [{ href: url.href, anchorText, sourceSha256, words: [linkWords(anchorText), pathWords(url.pathname)] }];
+  });
+}
+
+function candidatesFor(links: ReturnType<typeof discoveryLinks>, body: Body) {
+  const terms = [...linkTerms, linkWords(body.headTitle)];
+  const seen = new Set<string>();
+  return links.flatMap(({ words, ...link }) => {
+    const matches = terms.some(term => words.some(text => (' ' + text + ' ').includes(' ' + term + ' ')));
+    const key = JSON.stringify([link.href, link.anchorText]);
+    if (!matches || seen.has(key)) return [];
+    seen.add(key);
+    return [link];
+  });
+}
+
+export async function runInstitutionDiscovery(confirmation: string, dependencies: CaptureDependencies) {
+  if (confirmation !== 'yes') throw new Error('CAPTURE_NOT_CONFIRMED');
+  const plan = planInstitutionDiscovery();
+  if (plan.maximumRequests > plan.hardCap) throw new Error('INVALID_SELECTED_REQUEST_COUNT');
+  const session = createCaptureSession(DISCOVERY_REQUEST_CAP, dependencies);
   const gaps: Gap[] = [];
-  let requests = 0;
-
-  async function fetchAndSave(sourceUrl: string, kind: Kind, body: Body['id'] | null) {
-    if (requests >= CAPTURE_REQUEST_CAP) throw new Error('CAPTURE_REQUEST_CAP');
-    if (requests > 0) await dependencies.wait(CAPTURE_DELAY_MS);
-    requests += 1;
-    const maxBytes = kind === 'robots' ? ROBOTS_MAX_BYTES : PAGE_MAX_BYTES;
-    const response = await dependencies.fetch(sourceUrl, { maxBytes, userAgent: CAPTURE_USER_AGENT }).catch(() => null);
-    if (!response || response.finalUrl !== sourceUrl || response.body.length > maxBytes) return null;
-    const record = {
-      body, kind, sourceUrl, retrievedAt: dependencies.now().toISOString(),
-      sourceSha256: sha256(response.body), status: response.status,
-    };
-    await dependencies.save(record, response.body);
-    records.push(record);
-    return response;
-  }
-
-  async function robotGap(body: PlannedBody): Promise<RobotsGap | null> {
-    const robots = await fetchAndSave(body.robots, 'robots', null);
-    if (robots?.status !== 200) return 'ROBOTS_UNAVAILABLE';
-    const urls = plan.bodies.filter(entry => entry.host === body.host)
-      .flatMap(entry => [entry.leadership, entry.appointment].filter(url => url !== null));
-    try {
-      return robotsAllowsCapture(robots.body, urls) ? null : 'ROBOTS_BLOCKED';
-    } catch {
-      return 'ROBOTS_UNAVAILABLE';
+  const linksByHost = new Map<string, ReturnType<typeof discoveryLinks>>();
+  for (const host of plan.hosts) {
+    const home = 'https://' + host + '/';
+    const reason = await session.robotGap(host, [home]);
+    const page = reason ? null : await session.capturePage(home, 'homepage', null);
+    if (page) linksByHost.set(host, discoveryLinks(page.bytes, home, page.record.sourceSha256));
+    else for (const body of INSTITUTION_BODIES.filter(body => body.host === host)) {
+      gaps.push({ body: body.id, host, kind: reason ? 'robots' : 'homepage', reason: reason ?? 'CAPTURE_FAILED' });
     }
   }
-
-  async function capturePage(body: PlannedBody, kind: Exclude<Kind, 'robots'>, url: string) {
-    const response = await fetchAndSave(url, kind, body.body);
-    if (response?.status !== 200 || response.body.length === 0) {
-      gaps.push({ body: body.body, host: body.host, kind, reason: 'CAPTURE_FAILED' });
-    }
-  }
-
-  const hostGaps = new Map<Body['host'], RobotsGap | null>();
-  for (const body of plan.bodies) {
-    if (!body.leadership) {
-      gaps.push({ body: body.body, host: body.host, kind: 'body_page', reason: 'LEADERSHIP_PATH_PENDING' });
-      continue;
-    }
-    if (!hostGaps.has(body.host)) {
-      hostGaps.set(body.host, await robotGap(body));
-    }
-    const hostGap = hostGaps.get(body.host);
-    if (hostGap) {
-      gaps.push({ body: body.body, host: body.host, kind: 'robots', reason: hostGap });
-      continue;
-    }
-    await capturePage(body, 'body_page', body.leadership);
-    if (body.appointment) await capturePage(body, 'appointment_notice', body.appointment);
-  }
-  return { requests, records, gaps };
+  const candidates = INSTITUTION_BODIES.map(body => ({
+    body: body.id, host: body.host, links: candidatesFor(linksByHost.get(body.host) ?? [], body),
+  }));
+  return { ...session.result(), gaps, candidates };
 }
 
 async function captureArchive() {
@@ -157,39 +249,54 @@ async function captureArchive() {
       }
       await appendFile(join(directory, 'receipts.jsonl'), JSON.stringify(record) + '\n', { mode: 0o600 });
     },
+    async writeJson(name: 'result.json' | 'candidates.json', data: unknown) {
+      await writeFile(join(directory, name), JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
+    },
   };
+}
+
+async function loadTargets(path: string | undefined): Promise<unknown> {
+  if (!path) return undefined;
+  try {
+    return JSON.parse(await readFile(path, 'utf8'));
+  } catch {
+    throw new Error('CAPTURE_PLAN_UNREADABLE');
+  }
+}
+
+async function confirmCapture() {
+  if (!process.stdin.isTTY) throw new Error('INTERACTIVE_CONFIRMATION_REQUIRED');
+  const terminal = createInterface({ input: process.stdin, output: process.stderr });
+  const confirmation = await terminal.question('Type yes to capture the listed pages: ').finally(() => terminal.close());
+  if (confirmation !== 'yes') throw new Error('CAPTURE_NOT_CONFIRMED');
+  return confirmation;
 }
 
 export async function main(args = process.argv.slice(2)) {
   const [mode, path] = args;
-  if ((mode !== 'plan' && mode !== 'apply') || args.length > 2 || (mode === 'apply' && !path)) {
-    throw new Error('USAGE: capture-institutions <plan|apply> [targets.json]');
+  if ((mode !== 'plan' && mode !== 'apply' && mode !== 'discover') || args.length > 2
+    || (mode === 'apply' && !path) || (mode === 'discover' && path)) {
+    throw new Error('USAGE: capture-institutions <plan|apply> [targets.json] | discover');
   }
-  let input: unknown;
-  if (path) {
-    try {
-      input = JSON.parse(await readFile(path, 'utf8'));
-    } catch {
-      throw new Error('CAPTURE_PLAN_UNREADABLE');
-    }
-  }
-  const plan = planInstitutionCapture(input);
+  const input = await loadTargets(path);
+  const plan = mode === 'discover' ? planInstitutionDiscovery() : planInstitutionCapture(input);
   console.log(JSON.stringify(plan, null, 2));
   if (mode === 'plan') return;
-  if (!plan.selectedRequests) throw new Error('NO_CAPTURE_TARGETS');
-  if (!process.stdin.isTTY) throw new Error('INTERACTIVE_CONFIRMATION_REQUIRED');
+  if ('selectedRequests' in plan && !plan.selectedRequests) throw new Error('NO_CAPTURE_TARGETS');
 
-  const terminal = createInterface({ input: process.stdin, output: process.stderr });
-  const confirmation = await terminal.question('Type yes to capture the listed pages: ').finally(() => terminal.close());
-  if (confirmation !== 'yes') throw new Error('CAPTURE_NOT_CONFIRMED');
+  const confirmation = await confirmCapture();
   const archive = await captureArchive();
-  const result = await runInstitutionCapture(input, confirmation, {
-    fetch: (url, options) => safeRemoteFetch(url, { ...options, redirect: 'manual', totalTimeoutMs: 20_000 }),
+  const dependencies: CaptureDependencies = {
+    fetch: (url, options) => safeRemoteFetch(url, { ...options, totalTimeoutMs: 20_000 }),
     save: archive.save,
     wait: sleep,
     now: () => new Date(),
-  });
-  await writeFile(join(archive.directory, 'result.json'), JSON.stringify(result, null, 2) + '\n', { mode: 0o600 });
+  };
+  const result = mode === 'discover'
+    ? await runInstitutionDiscovery(confirmation, dependencies)
+    : await runInstitutionCapture(input, confirmation, dependencies);
+  if ('candidates' in result) await archive.writeJson('candidates.json', result.candidates);
+  await archive.writeJson('result.json', result);
   console.log(JSON.stringify({ directory: archive.directory, requests: result.requests, gaps: result.gaps }));
 }
 
