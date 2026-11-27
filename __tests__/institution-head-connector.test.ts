@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import golden from '../docs/phase-3/entity-intelligence/golden-set/cases-v1.json';
 import { INSTITUTION_BODIES, resolveInstitutionBody } from '../lib/entities/connectors/institutions';
-import { proposeInstitutionFacts, resolveInstitutionHead, reviewInstitutionFacts, type InstitutionPage } from '../lib/entities/connectors/institution-heads';
+import { InstitutionReviewError, proposeInstitutionFacts, resolveInstitutionHead, reviewInstitutionFacts, type InstitutionPage } from '../lib/entities/connectors/institution-heads';
+import { stableJson } from '../lib/entities/discovery';
 import { sha256 } from '../lib/entities/non-parliament-evidence';
 
 const goldenCase = (id: string) => golden.cases.find(item => item.id === id);
@@ -137,6 +139,16 @@ describe('founder institution review', () => {
     expect(resolveInstitutionHead({ body: 'Treasury', asOf: verifiedOn }, acceptFixture([leadership, alternate]))).toBeNull();
   });
 
+  it.each([
+    'https://www.gov.za/news/media-statements/fixture',
+    'https://www.thepresidency.gov.za/news/fixture',
+    'https://www.thepresidency.gov.za/media-statements/fixture',
+  ])('accepts appointment source %s but cannot relabel it as a body page', sourceUrl => {
+    const notice = page('iec', 'The Chairperson of IEC is Taylor Example.', { kind: 'appointment_notice', sourceUrl });
+    expect(proposeInstitutionFacts(notice)).toMatchObject([{ personName: 'Taylor Example', evidence: { sourceUrl } }]);
+    expect(() => proposeInstitutionFacts({ ...notice, kind: 'body_page' })).toThrow('INVALID_CAPTURE');
+  });
+
   it('refuses unknown, tampered or duplicate review entries and changed source bytes', () => {
     const capture = page('iec', 'The Chairperson of IEC is Taylor Example.');
     const id = proposeInstitutionFacts(capture)[0]!.proposalId;
@@ -198,5 +210,83 @@ describe('founder institution review', () => {
       personName: subject, body: 'crime-intelligence', headTitle: 'Divisional Commissioner',
     });
     expect(resolveInstitutionHead({ body: 'SAPS', asOf: verifiedOn }, accepted)).toBeNull();
+  });
+});
+
+describe('founder-reviewed passage proposals', () => {
+  // A synthetic leadership page using a realistic profile card layout.
+  const bytes = readFileSync(new URL('./fixtures/institution-heads/leadership-card.html', import.meta.url));
+  const capture: InstitutionPage = {
+    ...page('treasury', ''), bytes, sourceSha256: sha256(bytes),
+  };
+  const founder = { reviewed_by: 'founder', reviewed_at: verifiedOn, rationale: 'Visible profile card fixture' };
+  const passage = 'Taylor Example\n  Acting Director-General\nEffective from 26 November 2026 Term ends 1 January 2027';
+  const proposal = {
+    body: 'treasury', type: 'holds office in', personName: 'Taylor Example', headTitle: 'Director-General',
+    status: 'acting', effectiveDate: '2026-11-26', departureDate: '2027-01-01',
+    sourceSha256: capture.sourceSha256, passage,
+  };
+  const review = (facts: Array<typeof proposal | Record<string, unknown>>) => ({
+    ...reviewFile([]), accepted: facts.map(proposal => ({ ...founder, proposal })),
+  });
+
+  it('accepts a visible profile card the sentence parser cannot use and hashes the unchanged passage', () => {
+    expect(proposeInstitutionFacts(capture)).toEqual([]);
+    const accepted = reviewInstitutionFacts([capture], review([proposal]));
+    const { verification, proposalId, ...record } = accepted[0]!;
+    expect(proposalId).toBe(sha256(stableJson(record)));
+    expect(verification).toMatchObject({ verifiedOn, reviewDue });
+    expect(resolveInstitutionHead({ body: 'Treasury', asOf: verifiedOn }, accepted)).toMatchObject({
+      personName: 'Taylor Example', status: 'acting', effectiveDate: '2026-11-26', departureDate: '2027-01-01',
+      evidence: { passage, sourceSha256: capture.sourceSha256 },
+    });
+  });
+
+  it('accepts a registered title alias without inferring dates', () => {
+    const source = page('npa', 'Acting NDPP Taylor Example.');
+    const accepted = reviewInstitutionFacts([source], review([{
+      body: 'npa', type: proposal.type, personName: proposal.personName, headTitle: 'NDPP',
+      status: 'acting', sourceSha256: source.sourceSha256, passage: 'Acting NDPP Taylor Example.',
+    }]));
+    expect(accepted).toMatchObject([{
+      headTitle: 'National Director of Public Prosecutions', effectiveDate: null, departureDate: null,
+    }]);
+  });
+
+  it.each([
+    [{ sourceSha256: '0'.repeat(64) }, 'UNKNOWN_SOURCE_SHA256'],
+    [{ passage: undefined }, 'PASSAGE_NOT_FOUND'],
+    [{ passage: 'Taylor Example is appointed.' }, 'PASSAGE_NOT_FOUND'],
+    [{ passage: 'Acting Director-General Taylor Example starts on 26 November 2026.' }, 'PASSAGE_NOT_FOUND'],
+    [{ passage: 'Riley Hidden — Director-General 2026-11-26' }, 'PASSAGE_NOT_FOUND'],
+    [{ passage: 'Morgan Hidden — Director-General 2026-11-26' }, 'PASSAGE_NOT_FOUND'],
+    [{ passage: 'Casey Hidden — Director-General 2026-11-26' }, 'PASSAGE_NOT_FOUND'],
+    [{ passage: 'Alex Hidden — Director-General 2026-11-26' }, 'PASSAGE_NOT_FOUND'],
+    [{ personName: 'Taylor Examp' }, 'PASSAGE_FACT_MISMATCH'],
+    [{ headTitle: 'Commissioner' }, 'PASSAGE_FACT_MISMATCH'],
+    [{ passage: 'Taylor Example', effectiveDate: null, departureDate: null }, 'PASSAGE_FACT_MISMATCH'],
+    [{ status: 'substantive' }, 'PASSAGE_FACT_MISMATCH'],
+    [{ effectiveDate: '2026-11-25' }, 'PASSAGE_FACT_MISMATCH'],
+    [{ departureDate: '2027-01-02' }, 'PASSAGE_FACT_MISMATCH'],
+    [{ effectiveDate: '2027-01-01', departureDate: '2026-11-26' }, 'PASSAGE_FACT_MISMATCH'],
+    [{ body: 'npa' }, 'PASSAGE_FACT_MISMATCH'],
+  ])('refuses an unsupported reviewed claim (%j)', (patch, code) => {
+    const accept = () => reviewInstitutionFacts([capture], review([{ ...proposal, ...patch }]));
+    expect(accept).toThrow(InstitutionReviewError);
+    expect(accept).toThrow(code);
+  });
+
+  it('keeps proposal IDs compatible with sentence receipts and refuses duplicate acceptance', () => {
+    const source = page('treasury', 'The Director-General of National Treasury is Taylor Example.');
+    const parsed = proposeInstitutionFacts(source)[0]!;
+    const claim = {
+      ...proposal, effectiveDate: null, departureDate: null, status: 'substantive',
+      sourceSha256: source.sourceSha256, passage: parsed.evidence.passage,
+    };
+    const annotated = review([claim]);
+    expect(reviewInstitutionFacts([source], annotated)[0]?.proposalId).toBe(parsed.proposalId);
+    expect(() => reviewInstitutionFacts([source], {
+      ...annotated, accepted: [...annotated.accepted, { ...founder, proposal_id: parsed.proposalId }],
+    })).toThrow('DUPLICATE_REVIEW');
   });
 });

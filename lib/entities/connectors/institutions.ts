@@ -39,6 +39,18 @@ export const SAPS_TASK_TEAM = {
 
 export const INSTITUTION_SUBJECTS = [...INSTITUTION_BODIES, SAPS_TASK_TEAM];
 
+const APPOINTMENT_PATHS = [
+  ['www.gov.za', ['/documents/notices/', '/news/media-statements/']],
+  ['www.thepresidency.gov.za', ['/news/', '/media-statements/']],
+] as const;
+
+export const INSTITUTION_APPOINTMENT_HOSTS = APPOINTMENT_PATHS.map(([host]) => host);
+
+export function isInstitutionAppointmentUrl(url: URL, bodyHost: string) {
+  return url.hostname === bodyHost || APPOINTMENT_PATHS.some(([host, paths]) =>
+    url.hostname === host && paths.some(path => url.pathname.startsWith(path)));
+}
+
 export function resolveInstitutionBody(mention: string, context = '') {
   const key = parliamentNameKey(mention);
   const contextKey = parliamentNameKey(context);

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { INSTITUTION_BODIES } from '../lib/entities/connectors/institutions';
 import { sha256 } from '../lib/entities/non-parliament-evidence';
-import { main, planInstitutionCapture, runInstitutionCapture } from '../scripts/capture-institutions';
+import { main, planInstitutionCapture, planInstitutionDiscovery, runInstitutionCapture, runInstitutionDiscovery } from '../scripts/capture-institutions';
 import { robotsAllowsCapture } from '../scripts/lib/institution-robots';
 
 const allTargets = Object.fromEntries(INSTITUTION_BODIES.map(body => [
@@ -9,16 +9,18 @@ const allTargets = Object.fromEntries(INSTITUTION_BODIES.map(body => [
 ]));
 type Fetcher = Parameters<typeof runInstitutionCapture>[2]['fetch'];
 
-function replay(robotsByHost: Record<string, { body: Buffer; status: number }> = {}) {
+type ResponseFixture = { body: Buffer; status: number };
+function replay(robotsByHost: Record<string, ResponseFixture> = {}, pages: Record<string, ResponseFixture> = {}) {
   let time = 0;
   const events: Array<{ kind: 'fetch' | 'save'; url: string; time: number }> = [];
   const fetch: Fetcher = async (url, options) => {
     events.push({ kind: 'fetch', url, time });
     expect(options.userAgent).toBe('OpenPulse/1.0 (official document collection)');
+    expect(options.redirect).toBe('manual');
     const target = new URL(url);
     const response = target.pathname === '/robots.txt'
       ? robotsByHost[target.hostname] ?? { body: Buffer.from('User-agent: *\nDisallow:\n'), status: 200 }
-      : { body: Buffer.from(target.pathname), status: 200 };
+      : pages[url] ?? { body: Buffer.from(target.pathname), status: 200 };
     return { ...response, finalUrl: url, contentType: 'text/plain' };
   };
   const dependencies = {
@@ -39,8 +41,11 @@ describe('institution capture plan', () => {
     expect(plan.hosts).toHaveLength(15);
     expect(plan.bodies).toHaveLength(18);
     expect(plan.bodies.every(body => body.domainStatus === 'unconfirmed' && body.status === 'leadership_path_pending')).toBe(true);
-    expect(plan).toMatchObject({ maximumRequests: 51, selectedRequests: 0, hardCap: 54, minDelayMs: 2_000 });
+    expect(plan).toMatchObject({ maximumRequests: 52, selectedRequests: 0, hardCap: 54, minDelayMs: 2_000 });
     expect(planInstitutionCapture(allTargets).selectedRequests).toBe(51);
+    expect(planInstitutionCapture({
+      ...allTargets, iec: { ...allTargets.iec, appointment: 'https://www.thepresidency.gov.za/news/fixture' },
+    }).selectedRequests).toBe(52);
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
       await main(['plan']);
@@ -56,6 +61,35 @@ describe('institution capture plan', () => {
     expect(() => planInstitutionCapture({ iec: { leadership: '/robots.txt' } })).toThrow('INVALID_CAPTURE_TARGET');
     expect(() => planInstitutionCapture({ iec: { leadership: '/leaders', appointment: '/leaders' } })).toThrow('DUPLICATE_CAPTURE_TARGET');
     expect(() => planInstitutionCapture({ typo: { leadership: '/leaders' } })).toThrow('INVALID_CAPTURE_PLAN');
+    for (const appointment of [
+      'https://www.gov.za/news/unapproved', 'https://www.thepresidency.gov.za/about/fixture',
+      'https://outside.test/news/media-statements/fixture',
+    ]) {
+      expect(() => planInstitutionCapture({ iec: { leadership: '/leaders', appointment } })).toThrow('INVALID_CAPTURE_TARGET');
+    }
+  });
+
+  it('counts and checks robots once per external appointment host', async () => {
+    const cabinet = 'https://www.thepresidency.gov.za/news/fixture';
+    const targets = {
+      iec: { leadership: '/leadership', appointment: cabinet },
+      saps: { leadership: '/leaders', appointment: 'https://www.thepresidency.gov.za/media-statements/fixture' },
+      npa: { leadership: '/leaders', appointment: 'https://www.gov.za/news/media-statements/fixture' },
+    };
+    expect(planInstitutionCapture(targets)).toMatchObject({ selectedRequests: 11, selectedHosts: [
+      'www.elections.org.za', 'www.thepresidency.gov.za', 'www.saps.gov.za', 'www.npa.gov.za', 'www.gov.za',
+    ] });
+    const { dependencies, events } = replay({
+      'www.gov.za': { body: Buffer.from('User-agent: GPTBot\nDisallow: /news/\n'), status: 200 },
+    });
+    const result = await runInstitutionCapture(targets, 'yes', dependencies);
+    const fetches = events.filter(event => event.kind === 'fetch').map(event => event.url);
+    expect(result.requests).toBe(10);
+    expect(fetches.filter(url => url === 'https://www.thepresidency.gov.za/robots.txt')).toHaveLength(1);
+    expect(fetches.indexOf('https://www.thepresidency.gov.za/robots.txt')).toBeLessThan(fetches.indexOf(cabinet));
+    expect(fetches).toContain('https://www.npa.gov.za/leaders');
+    expect(fetches).not.toContain(targets.npa.appointment);
+    expect(result.gaps).toContainEqual({ body: 'npa', host: 'www.gov.za', kind: 'robots', reason: 'ROBOTS_BLOCKED' });
   });
 
   it('requires exact confirmation before any request or archive write', async () => {
@@ -105,9 +139,79 @@ describe('institution capture plan', () => {
     expect(events.map(event => event.kind)).toEqual(['fetch', 'save']);
   });
 
+  it.each([404, 410, 403, 503])('records robots status %i before deciding whether to proceed', async status => {
+    const { dependencies, events } = replay({ 'www.elections.org.za': { body: Buffer.from('No policy'), status } });
+    const result = await runInstitutionCapture({ iec: { leadership: '/leaders' } }, 'yes', dependencies);
+    const absent = status === 404 || status === 410;
+    expect(result.requests).toBe(absent ? 2 : 1);
+    expect(result.records[0]?.robotsPolicy).toBe(absent ? 'robots_absent' : undefined);
+    expect(events.map(event => event.kind)).toEqual(absent ? ['fetch', 'save', 'fetch', 'save'] : ['fetch', 'save']);
+    expect(result.gaps.find(gap => gap.body === 'iec')?.reason).toBe(absent ? undefined : 'ROBOTS_UNAVAILABLE');
+  });
+
+  it('records a robots timeout and stays off the page', async () => {
+    const { dependencies, events } = replay();
+    const fetch = vi.fn<Fetcher>().mockRejectedValue(new Error('REMOTE_TIMEOUT'));
+    const result = await runInstitutionCapture({ iec: { leadership: '/leaders' } }, 'yes', { ...dependencies, fetch });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(events).toEqual([]);
+    expect(result.gaps.find(gap => gap.body === 'iec')?.reason).toBe('ROBOTS_UNAVAILABLE');
+  });
+
   it('honours applicable longest matches with wildcards, anchor and equal-length Allows', () => {
     const raw = Buffer.from('User-agent: *\nDisallow: /leaders/*\nAllow: /leaders/index$\nDisallow: /same\nAllow: /same\n');
     expect(robotsAllowsCapture(raw, ['https://fixture.test/leaders/index', 'https://fixture.test/same'])).toBe(true);
     expect(robotsAllowsCapture(raw, ['https://fixture.test/leaders/index?private=1'])).toBe(false);
+  });
+});
+
+describe('institution homepage discovery', () => {
+  it('allows at most 30 paced requests and never follows a candidate link', async () => {
+    const plan = planInstitutionDiscovery();
+    expect(plan).toMatchObject({ hardCap: 30, maximumRequests: 30, minDelayMs: 2_000 });
+    const home = 'https://www.saps.gov.za/';
+    const legacyBoard = new URL('/board', home);
+    legacyBoard.protocol = 'http:';
+    const bytes = Buffer.from(
+      '<base href="/navigation/"><nav><a href="our/leadership">Meet us</a><a href="/who-we-are">History</a>'
+      + '<a href="/office">National Commissioner</a><a href="/profile">National Head</a>'
+      + '<a href="/bureau">Divisional Commissioner</a><a href="/news">Media</a>'
+      + '<a href="https://outside.test/executive">Outside board</a><a href="#team">Leadership</a>'
+      + '<a href="/overview">About us</a><a href="/overview">About us</a>'
+      + '<a href="' + legacyBoard.href + '">Board</a></nav>',
+    );
+    const { dependencies, events } = replay({}, { [home]: { body: bytes, status: 200 } });
+    await expect(runInstitutionDiscovery('YES', dependencies)).rejects.toThrow('CAPTURE_NOT_CONFIRMED');
+    expect(events).toEqual([]);
+    const result = await runInstitutionDiscovery('yes', dependencies);
+    expect(result).toMatchObject({ requests: 30, gaps: [] });
+    const fetches = events.filter(event => event.kind === 'fetch');
+    expect(fetches.map(event => event.url)).toEqual(plan.hosts.flatMap(host => ['https://' + host + '/robots.txt', 'https://' + host + '/']));
+    expect(fetches.map(event => event.time)).toEqual(Array.from({ length: 30 }, (_, i) => i * 2_000));
+    expect(dependencies.save).toHaveBeenCalledTimes(30);
+    const links = result.candidates.find(body => body.body === 'dpci')?.links;
+    expect(links?.map(link => link.href)).toEqual([
+      home + 'navigation/our/leadership', home + 'who-we-are', home + 'office', home + 'profile',
+      home + 'bureau', home + 'overview', legacyBoard.href,
+    ]);
+    expect(links?.every(link => link.sourceSha256 === sha256(bytes))).toBe(true);
+    expect(links?.at(-2)).toEqual({ href: home + 'overview', anchorText: 'About us', sourceSha256: sha256(bytes) });
+    expect(result.candidates.find(body => body.body === 'saps')?.links.map(link => link.href)).not.toContain(home + 'profile');
+  });
+
+  it('uses the homepage path for every crawler and records absent robots in discovery', async () => {
+    const { dependencies, events } = replay({
+      'www.saps.gov.za': { body: Buffer.from('User-agent: ClaudeBot\nDisallow: /$'), status: 200 },
+      'www.elections.org.za': { body: Buffer.from('No robots here'), status: 410 },
+      'www.npa.gov.za': { body: Buffer.from('Unavailable'), status: 503 },
+    });
+    const result = await runInstitutionDiscovery('yes', dependencies);
+    expect(result.requests).toBe(28);
+    expect(result.gaps.filter(gap => gap.reason === 'ROBOTS_BLOCKED').map(gap => gap.body)).toEqual([
+      'saps', 'dpci', 'crime-intelligence',
+    ]);
+    expect(result.gaps.filter(gap => gap.reason === 'ROBOTS_UNAVAILABLE').map(gap => gap.body)).toEqual(['npa', 'idac']);
+    expect(result.records.find(record => record.sourceUrl === 'https://www.elections.org.za/robots.txt')?.robotsPolicy).toBe('robots_absent');
+    expect(events.some(event => event.kind === 'fetch' && event.url === 'https://www.elections.org.za/')).toBe(true);
   });
 });

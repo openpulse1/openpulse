@@ -2,7 +2,7 @@ import { load } from 'cheerio';
 import { z } from 'zod';
 import { stableJson } from '../discovery';
 import { sha256 } from '../non-parliament-evidence';
-import { INSTITUTION_SUBJECTS, resolveInstitutionBody } from './institutions';
+import { INSTITUTION_SUBJECTS, isInstitutionAppointmentUrl, resolveInstitutionBody } from './institutions';
 
 type Body = typeof INSTITUTION_SUBJECTS[number];
 type SourceKind = 'body_page' | 'appointment_notice' | 'statute' | 'news';
@@ -35,7 +35,8 @@ type Accepted = Readonly<Proposal & {
 type AcceptedHead = Extract<Accepted, { type: 'holds office in' }>;
 
 export class InstitutionReviewError extends Error {
-  constructor(readonly code: 'INVALID_CAPTURE' | 'INVALID_REVIEW' | 'UNKNOWN_PROPOSAL' | 'DUPLICATE_REVIEW') {
+  constructor(readonly code: 'INVALID_CAPTURE' | 'INVALID_REVIEW' | 'UNKNOWN_PROPOSAL' | 'DUPLICATE_REVIEW'
+    | 'UNKNOWN_SOURCE_SHA256' | 'PASSAGE_NOT_FOUND' | 'PASSAGE_FACT_MISMATCH') {
     super(code);
     this.name = 'InstitutionReviewError';
   }
@@ -43,14 +44,28 @@ export class InstitutionReviewError extends Error {
 
 const date = z.iso.date();
 const digest = z.string().regex(/^[0-9a-f]{64}$/u);
+const reviewedPassage = z.object({
+  body: z.enum(INSTITUTION_SUBJECTS.map(body => body.id)),
+  type: z.literal('holds office in'),
+  personName: z.string().trim().min(1).max(150),
+  headTitle: z.string().trim().min(1).max(150),
+  status: z.enum(['substantive', 'acting']),
+  effectiveDate: date.nullable().default(null),
+  departureDate: date.nullable().default(null),
+  sourceSha256: digest,
+  passage: z.string().max(20_000).optional(),
+}).strict();
+const reviewer = {
+  reviewed_by: z.literal('founder'),
+  reviewed_at: date,
+  rationale: z.string().trim().min(1).max(2_000),
+};
 const reviewedFile = z.object({
   version: z.literal('institution-reviewed-facts-v1'),
-  accepted: z.array(z.object({
-    proposal_id: digest,
-    reviewed_by: z.literal('founder'),
-    reviewed_at: date,
-    rationale: z.string().trim().min(1).max(2_000),
-  }).strict()).max(200),
+  accepted: z.array(z.union([
+    z.object({ ...reviewer, proposal_id: digest }).strict(),
+    z.object({ ...reviewer, proposal: reviewedPassage }).strict(),
+  ])).max(200),
 }).strict();
 
 const bodyForId = (id: Body['id']) => INSTITUTION_SUBJECTS.find(body => body.id === id);
@@ -64,9 +79,7 @@ function checkPage(page: InstitutionPage, body: Body) {
     || page.sourceSha256 !== sha256(page.bytes)) return false;
 
   if (page.kind === 'body_page') return url.hostname === body.host;
-  if (page.kind === 'appointment_notice') {
-    return url.hostname === body.host || (url.hostname === 'www.gov.za' && url.pathname.startsWith('/documents/notices/'));
-  }
+  if (page.kind === 'appointment_notice') return isInstitutionAppointmentUrl(url, body.host);
   return page.kind === 'statute' && (
     (url.hostname === 'www.gov.za' && url.pathname.startsWith('/documents/acts/'))
     || (url.hostname === 'www.justice.gov.za' && url.pathname.startsWith('/legislation/acts/'))
@@ -102,7 +115,16 @@ function parseParent(body: Body, passage: string): Parent | null {
   return { type: 'part of', body: body.id, parent: body.parent };
 }
 
-/** Supports explicit statements in a single main section. Other layouts stay pending capture. */
+function makeProposal(fact: Head | Parent, page: InstitutionPage, passage: string): Proposal {
+  const evidence: Evidence = Object.freeze({
+    kind: page.kind, sourceUrl: page.sourceUrl, sourceSha256: page.sourceSha256,
+    retrievedAt: page.retrievedAt, passage,
+  });
+  const record = { ...fact, evidence };
+  return Object.freeze({ ...record, proposalId: sha256(stableJson(record)) });
+}
+
+/** Supports explicit statements in a single main section. */
 export function proposeInstitutionFacts(page: InstitutionPage): Proposal[] {
   if (page.kind === 'news') return [];
   const body = bodyForId(page.body);
@@ -115,16 +137,67 @@ export function proposeInstitutionFacts(page: InstitutionPage): Proposal[] {
     const passage = $(element).text().trim();
     const head = page.kind === 'statute' ? null : parseHead(body, passage);
     const parent = page.kind === 'appointment_notice' ? null : parseParent(body, passage);
-    return [head, parent].flatMap(fact => {
-      if (!fact) return [];
-      const evidence: Evidence = Object.freeze({
-        kind: page.kind, sourceUrl: page.sourceUrl, sourceSha256: page.sourceSha256,
-        retrievedAt: page.retrievedAt, passage,
-      });
-      const record = { ...fact, evidence };
-      return [Object.freeze({ ...record, proposalId: sha256(stableJson(record)) })];
-    });
+    return [head, parent].flatMap(fact => fact ? [makeProposal(fact, page, passage)] : []);
   });
+}
+
+const headAliases: Partial<Record<Body['id'], readonly string[]>> = {
+  npa: ['NDPP'], treasury: ['Director General', 'DG'], ssa: ['Director General', 'DG'],
+  agsa: ['AG'], iec: ['Chair'], sahrc: ['Chair'], jsc: ['Chair'],
+};
+const fold = (value: string) => value.normalize('NFKC').replace(/\s+/gu, ' ').trim();
+
+function visiblePageText(bytes: Buffer) {
+  const $ = load(bytes.toString('utf8'));
+  $('script, style, template, noscript, svg, [hidden], [aria-hidden="true"], dialog:not([open])').remove();
+  $('[style]').each((_index, element) => {
+    const style = $(element).attr('style')!.replace(/\s+/gu, '').toLowerCase();
+    if (/(?:^|;)(?:display:none|visibility:hidden|content-visibility:hidden)(?:!important)?(?:;|$)/u.test(style)) {
+      $(element).remove();
+    }
+  });
+  $('details:not([open])').each((_index, element) => {
+    $(element).contents().not($(element).children('summary').first()).remove();
+  });
+  $('br, p, div, section, article, header, footer, nav, aside, main, h1, h2, h3, h4, h5, h6, li, dt, dd, td, th').before(' ').after(' ');
+  return fold($('body').text());
+}
+
+function mentions(passage: string, label: string) {
+  return new RegExp('(?<![\\p{L}\\p{M}\\p{N}])' + escape(fold(label)) + '(?![\\p{L}\\p{M}\\p{N}])', 'iu').test(passage);
+}
+
+const writtenDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const statedDate = (passage: string, value: string | null) =>
+  value === null || mentions(passage, value) || mentions(passage, writtenDate.format(new Date(value)));
+
+function passageSupportsHead(body: Body, claim: z.output<typeof reviewedPassage>, passage: string) {
+  const titles = [body.headTitle!, ...headAliases[body.id] ?? []];
+  if (!titles.some(title => fold(title).toLowerCase() === fold(claim.headTitle).toLowerCase())) return false;
+  if (!mentions(passage, claim.personName) || !titles.some(title => mentions(passage, title))) return false;
+  const acting = titles.some(title => ['Acting ' + title, 'Acting: ' + title, title + ' (Acting)']
+    .some(label => mentions(passage, label))) || mentions(passage, 'in an acting capacity');
+  if (acting !== (claim.status === 'acting')) return false;
+  if (claim.effectiveDate && claim.departureDate && claim.effectiveDate >= claim.departureDate) return false;
+  return statedDate(passage, claim.effectiveDate) && statedDate(passage, claim.departureDate);
+}
+
+function makeReviewedPassageProposal(pages: readonly InstitutionPage[], claim: z.output<typeof reviewedPassage>): Proposal {
+  const matchingSources = pages.filter(page => page.sourceSha256 === claim.sourceSha256);
+  if (!matchingSources.length) throw new InstitutionReviewError('UNKNOWN_SOURCE_SHA256');
+  const body = bodyForId(claim.body);
+  const page = matchingSources.find(source => source.body === claim.body && (
+    source.kind === 'body_page' || source.kind === 'appointment_notice'
+  ));
+  if (!body?.headTitle || !page) throw new InstitutionReviewError('PASSAGE_FACT_MISMATCH');
+  if (!checkPage(page, body)) throw new InstitutionReviewError('INVALID_CAPTURE');
+  const passage = fold(claim.passage ?? '');
+  if (!claim.passage || !passage || !visiblePageText(page.bytes).includes(passage)) {
+    throw new InstitutionReviewError('PASSAGE_NOT_FOUND');
+  }
+  if (!passageSupportsHead(body, claim, passage)) throw new InstitutionReviewError('PASSAGE_FACT_MISMATCH');
+  const { type, body: bodyId, personName, status, effectiveDate, departureDate } = claim;
+  return makeProposal({ type, body: bodyId, personName, headTitle: body.headTitle, status, effectiveDate, departureDate }, page, claim.passage);
 }
 
 const issued = new WeakSet<readonly Accepted[]>();
@@ -136,10 +209,12 @@ export function reviewInstitutionFacts(pages: readonly InstitutionPage[], input:
   const proposals = new Map(pages.flatMap(proposeInstitutionFacts).map(proposal => [proposal.proposalId, proposal]));
   const seen = new Set<string>();
   const facts = parsed.data.accepted.map(review => {
-    if (seen.has(review.proposal_id)) throw new InstitutionReviewError('DUPLICATE_REVIEW');
-    seen.add(review.proposal_id);
-    const proposal = proposals.get(review.proposal_id);
+    const proposal = 'proposal' in review
+      ? makeReviewedPassageProposal(pages, review.proposal)
+      : proposals.get(review.proposal_id);
     if (!proposal) throw new InstitutionReviewError('UNKNOWN_PROPOSAL');
+    if (seen.has(proposal.proposalId)) throw new InstitutionReviewError('DUPLICATE_REVIEW');
+    seen.add(proposal.proposalId);
     const verifiedOn = review.reviewed_at;
     if (verifiedOn < new Date(proposal.evidence.retrievedAt).toISOString().slice(0, 10)) {
       throw new InstitutionReviewError('INVALID_REVIEW');
