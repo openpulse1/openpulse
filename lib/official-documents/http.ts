@@ -14,6 +14,12 @@ export function publisherUrl(value: string): URL {
   return url;
 }
 
+/** Socket and DNS errors carry no stable code; give them one so a failing document can be diagnosed from logs. */
+function coded(error: unknown): Error {
+  if (error instanceof Error && /^[A-Z][A-Z0-9_]{2,63}$/u.test(error.message)) return error;
+  return new Error('OFFICIAL_NETWORK_FAILED', { cause: error });
+}
+
 export async function publisherFetch(value: string, deadline: number, options: {
   maxBytes?: number; apiKey?: string; jsonBody?: Record<string, unknown>;
 } = {}): Promise<Buffer> {
@@ -22,7 +28,7 @@ export async function publisherFetch(value: string, deadline: number, options: {
   const end = Math.min(deadline, Date.now() + 20_000);
   const remaining = () => Math.max(0, end - Date.now());
   if (!remaining()) throw new Error('OFFICIAL_DEADLINE');
-  const addresses = await resolvePublicAddresses(url.hostname, undefined, remaining());
+  const addresses = await resolvePublicAddresses(url.hostname, undefined, remaining()).catch(error => { throw coded(error); });
   if (!remaining()) throw new Error('OFFICIAL_DEADLINE');
   const body = options.jsonBody ? JSON.stringify(options.jsonBody) : undefined;
   return new Promise((resolve, reject) => {
@@ -54,9 +60,9 @@ export async function publisherFetch(value: string, deadline: number, options: {
         else chunks.push(chunk);
       });
       response.on('end', () => { clearTimeout(timer); resolve(Buffer.concat(chunks)); });
-      response.on('error', error => { clearTimeout(timer); reject(error); });
+      response.on('error', error => { clearTimeout(timer); reject(coded(error)); });
     });
-    req.on('error', error => { clearTimeout(timer); reject(error); });
+    req.on('error', error => { clearTimeout(timer); reject(coded(error)); });
     req.end(body);
   });
 }
