@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Prepare a private Madlanga release inventory from a read-only snapshot on stdin."""
+"""Prepare a private official-document release inventory from a read-only snapshot on stdin.
+
+Sources: the Madlanga commission media (default) and Government Gazette notices, which also
+need the reviewed tier file from scripts/gazette-tiers.ts (only political and policy admitted)."""
 import argparse
 import csv
 from datetime import date
@@ -14,6 +17,22 @@ import unicodedata
 SOURCE_KEY = "madlanga-media"
 SOURCE_URL = "https://criminaljusticecommission.org.za/media"
 PUBLISHER = "Madlanga Commission"
+GAZETTE_KEY = "govza-notices"
+GAZETTE_INDEX = "https://www.gov.za/documents/notices"
+GAZETTE_NATIVE_ID = re.compile(r"/documents/notices/(?:[a-z0-9-]|%[0-9A-F]{2}){1,300}\Z")
+PERCENT_OCTET = re.compile(r"%[0-9A-F]{2}")
+GAZETTE_NUMBER = re.compile(r"G \d{4,6}\Z")
+GAZETTE_TIERS_VERSION = "gazette_tiers_v1"
+GAZETTE_ADMITTED = ("political", "policy")
+PROFILES = {
+    SOURCE_KEY: {"prefix": "MADLANGA-MEDIA-", "publisher": PUBLISHER, "domain": "commissions", "index": SOURCE_URL,
+                 "notes": "Official record of the commission's published material.",
+                 "coverage": "Latest ready Madlanga media with verified archived originals. Gazette proclamations and pending extractions excluded."},
+    GAZETTE_KEY: {"prefix": "GOVZA-NOTICE-", "publisher": "Government Gazette", "domain": "government_direction",
+                  "index": GAZETTE_INDEX,
+                  "notes": "Official Government Gazette notice; admitted by its reviewed relevance tier.",
+                  "coverage": "Latest ready Government Gazette notices in the political and policy tiers with verified archived originals. Routine, unclassified, duplicate and pending notices excluded."},
+}
 RECORD_VERSION = "document_record_chunks_v1"
 OCR_VERSION = "azure-di-prebuilt-read-2024-11-30-v1"
 PHYSICAL_VERSION = re.compile(r"pdfjs-\d+\.\d+\.\d+-physical-pages-v2\Z")
@@ -118,16 +137,36 @@ def page_chunks(text):
         yield start, end, words
 
 
+def gazette_title(item):
+    """Gazette titles repeat across notices; the knowledge title adds the gazette number and date."""
+    require(GAZETTE_NUMBER.fullmatch(item.get("gazette_number") or "") and item["publication_date"], "GAZETTE_NUMBER_OR_DATE_MISSING")
+    title = f'{item["title"]} (Government Gazette {item["gazette_number"]}, {item["publication_date"]})'
+    require(item.get("knowledge_title") == title, "KNOWLEDGE_TITLE_MISMATCH")
+    return title
+
+
 def source_entry(item, originals, output, omit_pages=frozenset(), repair_ligature=False, replace=False):
     native_id = item["native_id"]
-    sid = "MADLANGA-MEDIA-" + native_id
-    title = item["title"]
+    gazette = item["source_key"] == GAZETTE_KEY
+    profile = PROFILES[item["source_key"]]
+    if gazette:
+        require(GAZETTE_NATIVE_ID.fullmatch(native_id), "SOURCE_IDENTITY_OR_METADATA_DRIFT")
+        # gov.za slugs percent-encode punctuation such as a curly apostrophe; drop it from the id.
+        sid = profile["prefix"] + PERCENT_OCTET.sub("", native_id.rsplit("/", 1)[1]).upper()
+        source_url = "https://www.gov.za" + native_id
+    else:
+        require(UUID.fullmatch(native_id), "SOURCE_IDENTITY_OR_METADATA_DRIFT")
+        sid = profile["prefix"] + native_id
+        source_url = SOURCE_URL
+    raw_title = item["title"]
     parser = item["parser_version"]
     raw_sha = item["raw_sha256"]
-    require(UUID.fullmatch(native_id) and SHA.fullmatch(raw_sha) and SHA.fullmatch(item["metadata_sha256"])
+    require(SHA.fullmatch(raw_sha) and SHA.fullmatch(item["metadata_sha256"])
             and item["current_metadata_sha256"] == item["metadata_sha256"], "SOURCE_IDENTITY_OR_METADATA_DRIFT")
-    require(title and title == title.strip() and not any(c in title for c in "\r\n") and not privacy_hits(title), "INVALID_OR_PRIVATE_TITLE")
-    require(item["source_url"] == SOURCE_URL and item["storage_bucket"] == "official-source-archive"
+    require(raw_title and raw_title == raw_title.strip() and not any(c in raw_title for c in "\r\n") and not privacy_hits(raw_title),
+            "INVALID_OR_PRIVATE_TITLE")
+    title = gazette_title(item) if gazette else raw_title
+    require(item["source_url"] == source_url and item["storage_bucket"] == "official-source-archive"
             and item["storage_path"] == f"sha256/{raw_sha}.pdf", "SOURCE_ARCHIVE_SCOPE")
     # A reviewed replacement must target a title that is already published.
     require(item["existing_title_rows"] > 0 if replace else item["existing_title_rows"] == 0,
@@ -182,13 +221,13 @@ def source_entry(item, originals, output, omit_pages=frozenset(), repair_ligatur
     chunk_bytes = "".join(compact(chunk) + "\n" for chunk in chunks).encode("utf-8")
     chunk_path = output / "chunks" / (sid + ".jsonl")
     digest = hash_bytes(chunk_bytes)
-    classification = "speech" if SPEECH.search(title) else "press_release"
+    classification = "gazette_notice" if gazette else "speech" if SPEECH.search(title) else "press_release"
     chunk_path.write_bytes(chunk_bytes)
     relative_original = original.relative_to(output.parent.parent).as_posix()
     relative_chunks = chunk_path.relative_to(output.parent.parent).as_posix()
     row = {
-        "source_id": sid, "source_title": title, "domain": "commissions", "publisher": PUBLISHER,
-        "official_index_url": SOURCE_URL, "source_url": SOURCE_URL, "local_path": relative_original,
+        "source_id": sid, "source_title": title, "domain": profile["domain"], "publisher": profile["publisher"],
+        "official_index_url": profile["index"], "source_url": source_url, "local_path": relative_original,
         "ingestion_source_sha256": digest, "ingestion_source_path": relative_chunks, "ingestion_source_root": "repaired",
         "document_class": classification, "evidence_state": "official_record", "source_authority": "primary_official",
         "factual_reliability": "authoritative_record", "publication_date": publication_date or "", "version": parser,
@@ -198,7 +237,7 @@ def source_entry(item, originals, output, omit_pages=frozenset(), repair_ligatur
         "retrieval_eligibility": "blocked", "pages": item["page_count"], "extracted_chars": redacted_chars,
         "chars_per_page": f'{redacted_chars / item["page_count"]:.1f}', "observed_chunks_pmg": len(chunks),
         "chunking_version_proposed": RECORD_VERSION,
-        "notes": "Portable prepared-chunk release only. Official record of the commission's published material."
+        "notes": "Portable prepared-chunk release only. " + profile["notes"]
                  + (f" Reviewed repair: {ligature_repairs} 'ti' ligatures the text layer stored as 9." if repair_ligature else ""),
     }
     source = {
@@ -206,9 +245,9 @@ def source_entry(item, originals, output, omit_pages=frozenset(), repair_ligatur
         "chunks": {"path": str(chunk_path), "sha256": digest}, "chunk_count": len(chunks), "declared_omissions": omissions,
     }
     metadata = {
-        "source_id": sid, "title": title, "source_url": SOURCE_URL, "publisher": PUBLISHER, "document_class": classification,
+        "source_id": sid, "title": title, "source_url": source_url, "publisher": profile["publisher"], "document_class": classification,
         "publication_date": publication_date,
-        "source": {"source_key": SOURCE_KEY, "native_id": native_id, "archive_bucket": item["storage_bucket"],
+        "source": {"source_key": item["source_key"], "native_id": native_id, "archive_bucket": item["storage_bucket"],
                    "archive_object": item["storage_path"], "version_metadata_sha256": item["metadata_sha256"],
                    "stored_text_sha256": item["text_sha256"], "parser_version": parser, "collected_at": item["collected_at"]},
     }
@@ -226,19 +265,46 @@ def write_json(path, payload):
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def prepare(snapshot, register, output, hold_originals=(), omit_pages=(), repair_ligatures=(), replace=()):
+def load_tiers(tiers_path, tiers_sha, snapshot_bytes, items):
+    """The reviewed tier file must be built from this exact snapshot and cover every notice."""
+    raw = tiers_path.read_bytes()
+    require(hash_bytes(raw) == tiers_sha, "TIERS_HASH_MISMATCH")
+    tiers = json.loads(raw)
+    require(tiers.get("version") == GAZETTE_TIERS_VERSION and tiers.get("snapshot_sha256") == hash_bytes(snapshot_bytes),
+            "TIERS_SNAPSHOT_MISMATCH")
+    by_id = {row["native_id"]: row for row in tiers["tiers"]}
+    require(len(by_id) == len(tiers["tiers"]) == len(items), "TIERS_COVERAGE")
+    for item in items:
+        row = by_id.get(item["native_id"])
+        require(row and row["title_sha256"] == hash_bytes(item["title"].encode("utf-8"))
+                and row["tier"] in ("political", "policy", "routine", "unclassified"), "TIERS_COVERAGE")
+    return {native_id: row["tier"] for native_id, row in by_id.items()}
+
+
+def prepare(snapshot, register, output, hold_originals=(), omit_pages=(), repair_ligatures=(), replace=(),
+            source=SOURCE_KEY, snapshot_bytes=None, tiers_path=None, tiers_sha=None):
     output = output.resolve()
     require(snapshot["read_only"] == "on", "READ_ONLY_SNAPSHOT_REQUIRED")
+    require(source in PROFILES, "DOCUMENT_SOURCE_SCOPE")
     items = snapshot["documents"]
-    require(items and all(item["source_key"] == SOURCE_KEY for item in items), "DOCUMENT_SOURCE_SCOPE")
+    require(items and all(item["source_key"] == source for item in items), "DOCUMENT_SOURCE_SCOPE")
     require(len({item["native_id"] for item in items}) == len(items), "DUPLICATE_NATIVE_ID")
+    gazette = source == GAZETTE_KEY
+    native = GAZETTE_NATIVE_ID if gazette else UUID
+    require(gazette == bool(tiers_path) == bool(tiers_sha), "TIERS_REQUIRED_FOR_GAZETTE_ONLY")
+    tiers = load_tiers(tiers_path, tiers_sha, snapshot_bytes, items) if gazette else {}
+    originals_seen = set()
     with register.open(encoding="utf-8", newline="") as stream:
         header = next(csv.reader(stream))
     selected, excluded, held = [], [], set()
     for item in items:
         reason = item["extraction_status"] or "no_stored_version"
         if reason == "ready_for_review":
-            if GAZETTE.match(item["title"]):
+            if gazette and tiers[item["native_id"]] not in GAZETTE_ADMITTED:
+                reason = "gazette_" + tiers[item["native_id"]]
+            elif gazette and item["raw_sha256"] in originals_seen:
+                reason = "duplicate_original"
+            elif not gazette and GAZETTE.match(item["title"]):
                 reason = "gazette_proclamation"
             elif item["native_id"] in hold_originals:
                 require(SHA.fullmatch(item["raw_sha256"]) and not (output / "originals" / (item["raw_sha256"] + ".pdf")).exists(),
@@ -247,27 +313,36 @@ def prepare(snapshot, register, output, hold_originals=(), omit_pages=(), repair
                 held.add(item["native_id"])
             else:
                 selected.append(item)
+                originals_seen.add(item["raw_sha256"])
                 continue
-        require(not privacy_hits(item["title"]), "PRIVATE_EXCLUDED_TITLE")
-        excluded.append({"native_id": item["native_id"], "title": item["title"], "reason": reason,
-                         "original_sha256": item["raw_sha256"]})
+        entry = {"native_id": item["native_id"], "title": item["title"], "reason": reason,
+                 "original_sha256": item["raw_sha256"]}
+        if privacy_hits(item["title"]):
+            # Excluded Gazette titles (estates, land claims) can carry numbers that match the
+            # contact patterns. They are never published; the audit keeps only their hash.
+            require(gazette, "PRIVATE_EXCLUDED_TITLE")
+            entry["title"] = None
+            entry["title_sha256"] = hash_bytes(item["title"].encode("utf-8"))
+        excluded.append(entry)
     require(held == set(hold_originals), "ORIGINAL_HOLD_SCOPE")
-    require(selected and len({item["title"] for item in selected}) == len(selected), "MISSING_OR_DUPLICATE_TITLES")
+    title_key = "knowledge_title" if gazette else "title"
+    require(selected and len({item[title_key] for item in selected}) == len(selected), "MISSING_OR_DUPLICATE_TITLES")
     omissions = {}
     for target in omit_pages:
         native_id, _, page = target.partition(":")
-        require(UUID.fullmatch(native_id) and page.isdigit(), "OMIT_PAGE_INVALID")
+        require(native.fullmatch(native_id) and page.isdigit(), "OMIT_PAGE_INVALID")
         omissions.setdefault(native_id, set()).add(int(page))
     by_id = {item["native_id"]: item for item in selected}
     require(all(native_id in by_id and pages <= set(range(1, by_id[native_id]["page_count"] + 1))
                 and len(pages) < by_id[native_id]["page_count"] for native_id, pages in omissions.items()), "OMIT_PAGE_SCOPE")
-    require(all(UUID.fullmatch(n) for n in (*repair_ligatures, *replace)), "REVIEWED_TARGET_INVALID")
+    require(all(native.fullmatch(n) for n in (*repair_ligatures, *replace)), "REVIEWED_TARGET_INVALID")
     require(set(repair_ligatures) <= set(by_id) and set(replace) <= set(by_id), "REVIEWED_TARGET_SCOPE")
     originals = output / "originals"
     (output / "chunks").mkdir()
     built = [source_entry(item, originals, output, frozenset(omissions.get(item["native_id"], ())),
                           item["native_id"] in repair_ligatures, item["native_id"] in replace) for item in selected]
     rows, sources, metadata, receipt = map(list, zip(*built))
+    require(len({row["source_id"] for row in rows}) == len(rows), "DUPLICATE_SOURCE_ID")
     for row in rows:
         row["last_checked"] = date.fromisoformat(snapshot["snapshot_at"][:10]).isoformat()
     with (output / "register.csv").open("x", encoding="utf-8", newline="") as stream:
@@ -280,7 +355,7 @@ def prepare(snapshot, register, output, hold_originals=(), omit_pages=(), repair
         "existing_batches": [], "new_batches": [{"manifest": {
             "path": str(manifest), "sha256": hash_bytes(manifest.read_bytes())}, "sources": sources}],
         "source_identity_count": len(sources), "total_chunks": sum(r["chunks"] for r in receipt),
-        "coverage_limits": "Latest ready Madlanga media with verified archived originals. Gazette proclamations and pending extractions excluded. Contact and identity-number patterns redacted.",
+        "coverage_limits": PROFILES[source]["coverage"] + " Contact and identity-number patterns redacted.",
     })
     write_json(output / "snapshot-audit.json", {
         "snapshot_at": snapshot["snapshot_at"], "read_only": snapshot["read_only"], "versions": snapshot["versions"],
@@ -296,10 +371,14 @@ def main():
     cli.add_argument("--omit-page", action="append", default=[], metavar="NATIVE_ID:PAGE")
     cli.add_argument("--repair-ligature", action="append", default=[], metavar="NATIVE_ID")
     cli.add_argument("--replace", action="append", default=[], metavar="NATIVE_ID")
+    cli.add_argument("--source", choices=sorted(PROFILES), default=SOURCE_KEY)
+    cli.add_argument("--tiers", type=Path, help="gazette tier file from scripts/gazette-tiers.ts")
+    cli.add_argument("--tiers-sha256")
     args = cli.parse_args()
     try:
-        prepare(json.load(sys.stdin), args.register, args.output, args.hold_original, args.omit_page,
-                args.repair_ligature, args.replace)
+        raw = sys.stdin.buffer.read()
+        prepare(json.loads(raw), args.register, args.output, args.hold_original, args.omit_page,
+                args.repair_ligature, args.replace, args.source, raw, args.tiers, args.tiers_sha256)
     except (ValueError, OSError, KeyError, TypeError):
         # Input contains private document text. Exception details must stay out of logs.
         print("OFFICIAL_CHUNK_PREPARATION_FAILED", file=sys.stderr)

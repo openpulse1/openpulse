@@ -36,7 +36,88 @@ def fixture(output, pages):
     }
 
 
+def gazette_fixture(output, tiers_by_title):
+    """Gazette notices: one admitted per tier given, plus a second page for the same PDF."""
+    (output / "originals").mkdir(parents=True)
+    documents = []
+    for index, (title, _tier) in enumerate(tiers_by_title):
+        raw = b"%PDF-1.7\ngazette fixture " + (b"shared" if title.startswith("Dup") else str(index).encode())
+        digest = hashlib.sha256(raw).hexdigest()
+        (output / "originals" / (digest + ".pdf")).write_bytes(raw)
+        pages = [{"physical_page": 1, "text": "The Minister publishes the notice for comment. " * 5}]
+        native = f"/documents/notices/fixture-notice-{index}"
+        documents.append({
+            "source_key": "govza-notices", "native_id": native, "title": title, "gazette_number": f"G 5570{index}",
+            "knowledge_title": f"{title} (Government Gazette G 5570{index}, 2026-11-20)",
+            "extraction_status": "ready_for_review", "parser_version": "pdfjs-4.10.38-physical-pages-v2",
+            "raw_sha256": digest, "metadata_sha256": "b" * 64, "current_metadata_sha256": "b" * 64,
+            "size_bytes": len(raw), "source_url": "https://www.gov.za" + native,
+            "storage_bucket": "official-source-archive", "storage_path": f"sha256/{digest}.pdf",
+            "existing_title_rows": 0, "publication_date": "2026-11-20", "collected_at": "2026-11-21T00:00:00Z",
+            "page_count": 1, "pages": pages,
+            "text_sha256": hashlib.sha256(inventory.compact(pages).encode("utf-8")).hexdigest(),
+        })
+    snapshot = {"read_only": "on", "snapshot_at": "2026-11-27T01:00:00Z", "versions": len(documents), "documents": documents}
+    raw_snapshot = json.dumps(snapshot).encode("utf-8")
+    tiers = {"version": "gazette_tiers_v1", "snapshot_sha256": hashlib.sha256(raw_snapshot).hexdigest(),
+             "tiers": [{"native_id": d["native_id"], "title_sha256": hashlib.sha256(d["title"].encode()).hexdigest(),
+                        "tier": tier, "rule": "fixture"} for d, (_t, tier) in zip(documents, tiers_by_title)]}
+    tiers_path = output.parent / "tiers.json"
+    tiers_path.write_text(json.dumps(tiers))
+    return snapshot, raw_snapshot, tiers_path, hashlib.sha256(tiers_path.read_bytes()).hexdigest()
+
+
 class OfficialInventoryTest(unittest.TestCase):
+    def test_gazette_admits_only_political_and_policy_tiers_once_per_original(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "batch" / "frozen"
+            snapshot, raw, tiers_path, tiers_sha = gazette_fixture(output, [
+                ("Electoral Act: Notice", "political"), ("Dup Policy: Draft strategy", "policy"),
+                ("Dup Policy: Draft strategy copy", "policy"), ("Customs and Excise Act: Schedule", "routine"),
+                ("Superior Courts Act: Court order", "unclassified"),
+            ])
+            inventory.prepare(snapshot, register, output, source="govza-notices", snapshot_bytes=raw,
+                              tiers_path=tiers_path, tiers_sha=tiers_sha)
+            audit = json.loads((output / "snapshot-audit.json").read_text())
+            self.assertEqual([p["title"] for p in audit["prepared"]], [
+                "Electoral Act: Notice (Government Gazette G 55700, 2026-11-20)",
+                "Dup Policy: Draft strategy (Government Gazette G 55701, 2026-11-20)"])
+            self.assertEqual([e["reason"] for e in audit["excluded"]],
+                             ["duplicate_original", "gazette_routine", "gazette_unclassified"])
+            with (output / "register.csv").open() as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual({(r["document_class"], r["publisher"], r["source_url"][:39]) for r in rows},
+                             {("gazette_notice", "Government Gazette", "https://www.gov.za/documents/notices/fi")})
+            self.assertEqual(rows[0]["source_id"], "GOVZA-NOTICE-FIXTURE-NOTICE-0")
+
+    def test_gazette_refuses_unbound_or_drifted_tiers_and_titles(self):
+        cases = {
+            "TIERS_REQUIRED_FOR_GAZETTE_ONLY": lambda s, r, p, h: dict(tiers_path=None, tiers_sha=None),
+            "TIERS_HASH_MISMATCH": lambda s, r, p, h: dict(tiers_path=p, tiers_sha="0" * 64),
+            "TIERS_SNAPSHOT_MISMATCH": lambda s, r, p, h: dict(tiers_path=p, tiers_sha=h, snapshot_bytes=r + b" "),
+        }
+        for code, change in cases.items():
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / "batch" / "frozen"
+                snapshot, raw, tiers_path, tiers_sha = gazette_fixture(output, [("Electoral Act: Notice", "political")])
+                arguments = dict(source="govza-notices", snapshot_bytes=raw, tiers_path=tiers_path, tiers_sha=tiers_sha)
+                arguments.update(change(snapshot, raw, tiers_path, tiers_sha))
+                with self.assertRaisesRegex(ValueError, code):
+                    inventory.prepare(snapshot, register, output, **arguments)
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "batch" / "frozen"
+            snapshot, raw, tiers_path, tiers_sha = gazette_fixture(output, [("Electoral Act: Notice", "political")])
+            snapshot["documents"][0]["knowledge_title"] = "Electoral Act: Notice"
+            with self.assertRaisesRegex(ValueError, "KNOWLEDGE_TITLE_MISMATCH"):
+                inventory.prepare(snapshot, register, output, source="govza-notices", snapshot_bytes=raw,
+                                  tiers_path=tiers_path, tiers_sha=tiers_sha)
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "batch" / "frozen"
+            snapshot, raw, tiers_path, tiers_sha = gazette_fixture(output, [("Electoral Act: Notice", "political")])
+            with self.assertRaisesRegex(ValueError, "TIERS_REQUIRED_FOR_GAZETTE_ONLY"):
+                inventory.prepare(fixture(Path(temporary) / "m" / "frozen", [{"physical_page": 1, "text": "x y"}]),
+                                  register, Path(temporary) / "m" / "frozen", tiers_path=tiers_path, tiers_sha=tiers_sha)
+
     def test_redacts_native_and_ocr_contact_shapes_without_consuming_adjacent_text(self):
         text = (
             "Proceeding continues. E-mail: fixtures @ example . invalid\n"
