@@ -24,6 +24,13 @@ const h = vi.hoisted(() => {
   const noopAdvance = () => {};
   const state = {
     feeds: [] as Row[],
+    window: '',
+    history: [] as Row[],
+    historyError: false,
+    historyReadFailure: false,
+    historyWriteError: false,
+    historyReads: [] as Row[],
+    historyWrites: [] as Row[],
     fetchResults: new Map<string, unknown>(),  // feedId -> items | Error
     fetchAdvanceMs: 0,                          // clock cost charged per fetch
     upsertAdvanceMs: 0,                         // clock cost charged per insert
@@ -86,7 +93,7 @@ const h = vi.hoisted(() => {
         data: [{
           out_outcome: 'acquired',
           out_execution_id: '11111111-1111-1111-1111-111111111111',
-          out_window: '2026-09-01T12:00:00+00:00',
+          out_window: state.window,
           out_attempt: 1,
         }],
         error: null,
@@ -125,7 +132,40 @@ const h = vi.hoisted(() => {
 
   const pickHash = (r: Row) => ({ url_hash: r.url_hash });
 
+  const selectHistoryRow = (filters: Row, before: string) =>
+    state.history
+      .filter(row => Object.entries(filters).every(([key, value]) => row[key] === value)
+        && (!before || Date.parse(String(row.scheduled_window)) < Date.parse(before)))
+      .sort((a, b) => Date.parse(String(b.scheduled_window)) - Date.parse(String(a.scheduled_window)))[0] ?? null;
+
   const from = (table: string) => {
+    if (table === 'cron_job_executions') {
+      const filters: Row = {};
+      let before = '';
+      let change: Row | undefined;
+      const ledgerQuery = {
+        select: () => ledgerQuery,
+        eq: (column: string, value: unknown) => { filters[column] = value; return ledgerQuery; },
+        lt: (_column: string, value: string) => { before = value; return ledgerQuery; },
+        order: () => ledgerQuery,
+        limit: () => ledgerQuery,
+        update: (value: Row) => { change = value; return ledgerQuery; },
+        abortSignal: () => ledgerQuery,
+        maybeSingle: async () => {
+          if (change) {
+            state.historyWrites.push({ ...filters, ...change });
+            if (state.historyWriteError) return { data: null, error: { message: 'fixture update refused' } };
+            state.history.push({ ...filters, ...change, scheduled_window: state.window });
+            return { data: { id: filters.id }, error: null };
+          }
+          state.historyReads.push({ ...filters, before });
+          if (state.historyReadFailure) throw new Error('fixture transport refused');
+          if (state.historyError) return { data: null, error: { message: 'fixture lookup refused' } };
+          return { data: selectHistoryRow(filters, before), error: null };
+        },
+      };
+      return ledgerQuery;
+    }
     const builder: Record<string, unknown> = {};
     for (const m of ['order', 'limit', 'update']) builder[m] = () => builder;
     builder.select = () => { state.ops.push(`${table}.select`); return builder; };
@@ -232,6 +272,12 @@ const tripped = { error_count: 12, circuit_breaker_tripped_at: new Date().toISOS
 let virtualNow = 0;
 beforeEach(() => {
   h.state.feeds = [];
+  h.state.history = [];
+  h.state.historyError = false;
+  h.state.historyReadFailure = false;
+  h.state.historyWriteError = false;
+  h.state.historyReads = [];
+  h.state.historyWrites = [];
   h.state.fetchResults = new Map();
   h.state.fetchAdvanceMs = 0;
   h.state.upsertAdvanceMs = 0;
@@ -259,6 +305,7 @@ beforeEach(() => {
   // module scope use real timestamps, and a virtual clock anchored elsewhere
   // would silently reinterpret every one of them.
   virtualNow = Date.now();
+  h.state.window = new Date(virtualNow).toISOString();
   h.state.advance = (ms: number) => { virtualNow += ms; };
   vi.spyOn(Date, 'now').mockImplementation(() => virtualNow);
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -1291,5 +1338,138 @@ describe('abort signals reach the client', () => {
     // The mock's abort rejection deliberately carries a connection string.
     expect(text).not.toContain('postgres://');
     expect(text).not.toContain('AbortError');
+  });
+});
+
+
+describe('outage catch-up', () => {
+  const hour = 3_600_000;
+  const historyAt = (hoursAgo: number, marker: string | null = 'RSS_ITEMS_DRAINED') => ({
+    job_key: 'ingest-rss', state: 'succeeded', error_code: marker,
+    scheduled_window: new Date(Date.now() - hoursAgo * hour).toISOString(),
+  });
+  const run = async () => (await GET(req())).json() as Promise<Record<string, unknown>>;
+
+  it('applies the ordinary age filter on a normal run and marks it after completion', async () => {
+    h.state.history = [historyAt(0.5)];
+    h.state.feeds = [feed('a')];
+    h.state.fetchResults.set('a', [item(1, 1), item(2, 49)]);
+    expect(await run()).toMatchObject({ catchup_state: 'normal', lookback_hours: 48, articles_saved: 1, excluded_by_age: 1 });
+    expect(h.state.historyWrites).toMatchObject([{ job_key: 'ingest-rss', state: 'succeeded', error_code: 'RSS_ITEMS_DRAINED' }]);
+    expect(h.state.fetchCalls).toEqual(['a']);
+  });
+
+  it('uses the last marked window with a two-hour margin after three days', async () => {
+    h.state.history = [historyAt(1, null), historyAt(0), historyAt(-0.5), historyAt(96), historyAt(72)];
+    h.state.feeds = [feed('a')];
+    h.state.fetchResults.set('a', [item(1, 73), item(2, 75)]);
+    expect(await run()).toMatchObject({ catchup_state: 'complete', lookback_hours: 74, articles_saved: 1, excluded_by_age: 1 });
+    expect(h.state.historyReads).toEqual([{
+      job_key: 'ingest-rss', state: 'succeeded', error_code: 'RSS_ITEMS_DRAINED', before: h.state.window,
+    }]);
+  });
+
+  it('caps the lookback at 14 days and reports that the gap was longer', async () => {
+    h.state.history = [historyAt(20 * 24)];
+    h.state.feeds = [feed('a')];
+    h.state.fetchResults.set('a', [item(1, 335), item(2, 337)]);
+    expect(await run()).toMatchObject({
+      catchup_state: 'complete', lookback_hours: 336, catchup_lookback_capped: true, articles_saved: 1,
+    });
+  });
+
+  it('keeps 48 hours when the only history lacks proof', async () => {
+    h.state.history = [historyAt(72, null)];
+    h.state.feeds = [feed('a')];
+    h.state.fetchResults.set('a', [item(1, 60)]);
+    expect(await run()).toMatchObject({ catchup_state: 'history_unknown', lookback_hours: 48, articles_saved: 0 });
+  });
+
+  it.each(['historyError', 'historyReadFailure'] as const)('reports %s and keeps the prior checkpoint', async failure => {
+    h.state[failure] = true;
+    h.state.feeds = [feed('a')];
+    h.state.fetchResults.set('a', [item(1, 60), item(2, 1)]);
+    expect(await run()).toMatchObject({ catchup_state: 'history_read_failed', lookback_hours: 48, articles_saved: 1 });
+    expect(h.state.historyWrites).toHaveLength(0);
+  });
+
+  it('keeps undated items and deduplicates in the backlog, before spending the feed cap', async () => {
+    h.state.history = [historyAt(72)];
+    h.state.feeds = [feed('a'), feed('b')];
+    const oldUndated = { ...item(51, 60), published_at: null };
+    const stored = Array.from({ length: 50 }, (_, i) => item(i + 1, 58));
+    h.state.existingHashes = new Set(stored.map(entry => generateUrlHash(entry.url)));
+    h.state.fetchResults.set('a', [...stored, oldUndated]);
+    h.state.fetchResults.set('b', [oldUndated]);
+    expect(await run()).toMatchObject({ catchup_state: 'complete', articles_saved: 1, duplicates: 51, excluded_by_feed_cap: 0 });
+    expect(h.state.fetchCalls.sort()).toEqual(['a', 'b']);
+    expect(h.state.upsertRows[0]?.url_hash).toBe(generateUrlHash(oldUndated.url));
+  });
+
+  it('keeps a probation feed at ten and drains the remainder on the next window', async () => {
+    h.state.history = [historyAt(72)];
+    h.state.feeds = [feed('trial', { lifecycle_state: 'probation' })];
+    h.state.fetchResults.set('trial', Array.from({ length: 11 }, (_, i) => item(i + 1, 60)));
+    expect(await run()).toMatchObject({ catchup_state: 'incomplete', articles_saved: 10, excluded_by_feed_cap: 1 });
+    expect(h.state.historyWrites).toHaveLength(0);
+    expect(serviced()).toBe(true);
+    h.state.existingHashes = new Set(h.state.upsertRows.map(row => String(row.url_hash)));
+    h.state.advance(30 * 60_000);
+    h.state.window = new Date(virtualNow).toISOString();
+    expect(await run()).toMatchObject({ catchup_state: 'complete', lookback_hours: 74.5, articles_saved: 1, duplicates: 10 });
+    expect(h.state.historyWrites).toHaveLength(1);
+  });
+
+  it('retains the active per-feed ceiling and reports its backlog', async () => {
+    h.state.history = [historyAt(72)];
+    h.state.feeds = [feed('a')];
+    h.state.fetchResults.set('a', Array.from({ length: 51 }, (_, i) => item(i + 1, 60)));
+    expect(await run()).toMatchObject({ catchup_state: 'incomplete', articles_saved: 50, excluded_by_feed_cap: 1 });
+    expect(h.state.historyWrites).toHaveLength(0);
+  });
+
+  it('does not advance the checkpoint on a run-wide ceiling', async () => {
+    h.state.history = [historyAt(72)];
+    h.state.feeds = ['a', 'b', 'c', 'd', 'e'].map(id => feed(id));
+    for (const [index, entry] of h.state.feeds.entries()) {
+      h.state.fetchResults.set(String(entry.id), Array.from({ length: 50 }, (_, i) => item(index * 50 + i + 1, 60)));
+    }
+    expect(await run()).toMatchObject({ catchup_state: 'incomplete', articles_saved: 200, excluded_by_run_cap: 50 });
+    expect(h.state.historyWrites).toHaveLength(0);
+    expect(serviced()).toBe(true);
+  });
+
+  it('keeps the checkpoint when the run deadline leaves selected items behind', async () => {
+    h.state.history = [historyAt(72)];
+    h.state.feeds = [feed('a')];
+    h.state.fetchResults.set('a', [item(1, 60)]);
+    h.state.fetchAdvanceMs = RUN_DEADLINE_MS - RUN_RESERVE_MS;
+    expect(await run()).toMatchObject({ catchup_state: 'incomplete', articles_saved: 0, left_unprocessed: 1 });
+    expect(h.state.historyWrites).toHaveLength(0);
+  });
+
+  it('keeps the checkpoint if a feed could not establish coverage', async () => {
+    h.state.history = [historyAt(72)];
+    h.state.feeds = [feed('a'), feed('b', { lifecycle_state: 'probation' })];
+    h.state.fetchResults.set('a', [item(1, 60)]);
+    h.state.fetchResults.set('b', new Error('RSS_HTTP_403'));
+    expect(await run()).toMatchObject({ health: 'warning', catchup_state: 'incomplete', articles_saved: 1 });
+    expect(h.state.historyWrites).toHaveLength(0);
+  });
+
+  it('can mark a degraded pass when every selected article was stored', async () => {
+    h.state.history = [historyAt(72)];
+    h.state.feeds = [feed('a')];
+    h.state.entities = [];
+    h.state.fetchResults.set('a', [item(1, 60)]);
+    expect(await run()).toMatchObject({ health: 'degraded', catchup_state: 'complete', articles_saved: 1 });
+    expect(h.state.historyWrites).toHaveLength(1);
+  });
+
+  it('reports a checkpoint write failure and leaves catch-up unfinished', async () => {
+    h.state.history = [historyAt(72)];
+    h.state.historyWriteError = true;
+    h.state.feeds = [feed('a')];
+    expect(await run()).toMatchObject({ catchup_state: 'incomplete', catchup_checkpoint_failures: 1 });
   });
 });

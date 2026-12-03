@@ -11,6 +11,7 @@ import {
 import { checkRateLimit, getClientIp } from '@/lib/redis/rate-limit';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { boundedFetch } from '@/lib/cron/bounded-fetch';
+import { readRssCatchup, recordRssCoverage } from '@/lib/ingestion/rss-catchup';
 import type { Entity, RssFeed, RssItem } from '@/types';
 import { publicErrorResponse } from '@/lib/http/public-error';
 import {
@@ -34,6 +35,10 @@ import {
 
 const CIRCUIT_BREAKER_RESET_HOURS = 6;
 const MAX_RESET_CYCLES = 3;
+
+function feedItemCap(feed: RssFeed): number {
+  return feed.lifecycle_state === 'probation' ? PROBATION_ITEM_CAP : MAX_ITEMS_PER_FEED;
+}
 
 export const maxDuration = 300;
 
@@ -129,6 +134,7 @@ export async function GET(request: NextRequest) {
   }
 
 
+  const catchup = await readRssCatchup(supabase, execution.scheduledWindow, runStartedAt, deadlineAt);
   const allFeeds = feeds as RssFeed[];
 
   // --- eligibility -------------------------------------------------------
@@ -238,9 +244,9 @@ export async function GET(request: NextRequest) {
         const items = await fetchFeed(feed);
         // A probation feed is still being evaluated, so it may not take a full
         // feed's share of the run while it is unproven.
-        const sel = selectEligibleItems(items, {
-          maxItems: feed.lifecycle_state === 'probation' ? PROBATION_ITEM_CAP : MAX_ITEMS_PER_FEED,
-        });
+        const sel = selectEligibleItems(items, catchup.active
+          ? { now: runStartedAt, lookbackMs: catchup.lookbackMs, maxItems: items.length }
+          : { maxItems: feedItemCap(feed) });
         // Deterministic discards are removed BEFORE the global cap, so junk
         // never consumes budget that real articles need.
         const { keep, discarded } = partitionDiscards(sel.eligible);
@@ -297,9 +303,13 @@ export async function GET(request: NextRequest) {
   }
 
   const { fresh, duplicates: knownDuplicates } = partitionNewItems(hashedPerFeed, existing);
-  // The ceiling now applies ONLY to genuinely new candidates, so a duplicate
-  // history can never report itself as exhausted capacity.
-  const { taken } = applyRunCeiling(fresh);
+  // During catch-up, stored items must not spend a feed's cap again in the next window.
+  const perFeedCandidates = catchup.active ? fresh.map((items, i) => {
+    const cap = feedItemCap(fetched[i]!.feed);
+    fetched[i]!.excludedByFeedCap = Math.max(0, items.length - cap);
+    return items.slice(0, cap);
+  }) : fresh;
+  const { taken } = applyRunCeiling(perFeedCandidates);
 
   let classified = 0;
   let classificationPending = 0;
@@ -307,7 +317,7 @@ export async function GET(request: NextRequest) {
 
   for (let i = 0; i < fetched.length; i++) {
     const f = fetched[i]!;
-    const candidates = fresh[i] ?? [];
+    const candidates = perFeedCandidates[i] ?? [];
     const allocated = taken[i] ?? [];
     const items = allocated.map((h) => h.item);
     const excludedByRunCap = candidates.length - allocated.length;
@@ -445,6 +455,10 @@ export async function GET(request: NextRequest) {
   const health = reportCapacity ? 'degraded' : assessment.health;
   const code = reportCapacity ? 'CAPACITY_EXHAUSTED' : assessment.code;
   const summary = {
+    catchup_state: catchup.active ? 'incomplete' : catchup.history,
+    lookback_hours: catchup.lookbackMs / 3_600_000,
+    catchup_lookback_capped: catchup.capped,
+    catchup_checkpoint_failures: 0,
     timestamp: new Date().toISOString(),
     health: onlyProbationFailed || onlyTransient ? 'warning' : health,
     code: onlyProbationFailed ? 'PROBATION_FEED_FAILED' : code,
@@ -528,7 +542,21 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  return NextResponse.json(summary);
+  // A catch-up or degraded pass needs evidence from every serving feed.
+  // Ordinary runs keep the existing trial-source and per-feed trimming policy.
+  const requireAllItems = catchup.active || summary.health === 'degraded';
+  const countsForCoverage = (feed?: RssFeed) => requireAllItems || feed?.lifecycle_state !== 'probation';
+  const feedMissed = blocked.some(countsForCoverage) || failures.some(o => countsForCoverage(byId.get(o.feedId)));
+  const feedCapLeftItems = requireAllItems && summary.excluded_by_feed_cap > 0;
+  const canCheckpoint = (catchup.active || catchup.history !== 'history_read_failed') && summary.feeds_succeeded > 0
+    && !summary.capacity_exhausted && !summary.systemic && !feedCapLeftItems && !feedMissed && !dedupeLookupFailures;
+  if (!canCheckpoint) return NextResponse.json(summary);
+  const recorded = await recordRssCoverage(supabase, execution, runStartedAt + RUN_DEADLINE_MS);
+  return NextResponse.json({
+    ...summary,
+    catchup_state: recorded && catchup.active ? 'complete' : summary.catchup_state,
+    catchup_checkpoint_failures: recorded ? 0 : 1,
+  });
 }
 
 export const POST = GET;

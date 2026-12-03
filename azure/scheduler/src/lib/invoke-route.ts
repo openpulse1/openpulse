@@ -62,6 +62,7 @@ export interface InvokeTelemetry {
   skipReason?: string;
   /** Fleet health reported by the route inside a 200. Aggregate word only. */
   fleetHealth?: string;
+  catchupState?: CatchupState;
   /** Allowlisted numeric aggregates. Never free text. */
   failedSources?: ReturnType<typeof failedSources>;
   aggregates?: Record<string, number>;
@@ -69,6 +70,16 @@ export interface InvokeTelemetry {
   personReadiness?: Record<string, unknown>;
   /** Present only when the overall deadline, not the ceiling, stopped retries. */
   deadlineExceeded?: true;
+}
+
+type CatchupState = 'normal' | 'history_unknown' | 'history_read_failed' | 'complete' | 'incomplete';
+
+function extractCatchupState(body: unknown): CatchupState | undefined {
+  if (typeof body !== 'object' || body === null || !('catchup_state' in body)) return;
+  const state = body.catchup_state;
+  if (state === 'normal' || state === 'history_unknown' || state === 'history_read_failed'
+    || state === 'complete' || state === 'incomplete') return state;
+  return undefined;
 }
 
 export interface InvokeOptions {
@@ -176,7 +187,7 @@ export const TELEMETRY_AGGREGATE_FIELDS = [
   'entities_loaded', 'classified', 'classification_pending', 'classification_errors',
   // A run that could not resolve which articles it already had spent its
   // ceiling on duplicates. Numeric so it can be summed and alerted on.
-  'dedupe_lookup_failures',
+  'dedupe_lookup_failures', 'lookback_hours', 'catchup_checkpoint_failures',
   'entities_total', 'entities_checked', 'entities_previously_completed',
   'entities_failed', 'entities_remaining', 'work_items', 'shifts_detected',
   'snapshots_created', 'alerts_triggered',
@@ -354,7 +365,7 @@ export function parseRetryAfter(header: string | null, nowMs: number): number | 
  * retry loop below stays a loop and this stays a decision table.
  */
 type Decision =
-  | { retry: false; outcome: InvokeOutcome; skipReason?: string; health?: string; aggregates?: Record<string, number>; personReadiness?: Record<string, unknown> }
+  | { retry: false; outcome: InvokeOutcome; skipReason?: string; health?: string; catchupState?: CatchupState; aggregates?: Record<string, number>; personReadiness?: Record<string, unknown> }
   | { retry: true; onGiveUp: InvokeOutcome; waitMs: number | null };
 
 async function classifyResponse(res: Response, nowMs: number, requireHealth: boolean, cronSecret: string,
@@ -383,6 +394,7 @@ async function classifyResponse(res: Response, nowMs: number, requireHealth: boo
     const health = typeof rawHealth === 'string' ? rawHealth : undefined;
     const mapped = health ? HEALTH_OUTCOME[health] : undefined;
     const aggregates = extractAggregates(body);
+    const catchupState = extractCatchupState(body);
 
     if (requireHealth) {
       // Fail closed. A 200 from the ingest route without a recognised health
@@ -391,13 +403,13 @@ async function classifyResponse(res: Response, nowMs: number, requireHealth: boo
       if (!health || !mapped) {
         return {
           retry: false, outcome: 'upstream_failed',
-          health: health ?? 'missing', aggregates, personReadiness,
+          health: health ?? 'missing', aggregates, personReadiness, catchupState,
         };
       }
-      return { retry: false, outcome: mapped, health, aggregates, personReadiness };
+      return { retry: false, outcome: mapped, health, aggregates, personReadiness, catchupState };
     }
-    if (health && mapped) return { retry: false, outcome: mapped, health, aggregates, personReadiness };
-    return { retry: false, outcome: 'success', ...(health ? { health } : {}), aggregates, personReadiness };
+    if (health && mapped) return { retry: false, outcome: mapped, health, aggregates, personReadiness, catchupState };
+    return { retry: false, outcome: 'success', ...(health ? { health } : {}), aggregates, personReadiness, catchupState };
   }
 
   // --- auth: never retried. A rejected secret does not become accepted.
@@ -517,7 +529,7 @@ export async function invokeRoute(options: InvokeOptions): Promise<InvokeTelemet
 
       const decision = await classifyResponse(res, now(), requireHealth, cronSecret,
         value => { sources = failedSources([...sources, ...failedSources(value)]); });
-      if (!decision.retry) return telem(decision.outcome, decision.skipReason, decision.health, decision.aggregates, decision.personReadiness);
+      if (!decision.retry) return telem(decision.outcome, decision.skipReason, decision.health, decision.aggregates, decision.personReadiness, decision.catchupState);
       if (attempt >= maxAttempts) return telem(decision.onGiveUp);
       if (!(await backoffWithin(decision.waitMs ?? backoffFor(attempt, backoffMs)))) {
         return telem(decision.onGiveUp);
@@ -535,7 +547,8 @@ export async function invokeRoute(options: InvokeOptions): Promise<InvokeTelemet
 
   return telem('transport_failed');
 
-  function telem(outcome: InvokeOutcome, skipReason?: string, health?: string, aggregates?: Record<string, number>, personReadiness?: Record<string, unknown>): InvokeTelemetry {
+  function telem(outcome: InvokeOutcome, skipReason?: string, health?: string, aggregates?: Record<string, number>,
+    personReadiness?: Record<string, unknown>, catchupState?: CatchupState): InvokeTelemetry {
     return {
       invocationId,
       callerTag: 'azure',
@@ -548,6 +561,7 @@ export async function invokeRoute(options: InvokeOptions): Promise<InvokeTelemet
       httpStatus: lastStatus,
       ...(skipReason ? { skipReason } : {}),
       ...(health ? { fleetHealth: health } : {}),
+      ...(catchupState ? { catchupState } : {}),
       ...(aggregates && Object.keys(aggregates).length > 0 ? { aggregates } : {}),
       ...(personReadiness ? { personReadiness } : {}),
       ...(hitDeadline ? { deadlineExceeded: true as const } : {}),
