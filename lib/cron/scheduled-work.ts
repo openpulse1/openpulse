@@ -8,9 +8,10 @@ import { acquireCronExecution, completeCronExecution, type CronJobKey } from './
 /** Called only after route authorization. A serviced partial pass is not replayed. */
 export async function scheduledWork(job: CronJobKey, windowSeconds: number,
   work: (db: SupabaseClient, deadline: number, ledger: SupabaseClient) => Promise<Response>,
+  fetchImpl?: typeof fetch,
 ): Promise<Response> {
   const start = Date.now();
-  const ledger = createServiceClient(boundedFetch(start + 225_000));
+  const ledger = createServiceClient(boundedFetch(start + 225_000, fetchImpl));
   try {
     const acquired = await acquireCronExecution(ledger, job, {
       windowSeconds, leaseTtl: '4 minutes', callerTag: job,
@@ -24,7 +25,7 @@ export async function scheduledWork(job: CronJobKey, windowSeconds: number,
       const deadline = Math.min(start + 200_000, Date.parse(acquired.handle.scheduledWindow) + windowSeconds * 1000 - 5000);
       if (deadline <= Date.now()) throw new Error('JOB_WINDOW_CLOSED');
       // Child claims must retain the completion allowance after data work stops.
-      const response = await work(createServiceClient(boundedFetch(deadline)), deadline, ledger);
+      const response = await work(createServiceClient(boundedFetch(deadline, fetchImpl)), deadline, ledger);
       const body = await response.clone().json() as Record<string, unknown>;
       const serviced = response.status === 200 && ['healthy', 'healthy_no_items', 'warning', 'degraded'].includes(String(body.health));
       const completion = await completeCronExecution(ledger, acquired.handle, serviced, 'WORKLOAD_FAILED');

@@ -3,9 +3,10 @@ import { MAX_REMOTE_DOCUMENT_BYTES } from '@/lib/knowledge/limits';
 import { discoverOfficial, officialDownloads, sha256, type OfficialRecord, type OfficialSource } from './catalogues';
 import { publisherFetch } from './http';
 import { extractPhysicalPages, PHYSICAL_PARSER_VERSION, type PageExtraction } from './paged-pdf';
-import { getStorageBackend } from '@/lib/storage/backend';
+import { getStorageBackend, localStorageConfig, type StorageBackend } from '@/lib/storage/backend';
+import { OFFICIAL_ARCHIVE_BUCKET, openLocalOfficialArchive, type LocalOfficialArchive } from '@/lib/storage/local-official';
 
-export const OFFICIAL_ARCHIVE_BUCKET = 'official-source-archive';
+export { OFFICIAL_ARCHIVE_BUCKET };
 export const OFFICIAL_SOURCES: OfficialSource[] = ['govza-notices', 'madlanga-media'];
 
 export interface CollectionResult {
@@ -18,9 +19,14 @@ function dbError(error: unknown): void {
 }
 
 /** Content-addressed originals are never overwritten, including after an uncertain upload. */
-async function archive(db: SupabaseClient, bytes: Buffer): Promise<{ hash: string; path: string }> {
+async function archive(db: SupabaseClient, bytes: Buffer, backend: StorageBackend, local: LocalOfficialArchive | null): Promise<{ hash: string; path: string }> {
   const hash = sha256(bytes); const path = `sha256/${hash}.pdf`;
-  if (getStorageBackend() === 'azure-blob') return archiveAzure(bytes, hash, path);
+  if (backend === 'local-disk') {
+    if (!local) throw new Error('OFFICIAL_ARCHIVE_FAILED');
+    await local.write(path, bytes);
+    return { hash, path };
+  }
+  if (backend === 'azure-blob') return archiveAzure(bytes, hash, path);
   const { error } = await db.storage.from(OFFICIAL_ARCHIVE_BUCKET).upload(path, bytes, { contentType: 'application/pdf', upsert: false });
   if (error) {
     const existing = await db.storage.from(OFFICIAL_ARCHIVE_BUCKET).download(path);
@@ -53,12 +59,13 @@ export async function archiveForVerification(bytes: Buffer, prefix: string): Pro
   return archiveAzure(bytes, hash, `${prefix}/sha256/${hash}.pdf`);
 }
 
-async function saveVersion(db: SupabaseClient, row: OfficialRecord, download: { download: string; reference: string }, deadline: number): Promise<{
+async function saveVersion(db: SupabaseClient, row: OfficialRecord, download: { download: string; reference: string }, deadline: number,
+  backend: StorageBackend, local: LocalOfficialArchive | null): Promise<{
   saved: boolean; reviewRequired: boolean;
 }> {
   const bytes = await publisherFetch(download.download, deadline, { maxBytes: MAX_REMOTE_DOCUMENT_BYTES });
   if (bytes.subarray(0, 5).toString() !== '%PDF-') throw new Error('OFFICIAL_PDF_INVALID');
-  const original = await archive(db, bytes);
+  const original = await archive(db, bytes, backend, local);
   const identity = { source_key: row.source_key, native_id: row.native_id, raw_sha256: original.hash,
     metadata_sha256: row.metadata_sha256, download_reference: download.reference, parser_version: PHYSICAL_PARSER_VERSION };
   const existing = await db.from('official_document_versions').select('extraction_status').match(identity).maybeSingle();
@@ -78,7 +85,9 @@ async function saveVersion(db: SupabaseClient, row: OfficialRecord, download: { 
 }
 
 export async function collectOfficialSource(db: SupabaseClient, source: OfficialSource, deadline: number): Promise<CollectionResult> {
-  getStorageBackend();
+  const backend = getStorageBackend();
+  const config = localStorageConfig();
+  const local = config ? await openLocalOfficialArchive(config.root) : null;
   const discovered = await discoverOfficial(source, deadline);
   const observed = await db.rpc('observe_official_documents', { p_records: discovered.records });
   dbError(observed.error);
@@ -95,7 +104,7 @@ export async function collectOfficialSource(db: SupabaseClient, source: Official
       const downloads = await officialDownloads(row, deadline, discovered.publicKey);
       for (const download of downloads) {
         if (deadline - Date.now() < 35_000) throw new Error('OFFICIAL_DEADLINE');
-        const version = await saveVersion(db, row, download, deadline);
+        const version = await saveVersion(db, row, download, deadline, backend, local);
         result.versions_saved += Number(version.saved);
         result.versions_unchanged += Number(!version.saved);
         result.review_required += Number(version.reviewRequired);
@@ -106,7 +115,8 @@ export async function collectOfficialSource(db: SupabaseClient, source: Official
       if (write.error || !write.data) throw new Error('OFFICIAL_DATABASE_FAILED');
       result.records_checked++;
     } catch (failure) {
-      if (failure instanceof Error && ['OFFICIAL_DATABASE_FAILED', 'OFFICIAL_ARCHIVE_FAILED', 'OFFICIAL_DEADLINE'].includes(failure.message)) throw failure;
+      if (failure instanceof Error && (failure.message.startsWith('LOCAL_ARCHIVE_')
+        || ['OFFICIAL_DATABASE_FAILED', 'OFFICIAL_ARCHIVE_FAILED', 'OFFICIAL_DEADLINE'].includes(failure.message))) throw failure;
       const failures = row.consecutive_failures + 1;
       if (failures >= 3) result.parked++;
       else result.failed++;

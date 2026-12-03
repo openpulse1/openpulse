@@ -3,6 +3,8 @@ import { failedSources as safeSources } from '@/azure/scheduler/src/lib/failed-s
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
 import { scheduledWork } from '@/lib/cron/scheduled-work';
+import { localStorageConfig } from '@/lib/storage/backend';
+import { openLocalOfficialArchive } from '@/lib/storage/local-official';
 import { CRON_JOB_KEYS } from '@/lib/cron/execution';
 import { collectOfficialSource, OFFICIAL_SOURCES } from '@/lib/official-documents/collect';
 import { ocrDeps, sweepOfficialOcr, type OcrSweepResult } from '@/lib/official-documents/ocr';
@@ -12,6 +14,18 @@ export const maxDuration = 300;
 export async function GET(request: NextRequest) {
   if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  let databaseFetch: typeof fetch | undefined;
+  try {
+    const local = localStorageConfig();
+    if (local) {
+      await openLocalOfficialArchive(local.root);
+      databaseFetch = local.databaseFetch();
+    }
+  } catch (error) {
+    const code = error instanceof Error && /^LOCAL_(STORAGE|ARCHIVE)_[A-Z_]+$/u.test(error.message)
+      ? error.message : 'LOCAL_STORAGE_UNAVAILABLE';
+    return NextResponse.json({ error: code }, { status: 503 });
   }
   return scheduledWork(CRON_JOB_KEYS.officialDocuments, 21600, async (db, deadline, ledger) => {
     const outcomes = await Promise.allSettled(OFFICIAL_SOURCES.map(source => collectOfficialSource(db, source, deadline)));
@@ -25,7 +39,7 @@ export async function GET(request: NextRequest) {
     });
     // Scanned PDFs: queue OCR and ingest finished text. Never changes collection health.
     let ocr: OcrSweepResult | { error: string } | null = null;
-    if (process.env.OFFICIAL_OCR_ENABLED === 'true' && deadline - Date.now() > 20_000) {
+    if (!databaseFetch && process.env.OFFICIAL_OCR_ENABLED === 'true' && deadline - Date.now() > 20_000) {
       try { ocr = await sweepOfficialOcr(ocrDeps(db), deadline); }
       catch (error) { ocr = { error: error instanceof Error && /^OCR_[A-Z_]+$/.test(error.message) ? error.message : 'OCR_STEP_FAILED' }; }
     }
@@ -45,7 +59,7 @@ export async function GET(request: NextRequest) {
         ...details.flatMap(d => (d.codes ?? []).map(code => ({source: d.source, code}))),
       ]),
     }, { status: failedSources ? 503 : 200 });
-  });
+  }, databaseFetch);
 }
 
 export const POST = GET;

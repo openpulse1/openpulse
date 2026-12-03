@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -94,6 +97,31 @@ describe('official collection resumption and retained versions', () => {
     f.due();const replay=await collectOfficialSource(f.db,'govza-notices',Date.now()+200_000);
     expect(replay.versions_unchanged).toBe(2);expect(replay.versions_saved).toBe(0);expect(f.versions).toHaveLength(2);
   });
+  it('stores the original locally with the same version metadata and replays without a cloud upload', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'official-collection-'));
+    vi.stubEnv('OPENPULSE_STORAGE_BACKEND', 'local-disk');
+    vi.stubEnv('OPENPULSE_LOCAL_STORAGE_ROOT', root);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://127.0.0.1:54321');
+    try {
+      const f = fixture();
+      const run = () => collectOfficialSource(f.db, 'govza-notices', Date.now() + 200_000);
+      expect(await run()).toMatchObject({ versions_saved: 2 });
+      expect(f.objects.size).toBe(0);
+      const bytes = Buffer.from('%PDF-1.7 original complete bytes');
+      const hash = sha256(bytes);
+      expect(f.versions[0]).toMatchObject({
+        raw_sha256: hash, storage_bucket: 'official-source-archive', storage_path: 'sha256/' + hash + '.pdf',
+        size_bytes: bytes.length, metadata_sha256: records[0].metadata_sha256, extraction_status: 'ready_for_review',
+      });
+      expect(await readFile(join(root, 'official-source-archive', 'sha256', hash + '.pdf'))).toEqual(bytes);
+      f.due();
+      expect(await run()).toMatchObject({ versions_unchanged: 2, versions_saved: 0 });
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('preserves an older version when publisher metadata changes', async () => {
     const f=fixture();await collectOfficialSource(f.db,'govza-notices',Date.now()+200_000);
     const original=JSON.stringify(f.versions);

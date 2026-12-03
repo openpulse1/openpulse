@@ -124,6 +124,7 @@ function serviceBusNamespace(): string {
 
 /** Production wiring: Postgres through the Data API, blobs through the backend identity, Service Bus over REST. */
 export function ocrDeps(db: SupabaseClient): OcrDeps {
+  if (process.env.OPENPULSE_STORAGE_BACKEND === 'local-disk') throw new Error('OCR_LOCAL_STORAGE_DISABLED');
   const credential = new DefaultAzureCredential();
   const requestPath = (jobId: string) => `ocr-requests/${jobId}.json`;
   return {

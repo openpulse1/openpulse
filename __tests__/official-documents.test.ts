@@ -1,4 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { parseGazetteIndex, parseGazettePdfLinks, parseCommissionCatalogue, commissionDownloadUrl, commissionSigningUrl, sha256 } from '@/lib/official-documents/catalogues';
 import { publisherUrl, COMMISSION_CATALOGUE } from '@/lib/official-documents/http';
@@ -102,6 +105,65 @@ describe('official collector authorization and independent source failures', () 
     const response = await GET(new NextRequest('https://app.test/api/ingest/official-documents'));
     expect(response.status).toBe(401); expect(work).not.toHaveBeenCalled();
   });
+  it('refuses local OCR before the ledger or the publisher can run', async () => {
+    const work = vi.fn();
+    const collect = vi.fn();
+    vi.doMock('@/lib/auth/cron', () => ({ verifyCronSecret: () => true }));
+    vi.doMock('@/lib/cron/scheduled-work', () => ({ scheduledWork: work }));
+    vi.doMock('@/lib/official-documents/collect', () => ({
+      OFFICIAL_SOURCES: ['govza-notices'], collectOfficialSource: collect,
+    }));
+    vi.stubEnv('OPENPULSE_STORAGE_BACKEND', 'local-disk');
+    vi.stubEnv('OFFICIAL_OCR_ENABLED', 'true');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://127.0.0.1:54321');
+    try {
+      const { GET } = await import('@/app/api/ingest/official-documents/route');
+      const { NextRequest } = await import('next/server');
+      const response = await GET(new NextRequest('http://127.0.0.1:3000/api/ingest/official-documents'));
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ error: 'LOCAL_STORAGE_OCR_DISABLED' });
+      expect(work).not.toHaveBeenCalled();
+      expect(collect).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('passes the loopback guard to scheduled work and leaves the OCR sweep off', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'official-route-'));
+    const transport = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+    const work = vi.fn(async (_key: string, _ttl: number, run: (db: object, end: number, ledger: object) => unknown,
+      databaseFetch: typeof fetch) => {
+      await expect(databaseFetch('https://non-local.example/rest/v1/')).rejects.toThrow('LOCAL_STORAGE_DATABASE_REQUIRED');
+      await databaseFetch('http://127.0.0.1:54321/rest/v1/');
+      return run({}, Date.now() + 200_000, {});
+    });
+    const sweep = vi.fn();
+    vi.doMock('@/lib/auth/cron', () => ({ verifyCronSecret: () => true }));
+    vi.doMock('@/lib/cron/scheduled-work', () => ({ scheduledWork: work }));
+    vi.doMock('@/lib/official-documents/collect', () => ({ OFFICIAL_SOURCES: [] }));
+    vi.doMock('@/lib/official-documents/ocr', () => ({ ocrDeps: vi.fn(), sweepOfficialOcr: sweep }));
+    vi.stubGlobal('fetch', transport);
+    vi.stubEnv('OPENPULSE_STORAGE_BACKEND', 'local-disk');
+    vi.stubEnv('OPENPULSE_LOCAL_STORAGE_ROOT', root);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://127.0.0.1:54321');
+    try {
+      const { GET } = await import('@/app/api/ingest/official-documents/route');
+      const { NextRequest } = await import('next/server');
+      const response = await GET(new NextRequest('http://127.0.0.1:3000/api/ingest/official-documents'));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ health: 'healthy', ocr: null });
+      expect(work).toHaveBeenCalledTimes(1);
+      expect(transport).toHaveBeenCalledExactlyOnceWith('http://127.0.0.1:54321/rest/v1/', { redirect: 'error' });
+      expect(sweep).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock('@/lib/official-documents/ocr');
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('makes a failed publisher visible while retaining the other source receipt', async () => {
     vi.doMock('@/lib/auth/cron', () => ({ verifyCronSecret: () => true }));
     vi.doMock('@/lib/cron/scheduled-work', () => ({ scheduledWork: (_job: string, _window: number, work: (db: object, deadline: number)=>Promise<Response>) => work({},Date.now()+200_000) }));
