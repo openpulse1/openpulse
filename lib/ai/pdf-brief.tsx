@@ -13,7 +13,7 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { getWeightedSentiment, getSentimentTrajectory } from '@/lib/ai/sentiment';
 import { getEntityRelationships } from '@/lib/ai/cooccurrence';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { getStorageBackend } from '@/lib/storage/backend';
+import { getBriefStorageBackend } from '@/lib/storage/brief';
 import type {
   Client,
   Entity,
@@ -554,7 +554,7 @@ export async function generateClientBrief(
   supabase?: SupabaseClient,
   deadline = Date.now() + 200_000
 ): Promise<Buffer> {
-  const storageBackend = getStorageBackend();
+  const storageBackend = getBriefStorageBackend();
   const db = supabase ?? createServiceClient();
   assertBriefDeadline(deadline);
 
@@ -684,7 +684,7 @@ async function loadBriefClient(db: SupabaseClient, clientId: string): Promise<Cl
 
 async function uploadBrief(
   db: SupabaseClient,
-  storageBackend: ReturnType<typeof getStorageBackend>,
+  storageBackend: ReturnType<typeof getBriefStorageBackend>,
   storagePath: string,
   buffer: Buffer,
   deadline: number,
@@ -779,7 +779,7 @@ export async function getClientBriefs(
   clientId: string,
   supabase?: SupabaseClient
 ): Promise<BriefFile[]> {
-  if (getStorageBackend() === 'azure-blob') {
+  if (getBriefStorageBackend() === 'azure-blob') {
     const { listObjects, signedReadUrl } = await import('@/lib/storage/blob');
     const prefix = `${clientId}/`;
     const files = (await listObjects('briefs', prefix))

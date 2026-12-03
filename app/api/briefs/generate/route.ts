@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { generateClientBrief } from '@/lib/ai/pdf-brief';
 import { createServiceClient } from '@/lib/supabase/server';
 import { verifyCronSecret } from '@/lib/auth/cron';
+import { localBriefStorageError } from '@/lib/storage/brief';
 import { getISOWeek } from 'date-fns';
 import { publicErrorResponse } from '@/lib/http/public-error';
 
@@ -9,6 +10,8 @@ export async function POST(request: NextRequest) {
   if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  const storageError = localBriefStorageError();
+  if (storageError) return NextResponse.json({ error: storageError }, { status: 503 });
 
   let body: Record<string, unknown>;
   try {

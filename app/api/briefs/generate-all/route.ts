@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { generateClientBrief } from '@/lib/ai/pdf-brief';
 import { scheduledWork } from '@/lib/cron/scheduled-work';
 import { verifyCronSecret } from '@/lib/auth/cron';
+import { localBriefStorageError } from '@/lib/storage/brief';
 import { publicErrorResponse } from '@/lib/http/public-error';
 
 // Weekly Azure timer: Sunday at 23:00 SAST (21:00 UTC).
@@ -13,6 +14,8 @@ export async function GET(request: NextRequest) {
   if (!verifyCronSecret(request.headers.get('authorization'), request.headers.get('x-cron-secret'))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  const storageError = localBriefStorageError();
+  if (storageError) return NextResponse.json({ error: storageError }, { status: 503 });
 
   return scheduledWork(CRON_JOB_KEYS.briefs, 604800, async (supabase, deadline) => {
   const weekEnding = new Date();
