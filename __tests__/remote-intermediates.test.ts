@@ -18,4 +18,14 @@ describe('supplied feed-host intermediates', () => {
     expect(createHash('sha256').update(der).digest('hex').toUpperCase())
       .toBe('0030C68C53FC05237FCC7AB6017D81FEBBA06315526C57F7E72907C87B982B61');
   });
+  it.each([
+    ['www.saps.gov.za', '6542D176BED50F193C0CE297AE44ECD8A0A86BEC2EDE682769344059B4E78530'],
+    ['www.npa.gov.za', '6542D176BED50F193C0CE297AE44ECD8A0A86BEC2EDE682769344059B4E78530'],
+    ['www.ipid.gov.za', '6542D176BED50F193C0CE297AE44ECD8A0A86BEC2EDE682769344059B4E78530'],
+    ['www.siu.org.za', '8C54C334B66BA4E426772AF4A3F9136C19A1AEC729FDB28C535C07A5A4EF22E0'],
+    ['www.bma.gov.za', 'EC9D6BCAB9818B7DD59ED61DA23A658A96A9C4E950EDEE0D2DA93E7CF2174780'],
+  ])('pins the %s intermediate by its published fingerprint', (host, fingerprint) => {
+    const der = new X509Certificate(REMOTE_INTERMEDIATES[host]).raw;
+    expect(createHash('sha256').update(der).digest('hex').toUpperCase()).toBe(fingerprint);
+  });
 });
