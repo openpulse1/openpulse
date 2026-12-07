@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { INSTITUTION_BODIES } from '../lib/entities/connectors/institutions';
 import { sha256 } from '../lib/entities/non-parliament-evidence';
-import { main, planInstitutionCapture, planInstitutionDiscovery, runInstitutionCapture, runInstitutionDiscovery } from '../scripts/capture-institutions';
+import { main, planInstitutionCapture, planInstitutionDiscovery, redirectTarget, runInstitutionCapture, runInstitutionDiscovery } from '../scripts/capture-institutions';
 import { robotsAllowsCapture } from '../scripts/lib/institution-robots';
 
 const allTargets = Object.fromEntries(INSTITUTION_BODIES.map(body => [
@@ -9,7 +9,7 @@ const allTargets = Object.fromEntries(INSTITUTION_BODIES.map(body => [
 ]));
 type Fetcher = Parameters<typeof runInstitutionCapture>[2]['fetch'];
 
-type ResponseFixture = { body: Buffer; status: number };
+type ResponseFixture = { body: Buffer; status: number; location?: string };
 function replay(robotsByHost: Record<string, ResponseFixture> = {}, pages: Record<string, ResponseFixture> = {}) {
   let time = 0;
   const events: Array<{ kind: 'fetch' | 'save'; url: string; time: number }> = [];
@@ -18,9 +18,9 @@ function replay(robotsByHost: Record<string, ResponseFixture> = {}, pages: Recor
     expect(options.userAgent).toBe('OpenPulse/1.0 (official document collection)');
     expect(options.redirect).toBe('manual');
     const target = new URL(url);
-    const response = target.pathname === '/robots.txt'
+    const response = pages[url] ?? (target.pathname === '/robots.txt'
       ? robotsByHost[target.hostname] ?? { body: Buffer.from('User-agent: *\nDisallow:\n'), status: 200 }
-      : pages[url] ?? { body: Buffer.from(target.pathname), status: 200 };
+      : { body: Buffer.from(target.pathname), status: 200 });
     return { ...response, finalUrl: url, contentType: 'text/plain' };
   };
   const dependencies = {
@@ -213,5 +213,57 @@ describe('institution homepage discovery', () => {
     expect(result.gaps.filter(gap => gap.reason === 'ROBOTS_UNAVAILABLE').map(gap => gap.body)).toEqual(['npa', 'idac']);
     expect(result.records.find(record => record.sourceUrl === 'https://www.elections.org.za/robots.txt')?.robotsPolicy).toBe('robots_absent');
     expect(events.some(event => event.kind === 'fetch' && event.url === 'https://www.elections.org.za/')).toBe(true);
+  });
+
+  it('follows a same-site robots redirect as a counted, archived request', async () => {
+    const { dependencies, events } = replay({}, {
+      'https://www.sahrc.org.za/robots.txt': { body: Buffer.from('Moved'), status: 301, location: 'https://sahrc.org.za/robots.txt' },
+      'https://sahrc.org.za/robots.txt': { body: Buffer.from('User-agent: *\nDisallow: /private/\n'), status: 200 },
+    });
+    const result = await runInstitutionCapture({ sahrc: { leadership: '/leaders' } }, 'yes', dependencies);
+    expect(result.gaps.filter(gap => gap.body === 'sahrc')).toEqual([]);
+    expect(result.requests).toBe(3);
+    expect(result.records[0]).toMatchObject({ status: 301, redirectTo: 'https://sahrc.org.za/robots.txt' });
+    expect(events.filter(event => event.kind === 'fetch').map(event => event.url)).toEqual([
+      'https://www.sahrc.org.za/robots.txt', 'https://sahrc.org.za/robots.txt', 'https://www.sahrc.org.za/leaders',
+    ]);
+    expect(events.filter(event => event.kind === 'fetch').map(event => event.time)).toEqual([0, 2_000, 4_000]);
+  });
+
+  it('never follows a redirect to another site or to plain HTTP', async () => {
+    expect(redirectTarget('https://www.dcs.gov.za/robots.txt', 'https://evil.test/robots.txt')).toBeNull();
+    const cleartext = new URL('https://www.dcs.gov.za/robots.txt');
+    cleartext.protocol = 'http:';
+    expect(redirectTarget('https://www.dcs.gov.za/robots.txt', cleartext.href)).toBeNull();
+    expect(redirectTarget('https://www.dcs.gov.za/robots.txt', 'https://www.dcs.gov.za:8443/robots.txt')).toBeNull();
+    expect(redirectTarget('https://www.dcs.gov.za/robots.txt', 'https://dcs.gov.za.evil.test/robots.txt')).toBeNull();
+    expect(redirectTarget('https://www.dcs.gov.za/', '/')).toBeNull();
+    expect(redirectTarget('https://www.treasury.gov.za/', '/home#top')).toBe('https://www.treasury.gov.za/home');
+    const { dependencies, events } = replay({
+      'www.dcs.gov.za': { body: Buffer.from('Moved'), status: 302, location: 'https://outside.test/robots.txt' },
+    });
+    const result = await runInstitutionCapture({ dcs: { leadership: '/leaders' } }, 'yes', dependencies);
+    expect(result.requests).toBe(1);
+    expect(result.gaps.find(gap => gap.body === 'dcs')).toMatchObject({ reason: 'ROBOTS_UNAVAILABLE' });
+    expect(events.filter(event => event.kind === 'fetch')).toHaveLength(1);
+  });
+
+  it('turns a redirect hop past the request cap into a gap instead of aborting', async () => {
+    const plan = planInstitutionDiscovery();
+    const last = plan.hosts.at(-1)!;
+    const { dependencies } = replay({}, {
+      ['https://' + plan.hosts[0] + '/']: { body: Buffer.from('Moved'), status: 302, location: '/home' },
+      ['https://' + last + '/']: { body: Buffer.from('Moved'), status: 302, location: '/home' },
+    });
+    const result = await runInstitutionDiscovery('yes', dependencies);
+    expect(result.requests).toBe(30);
+    expect(result.gaps).toContainEqual(expect.objectContaining({ host: last, kind: 'homepage', reason: 'CAPTURE_FAILED' }));
+    expect(result.gaps.some(gap => gap.host === plan.hosts[0])).toBe(false);
+  });
+
+  it('reads a leading-wildcard rule instead of rejecting the policy', () => {
+    const raw = Buffer.from('User-agent: *\r\nDisallow: /search/\r\nDisallow: *?s=\r\n');
+    expect(robotsAllowsCapture(raw, ['https://www.sars.gov.za/'])).toBe(true);
+    expect(robotsAllowsCapture(raw, ['https://www.sars.gov.za/?s=commissioner'])).toBe(false);
   });
 });

@@ -15,6 +15,9 @@ export const CAPTURE_USER_AGENT = 'OpenPulse/1.0 (official document collection)'
 export const CAPTURE_REQUEST_CAP = 54;
 export const DISCOVERY_REQUEST_CAP = 30;
 export const CAPTURE_DELAY_MS = 2_000;
+/** Redirect hops followed per planned request; each hop is a counted, archived request. */
+export const CAPTURE_MAX_REDIRECTS = 3;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 const ROBOTS_MAX_BYTES = 500 * 1024;
 const PAGE_MAX_BYTES = 2 * 1024 * 1024;
@@ -88,6 +91,7 @@ type CaptureRecord = {
   sourceSha256: string;
   status: number;
   robotsPolicy?: 'robots_absent';
+  redirectTo?: string;
 };
 type RobotsGap = 'ROBOTS_BLOCKED' | 'ROBOTS_UNAVAILABLE';
 type Gap = {
@@ -101,12 +105,27 @@ type CaptureDependencies = {
   now: () => Date;
 };
 
+/** Follows only HTTPS redirects within the same site (identical host, or the www/apex pair). */
+export function redirectTarget(from: string, location: string | undefined) {
+  if (!location) return null;
+  const source = new URL(from);
+  const target = URL.parse(location, source);
+  const site = (host: string) => host.replace(/^www\./u, '');
+  if (!target || target.protocol !== 'https:' || target.port || target.username || target.password
+    || site(target.hostname) !== site(source.hostname)) return null;
+  target.hash = '';
+  return target.href === source.href ? null : target.href;
+}
+
 function createCaptureSession(cap: number, dependencies: CaptureDependencies) {
   const records: CaptureRecord[] = [];
   let requests = 0;
 
-  async function fetchAndSave(sourceUrl: string, kind: Kind, body: Body['id'] | null) {
-    if (requests >= cap) throw new Error('CAPTURE_REQUEST_CAP');
+  async function fetchAndSave(sourceUrl: string, kind: Kind, body: Body['id'] | null, hops = 0): Promise<{
+    record: CaptureRecord; bytes: Buffer;
+  } | null> {
+    // Plans stay within the cap; redirect hops can use it up, and what they crowd out is a gap.
+    if (requests >= cap) return null;
     if (requests > 0) await dependencies.wait(CAPTURE_DELAY_MS);
     requests += 1;
     const maxBytes = kind === 'robots' ? ROBOTS_MAX_BYTES : PAGE_MAX_BYTES;
@@ -117,8 +136,11 @@ function createCaptureSession(cap: number, dependencies: CaptureDependencies) {
       sourceSha256: sha256(response.body), status: response.status,
     };
     if (kind === 'robots' && (record.status === 404 || record.status === 410)) record.robotsPolicy = 'robots_absent';
+    const next = REDIRECT_STATUSES.has(record.status) ? redirectTarget(sourceUrl, response.location) : null;
+    if (next) record.redirectTo = next;
     await dependencies.save(record, response.body);
     records.push(record);
+    if (next && hops < CAPTURE_MAX_REDIRECTS) return fetchAndSave(next, kind, body, hops + 1);
     return { record, bytes: response.body };
   }
 
@@ -222,7 +244,7 @@ export async function runInstitutionDiscovery(confirmation: string, dependencies
     const home = 'https://' + host + '/';
     const reason = await session.robotGap(host, [home]);
     const page = reason ? null : await session.capturePage(home, 'homepage', null);
-    if (page) linksByHost.set(host, discoveryLinks(page.bytes, home, page.record.sourceSha256));
+    if (page) linksByHost.set(host, discoveryLinks(page.bytes, page.record.sourceUrl, page.record.sourceSha256));
     else for (const body of INSTITUTION_BODIES.filter(body => body.host === host)) {
       gaps.push({ body: body.id, host, kind: reason ? 'robots' : 'homepage', reason: reason ?? 'CAPTURE_FAILED' });
     }

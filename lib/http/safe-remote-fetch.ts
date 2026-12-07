@@ -20,6 +20,8 @@ export type SafeRemoteResponse = {
   contentType: string;
   finalUrl: string;
   status: number;
+  /** Present only for an unfollowed 3xx in manual redirect mode. */
+  location?: string;
 };
 
 function parseIpv4(address: string): number[] | null {
@@ -196,7 +198,7 @@ function headerValue(headers: IncomingHttpHeaders, name: string): string {
 
 type RequestResult =
   | { kind: 'redirect'; location: string; status: number }
-  | { kind: 'response'; body: Buffer; contentType: string; status: number };
+  | { kind: 'response'; body: Buffer; contentType: string; status: number; location?: string };
 
 /** Builds the DNS-pinning lookup passed to Node's http/https agent.
  *
@@ -278,7 +280,7 @@ function requestPinned(
         ...(url.protocol === 'https:' && REMOTE_INTERMEDIATES[url.hostname]
           ? { ca: [...rootCertificates, REMOTE_INTERMEDIATES[url.hostname]] } : {}),
         headers: {
-          Accept: 'application/pdf, application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9',
+          Accept: 'application/pdf, application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9, text/plain;q=0.8',
           'Accept-Encoding': 'identity',
           'User-Agent': userAgent,
         },
@@ -326,6 +328,7 @@ function requestPinned(
           body: Buffer.concat(chunks, total),
           contentType: headerValue(response.headers, 'content-type').toLowerCase(),
           status,
+          ...(location && status >= 300 && status < 400 ? { location } : {}),
         }));
         response.on('error', (e: Error) => failOnce(e));
       }

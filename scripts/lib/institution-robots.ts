@@ -34,7 +34,8 @@ function addRule(group: Group | undefined, value: string, allow: boolean) {
   if (!group) throw new Error('ROBOTS_UNREADABLE');
   group.hasRules = true;
   if (!value) return;
-  if (!value.startsWith('/')) throw new Error('ROBOTS_UNREADABLE');
+  // RFC 9309 paths start with '/'; a leading '*' wildcard is a common, unambiguous extension.
+  if (!value.startsWith('/') && !value.startsWith('*')) throw new Error('ROBOTS_UNREADABLE');
   const pattern = normalisePath(value);
   group.rules.push({ pattern, allow, specificity: pattern.replace(/\*/gu, '').replace(/\$$/u, '').length });
 }
