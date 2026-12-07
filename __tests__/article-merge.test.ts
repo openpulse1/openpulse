@@ -1,9 +1,14 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const script = fileURLToPath(new URL('../scripts/merge-articles.ts', import.meta.url));
+const dbModule = fileURLToPath(new URL('../scripts/lib/article-merge-db.ts', import.meta.url));
+const azureUrl = 'postgresql://fixture@pg-openpulse-primary-prod.postgres.database.azure.com/openpulse?sslmode=verify-full';
 const fixturePort = process.env.OPENPULSE_ARTICLE_MERGE_TEST_PORT;
 const fixturePassword = process.env.OPENPULSE_ARTICLE_MERGE_TEST_PASSWORD;
 const fixtureEnabled = Boolean(fixturePort && fixturePassword);
@@ -24,14 +29,25 @@ type Plan = {
   issues: Array<{ table: Table; keySha256: string; reason: string }>;
 };
 
-function cli(args: string[] = [], options: { answer?: string; source?: string; target?: string } = {}) {
-  return spawnSync(process.execPath, ['--import', 'tsx', script, ...args], {
+type CliOptions = { answer?: string; source?: string; target?: string; password?: string; sslMode?: string; fixtureAzure?: boolean };
+
+function cli(args: string[] = [], options: CliOptions = {}) {
+  const launch = options.fixtureAzure ? ['--import', 'tsx', '--eval', `
+    const { articleMergeCli } = require(${JSON.stringify(script)});
+    const { localDatabase, openDatabase } = require(${JSON.stringify(dbModule)});
+    void articleMergeCli(JSON.parse(process.env.FIXTURE_ARGS),
+      () => openDatabase(localDatabase(process.env.FIXTURE_TARGET)));
+  `] : ['--import', 'tsx', script, ...args];
+  return spawnSync(process.execPath, launch, {
     encoding: 'utf8', input: options.answer ?? '', timeout: 20_000,
     env: {
       NODE_ENV: 'test',
       NODE_OPTIONS: process.env.NODE_OPTIONS,
       LOCAL_ARTICLE_MERGE_SOURCE: options.source ?? url(sourceDatabase),
       LOCAL_ARTICLE_MERGE_TARGET: options.target ?? url(targetDatabase),
+      ...(options.password ? { PGPASSWORD: options.password } : {}),
+      ...(options.sslMode ? { PGSSLMODE: options.sslMode } : {}),
+      ...(options.fixtureAzure ? { FIXTURE_ARGS: JSON.stringify(args), FIXTURE_TARGET: url(targetDatabase) } : {}),
     },
   });
 }
@@ -136,6 +152,56 @@ describe('article merge transport guards', () => {
   });
 });
 
+describe('Azure article merge transport guards', () => {
+  it.each([
+    [azureUrl.replace('pg-openpulse-primary-prod.postgres.database.azure.com', 'other.invalid'), 'AZURE_TARGET_REQUIRED'],
+    [azureUrl.replace('pg-openpulse-primary-prod', 'PG-openpulse-primary-prod'), 'AZURE_TARGET_REQUIRED'],
+    [azureUrl.replace('/openpulse?', '/other?'), 'AZURE_TARGET_REQUIRED'],
+    [azureUrl.replace('verify-full', 'require'), 'AZURE_TLS_REQUIRED'],
+    [azureUrl + '&hostaddr=127.0.0.1', 'AZURE_TLS_REQUIRED'],
+    [azureUrl.replace('fixture@', 'fixture:unprinted-secret@'), 'AZURE_TARGET_REQUIRED'],
+  ])('refuses an unsafe Azure endpoint with %s', (target, code) => {
+    const credential = randomUUID();
+    const result = cli(['--target=azure'], { target, password: credential });
+    expect(result.status).toBe(1);
+    expect(result.stderr.trim()).toBe(code);
+    expect(result.stdout + result.stderr).not.toContain(credential);
+    expect(result.stdout + result.stderr).not.toContain('unprinted-secret');
+  });
+
+  it('refuses absent PGPASSWORD and an incompatible environment sslmode', () => {
+    const missing = cli(['--target=azure'], { target: azureUrl });
+    expect(missing.status).toBe(1);
+    expect(missing.stderr.trim()).toBe('AZURE_PASSWORD_REQUIRED');
+    const insecure = cli(['--target=azure'], { target: azureUrl, password: randomUUID(), sslMode: 'require' });
+    expect(insecure.status).toBe(1);
+    expect(insecure.stderr.trim()).toBe('AZURE_TLS_REQUIRED');
+  });
+
+  it('refuses a remote source and a CLI test override', () => {
+    const result = cli(['--target=azure'], { target: azureUrl, source: 'postgresql://fixture@other.invalid/local' });
+    expect(result.stderr.trim()).toBe('LOCAL_DATABASE_REQUIRED');
+    expect(cli(['--target=azure', '--test-host=127.0.0.1'], { target: azureUrl }).stderr.trim()).toBe('INVALID_MODE');
+  });
+});
+
+let receiptPath: string;
+type AzureCasePlan = { planHash: string; tables: Record<Table, { keysHash: string; insert: number }>; missingTargetFeeds: number };
+type AzureCaseReceipt = {
+  plan: { missingTargetFeedIds: string[]; tables: Record<Table, { rows: Array<{ key: unknown[]; rowSha256: string }> }> };
+  applications: Array<{ error: string | null }>;
+};
+const readAzureReceipt = (): AzureCaseReceipt => JSON.parse(readFileSync(receiptPath, 'utf8'));
+const azureOptions = () => ({ target: azureUrl, password: fixturePassword, fixtureAzure: true });
+function azurePlan(path: string): AzureCasePlan {
+  const result = cli(['--target=azure', '--receipt=' + path], azureOptions());
+  expect(result.status, result.stderr).toBe(0);
+  return JSON.parse(result.stdout);
+}
+function azureApply(planHash: string, answer = 'yes\n') {
+  return cli(['apply', planHash, '--target=azure', '--receipt=' + receiptPath], { ...azureOptions(), answer });
+}
+
 describe.skipIf(!fixtureEnabled)('article merge against a disposable PostgreSQL 17 server', () => {
   beforeAll(() => {
     expect(query('postgres', 'SHOW server_version_num;')).toMatch(/^17\d{4}$/);
@@ -149,11 +215,15 @@ describe.skipIf(!fixtureEnabled)('article merge against a disposable PostgreSQL 
   });
 
   beforeEach(() => {
+    receiptPath = join(mkdtempSync(join(tmpdir(), 'article-merge-receipt-')), 'plan.json');
     for (const db of [sourceDatabase, targetDatabase]) {
-      query(db, 'ALTER TABLE public.pmg_content DROP CONSTRAINT IF EXISTS merge_test_reject;'
+      query(db, 'DROP INDEX IF EXISTS public.merge_test_schema;'
+        + 'ALTER TABLE public.pmg_content DROP CONSTRAINT IF EXISTS merge_test_reject;'
         + 'TRUNCATE public.articles, public.pmg_content, public.rss_feeds;');
     }
   });
+
+  afterEach(() => rmSync(dirname(receiptPath), { recursive: true, force: true }));
 
   it('plans read-only, requires a hash and typed confirmation, and preserves exact values in both tables', () => {
     insertArticle(sourceDatabase, 'fresh');
@@ -294,5 +364,129 @@ describe.skipIf(!fixtureEnabled)('article merge against a disposable PostgreSQL 
     const result = apply(next);
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout).inserted).toEqual({ articles: 0, pmg_content: 0 });
+  });
+
+  it('binds exact keys, counts a race, and plans zero after applying', () => {
+    insertArticle(sourceDatabase, 'raced');
+    insertArticle(sourceDatabase, 'new');
+    insertPmg(sourceDatabase, 'new-pmg');
+    const planned = azurePlan(receiptPath);
+    expect(planned.tables.articles).toMatchObject({ insert: 2, duplicate: 0 });
+    expect(planned.tables.articles.keysHash).toMatch(/^[0-9a-f]{64}$/u);
+    const initial = readAzureReceipt();
+    expect(initial.plan.tables.articles.rows).toEqual(expect.arrayContaining([
+      { key: [hash(articleUrl('raced'))], rowSha256: expect.stringMatching(/^[0-9a-f]{64}$/u) },
+    ]));
+    expect(statSync(receiptPath).mode & 0o777).toBe(0o600);
+
+    insertPmg(targetDatabase, 'unrelated');
+    expect(azurePlan(join(dirname(receiptPath), 'second.json')).planHash).toBe(planned.planHash);
+    insertArticle(targetDatabase, 'raced', 'Retained target content');
+    expect(azureApply(planned.planHash, 'YES\n').stderr.trim()).toBe('CONFIRMATION_REQUIRED');
+
+    const result = azureApply(planned.planHash);
+    expect(result.status, result.stderr).toBe(0);
+    const report = JSON.parse(result.stdout);
+    expect(report.tables).toMatchObject({
+      articles: { inserted: 1, raced_duplicates: 1, missing: 0 },
+      pmg_content: { inserted: 1, raced_duplicates: 0, missing: 0 },
+    });
+    expect(readAzureReceipt().applications).toMatchObject([{ tables: report.tables, error: null }]);
+    expect(query(targetDatabase, "SELECT content FROM public.articles WHERE url LIKE '%/raced'")).toBe('Retained target content');
+    expect(azurePlan(join(dirname(receiptPath), 'after.json')).tables).toMatchObject({
+      articles: { insert: 0 }, pmg_content: { insert: 0 },
+    });
+    expect(result.stdout + result.stderr + readFileSync(receiptPath, 'utf8')).not.toContain(confidential);
+    expect(result.stdout + result.stderr).not.toContain(fixturePassword!);
+    expect(result.stdout + result.stderr).not.toContain(hash(articleUrl('raced')));
+  });
+
+  it('refuses source changes in either table before inserting an article', () => {
+    insertArticle(sourceDatabase, 'keep-out');
+    insertPmg(sourceDatabase, 'changed');
+    const planned = azurePlan(receiptPath);
+    query(sourceDatabase, "UPDATE public.pmg_content SET body = 'changed' WHERE pmg_id = 'changed';");
+    const result = azureApply(planned.planHash);
+    expect(result.status).toBe(1);
+    expect(result.stderr.trim()).toBe('PLAN_CHANGED');
+    expect(query(targetDatabase, 'SELECT count(*) FROM public.articles;')).toBe('0');
+    expect(readAzureReceipt().applications).toMatchObject([{ error: 'PLAN_CHANGED' }]);
+  });
+
+  it('refuses a changed schema without writing rows', () => {
+    insertArticle(sourceDatabase, 'keep-out');
+    const planned = azurePlan(receiptPath);
+    query(targetDatabase, 'CREATE INDEX merge_test_schema ON public.articles (author);');
+    const result = azureApply(planned.planHash);
+    expect(result.status).toBe(1);
+    expect(result.stderr.trim()).toBe('PLAN_CHANGED');
+    expect(query(targetDatabase, 'SELECT count(*) FROM public.articles;')).toBe('0');
+  });
+
+  it('lists missing feed IDs privately and refuses the entire apply', () => {
+    const feed = randomUUID();
+    query(sourceDatabase, `INSERT INTO public.rss_feeds VALUES ('${feed}', 'https://fixture.invalid/feed');`);
+    insertArticle(sourceDatabase, 'unknown-feed', confidential, { feed });
+    insertPmg(sourceDatabase, 'keep-out');
+    const planned = azurePlan(receiptPath);
+    expect(planned.missingTargetFeeds).toBe(1);
+    expect(readAzureReceipt().plan.missingTargetFeedIds).toEqual([feed]);
+    const result = azureApply(planned.planHash);
+    expect(result.status).toBe(1);
+    expect(result.stderr.trim()).toBe('MISSING_TARGET_FEED');
+    expect(result.stdout).not.toContain(feed);
+    expect(query(targetDatabase, 'SELECT count(*) FROM public.pmg_content;')).toBe('0');
+  });
+
+  it('rechecks a feed removed from the target after planning', () => {
+    const feed = randomUUID();
+    for (const db of [sourceDatabase, targetDatabase]) {
+      query(db, `INSERT INTO public.rss_feeds VALUES ('${feed}', 'https://fixture.invalid/feed');`);
+    }
+    insertArticle(sourceDatabase, 'validated-feed', confidential, { feed });
+    const planned = azurePlan(receiptPath);
+    query(targetDatabase, 'DELETE FROM public.rss_feeds;');
+    const result = azureApply(planned.planHash);
+    expect(result.status).toBe(1);
+    expect(result.stderr.trim()).toBe('MISSING_TARGET_FEED');
+    expect(query(targetDatabase, 'SELECT count(*) FROM public.articles;')).toBe('0');
+  });
+
+  it('reports a missing planned key after an alternate unique key collision', () => {
+    insertArticle(sourceDatabase, 'alternate-key');
+    const planned = azurePlan(receiptPath);
+    insertArticle(targetDatabase, 'alternate-key', confidential, { urlHash: 'a'.repeat(64) });
+    const result = azureApply(planned.planHash);
+    expect(result.status).toBe(1);
+    expect(result.stderr.trim()).toBe('MISSING_TARGET_ROWS');
+    expect(JSON.parse(result.stdout).tables.articles).toMatchObject({ inserted: 0, raced_duplicates: 0, missing: 1 });
+    expect(readAzureReceipt().applications[0]?.error).toBe('MISSING_TARGET_ROWS');
+  });
+
+  it('receipts a committed first table when the second table rolls back', () => {
+    insertArticle(sourceDatabase, 'first');
+    insertPmg(sourceDatabase, 'second');
+    query(targetDatabase, "ALTER TABLE public.pmg_content ADD CONSTRAINT merge_test_reject CHECK (pmg_id <> 'second');");
+    const result = azureApply(azurePlan(receiptPath).planHash);
+    expect(result.status).toBe(1);
+    expect(result.stderr.trim()).toBe('DATABASE_ERROR');
+    expect(readAzureReceipt().applications).toMatchObject([{
+      error: 'DATABASE_ERROR',
+      tables: { articles: { state: 'verified', inserted: 1, missing: 0 }, pmg_content: { state: 'pending', inserted: 0 } },
+    }]);
+    expect(query(targetDatabase, 'SELECT count(*) FROM public.articles;')).toBe('1');
+    expect(query(targetDatabase, 'SELECT count(*) FROM public.pmg_content;')).toBe('0');
+  });
+
+  it('refuses altered receipt keys and hashes before any insert', () => {
+    insertArticle(sourceDatabase, 'first');
+    const planned = azurePlan(receiptPath);
+    const receipt = readAzureReceipt();
+    receipt.plan.tables.articles.rows[0]!.rowSha256 = 'a'.repeat(64);
+    writeFileSync(receiptPath, JSON.stringify(receipt));
+    const result = azureApply(planned.planHash);
+    expect(result.status).toBe(1);
+    expect(result.stderr.trim()).toBe('INVALID_RECEIPT');
+    expect(query(targetDatabase, 'SELECT count(*) FROM public.articles;')).toBe('0');
   });
 });

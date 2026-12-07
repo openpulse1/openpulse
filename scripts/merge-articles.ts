@@ -1,14 +1,17 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import { link, open, rename, unlink } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ArticleMergeError, databaseIdentity, localDatabase, openDatabase, type MergeDatabase } from './lib/article-merge-db';
+import { z } from 'zod';
+import { ArticleMergeError, azureDatabase, databaseIdentity, localDatabase, openDatabase, type MergeDatabase } from './lib/article-merge-db';
 
 /**
  * Connections are read from LOCAL_ARTICLE_MERGE_SOURCE and LOCAL_ARTICLE_MERGE_TARGET.
- * Run plan (the default) for the counts and receipt, or apply <planHash> and type yes.
- * Only loopback is admitted. The writer assigns UUIDs, retains source timestamps,
- * and leaves generated full-text search data to the target.
+ * Run plan (the default), or apply <planHash> and type yes. Azure mode also requires
+ * --target=azure --receipt=/absolute/path.json on both commands. Its target URL
+ * carries the user only and its password is read from PGPASSWORD.
  */
 const tables = {
   articles: {
@@ -73,7 +76,7 @@ type Snapshot = {
   sha256: string;
 };
 
-async function readSchema(db: MergeDatabase, table: Table) {
+async function readRelationSchema(db: MergeDatabase, table: Table | 'rss_feeds') {
   const [schema] = await db.rows<Schema>(`
     SELECT jsonb_build_object(
       'kind', rel.relkind,
@@ -95,6 +98,11 @@ async function readSchema(db: MergeDatabase, table: Table) {
     )
     FROM pg_class rel WHERE rel.oid = 'public.${table}'::regclass;
   `);
+  return schema;
+}
+
+async function readSchema(db: MergeDatabase, table: Table) {
+  const schema = await readRelationSchema(db, table);
   assertSchema(table, schema);
   return schema;
 }
@@ -125,7 +133,13 @@ function assertSchema(table: Table, schema: Schema | undefined) {
   }
 }
 
-function readSignatures(db: MergeDatabase, table: Table) {
+function keyJoin(table: Table, rows: ReadonlyArray<{ key: KeyPart[] }>) {
+  const { keys, keyTypes } = tables[table];
+  const wanted = rows.map(row => Object.fromEntries(keys.map((key, index) => [key, row.key[index]])));
+  return `JOIN jsonb_to_recordset(${sqlJson(JSON.stringify(wanted))}) AS wanted(${keyTypes}) USING (${keys.join(', ')})`;
+}
+
+function readSignatures(db: MergeDatabase, table: Table, rows?: ReadonlyArray<{ key: KeyPart[] }>) {
   const compared = tables[table].compared.map(column => 'item.' + column).join(', ');
   const urlHash = table === 'articles' ? sqlSha('item.url') : 'null';
   const feed = table === 'articles' ? 'item.source_feed_id' : 'null';
@@ -139,6 +153,7 @@ function readSignatures(db: MergeDatabase, table: Table) {
       'feed', ${feed}
     )
     FROM public.${table} AS item
+    ${rows ? keyJoin(table, rows) : ''}
     ORDER BY item.id;
   `);
 }
@@ -149,17 +164,22 @@ async function readSnapshot(db: MergeDatabase, referenced?: string[]): Promise<S
   const articles = await readSignatures(db, 'articles');
   const pmgContent = await readSignatures(db, 'pmg_content');
   const feedIds = referenced ?? referencedFeeds(articles);
-  const feeds = feedIds.length ? await db.rows<Feed>(`
-    SELECT jsonb_build_object('id', id, 'urlSha256', ${sqlSha('url')})
-    FROM public.rss_feeds
-    WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${sqlJson(JSON.stringify(feedIds))}))
-    ORDER BY id;
-  `) : [];
+  const feeds = await readFeeds(db, feedIds);
   return {
     tables: { articles, pmg_content: pmgContent },
     feeds: Object.fromEntries(feeds.map(feed => [feed.id, feed.urlSha256])),
     sha256: fingerprint({ articlesSchema, pmgSchema, articles, pmgContent, feeds }),
   };
+}
+
+function readFeeds(db: MergeDatabase, feedIds: string[]) {
+  if (feedIds.length === 0) return Promise.resolve([]);
+  return db.rows<Feed>(`
+    SELECT jsonb_build_object('id', id, 'urlSha256', ${sqlSha('url')})
+    FROM public.rss_feeds
+    WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${sqlJson(JSON.stringify(feedIds))}))
+    ORDER BY id;
+  `);
 }
 
 function referencedFeeds(articles: RowSignature[]) {
@@ -238,13 +258,10 @@ function planMerge(source: Snapshot, target: Snapshot, sourceConnection: Connect
 }
 
 async function readPayloads(db: MergeDatabase, table: Table, candidates: RowSignature[]) {
-  const { keys, keyTypes } = tables[table];
-  const wanted = candidates.map(row => Object.fromEntries(keys.map((key, index) => [key, row.key[index]])));
   return db.rows<{ payload: string }>(`
     SELECT jsonb_build_object('payload', (${insertJson(table, 'item')})::text)
     FROM public.${table} item
-    JOIN jsonb_to_recordset(${sqlJson(JSON.stringify(wanted))}) AS wanted(${keyTypes})
-      USING (${keys.join(', ')});
+    ${keyJoin(table, candidates)};
   `);
 }
 
@@ -270,7 +287,7 @@ async function insertBatch(source: MergeDatabase, target: MergeDatabase, table: 
   assertPayloads(inserted, expected);
 }
 
-async function begin(db: MergeDatabase, mode: 'plan' | 'apply-source' | 'apply-target') {
+async function begin(db: MergeDatabase, mode: 'plan' | 'apply-source' | 'apply-target' | 'azure-target') {
   const transaction = mode === 'plan' ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;' : 'BEGIN;';
   await db.execute(transaction + `
     SET LOCAL search_path TO pg_catalog;
@@ -318,6 +335,333 @@ async function merge(sourceConnection: Connection, targetConnection: Connection,
   }
 }
 
+const digest = z.string().regex(/^[0-9a-f]{64}$/u);
+const count = z.number().int().nonnegative();
+const feedId = z.string().regex(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u);
+const plannedRow = z.object({
+  key: z.array(z.union([z.string(), z.number().int()])),
+  rowSha256: digest,
+});
+const tablePlan = z.object({
+  rows: z.array(plannedRow),
+  keysHash: digest,
+  counts: z.object({ sourceRows: count, insert: count, duplicate: count, invalidKey: count, missingForeignKey: count }),
+});
+const azurePlan = z.object({
+  version: z.literal('article-merge-azure-v1'),
+  sourceEndpointSha256: digest,
+  targetEndpointSha256: digest,
+  targetSchemaSha256: digest,
+  missingTargetFeedIds: z.array(feedId),
+  conflictingTargetFeedIds: z.array(feedId),
+  tables: z.object({ articles: tablePlan, pmg_content: tablePlan }),
+});
+const tableResult = z.object({
+  state: z.enum(['pending', 'commit_unconfirmed', 'committed', 'verified']),
+  inserted: count,
+  raced_duplicates: count.nullable(),
+  missing: count.nullable(),
+});
+const applyResult = z.object({
+  tables: z.object({ articles: tableResult, pmg_content: tableResult }),
+  error: z.string().nullable(),
+});
+const azureReceipt = z.object({
+  plan: azurePlan,
+  planHash: digest,
+  applications: z.array(applyResult),
+});
+type AzurePlan = z.infer<typeof azurePlan>;
+type AzureReceipt = z.infer<typeof azureReceipt>;
+type PlannedRow = z.infer<typeof plannedRow>;
+type TableResult = z.infer<typeof tableResult>;
+type ApplyResult = z.infer<typeof applyResult>;
+type AzureConnection = ReturnType<typeof azureDatabase>;
+
+function planDigest(plan: AzurePlan) {
+  return fingerprint({
+    version: plan.version,
+    sourceEndpointSha256: plan.sourceEndpointSha256,
+    targetEndpointSha256: plan.targetEndpointSha256,
+    targetSchemaSha256: plan.targetSchemaSha256,
+    missingTargetFeedIds: plan.missingTargetFeedIds,
+    conflictingTargetFeedIds: plan.conflictingTargetFeedIds,
+    rows: tableNames.map(table => plan.tables[table].rows.map(row => [row.key, row.rowSha256])),
+  });
+}
+
+function planSummary({ plan, planHash }: AzureReceipt) {
+  const countsFor = (table: Table) => ({
+    ...plan.tables[table].counts, keysHash: plan.tables[table].keysHash,
+  });
+  return {
+    planHash, sourceEndpointSha256: plan.sourceEndpointSha256, targetEndpointSha256: plan.targetEndpointSha256,
+    targetSchemaSha256: plan.targetSchemaSha256,
+    missingTargetFeeds: plan.missingTargetFeedIds.length, conflictingTargetFeeds: plan.conflictingTargetFeedIds.length,
+    tables: { articles: countsFor('articles'), pmg_content: countsFor('pmg_content') },
+  };
+}
+
+async function schemaFingerprint(db: MergeDatabase) {
+  const articles = await readSchema(db, 'articles');
+  const pmgContent = await readSchema(db, 'pmg_content');
+  const feeds = await readRelationSchema(db, 'rss_feeds');
+  const relations = await db.rows<unknown>(`
+    SELECT jsonb_build_object(
+      'table', rel.relname, 'owner', pg_get_userbyid(rel.relowner),
+      'rls', rel.relrowsecurity, 'forceRls', rel.relforcerowsecurity,
+      'indexes', coalesce((SELECT jsonb_agg(jsonb_build_array(
+        pg_get_indexdef(idx.indexrelid), idx.indisvalid, idx.indisready, idx.indislive
+      ) ORDER BY pg_get_indexdef(idx.indexrelid)) FROM pg_index idx WHERE idx.indrelid = rel.oid), '[]'::jsonb)
+    ) FROM pg_class rel WHERE rel.oid IN
+      ('public.articles'::regclass, 'public.pmg_content'::regclass, 'public.rss_feeds'::regclass)
+    ORDER BY rel.relname;
+  `);
+  return fingerprint({ articles, pmgContent, feeds, relations });
+}
+
+function keyDigest(rows: PlannedRow[]) {
+  return fingerprint(rows.map(row => row.key));
+}
+
+function validKey(table: Table, key: KeyPart[]): key is PlannedRow['key'] {
+  return table === 'articles'
+    ? key.length === 1 && typeof key[0] === 'string' && digest.safeParse(key[0]).success
+    : key.length === 3 && typeof key[0] === 'string' && typeof key[1] === 'string' && Number.isInteger(key[2]);
+}
+
+function chunks<T>(rows: readonly T[], size: number): T[][] {
+  const batches: T[][] = [];
+  for (let offset = 0; offset < rows.length; offset += size) batches.push(rows.slice(offset, offset + size));
+  return batches;
+}
+
+async function presentKeys(db: MergeDatabase, table: Table, rows: ReadonlyArray<{ key: KeyPart[] }>) {
+  const present = new Set<string>();
+  for (const batch of chunks(rows, 200)) {
+    const matching = await db.rows<KeyPart[]>(`
+      SELECT ${keyJson(table, 'item')}
+      FROM public.${table} AS item
+      ${keyJoin(table, batch)};
+    `);
+    for (const key of matching) present.add(JSON.stringify(key));
+  }
+  return present;
+}
+
+async function feedProblems(source: MergeDatabase, target: MergeDatabase, ids: string[]) {
+  const sourceFeeds = new Map((await readFeeds(source, ids)).map(feed => [feed.id, feed.urlSha256]));
+  const targetFeeds = new Map((await readFeeds(target, ids)).map(feed => [feed.id, feed.urlSha256]));
+  return {
+    missingTargetFeedIds: ids.filter(id => !targetFeeds.has(id)).sort(),
+    conflictingTargetFeedIds: ids.filter(id => targetFeeds.has(id) && targetFeeds.get(id) !== sourceFeeds.get(id)).sort(),
+  };
+}
+
+async function planAzureTable(
+  target: MergeDatabase, table: Table, sourceRows: RowSignature[], unavailableFeeds: Set<string>,
+) {
+  const valid = sourceRows.filter((row): row is RowSignature & PlannedRow => validKey(table, row.key));
+  const present = await presentKeys(target, table, valid);
+  const missing = valid.filter(row => !present.has(JSON.stringify(row.key)));
+  const rows = missing.map(({ key, rowSha256 }) => ({ key, rowSha256 }));
+  return {
+    rows,
+    keysHash: keyDigest(rows),
+    counts: { sourceRows: sourceRows.length, insert: rows.length, duplicate: present.size,
+      invalidKey: sourceRows.length - valid.length,
+      missingForeignKey: missing.filter(row => row.feed && unavailableFeeds.has(row.feed)).length },
+  };
+}
+
+async function planAzure(source: MergeDatabase, target: MergeDatabase, origin: Connection, endpoint: AzureConnection) {
+  await begin(source, 'plan');
+  await begin(target, 'plan');
+  await readSchema(source, 'articles');
+  await readSchema(source, 'pmg_content');
+  const schema = await schemaFingerprint(target);
+  const articles = await readSignatures(source, 'articles');
+  const pmgContent = await readSignatures(source, 'pmg_content');
+  const problems = await feedProblems(source, target, referencedFeeds(articles));
+  const unavailable = new Set([...problems.missingTargetFeedIds, ...problems.conflictingTargetFeedIds]);
+  const plan: AzurePlan = {
+    version: 'article-merge-azure-v1',
+    sourceEndpointSha256: fingerprint(databaseIdentity(origin)),
+    targetEndpointSha256: fingerprint(databaseIdentity(endpoint)),
+    targetSchemaSha256: schema,
+    ...problems,
+    tables: {
+      articles: await planAzureTable(target, 'articles', articles, unavailable),
+      pmg_content: await planAzureTable(target, 'pmg_content', pmgContent, unavailable),
+    },
+  };
+  return { plan, planHash: planDigest(plan), applications: [] } satisfies AzureReceipt;
+}
+
+async function plannedSourceRows(db: MergeDatabase, table: Table, planned: PlannedRow[]) {
+  await readSchema(db, table);
+  const source: RowSignature[] = [];
+  for (const batch of chunks(planned, 200)) source.push(...await readSignatures(db, table, batch));
+  const expected = new Map(planned.map(row => [JSON.stringify(row.key), row.rowSha256]));
+  if (source.length !== expected.size || source.some(row => expected.get(JSON.stringify(row.key)) !== row.rowSha256)) {
+    throw new ArticleMergeError('PLAN_CHANGED');
+  }
+  return source;
+}
+
+async function insertAzureBatch(source: MergeDatabase, target: MergeDatabase, table: Table, rows: RowSignature[]) {
+  const values = (await readPayloads(source, table, rows)).map(row => row.payload);
+  assertPayloads(values.map(sha), rows.map(row => row.insertSha256));
+  const columns = columnsOf(table);
+  const inserted = await target.rows<{ key: KeyPart[]; sha: string }>(`
+    WITH inserted AS (
+      INSERT INTO public.${table} (${columns})
+      SELECT ${columns} FROM jsonb_populate_recordset(NULL::public.${table}, ${sqlJson('[' + values.join(',') + ']')})
+      ON CONFLICT DO NOTHING
+      RETURNING *
+    )
+    SELECT jsonb_build_object('key', ${keyJson(table, 'inserted')},
+      'sha', ${sqlSha('(' + insertJson(table, 'inserted') + ')')}) FROM inserted;
+  `);
+  const expected = new Map(rows.map(row => [JSON.stringify(row.key), row.insertSha256]));
+  if (inserted.some(row => expected.get(JSON.stringify(row.key)) !== row.sha)) throw new ArticleMergeError('INSERT_MISMATCH');
+  return inserted.map(row => JSON.stringify(row.key));
+}
+
+async function mergeAzureTable(
+  source: MergeDatabase, target: MergeDatabase, plan: AzurePlan, table: Table, rows: RowSignature[], result: TableResult,
+) {
+  await begin(target, 'azure-target');
+  // Stabilise the schema while permitting the row-exclusive locks used by ingestion.
+  await target.execute('LOCK TABLE public.articles, public.pmg_content, public.rss_feeds IN SHARE UPDATE EXCLUSIVE MODE;');
+  if (await schemaFingerprint(target) !== plan.targetSchemaSha256) throw new ArticleMergeError('PLAN_CHANGED');
+  const feedIds = referencedFeeds(rows);
+  const problems = await feedProblems(source, target, feedIds);
+  if (problems.missingTargetFeedIds.length) throw new ArticleMergeError('MISSING_TARGET_FEED');
+  if (problems.conflictingTargetFeedIds.length) throw new ArticleMergeError('FEED_IDENTITY_CONFLICT');
+
+  const inserted = new Set<string>();
+  for (const batch of chunks(rows, 100)) {
+    for (const key of await insertAzureBatch(source, target, table, batch)) inserted.add(key);
+  }
+  await source.execute('SELECT 1;');
+  result.state = 'commit_unconfirmed';
+  await target.execute('COMMIT;');
+  result.state = 'committed';
+  result.inserted = inserted.size;
+
+  await begin(target, 'plan');
+  const present = await presentKeys(target, table, plan.tables[table].rows);
+  await target.execute('COMMIT;');
+  result.missing = rows.length - present.size;
+  result.raced_duplicates = [...present].filter(key => !inserted.has(key)).length;
+  result.state = 'verified';
+}
+
+const pendingTable = (): TableResult => ({ state: 'pending', inserted: 0, raced_duplicates: null, missing: null });
+
+async function applyAzure(source: MergeDatabase, target: MergeDatabase, plan: AzurePlan, result: ApplyResult) {
+  await begin(source, 'apply-source');
+  const articles = await plannedSourceRows(source, 'articles', plan.tables.articles.rows);
+  const pmgContent = await plannedSourceRows(source, 'pmg_content', plan.tables.pmg_content.rows);
+  await mergeAzureTable(source, target, plan, 'articles', articles, result.tables.articles);
+  await mergeAzureTable(source, target, plan, 'pmg_content', pmgContent, result.tables.pmg_content);
+  if (result.tables.articles.missing || result.tables.pmg_content.missing) throw new ArticleMergeError('MISSING_TARGET_ROWS');
+}
+
+async function readReceipt(path: string): Promise<AzureReceipt> {
+  try {
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      if (!(await file.stat()).isFile()) throw new Error();
+      const receipt = azureReceipt.parse(JSON.parse(await file.readFile('utf8')));
+      for (const table of tableNames) {
+        const { rows, keysHash } = receipt.plan.tables[table];
+        if (rows.some(row => !validKey(table, row.key)) || keyDigest(rows) !== keysHash
+          || new Set(rows.map(row => JSON.stringify(row.key))).size !== rows.length) throw new Error();
+      }
+      if (planDigest(receipt.plan) !== receipt.planHash) throw new Error();
+      return receipt;
+    } finally {
+      await file.close();
+    }
+  } catch {
+    throw new ArticleMergeError('INVALID_RECEIPT');
+  }
+}
+
+async function writeReceipt(path: string, receipt: AzureReceipt, replacing: boolean) {
+  const temp = path + '.' + randomUUID();
+  let created = false;
+  try {
+    const file = await open(temp, 'wx', 0o600);
+    created = true;
+    try {
+      await file.writeFile(JSON.stringify(receipt, null, 2) + '\n');
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    if (replacing) await rename(temp, path);
+    else await link(temp, path);
+  } catch {
+    throw new ArticleMergeError('RECEIPT_WRITE_FAILED');
+  } finally {
+    if (created) await unlink(temp).catch(() => {});
+  }
+}
+
+type OpenAzureTarget = (connection: AzureConnection) => MergeDatabase;
+
+async function withAzureDatabases<T>(
+  origin: Connection, endpoint: AzureConnection, openTarget: OpenAzureTarget,
+  work: (source: MergeDatabase, target: MergeDatabase) => Promise<T>,
+) {
+  const source = openDatabase(origin);
+  try {
+    const target = openTarget(endpoint);
+    try {
+      return await work(source, target);
+    } finally {
+      await target.close();
+    }
+  } finally {
+    await source.close();
+  }
+}
+
+async function applyAzureReceipt(
+  path: string, expectedPlan: string, origin: Connection, endpoint: AzureConnection, openTarget: OpenAzureTarget,
+) {
+  await confirmation();
+  const lockPath = path + '.lock';
+  const lock = await open(lockPath, 'wx', 0o600).catch(() => { throw new ArticleMergeError('RECEIPT_BUSY'); });
+  try {
+    const receipt = await readReceipt(path);
+    const plan = receipt.plan;
+    if (receipt.planHash !== expectedPlan || plan.sourceEndpointSha256 !== fingerprint(databaseIdentity(origin))
+      || plan.targetEndpointSha256 !== fingerprint(databaseIdentity(endpoint))) throw new ArticleMergeError('PLAN_CHANGED');
+    const result: ApplyResult = { tables: { articles: pendingTable(), pmg_content: pendingTable() }, error: null };
+    try {
+      if (plan.missingTargetFeedIds.length) throw new ArticleMergeError('MISSING_TARGET_FEED');
+      if (plan.conflictingTargetFeedIds.length) throw new ArticleMergeError('FEED_IDENTITY_CONFLICT');
+      await withAzureDatabases(origin, endpoint, openTarget, (source, target) => applyAzure(source, target, plan, result));
+    } catch (error) {
+      result.error = error instanceof ArticleMergeError ? error.code : 'MERGE_ERROR';
+    }
+    receipt.applications.push(result);
+    try {
+      await writeReceipt(path, receipt, true);
+    } catch {
+      return { planHash: receipt.planHash, ...result, error: 'RECEIPT_WRITE_FAILED' };
+    }
+    return { planHash: receipt.planHash, ...result };
+  } finally {
+    await lock.close();
+    await unlink(lockPath);
+  }
+}
+
 async function confirmation() {
   if (process.stdin.isTTY) process.stderr.write('Type yes to apply this plan.\n');
   const reader = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -329,24 +673,58 @@ async function confirmation() {
   }
 }
 
-async function main([mode = 'plan', planHash, ...extra]: string[]) {
-  if (!['plan', 'apply'].includes(mode) || extra.length || (mode === 'plan' && planHash !== undefined)) {
+async function runArticleMerge(args: string[], testOpenAzureTarget?: OpenAzureTarget) {
+  const positional = args.filter(arg => !arg.startsWith('--'));
+  const flags = args.filter(arg => arg.startsWith('--'));
+  const [mode = 'plan', planHash, ...extra] = positional;
+  const isAzure = flags.includes('--target=azure');
+  const receipts = flags.filter(flag => flag.startsWith('--receipt='));
+  if (!['plan', 'apply'].includes(mode) || extra.length || (mode === 'plan' && planHash !== undefined)
+    || (flags.length > 0 && (!isAzure || receipts.length > 1 || flags.length !== 1 + receipts.length))) {
     throw new ArticleMergeError('INVALID_MODE');
   }
   const source = localDatabase(process.env.LOCAL_ARTICLE_MERGE_SOURCE);
+  if (isAzure) {
+    const target = azureDatabase(process.env.LOCAL_ARTICLE_MERGE_TARGET, process.env.PGPASSWORD, process.env.PGSSLMODE);
+    const path = receipts[0]?.slice('--receipt='.length);
+    if (!path || !isAbsolute(path) || path.includes('\0')) throw new ArticleMergeError('RECEIPT_REQUIRED');
+    // The connector is injected only by in-process tests. The CLI always opens the validated endpoint.
+    const openTarget = testOpenAzureTarget ?? openDatabase;
+    if (mode === 'apply') return applyAzureReceipt(path, requiredPlanHash(planHash), source, target, openTarget);
+    const receipt = await withAzureDatabases(source, target, openTarget, (local, live) => planAzure(local, live, source, target));
+    await writeReceipt(path, receipt, false);
+    return planSummary(receipt);
+  }
+
   const target = localDatabase(process.env.LOCAL_ARTICLE_MERGE_TARGET);
   if (source.port === target.port && source.database === target.database) throw new ArticleMergeError('SAME_DATABASE');
   if (mode === 'apply') {
-    if (!planHash || !/^[0-9a-f]{64}$/u.test(planHash)) throw new ArticleMergeError('PLAN_HASH_REQUIRED');
+    const approved = requiredPlanHash(planHash);
     await confirmation();
+    return merge(source, target, approved);
   }
-  const report = await merge(source, target, mode === 'apply' ? planHash : undefined);
-  console.log(JSON.stringify(report));
+  return merge(source, target, undefined);
+}
+
+function requiredPlanHash(value: string | undefined) {
+  if (!value || !digest.safeParse(value).success) throw new ArticleMergeError('PLAN_HASH_REQUIRED');
+  return value;
+}
+
+export async function articleMergeCli(args: string[], testOpenAzureTarget?: OpenAzureTarget) {
+  try {
+    const report = await runArticleMerge(args, testOpenAzureTarget);
+    console.log(JSON.stringify(report));
+    if ('error' in report && report.error) {
+      console.error(report.error);
+      process.exitCode = 1;
+    }
+  } catch (error) {
+    console.error(error instanceof ArticleMergeError ? error.code : 'MERGE_ERROR');
+    process.exitCode = 1;
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  main(process.argv.slice(2)).catch(error => {
-    console.error(error instanceof ArticleMergeError ? error.code : 'MERGE_ERROR');
-    process.exitCode = 1;
-  });
+  void articleMergeCli(process.argv.slice(2));
 }
