@@ -1406,18 +1406,16 @@ describe('outage catch-up', () => {
     expect(h.state.upsertRows[0]?.url_hash).toBe(generateUrlHash(oldUndated.url));
   });
 
-  it('keeps a probation feed at ten and drains the remainder on the next window', async () => {
+  it('completes catch-up while keeping the probation cap at ten', async () => {
     h.state.history = [historyAt(72)];
-    h.state.feeds = [feed('trial', { lifecycle_state: 'probation' })];
+    h.state.feeds = [feed('a'), feed('trial', { lifecycle_state: 'probation' })];
+    h.state.fetchResults.set('a', [item(100, 60)]);
     h.state.fetchResults.set('trial', Array.from({ length: 11 }, (_, i) => item(i + 1, 60)));
-    expect(await run()).toMatchObject({ catchup_state: 'incomplete', articles_saved: 10, excluded_by_feed_cap: 1 });
-    expect(h.state.historyWrites).toHaveLength(0);
-    expect(serviced()).toBe(true);
-    h.state.existingHashes = new Set(h.state.upsertRows.map(row => String(row.url_hash)));
-    h.state.advance(30 * 60_000);
-    h.state.window = new Date(virtualNow).toISOString();
-    expect(await run()).toMatchObject({ catchup_state: 'complete', lookback_hours: 74.5, articles_saved: 1, duplicates: 10 });
+    expect(await run()).toMatchObject({
+      catchup_state: 'complete', articles_saved: 11, excluded_by_feed_cap: 1, coverage_probation_ignored: 1,
+    });
     expect(h.state.historyWrites).toHaveLength(1);
+    expect(serviced()).toBe(true);
   });
 
   it('retains the active per-feed ceiling and reports its backlog', async () => {
@@ -1448,13 +1446,61 @@ describe('outage catch-up', () => {
     expect(h.state.historyWrites).toHaveLength(0);
   });
 
-  it('keeps the checkpoint if a feed could not establish coverage', async () => {
+  it.each(['probation', 'active'])('handles a failed %s feed during catch-up', async lifecycle_state => {
     h.state.history = [historyAt(72)];
-    h.state.feeds = [feed('a'), feed('b', { lifecycle_state: 'probation' })];
+    h.state.feeds = [feed('a'), feed('b', { lifecycle_state, error_count: 2 })];
     h.state.fetchResults.set('a', [item(1, 60)]);
     h.state.fetchResults.set('b', new Error('RSS_HTTP_403'));
-    expect(await run()).toMatchObject({ health: 'warning', catchup_state: 'incomplete', articles_saved: 1 });
-    expect(h.state.historyWrites).toHaveLength(0);
+
+    const probation = lifecycle_state === 'probation';
+    expect(await run()).toMatchObject({
+      health: probation ? 'warning' : 'degraded',
+      catchup_state: probation ? 'complete' : 'incomplete',
+      articles_saved: 1, coverage_probation_ignored: probation ? 1 : 0,
+    });
+    expect(h.state.historyWrites).toHaveLength(probation ? 1 : 0);
+  });
+
+  it('records coverage on a degraded normal run when the only feed failure is probation', async () => {
+    h.state.history = [historyAt(0.5)];
+    h.state.feeds = [feed('a'), feed('trial', { lifecycle_state: 'probation' })];
+    h.state.entities = [];
+    h.state.fetchResults.set('a', [item(1)]);
+    h.state.fetchResults.set('trial', new Error('RSS_HTTP_403'));
+
+    expect(await run()).toMatchObject({
+      health: 'degraded', catchup_state: 'normal', articles_saved: 1, coverage_probation_ignored: 1,
+    });
+    expect(h.state.historyWrites).toHaveLength(1);
+  });
+
+  it('counts each failed, blocked or capped probation feed during catch-up', async () => {
+    h.state.history = [historyAt(72)];
+    const trial = { lifecycle_state: 'probation' };
+    h.state.feeds = [feed('a'), feed('failed', trial), feed('blocked', { ...trial, ...tripped }),
+      feed('capped', trial), feed('clean', trial)];
+    h.state.fetchResults.set('a', [item(100, 60)]);
+    h.state.fetchResults.set('failed', new Error('RSS_HTTP_403'));
+    h.state.fetchResults.set('capped', Array.from({ length: 11 }, (_, i) => item(i + 1, 60)));
+
+    expect(await run()).toMatchObject({
+      catchup_state: 'complete', feeds_blocked: 1, excluded_by_feed_cap: 1, coverage_probation_ignored: 3,
+    });
+    expect(h.state.fetchCalls).not.toContain('blocked');
+    expect(h.state.historyWrites).toHaveLength(1);
+  });
+
+  it('records coverage when only trial feed failures trigger a systemic fleet verdict', async () => {
+    h.state.history = [historyAt(72)];
+    const trialIds = ['trial-a', 'trial-b', 'trial-c', 'trial-d'];
+    h.state.feeds = [feed('a'), ...trialIds.map(id => feed(id, { lifecycle_state: 'probation' }))];
+    h.state.fetchResults.set('a', [item(1, 60)]);
+    for (const id of trialIds) h.state.fetchResults.set(id, new Error('RSS_HTTP_403'));
+
+    expect(await run()).toMatchObject({
+      systemic: true, catchup_state: 'complete', articles_saved: 1, coverage_probation_ignored: 4,
+    });
+    expect(h.state.historyWrites).toHaveLength(1);
   });
 
   it('can mark a degraded pass when every selected article was stored', async () => {

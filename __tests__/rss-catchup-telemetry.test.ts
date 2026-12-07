@@ -16,6 +16,13 @@ describe('RSS catch-up scheduler telemetry', () => {
       .toMatchObject({ catchupState: 'incomplete', aggregates: { lookback_hours: 74, catchup_checkpoint_failures: 1 } });
   });
 
+  it('carries ignored probation feeds as a number', async () => {
+    const result = await invoke({ catchup_state: 'complete', coverage_probation_ignored: 2 });
+    expect(result.aggregates?.coverage_probation_ignored).toBe(2);
+    const invalid = await invoke({ coverage_probation_ignored: '2' });
+    expect(invalid.aggregates?.coverage_probation_ignored).toBeUndefined();
+  });
+
   it('retains the known fallback state but drops arbitrary attempt labels and string hours', async () => {
     expect(await invoke({ catchup_state: 'history_read_failed', lookback_hours: 48 }))
       .toMatchObject({ catchupState: 'history_read_failed', aggregates: { lookback_hours: 48 } });

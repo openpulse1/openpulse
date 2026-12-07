@@ -437,16 +437,17 @@ export async function GET(request: NextRequest) {
 
   const sum = (f: (o: FeedOutcome) => number) => outcomes.reduce((n, o) => n + f(o), 0);
   const byId = new Map(eligible.map(feed => [feed.id, feed]));
+  const isProbation = (feed?: RssFeed) => feed?.lifecycle_state === 'probation';
   const failures = outcomes.filter(o => !o.ok);
   // Same rule as capacityExhausted in lib/ingestion/feed-health.ts: the per-feed cap trims a feed's
   // older items on every run by design, so only the run-wide cap and unprocessed items lose articles.
   const dropped = outcomes.some(o => o.excludedByRunCap > 0 || o.leftUnprocessed > 0);
   const hasRunIssues = pool.unattempted.length > 0 || dropped || healthWriteFailures > 0 ||
     classificationPending > 0 || classificationErrors > 0 || dedupeLookupFailures > 0;
-  // Only the reported verdict treats trial sources differently. The original
-  // fleet assessment still governs their breaker and lifecycle transitions.
+  // Report trial failures separately. The fleet assessment governs breaker
+  // and lifecycle transitions.
   const onlyProbationFailed = !hasRunIssues && failures.length > 0 && failures.every(o =>
-    byId.get(o.feedId)?.lifecycle_state === 'probation' &&
+    isProbation(byId.get(o.feedId)) &&
     !INTERNAL_ERROR_CLASSES.has(o.errorClass ?? 'INTERNAL_ERROR'));
   const onlyTransient = assessment.code === 'PARTIAL_SUCCESS' && !assessment.systemic.systemic &&
     !hasRunIssues && failures.every(o =>
@@ -459,6 +460,8 @@ export async function GET(request: NextRequest) {
     lookback_hours: catchup.lookbackMs / 3_600_000,
     catchup_lookback_capped: catchup.capped,
     catchup_checkpoint_failures: 0,
+    coverage_probation_ignored: blocked.filter(isProbation).length
+      + sum(o => isProbation(byId.get(o.feedId)) && (!o.ok || o.excludedByFeedCap > 0) ? 1 : 0),
     timestamp: new Date().toISOString(),
     health: onlyProbationFailed || onlyTransient ? 'warning' : health,
     code: onlyProbationFailed ? 'PROBATION_FEED_FAILED' : code,
@@ -542,14 +545,15 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  // A catch-up or degraded pass needs evidence from every serving feed.
-  // Ordinary runs keep the existing trial-source and per-feed trimming policy.
+  // Trial feed failures and per-feed caps are excluded from coverage. The
+  // fleet verdict still accounts for these failures when reporting health.
   const requireAllItems = catchup.active || summary.health === 'degraded';
-  const countsForCoverage = (feed?: RssFeed) => requireAllItems || feed?.lifecycle_state !== 'probation';
-  const feedMissed = blocked.some(countsForCoverage) || failures.some(o => countsForCoverage(byId.get(o.feedId)));
-  const feedCapLeftItems = requireAllItems && summary.excluded_by_feed_cap > 0;
+  const feedMissed = blocked.some(feed => !isProbation(feed))
+    || failures.some(o => !isProbation(byId.get(o.feedId)));
+  const feedCapLeftItems = requireAllItems
+    && outcomes.some(o => o.excludedByFeedCap > 0 && !isProbation(byId.get(o.feedId)));
   const canCheckpoint = (catchup.active || catchup.history !== 'history_read_failed') && summary.feeds_succeeded > 0
-    && !summary.capacity_exhausted && !summary.systemic && !feedCapLeftItems && !feedMissed && !dedupeLookupFailures;
+    && !summary.capacity_exhausted && !feedCapLeftItems && !feedMissed && !dedupeLookupFailures;
   if (!canCheckpoint) return NextResponse.json(summary);
   const recorded = await recordRssCoverage(supabase, execution, runStartedAt + RUN_DEADLINE_MS);
   return NextResponse.json({

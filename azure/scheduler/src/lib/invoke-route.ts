@@ -188,6 +188,7 @@ export const TELEMETRY_AGGREGATE_FIELDS = [
   // A run that could not resolve which articles it already had spent its
   // ceiling on duplicates. Numeric so it can be summed and alerted on.
   'dedupe_lookup_failures', 'lookback_hours', 'catchup_checkpoint_failures',
+  'coverage_probation_ignored',
   'entities_total', 'entities_checked', 'entities_previously_completed',
   'entities_failed', 'entities_remaining', 'work_items', 'shifts_detected',
   'snapshots_created', 'alerts_triggered',
