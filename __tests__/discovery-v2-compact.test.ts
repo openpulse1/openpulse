@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { extractMentions } from '../lib/entities/discovery-v2/extract';
 import { resolveRecord, type Registry } from '../lib/entities/discovery-v2/resolve';
-import { compactRecord, compactRecordBytes, storageAlarm } from '../lib/entities/discovery-v2/compact';
+import { compactRecord, compactRecordBytes, decodeCompactRecord, encodeCompactRecord, encodedRecordBytes, REASON_CODES, storageAlarm } from '../lib/entities/discovery-v2/compact';
+import { readFileSync } from 'node:fs';
 
 const registry: Registry = { offices: [], people: [{ id: 'firoz-cachalia', name: 'Firoz Cachalia', context: [] }] };
 const text = 'Acting Police Minister Firoz Cachalia said Ramokgopa and Witness T were not present. We met Firoz Cachalia later.';
@@ -36,6 +37,28 @@ describe('compact records', () => {
 
   it('stays small for a record', () => {
     expect(compactRecordBytes(record())).toBeLessThan(900);
+  });
+
+  it('encodes to a smaller positional form and decodes back exactly', () => {
+    const row = record();
+    expect(decodeCompactRecord(encodeCompactRecord(row))).toEqual(row);
+    expect(encodedRecordBytes(row)).toBeLessThan(compactRecordBytes(row));
+  });
+
+  it('fails closed on unknown codes and odd span lists', () => {
+    const encoded = encodeCompactRecord(record());
+    expect(() => decodeCompactRecord({ ...encoded, v: 99 })).toThrow('COMPACT_UNKNOWN_ENCODING');
+    const bad = { ...encoded, entries: [[...encoded.entries[0].slice(0, 4), [999], [0, 1]] as typeof encoded.entries[0]] };
+    expect(() => decodeCompactRecord(bad)).toThrow('COMPACT_UNKNOWN_REASON');
+    const odd = { ...encoded, entries: [[...encoded.entries[0].slice(0, 5), [0, 1, 2]] as typeof encoded.entries[0]] };
+    expect(() => decodeCompactRecord(odd)).toThrow('COMPACT_SPANS_INVALID');
+    expect(() => encodeCompactRecord({ ...record(), entries: [{ ...record().entries[0], reasons: ['NEW_REASON'] }] })).toThrow('COMPACT_UNKNOWN_REASON');
+  });
+
+  it('has a code for every reason the resolver can give', () => {
+    const source = readFileSync('lib/entities/discovery-v2/resolve.ts', 'utf8');
+    const reasons = [...source.matchAll(/'([A-Z][A-Z_]{3,})'/gu)].map(match => match[1]).filter(code => code !== 'NFKD');
+    for (const reason of new Set(reasons)) expect(REASON_CODES).toContain(reason);
   });
 
   it('alarms on the daily budget', () => {
