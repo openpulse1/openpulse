@@ -42,6 +42,8 @@ export const INSTITUTION_SUBJECTS = [...INSTITUTION_BODIES, SAPS_TASK_TEAM];
 const APPOINTMENT_PATHS = [
   ['www.gov.za', ['/documents/notices/', '/news/media-statements/']],
   ['www.thepresidency.gov.za', ['/news/', '/media-statements/']],
+  // Ministerial statements: the Justice Minister appoints the IDAC head.
+  ['www.justice.gov.za', ['/m_statements/']],
 ] as const;
 
 export const INSTITUTION_APPOINTMENT_HOSTS = APPOINTMENT_PATHS.map(([host]) => host);

@@ -41,7 +41,8 @@ describe('institution capture plan', () => {
     expect(plan.hosts).toHaveLength(15);
     expect(plan.bodies).toHaveLength(18);
     expect(plan.bodies.every(body => body.domainStatus === 'unconfirmed' && body.status === 'leadership_path_pending')).toBe(true);
-    expect(plan).toMatchObject({ maximumRequests: 52, selectedRequests: 0, hardCap: 54, minDelayMs: 2_000 });
+    // 17 hosts (15 body hosts plus the Presidency and Justice Ministry notice hosts) + 18 bodies × 2.
+    expect(plan).toMatchObject({ maximumRequests: 53, selectedRequests: 0, hardCap: 54, minDelayMs: 2_000 });
     expect(planInstitutionCapture(allTargets).selectedRequests).toBe(51);
     expect(planInstitutionCapture({
       ...allTargets, iec: { ...allTargets.iec, appointment: 'https://www.thepresidency.gov.za/news/fixture' },

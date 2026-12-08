@@ -17,7 +17,13 @@ export interface InstitutionPage {
   bytes: Buffer;
 }
 
-type Evidence = Readonly<Pick<InstitutionPage, 'sourceUrl' | 'sourceSha256' | 'retrievedAt' | 'kind'> & { passage: string }>;
+type PageEvidence = Readonly<Pick<InstitutionPage, 'sourceUrl' | 'sourceSha256' | 'retrievedAt' | 'kind'> & { passage: string }>;
+/** The founder's own statement of an office. It needs no page. It outranks page evidence only when
+ * that individual decision says so; the founder grants this per office, not as a general rule. */
+type AttestationEvidence = Readonly<{
+  kind: 'founder_attestation'; attestedOn: string; statement: string; overridesPageEvidence: boolean;
+}>;
+type Evidence = PageEvidence | AttestationEvidence;
 type Head = {
   type: 'holds office in';
   body: Body['id'];
@@ -60,11 +66,14 @@ const reviewer = {
   reviewed_at: date,
   rationale: z.string().trim().min(1).max(2_000),
 };
+const attestedHead = reviewedPassage.omit({ sourceSha256: true, passage: true })
+  .extend({ overridesPageEvidence: z.boolean() }).strict();
 const reviewedFile = z.object({
   version: z.literal('institution-reviewed-facts-v1'),
   accepted: z.array(z.union([
     z.object({ ...reviewer, proposal_id: digest }).strict(),
     z.object({ ...reviewer, proposal: reviewedPassage }).strict(),
+    z.object({ ...reviewer, attestation: attestedHead }).strict(),
   ])).max(200),
 }).strict();
 
@@ -121,8 +130,30 @@ function makeProposal(fact: Head | Parent, page: InstitutionPage, passage: strin
     kind: page.kind, sourceUrl: page.sourceUrl, sourceSha256: page.sourceSha256,
     retrievedAt: page.retrievedAt, passage,
   });
+  return sealProposal(fact, evidence);
+}
+
+function sealProposal(fact: Head | Parent, evidence: Evidence): Proposal {
   const record = { ...fact, evidence };
   return Object.freeze({ ...record, proposalId: sha256(stableJson(record)) });
+}
+
+const overridesPages = (fact: { evidence: Evidence }) =>
+  fact.evidence.kind === 'founder_attestation' && fact.evidence.overridesPageEvidence;
+
+function makeAttestedProposal(claim: z.output<typeof attestedHead>, attestedOn: string, statement: string): Proposal {
+  const body = bodyForId(claim.body);
+  if (!body?.headTitle) throw new InstitutionReviewError('PASSAGE_FACT_MISMATCH');
+  const titles = [body.headTitle, ...headAliases[body.id] ?? []];
+  if (!titles.some(title => fold(title).toLowerCase() === fold(claim.headTitle).toLowerCase())
+    || !/^\p{L}[\p{L}\p{M} .'’‑-]{1,148}\p{L}$/u.test(claim.personName) || !claim.personName.includes(' ')
+    || (claim.effectiveDate && claim.departureDate && claim.effectiveDate >= claim.departureDate)
+    || (claim.effectiveDate && claim.effectiveDate > attestedOn)) {
+    throw new InstitutionReviewError('PASSAGE_FACT_MISMATCH');
+  }
+  const { type, body: bodyId, personName, status, effectiveDate, departureDate, overridesPageEvidence } = claim;
+  return sealProposal({ type, body: bodyId, personName, headTitle: body.headTitle, status, effectiveDate, departureDate },
+    Object.freeze({ kind: 'founder_attestation', attestedOn, statement, overridesPageEvidence }));
 }
 
 /** Supports explicit statements in a single main section. */
@@ -209,15 +240,19 @@ export function reviewInstitutionFacts(pages: readonly InstitutionPage[], input:
   if (!parsed.success) throw new InstitutionReviewError('INVALID_REVIEW');
   const proposals = new Map(pages.flatMap(proposeInstitutionFacts).map(proposal => [proposal.proposalId, proposal]));
   const seen = new Set<string>();
+  const proposalFor = (review: typeof parsed.data.accepted[number]) => {
+    if ('attestation' in review) return makeAttestedProposal(review.attestation, review.reviewed_at, review.rationale);
+    if ('proposal' in review) return makeReviewedPassageProposal(pages, review.proposal);
+    return proposals.get(review.proposal_id);
+  };
   const facts = parsed.data.accepted.map(review => {
-    const proposal = 'proposal' in review
-      ? makeReviewedPassageProposal(pages, review.proposal)
-      : proposals.get(review.proposal_id);
+    const proposal = proposalFor(review);
     if (!proposal) throw new InstitutionReviewError('UNKNOWN_PROPOSAL');
     if (seen.has(proposal.proposalId)) throw new InstitutionReviewError('DUPLICATE_REVIEW');
     seen.add(proposal.proposalId);
     const verifiedOn = review.reviewed_at;
-    if (verifiedOn < new Date(proposal.evidence.retrievedAt).toISOString().slice(0, 10)) {
+    if (proposal.evidence.kind !== 'founder_attestation'
+      && verifiedOn < new Date(proposal.evidence.retrievedAt).toISOString().slice(0, 10)) {
       throw new InstitutionReviewError('INVALID_REVIEW');
     }
     const reviewDue = new Date(Date.parse(verifiedOn) + 30 * 86_400_000).toISOString().slice(0, 10);
@@ -237,9 +272,12 @@ export function resolveInstitutionHead(
   if (!accepted || !issued.has(accepted) || !date.safeParse(asOf).success) return null;
   const subject = resolveInstitutionBody(body, context);
   if (!subject) return null;
-  const heads = accepted.filter((fact): fact is AcceptedHead => fact.type === 'holds office in' && fact.body === subject.id
+  const current = accepted.filter((fact): fact is AcceptedHead => fact.type === 'holds office in' && fact.body === subject.id
     && fact.verification.verifiedOn <= asOf && (!fact.effectiveDate || fact.effectiveDate <= asOf)
-    && (!fact.departureDate || asOf < fact.departureDate))
+    && (!fact.departureDate || asOf < fact.departureDate));
+  // An attestation the founder marked as overriding page evidence decides the office; otherwise the latest fact does.
+  const overriding = current.filter(overridesPages);
+  const heads = (overriding.length ? overriding : current)
     .sort((first, second) => second.verification.verifiedOn.localeCompare(first.verification.verifiedOn));
   const latest = heads[0];
   if (!latest) return null;

@@ -178,6 +178,58 @@ describe('founder institution review', () => {
     }
   });
 
+  it('accepts a founder attestation without a page and lets it outrank pages only when marked to', () => {
+    const capture = page('saps', 'The National Commissioner of SAPS is Pagey Example.');
+    const pageReceipt = proposeInstitutionFacts(capture).map(proposal => ({
+      proposal_id: proposal.proposalId, reviewed_by: 'founder', reviewed_at: '2026-12-09', rationale: 'Later page review',
+    }));
+    const attestation = {
+      reviewed_by: 'founder', reviewed_at: '2026-12-08', rationale: 'Founder authority: current National Commissioner.',
+      attestation: {
+        body: 'saps', type: 'holds office in', personName: 'Fannie Masemola', headTitle: 'National Commissioner',
+        status: 'substantive', overridesPageEvidence: true,
+      },
+    };
+    const facts = reviewInstitutionFacts([capture], { version: 'institution-reviewed-facts-v1', accepted: [...pageReceipt, attestation] });
+    expect(resolveInstitutionHead({ body: 'SAPS', asOf: '2026-12-10' }, facts)).toMatchObject({
+      personName: 'Fannie Masemola', status: 'substantive',
+      evidence: { kind: 'founder_attestation', attestedOn: '2026-12-08' },
+    });
+    expect(resolveInstitutionHead({ body: 'SAPS', asOf: '2026-12-07' }, facts)).toBeNull();
+    expect(resolveInstitutionHead({ body: 'SAPS', asOf: '2027-01-07' }, facts)).toMatchObject({ status: 'review_due', lastVerifiedStatus: 'substantive' });
+    const only = reviewInstitutionFacts([], { version: 'institution-reviewed-facts-v1', accepted: [attestation] });
+    expect(only).toHaveLength(1);
+    const ordinary = { ...attestation, attestation: { ...attestation.attestation, overridesPageEvidence: false } };
+    const dated = reviewInstitutionFacts([capture], { version: 'institution-reviewed-facts-v1', accepted: [...pageReceipt, ordinary] });
+    expect(resolveInstitutionHead({ body: 'SAPS', asOf: '2026-12-10' }, dated)).toMatchObject({ personName: 'Pagey Example' });
+    const unmarked: Record<string, unknown> = { ...attestation.attestation };
+    delete unmarked.overridesPageEvidence;
+    expect(() => reviewInstitutionFacts([], { version: 'institution-reviewed-facts-v1', accepted: [{ ...attestation, attestation: unmarked }] }))
+      .toThrow('INVALID_REVIEW');
+  });
+
+  it('refuses an attestation with the wrong title, a single name or a future effective date', () => {
+    const base = { reviewed_by: 'founder', reviewed_at: '2026-12-08', rationale: 'Founder authority.' };
+    const claim = {
+      body: 'saps', type: 'holds office in', personName: 'Fannie Masemola', headTitle: 'National Commissioner',
+      status: 'substantive', overridesPageEvidence: false,
+    };
+    for (const attestation of [
+      { ...claim, headTitle: 'Minister' }, { ...claim, personName: 'Masemola' }, { ...claim, effectiveDate: '2026-12-09' },
+    ]) {
+      expect(() => reviewInstitutionFacts([], { version: 'institution-reviewed-facts-v1', accepted: [{ ...base, attestation }] }))
+        .toThrow('PASSAGE_FACT_MISMATCH');
+    }
+  });
+
+  it('accepts a Justice Ministry statement as an appointment notice but no other Justice path', () => {
+    const passage = 'The Acting Head of IDAC is Ntuthuzelo Vanara.';
+    const notice = page('idac', passage, { kind: 'appointment_notice', sourceUrl: 'https://www.justice.gov.za/m_statements/2026/fixture.html' });
+    expect(proposeInstitutionFacts(notice)).toEqual([expect.objectContaining({ personName: 'Ntuthuzelo Vanara', status: 'acting' })]);
+    expect(() => proposeInstitutionFacts({ ...notice, sourceUrl: 'https://www.justice.gov.za/legislation/fixture.html' }))
+      .toThrow('INVALID_CAPTURE');
+  });
+
   it('requires a body page or matched statute for an explicit part-of statement', () => {
     const direct = page('dpci', 'DPCI is part of SAPS.');
     const statute = page('idac', 'IDAC forms part of NPA.', {
@@ -292,7 +344,7 @@ describe('founder-reviewed passage proposals', () => {
     const parsed = proposeInstitutionFacts(source)[0]!;
     const claim = {
       ...proposal, effectiveDate: null, departureDate: null, status: 'substantive',
-      sourceSha256: source.sourceSha256, passage: parsed.evidence.passage,
+      sourceSha256: source.sourceSha256, passage: 'passage' in parsed.evidence ? parsed.evidence.passage : '',
     };
     const annotated = review([claim]);
     expect(reviewInstitutionFacts([source], annotated)[0]?.proposalId).toBe(parsed.proposalId);
