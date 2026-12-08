@@ -45,16 +45,18 @@ const gaps = [
 ] as const;
 const uncovered = new Map(gaps.flatMap(([ids, reason]) => ids.split(' ').map(id => [id, reason] as const)));
 
+const dayBefore = (isoDate: string) => new Date(Date.parse(isoDate) - 86_400_000).toISOString().slice(0, 10);
+
 function runPolice(data: ReviewedM2, row: Case, asOf: string): Assertion {
   const name = row.id === 'C5' ? undefined : row.expected.resolve ?? undefined;
   const result = resolveCurrentPoliceOffice({ asOf, personName: name });
-  const lastDay = resolveCurrentPoliceOffice({ asOf: '2026-12-24', personName: name });
+  const lastDay = resolveCurrentPoliceOffice({ asOf: dayBefore(data.police.reviewDue), personName: name });
   const overdue = resolveCurrentPoliceOffice({ asOf: data.police.reviewDue, personName: name });
   const state = row.id === 'C4' ? 'suspended' : 'acting';
   const exported = data.police.facts.find(fact => fact.personName === row.expected.resolve);
   const office = state === 'suspended' ? 'Minister of Police' : 'Acting Minister of Police';
   return {
-    check: 'Reviewed Police office resolver and package agree through 24 December and flag review due from 25 December.',
+    check: 'Reviewed Police office resolver and package agree through the day before review is due and flag review due from that date.',
     passed: !!result && result.personName === row.expected.resolve && result.status === state
       && exported?.status === state && exported.office === office && lastDay?.status === state
       && overdue?.status === 'review_due' && overdue.lastVerifiedStatus === state

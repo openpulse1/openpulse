@@ -2,12 +2,14 @@ import { z } from 'zod';
 import { parliamentNameKey } from './parliament-roster';
 
 /** A current-status review. The commission passage establishes the earlier leave
- * description. The founder verified both statuses on the review date. */
+ * description. The founder verified both statuses on 25 November and re-verified them,
+ * unchanged, on 8 December 2026; the review falls due 30 days after the latest check. */
 export const POLICE_OFFICE_REVIEW = {
   kind: 'founder_verified',
   reviewedBy: 'founder',
   verifiedOn: '2026-11-25',
-  reviewDue: '2026-12-25',
+  reverifiedOn: '2026-12-08',
+  reviewDue: '2027-01-07',
   facts: [
     {
       personName: 'Senzo Mchunu',

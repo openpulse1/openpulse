@@ -156,9 +156,9 @@ describe('dated Cabinet office attribution', () => {
 
 describe('founder-verified current Police office (C3–C5)', () => {
   const asOf = '2026-11-25';
-  const reviewDue = '2026-12-25';
+  const reviewDue = '2027-01-07';
   const { C3, C4, C5 } = policeGolden.cases;
-  const verification = { kind: 'founder_verified', reviewedBy: 'founder', verifiedOn: asOf, reviewDue };
+  const verification = { kind: 'founder_verified', reviewedBy: 'founder', verifiedOn: asOf, reverifiedOn: '2026-12-08', reviewDue };
 
   it('records the acting minister and keeps the verification separate from the gov.za listing (C3)', () => {
     const { records } = parseCabinetDirectory(raw, CABINET_DIRECTORY_URL, at);
@@ -196,7 +196,7 @@ describe('founder-verified current Police office (C3–C5)', () => {
     expect(resolveCurrentPoliceOffice({ asOf: before, personName: C4.resolve })).toBeNull();
   });
 
-  it.each([asOf, '2026-12-24'])('returns current verified facts on %s (C5)', date => {
+  it.each([asOf, '2026-12-25', '2027-01-06'])('returns current verified facts on %s (C5)', date => {
     const generic = resolveCurrentPoliceOffice({ asOf: date });
     expect(generic).toMatchObject({
       personName: C5.resolve, status: 'acting', parliamentAuthorityId: null, verification,
@@ -210,7 +210,7 @@ describe('founder-verified current Police office (C3–C5)', () => {
     expect(resolveCurrentPoliceOffice({ asOf: date, personName: 'Mchunu' })).toBeNull();
   });
 
-  it.each([reviewDue, '2026-12-26'])('returns the last verified facts marked review_due on %s', date => {
+  it.each([reviewDue, '2027-01-08'])('returns the last verified facts marked review_due on %s', date => {
     const generic = resolveCurrentPoliceOffice({ asOf: date });
     expect(generic).toMatchObject({
       personName: C5.resolve, status: 'review_due', lastVerifiedStatus: 'acting', verification,

@@ -20,7 +20,7 @@ const sampleData: ReviewedM2 = {
     body: [], officeHolders: [], legalRepresentative: { name: 'Example firm', role: 'Attorneys for the commission', datesAsReviewed: '2026', sourceReference: 'Notice' },
     participants: [], matters: [], relationships: [], disclosedWitnesses: [],
   },
-  police: { kind: 'founder_verified', reviewedBy: 'founder', verifiedOn: '2026-11-25', reviewDue: '2026-12-25', facts: [] },
+  police: { kind: 'founder_verified', reviewedBy: 'founder', verifiedOn: '2026-11-25', reverifiedOn: '2026-12-08', reviewDue: '2027-01-07', facts: [] },
   version: 'm2-reviewed-package-v1',
 };
 
