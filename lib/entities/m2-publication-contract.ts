@@ -1,0 +1,111 @@
+import { z } from 'zod';
+import { CABINET_DIRECTORY_URL } from './connectors/cabinet';
+import { PARLIAMENT_MEMBERS_URL } from './connectors/parliament';
+
+export const M2_PUBLICATION_VERSION = 'entity-publication-m2-v1';
+export const m2Digest = z.string().regex(/^[a-f0-9]{64}$/u);
+export const m2Timestamp = z.iso.datetime({ offset: true });
+const day = z.iso.date();
+const label = z.string().min(1).max(256).refine(value => value.trim().length > 0);
+export const m2SourceUrl = z.url({ protocol: /^https$/u }).max(2048).refine(value => {
+  if (!value.startsWith('https://') || !URL.canParse(value)) return false;
+  const { username, password, port, hash } = new URL(value);
+  return !username && !password && !port && !hash;
+});
+export const cabinetOffice = z.enum(['president', 'deputy_president', 'minister', 'deputy_minister']);
+export const cabinetLabelHold = z.enum(['PORTFOLIO_MISSING', 'OFFICE_CONFLICT']);
+export const parliamentHouse = z.enum(['National Assembly', 'National Council of Provinces']);
+const officeStatus = z.enum(['acting', 'suspended', 'in_office', 'ended']);
+const entityType = z.enum(['person', 'institution', 'organization', 'matter', 'company', 'political_party', 'industry', 'context']);
+const canonicalId = z.uuid().refine(value => value === value.toLowerCase());
+const identity = z.strictObject({ authorityKey: m2Digest.nullable(), canonicalId: canonicalId.nullable() });
+const term = { effectiveDate: day.nullable(), departureDate: day.nullable() };
+const source = z.strictObject({
+  url: m2SourceUrl.nullable(), captureSha256: m2Digest.nullable(),
+  // A date on the document or its review does not establish capture time.
+  capturedAt: m2Timestamp.nullable(), locator: label.nullable(), revoked: z.boolean(),
+});
+const review = z.strictObject({ decisionSha256: m2Digest, reviewedOn: day });
+const versionRef = z.strictObject({ recordKey: m2Digest, versionSha256: m2Digest });
+const common = { source, founderReview: review.nullable(), dependencies: z.array(versionRef).max(50) };
+
+export const m2MatterAnchor = z.strictObject({
+  issuingAuthority: label, jurisdiction: label, recordType: label, reference: z.string().min(1).max(300),
+});
+
+export const m2RowSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ ...common, kind: z.literal('roster_link'), data: z.strictObject({
+    identity, officialName: label, rosterName: label, house: parliamentHouse, party: label,
+    matchTier: z.enum(['exact', 'A', 'B']),
+  }) }),
+  z.strictObject({ ...common, kind: z.literal('roster_gap'), data: z.strictObject({
+    name: label, house: parliamentHouse, party: label, tier: z.literal('C'),
+  }) }),
+  z.strictObject({ ...common, kind: z.literal('cabinet_entry'), data: z.strictObject({
+    name: label, parliamentKey: m2Digest.nullable(), matchType: z.enum(['exact', 'reviewed']).nullable(),
+    listedOffice: cabinetOffice, office: cabinetOffice.nullable(), portfolio: label.nullable(),
+    hold: cabinetLabelHold.nullable(), ...term,
+  }) }),
+  z.strictObject({ ...common, kind: z.literal('office_fact'), data: z.strictObject({
+    identity, personName: label, office: label, status: officeStatus, ...term, verifiedOn: day, reviewUntil: day,
+  }) }),
+  z.strictObject({ ...common, kind: z.literal('commission_body'), data: z.strictObject({ identity, name: label }) }),
+  z.strictObject({ ...common, kind: z.literal('commission_office_holder'), data: z.strictObject({
+    identity, body: canonicalId.nullable(), name: label, role: label, ...term,
+  }) }),
+  z.strictObject({ ...common, kind: z.literal('commission_participant'), data: z.strictObject({
+    identity, body: canonicalId.nullable(), name: label, roleAsStated: label,
+  }) }),
+  z.strictObject({ ...common, kind: z.literal('matter_candidate'), data: z.strictObject({
+    title: label, reviewReference: label, body: canonicalId.nullable(), canonicalId: canonicalId.nullable(),
+    anchor: m2MatterAnchor.nullable(),
+  }) }),
+  z.strictObject({ ...common, kind: z.literal('correction'), data: z.discriminatedUnion('action', [
+    z.strictObject({ action: z.literal('retract'), target: versionRef, reason: label }),
+    z.strictObject({ action: z.literal('supersede'), target: versionRef, reason: label, replacementClaimSha256: m2Digest }),
+  ]) }),
+  z.strictObject({ ...common, kind: z.literal('review_only'), data: z.strictObject({
+    category: z.enum(['commission_detail', 'legal_representative', 'relationship', 'witness_alias']), reference: label,
+  }) }),
+]);
+
+export const m2PayloadSchema = z.strictObject({
+  version: z.literal(M2_PUBLICATION_VERSION), canonicalSnapshotSha256: m2Digest.nullable(),
+  rows: z.array(m2RowSchema).min(1).max(2000),
+});
+const envelope = { packageSha256: m2Digest, payload: z.unknown() };
+export const m2EnvelopeSchema = z.object(envelope);
+export const m2StrictEnvelopeSchema = z.strictObject(envelope);
+export type M2Row = z.infer<typeof m2RowSchema>;
+export type M2Payload = z.infer<typeof m2PayloadSchema>;
+
+export const m2CanonicalSnapshot = z.strictObject({
+  entities: z.array(z.strictObject({
+    id: canonicalId, name: label, type: entityType,
+    // Include aliases and name surfaces as well as canonical names.
+    aliases: z.array(label).max(200), authorityKeys: z.array(m2Digest).max(50),
+  })).max(10000),
+  anchors: z.array(m2MatterAnchor.extend({ canonicalId })).max(10000),
+  revisions: z.array(versionRef).max(20000),
+});
+
+export const m2ValidationEvidence = z.strictObject({
+  canonical: m2CanonicalSnapshot.nullable(),
+  // The package cannot attest to its own captures, claims or review decisions.
+  captures: z.array(z.strictObject({
+    url: m2SourceUrl, captureSha256: m2Digest, capturedAt: m2Timestamp, revoked: z.boolean(),
+    kind: z.enum(['directory', 'official_record', 'authoritative_matter_anchor']),
+    claims: z.array(m2Digest).max(2000),
+  })).max(1000),
+  founderDecisions: z.array(z.strictObject({
+    decisionSha256: m2Digest, reviewedOn: day, claimSha256: m2Digest,
+  })).max(2000),
+});
+export type M2ValidationEvidence = z.infer<typeof m2ValidationEvidence>;
+export type M2CanonicalSnapshot = z.infer<typeof m2CanonicalSnapshot>;
+
+export function rosterSourceUrl(kind: M2Row['kind']) {
+  if (kind === 'roster_link' || kind === 'roster_gap') return PARLIAMENT_MEMBERS_URL;
+  if (kind === 'cabinet_entry') return CABINET_DIRECTORY_URL;
+  return null;
+}
