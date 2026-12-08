@@ -167,6 +167,17 @@ describe('founder institution review', () => {
     expect(() => reviewInstitutionFacts([replaced], receipt)).toThrow('UNKNOWN_PROPOSAL');
   });
 
+  it('accepts a body page on the bare domain of its registered www host but no other host', () => {
+    const passage = 'The Chairperson of SAHRC is Thandiwe Example.';
+    const bare = page('sahrc', passage, { sourceUrl: 'https://sahrc.org.za/fixture-leadership' });
+    expect(proposeInstitutionFacts(bare)).toEqual([
+      expect.objectContaining({ body: 'sahrc', personName: 'Thandiwe Example', headTitle: 'Chairperson' }),
+    ]);
+    for (const sourceUrl of ['https://evil-sahrc.org.za/x', 'https://sahrc.org.za.evil.test/x', 'https://m.sahrc.org.za/x']) {
+      expect(() => proposeInstitutionFacts(page('sahrc', passage, { sourceUrl }))).toThrow('INVALID_CAPTURE');
+    }
+  });
+
   it('requires a body page or matched statute for an explicit part-of statement', () => {
     const direct = page('dpci', 'DPCI is part of SAPS.');
     const statute = page('idac', 'IDAC forms part of NPA.', {

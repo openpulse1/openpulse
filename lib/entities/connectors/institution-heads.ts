@@ -78,7 +78,8 @@ function checkPage(page: InstitutionPage, body: Body) {
     || page.bytes.length === 0 || page.bytes.length > 2 * 1024 * 1024
     || page.sourceSha256 !== sha256(page.bytes)) return false;
 
-  if (page.kind === 'body_page') return url.hostname === body.host;
+  // A same-site redirect may drop the www label (SAHRC serves its pages on the bare domain).
+  if (page.kind === 'body_page') return url.hostname === body.host || 'www.' + url.hostname === body.host;
   if (page.kind === 'appointment_notice') return isInstitutionAppointmentUrl(url, body.host);
   return page.kind === 'statute' && (
     (url.hostname === 'www.gov.za' && url.pathname.startsWith('/documents/acts/'))
