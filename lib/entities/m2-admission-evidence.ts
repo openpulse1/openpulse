@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { cabinetLabelHeld, matchesCabinetDecision } from './m2-cabinet-identity';
+import { cabinetLabelComplete, cabinetLabelHeld, matchesCabinetDecision } from './m2-cabinet-identity';
 import { CABINET_DIRECTORY_URL } from './connectors/cabinet';
 import { PARLIAMENT_MEMBERS_URL, PARLIAMENT_POLICY, parseParliamentDirectory } from './connectors/parliament';
 import { reconcileParliamentRoster } from './connectors/parliament-roster';
@@ -7,8 +7,8 @@ import { expandM2Batches, m2BatchDecision, m2CarryForwardReport, m2ExactBatch, t
 import { m2RosterAuthorityKey, refreshM2Directories, type FreshM2Directories } from './m2-directory-refresh';
 import { identityPlan, type M2ReuseDecision } from './m2-identity-plan';
 import {
-  m2CabinetIdentityDecision, m2CanonicalSnapshot, m2Digest, m2IdentityReuseDecision, m2PayloadSchema, m2StrictEnvelopeSchema, m2Timestamp, m2ValidationEvidence,
-  type M2CabinetIdentityDecision, type M2CanonicalSnapshot, type M2Row, type M2ValidationEvidence,
+  m2CabinetIdentityDecision, m2CabinetLabelDecision, m2CanonicalSnapshot, m2Digest, m2IdentityReuseDecision, m2PayloadSchema, m2StrictEnvelopeSchema, m2Timestamp, m2ValidationEvidence,
+  type M2CabinetIdentityDecision, type M2CabinetLabelDecision, type M2CabinetRow, type M2CanonicalSnapshot, type M2Row, type M2ValidationEvidence,
 } from './m2-publication-contract';
 import { m2ClaimHash, validateM2Publication } from './m2-publication-validator';
 import { adaptM2Rehearsal } from './m2-rehearsal-adapter';
@@ -27,6 +27,7 @@ export const founderDecisionFile = z.strictObject({
   batches: z.array(m2BatchDecision).max(4).optional(),
   identityReuse: z.array(m2IdentityReuseDecision).max(1000).optional(),
   cabinetIdentity: z.array(m2CabinetIdentityDecision).max(200).optional(),
+  cabinetLabel: z.array(m2CabinetLabelDecision).max(200).optional(),
 });
 export const m2DirectoryArchives = z.strictObject({
   version: z.literal('m2-directory-archives-v1'),
@@ -192,7 +193,7 @@ function approvalDates(input: AdmissionInput, baseline: M2Row[], file: FounderFi
     if (!row.founderReview) continue;
     const sha = m2ClaimHash(row);
     const receipt = receipts.get(row.founderReview.decisionSha256);
-    if (!receipt || receipt.cabinetIdentity || receipt.claimSha256 !== sha || receipt.reviewedOn !== row.founderReview.reviewedOn) refuse('M2_PRIOR_REVIEW_MISMATCH');
+    if (!receipt || receipt.cabinetIdentity || receipt.cabinetLabel || receipt.claimSha256 !== sha || receipt.reviewedOn !== row.founderReview.reviewedOn) refuse('M2_PRIOR_REVIEW_MISMATCH');
     checkReviewDate(receipt.reviewedOn, row, input.checkedAt, 'M2_PRIOR_REVIEW_DATE_INVALID');
     dates.set(sha, receipt.reviewedOn);
   }
@@ -217,21 +218,39 @@ function checkReuse(file: FounderFile, plan: ReturnType<typeof identityPlan>, sn
 
 const sastDay = (iso: string) => new Date(Date.parse(iso) + 7_200_000).toISOString().slice(0, 10);
 
-function applyCabinetDecisions(proposal: M2Row[], decisions: M2CabinetIdentityDecision[]) {
-  const replacements = new Map<number, { row: M2Row; decision: M2CabinetIdentityDecision }>();
-  for (const decision of decisions) {
+function applyCabinetIdentity(row: M2CabinetRow, decision: M2CabinetIdentityDecision): M2CabinetRow {
+  if (row.data.parliamentKey || row.data.matchType || row.data.canonicalId) refuse('M2_CABINET_IDENTITY_CLAIM_MISMATCH');
+  if (cabinetLabelHeld(row.data)) refuse('M2_CABINET_LABEL_HOLD');
+  const data: M2CabinetRow['data'] = { ...row.data, matchType: 'founder', parliamentKey: null };
+  if (decision.kind === 'member') data.parliamentKey = decision.authorityKey;
+  else data.canonicalId = decision.kind === 'new_person' ? decision.proposedId : decision.entityId;
+  return { ...row, data };
+}
+
+function applyCabinetLabel(row: M2CabinetRow, decision: M2CabinetLabelDecision): M2CabinetRow {
+  if (!row.data.hold || !cabinetLabelComplete(decision)) refuse('M2_CABINET_LABEL_MISMATCH');
+  const { office, portfolio } = decision;
+  return { ...row, data: { ...row.data, founderLabel: { office, portfolio } } };
+}
+
+type CabinetReview = Pick<Decision, 'cabinetIdentity' | 'cabinetLabel'>;
+
+function applyCabinetDecisions(proposal: M2Row[], file: FounderFile) {
+  const supplied: CabinetReview[] = [
+    ...(file.cabinetIdentity ?? []).map(cabinetIdentity => ({ cabinetIdentity })),
+    ...(file.cabinetLabel ?? []).map(cabinetLabel => ({ cabinetLabel })),
+  ];
+  const replacements = new Map<number, CabinetReview & { row: M2CabinetRow }>();
+  for (const review of supplied) {
+    const decision = (review.cabinetIdentity ?? review.cabinetLabel)!;
     const indexes = proposal.flatMap((row, index) => row.kind === 'cabinet_entry' && row.source.locator === decision.profile ? [index] : []);
     if (indexes.length !== 1) refuse('M2_CABINET_IDENTITY_PROFILE_MISMATCH');
     const index = indexes[0];
     if (replacements.has(index)) refuse('M2_DUPLICATE_DECISION');
     const row = proposal[index];
-    if (row.kind !== 'cabinet_entry' || !matchesCabinetDecision(row, decision) || row.data.parliamentKey
-      || row.data.matchType || row.data.canonicalId) refuse('M2_CABINET_IDENTITY_CLAIM_MISMATCH');
-    if (cabinetLabelHeld(row.data)) refuse('M2_CABINET_LABEL_HOLD');
-    replacements.set(index, { decision, row: { ...row, data: {
-      ...row.data, matchType: 'founder', parliamentKey: decision.kind === 'member' ? decision.authorityKey : null,
-      ...(decision.kind === 'non_member' ? { canonicalId: decision.entityId } : {}),
-    } } });
+    if (row.kind !== 'cabinet_entry' || !matchesCabinetDecision(row, decision)) refuse('M2_CABINET_IDENTITY_CLAIM_MISMATCH');
+    const confirmed = review.cabinetIdentity ? applyCabinetIdentity(row, review.cabinetIdentity) : applyCabinetLabel(row, review.cabinetLabel!);
+    replacements.set(index, { ...review, row: confirmed });
   }
   return replacements;
 }
@@ -248,17 +267,18 @@ function reviewedRows(input: AdmissionInput, proposal: M2Row[], dates: Map<strin
   }
   const bound: Decision[] = [];
   const captures = new Map<string, Capture>();
-  const cabinet = applyCabinetDecisions(proposal, file.cabinetIdentity ?? []);
+  const cabinet = applyCabinetDecisions(proposal, file);
   const rows = proposal.map((row, index) => {
     const claimSha256 = m2ClaimHash(row);
     collectProof(row, claimSha256, input.checkedAt, captures);
     const confirmed = cabinet.get(index);
     if (confirmed) {
-      const { decision, row: linked } = confirmed;
+      const { row: linked, ...receipt } = confirmed;
+      const decision = (receipt.cabinetIdentity ?? receipt.cabinetLabel)!;
       const { reviewedOn } = decision;
       checkReviewDate(reviewedOn, row, input.checkedAt, 'M2_DECISION_DATE_INVALID');
       const decisionSha256 = publicationValueHash(decision);
-      bound.push({ claimSha256: m2ClaimHash(linked), reviewedOn, decisionSha256, cabinetIdentity: decision });
+      bound.push({ claimSha256: m2ClaimHash(linked), reviewedOn, decisionSha256, ...receipt });
       return { ...linked, founderReview: { reviewedOn, decisionSha256 } };
     }
     const provided = decisions.get(claimSha256);
@@ -333,11 +353,10 @@ export function buildM2AdmissionEvidence(input: AdmissionInput) {
   let remaining = null;
   if (input.remaining && refresh) {
     const rosterBatches = file.batches?.filter(row => row.kind === 'CARRY_FORWARD' || row.kind === 'EXACT_ROSTER');
-    const preliminary = sealProposal(input, proposal, dates, { ...file, batches: rosterBatches, cabinetIdentity: undefined }, baselineLists, canonical, identityReuse);
+    const preliminary = sealProposal(input, proposal, dates, { ...file, batches: rosterBatches, cabinetIdentity: undefined, cabinetLabel: undefined }, baselineLists, canonical, identityReuse);
     const batches = proposedBatches(proposal, preliminary.audit);
     built = sealProposal(input, proposal, dates, file, { ...baselineLists, ...batches }, canonical, identityReuse);
-    const unresolved = proposal.filter((row, index) => row.kind !== 'cabinet_entry' || row.data.parliamentKey
-      || built.audit.rows[index].verdict !== 'pass');
+    const unresolved = proposal.filter((row, index) => row.kind !== 'cabinet_entry' || built.audit.rows[index].verdict !== 'pass');
     remaining = reviewRemaining(unresolved, refresh, input.remaining.commission, canonical,
       plan.people.flatMap(row => row.proposedId ? [row.proposedId] : []), batches);
   } else built = sealProposal(input, proposal, dates, file, baselineLists, canonical, identityReuse);

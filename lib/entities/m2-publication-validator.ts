@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { cabinetIdentitySourceClaim, cabinetLabelHeld, matchesCabinetDecision } from './m2-cabinet-identity';
+import {
+  cabinetLabelComplete, cabinetLabelHeld, cabinetSourceClaim, matchesCabinetDecision,
+  possibleCabinetNameVariant, proposeCabinetPersonId,
+} from './m2-cabinet-identity';
 import { normalizeEntityName } from '@/lib/ai/entity-name-matcher';
 import { PARLIAMENT_POLICY } from './connectors/parliament';
 import { parliamentNameKey } from './connectors/parliament-roster';
@@ -7,7 +10,7 @@ import { normalizeMatterReference, questionAnchorProblem } from './matters';
 import { proposeCanonicalId, publicationValueHash } from './publication-package';
 import {
   m2EnvelopeSchema, m2PayloadSchema, m2StrictEnvelopeSchema, m2Timestamp, m2ValidationEvidence, rosterSourceUrl,
-  type M2CabinetRow, type M2CanonicalSnapshot, type M2Row,
+  type M2CabinetIdentityDecision, type M2CabinetRow, type M2CanonicalSnapshot, type M2Row,
 } from './m2-publication-contract';
 import { rosterNameMatches, type M2ReuseDecision } from './m2-identity-plan';
 import { adaptM2Rehearsal } from './m2-rehearsal-adapter';
@@ -19,6 +22,7 @@ const captureKey = (url: string, sha256: string, capturedAt: string) => publicat
 type Refusal =
   | 'LEGACY_AUDIT_ONLY' | 'DIRECTORY_DEPARTURE_WINDOW_INVALID' | 'DIRECTORY_STATUS_CONFLICT' | 'DIRECTORY_PRESENCE_PROOF_MISSING'
   | 'PROCLAMATION_PROOF_MISSING' | 'ROSTER_LINK_UNRESOLVED' | 'TIER_C_GAP' | 'CABINET_IDENTITY_GAP' | 'CABINET_IDENTITY_MISMATCH' | 'CABINET_IDENTITY_DUPLICATE' | 'CABINET_LABEL_HOLD'
+  | 'CABINET_LABEL_MISMATCH' | 'CABINET_NEW_PERSON_ID_MISMATCH' | 'CABINET_NEW_PERSON_CANDIDATE'
   | 'ROSTER_LINK_REFUSED' | 'ROSTER_EXACT_MISMATCH' | 'REVIEW_ONLY_ROW' | 'DUPLICATE_RECORD' | 'DUPLICATE_CANONICAL_CLAIM'
   | 'SOURCE_URL_MISSING' | 'SOURCE_URL_MISMATCH' | 'CAPTURE_MISSING' | 'CAPTURE_UNVERIFIED' | 'CAPTURE_CLAIM_MISMATCH'
   | 'CAPTURE_REVOKED' | 'CAPTURE_IN_FUTURE' | 'CAPTURE_EXPIRED'
@@ -36,7 +40,7 @@ type RowResult = {
   codes: Set<Refusal>;
   officeReviewCurrent?: boolean;
   rosterIdentity?: { authorityKey: string; canonicalId: string; rosterClaimSha256: string };
-  cabinetIdentity?: { authorityKey: string | null; canonicalId: string };
+  cabinetIdentity?: { authorityKey: string | null; canonicalId: string; createPerson?: true };
 };
 type GlobalRefusal = 'VALIDATION_TIME_INVALID' | 'PACKAGE_SCHEMA_INVALID' | 'PACKAGE_HASH_MISMATCH'
   | 'EVIDENCE_SCHEMA_INVALID' | 'DUPLICATE_EVIDENCE_RECEIPT' | 'CANONICAL_SNAPSHOT_HASH_MISMATCH' | 'CANONICAL_SNAPSHOT_INVALID';
@@ -215,7 +219,6 @@ function contentChecks(row: M2Row, entry: RowResult, day: string) {
 function checkCabinetContent(data: M2CabinetRow['data'], codes: Set<Refusal>) {
   if ((!data.parliamentKey && !data.canonicalId) || !data.matchType) codes.add('CABINET_IDENTITY_GAP');
   if (data.canonicalId && (data.parliamentKey || data.matchType !== 'founder')) codes.add('CABINET_IDENTITY_MISMATCH');
-  if (cabinetLabelHeld(data)) codes.add('CABINET_LABEL_HOLD');
 }
 
 function checkOfficeReview(row: Extract<M2Row, { kind: 'office_fact' }>, entry: RowResult, day: string) {
@@ -234,7 +237,8 @@ function checkOfficeReview(row: Extract<M2Row, { kind: 'office_fact' }>, entry: 
 
 type Evidence = z.infer<typeof m2ValidationEvidence>;
 type Captures = Map<string, Evidence['captures'][number]>;
-type Decisions = Map<string, Evidence['founderDecisions'][number]>;
+type FounderReceipt = Evidence['founderDecisions'][number];
+type Decisions = Map<string, FounderReceipt>;
 
 function captureDateChecks(row: M2Row, codes: Set<Refusal>, now: number, directory: string | null) {
   if (row.source.revoked) codes.add('CAPTURE_REVOKED');
@@ -265,8 +269,8 @@ function captureChecks(row: M2Row, entry: RowResult, now: number, captures: Capt
   if (capture.revoked) codes.add('CAPTURE_REVOKED');
   const foundingInstrument = row.kind === 'commission_body' && row.data.proclamationChain
     && capture.kind === 'authoritative_matter_anchor';
-  const archivedClaim = row.kind === 'cabinet_entry' && row.data.matchType === 'founder'
-    ? cabinetIdentitySourceClaim(row) : claimSha256;
+  const archivedClaim = row.kind === 'cabinet_entry' && (row.data.matchType === 'founder' || row.data.founderLabel)
+    ? cabinetSourceClaim(row) : claimSha256;
   if ((!foundingInstrument && capture.kind !== (directory ? 'directory' : officialKind))
     || !capture.claims.includes(archivedClaim)) {
     codes.add('CAPTURE_CLAIM_MISMATCH');
@@ -305,7 +309,7 @@ function reviewChecks(row: M2Row, entry: RowResult, day: string, decisions: Deci
   }
   const decision = decisions.get(founderReview.decisionSha256);
   if (!decision || decision.claimSha256 !== claimSha256 || decision.reviewedOn !== founderReview.reviewedOn
-    || (decision.cabinetIdentity && row.kind !== 'cabinet_entry')) codes.add('FOUNDER_REVIEW_MISMATCH');
+    || ((decision.cabinetIdentity || decision.cabinetLabel) && row.kind !== 'cabinet_entry')) codes.add('FOUNDER_REVIEW_MISMATCH');
   if (founderReview.reviewedOn > day || (source.capturedAt && founderReview.reviewedOn < sastDay(Date.parse(source.capturedAt)))) {
     codes.add('FOUNDER_REVIEW_DATE_INVALID');
   }
@@ -359,20 +363,42 @@ function checkDepartureConflicts(rows: M2Row[], entries: RowResult[], roster: Ma
   }
 }
 
-function checkCabinetDecision(row: M2CabinetRow, codes: Set<Refusal>, decisions: Decisions, snapshotSha256: string | null) {
+function matchesCabinetTarget(row: M2CabinetRow, decision: M2CabinetIdentityDecision, snapshotSha256: string | null) {
+  const { parliamentKey, canonicalId } = row.data;
+  if (decision.kind === 'member') return parliamentKey === decision.authorityKey && !canonicalId;
+  const id = decision.kind === 'new_person' ? decision.proposedId : decision.entityId;
+  return !parliamentKey && canonicalId === id && decision.canonicalSnapshotSha256 === snapshotSha256;
+}
+
+function checkCabinetDecision(row: M2CabinetRow, codes: Set<Refusal>, receipt: FounderReceipt | undefined,
+  snapshotSha256: string | null) {
   const review = row.founderReview;
-  const receipt = review && decisions.get(review.decisionSha256);
   const decision = receipt?.cabinetIdentity;
-  if (row.data.matchType !== 'founder' && !decision) return;
-  if (!review || !receipt || !decision) {
+  if (row.data.matchType !== 'founder' && !decision) return null;
+  if (!review || !receipt || !decision || row.data.matchType !== 'founder' || receipt.batch || receipt.cabinetLabel
+    || !matchesCabinetTarget(row, decision, snapshotSha256) || !matchesCabinetDecision(row, decision)
+    || decision.reviewedOn !== review.reviewedOn || publicationValueHash(decision) !== review.decisionSha256) {
     codes.add('CABINET_IDENTITY_MISMATCH');
+    return null;
+  }
+  return decision;
+}
+
+function checkCabinetLabel(row: M2CabinetRow, codes: Set<Refusal>, receipt: FounderReceipt | undefined) {
+  const held = cabinetLabelHeld(row.data);
+  const label = row.data.founderLabel;
+  const decision = receipt?.cabinetLabel;
+  if (!label && !decision) {
+    if (held) codes.add('CABINET_LABEL_HOLD');
     return;
   }
-  const targetMatches = decision.kind === 'member' ? row.data.parliamentKey === decision.authorityKey && !row.data.canonicalId
-    : !row.data.parliamentKey && row.data.canonicalId === decision.entityId && decision.canonicalSnapshotSha256 === snapshotSha256;
-  if (!targetMatches || row.data.matchType !== 'founder' || receipt.batch
-    || !matchesCabinetDecision(row, decision) || decision.reviewedOn !== review.reviewedOn
-    || publicationValueHash(decision) !== review.decisionSha256) codes.add('CABINET_IDENTITY_MISMATCH');
+  const review = row.founderReview;
+  if (row.data.hold && label && review && decision && !receipt.batch && !receipt.cabinetIdentity
+    && cabinetLabelComplete(label) && label.office === decision.office && label.portfolio === decision.portfolio
+    && matchesCabinetDecision(row, decision) && decision.reviewedOn === review.reviewedOn
+    && publicationValueHash(decision) === review.decisionSha256) return;
+  if (held) codes.add('CABINET_LABEL_HOLD');
+  codes.add('CABINET_LABEL_MISMATCH');
 }
 
 function cabinetRosterId(row: M2CabinetRow, codes: Set<Refusal>, matches: RosterMatch[], resolved: (string | null)[]) {
@@ -400,32 +426,60 @@ function cabinetCanonicalId(row: M2CabinetRow, codes: Set<Refusal>, canonical: C
   return id;
 }
 
+function rosterCandidateNames(rows: M2Row[]) {
+  return rows.flatMap(row => {
+    if (row.kind === 'roster_link' && row.data.identity.authorityKey) return [row.data.officialName, row.data.rosterName];
+    return row.kind === 'roster_departure' ? [row.data.officialName] : [];
+  }).map(normalizeEntityName);
+}
+
+function checkNewCabinetPerson(row: M2CabinetRow, codes: Set<Refusal>, canonical: Canonical | null,
+  rosterIds: Set<string>, rosterNames: string[]) {
+  const id = row.data.canonicalId!;
+  const name = normalizeEntityName(row.data.name);
+  if (id !== proposeCabinetPersonId(row.source.locator)) codes.add('CABINET_NEW_PERSON_ID_MISMATCH');
+  if (!canonical) codes.add('CANONICAL_SNAPSHOT_MISSING');
+  if (canonical?.ids.has(id) || rosterIds.has(id)) codes.add('CANONICAL_CONFLICT');
+  if (!name || [...rosterNames, ...(canonical?.byName.keys() ?? [])].some(candidate => possibleCabinetNameVariant(name, candidate))) {
+    codes.add('CABINET_NEW_PERSON_CANDIDATE');
+  }
+  return id;
+}
+
 function checkCabinetReferences(rows: M2Row[], entries: RowResult[], roster: Map<string, RosterMatch[]>,
   resolved: (string | null)[], options: Parameters<typeof initialRowChecks>[2]) {
+  const { canonical, decisions, reuse } = options;
   const rosterIds = new Set([...roster.values()].flat().flatMap(({ entry }) => {
     const id = resolved[entry.index - 1];
     return !entry.codes.size && id ? [id] : [];
   }));
+  const rosterNames = rosterCandidateNames(rows);
   const candidates = rows.flatMap((row, index) => {
     if (row.kind !== 'cabinet_entry') return [];
     const entry = entries[index];
     const { codes } = entry;
-    checkCabinetDecision(row, codes, options.decisions, options.reuse.snapshotSha256);
+    const receipt = row.founderReview ? decisions.get(row.founderReview.decisionSha256) : undefined;
+    const decision = checkCabinetDecision(row, codes, receipt, reuse.snapshotSha256);
+    checkCabinetLabel(row, codes, receipt);
     const authorityKey = row.data.parliamentKey;
-    const canonicalId = authorityKey
-      ? cabinetRosterId(row, codes, roster.get(authorityKey) ?? [], resolved)
-      : cabinetCanonicalId(row, codes, options.canonical, rosterIds);
-    return [{ entry, profile: row.source.locator, authorityKey, canonicalId }];
+    const createPerson = decision?.kind === 'new_person';
+    let canonicalId;
+    if (createPerson) canonicalId = checkNewCabinetPerson(row, codes, canonical, rosterIds, rosterNames);
+    else if (authorityKey) canonicalId = cabinetRosterId(row, codes, roster.get(authorityKey) ?? [], resolved);
+    else canonicalId = cabinetCanonicalId(row, codes, canonical, rosterIds);
+    return [{ entry, profile: row.source.locator, authorityKey, canonicalId, createPerson,
+      newName: createPerson ? normalizeEntityName(row.data.name) : null }];
   });
-  for (const field of ['profile', 'authorityKey', 'canonicalId'] as const) {
+  for (const field of ['profile', 'authorityKey', 'canonicalId', 'newName'] as const) {
     const linked = candidates.filter(candidate => candidate[field] !== null);
     const groupsByIdentity = groups(linked, candidate => candidate[field]!);
     for (const matches of groupsByIdentity.values()) {
       if (matches.length > 1) for (const { entry } of matches) entry.codes.add('CABINET_IDENTITY_DUPLICATE');
     }
   }
-  for (const { entry, authorityKey, canonicalId } of candidates) {
-    if (!entry.codes.size && canonicalId) entry.cabinetIdentity = { authorityKey, canonicalId };
+  for (const { entry, authorityKey, canonicalId, createPerson } of candidates) {
+    if (entry.codes.size || !canonicalId) continue;
+    entry.cabinetIdentity = { authorityKey, canonicalId, ...(createPerson ? { createPerson: true } : {}) };
   }
 }
 

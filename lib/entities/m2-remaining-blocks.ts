@@ -1,10 +1,11 @@
 import { normalizeEntityName } from '@/lib/ai/entity-name-matcher';
 import { z } from 'zod';
+import { possibleCabinetNameVariant, proposeCabinetPersonId } from './m2-cabinet-identity';
 import type { m2CarryForwardReport } from './m2-carry-forward';
 import type { refreshM2Directories } from './m2-directory-refresh';
 import { m2ProclamationReceipt, type M2CanonicalSnapshot, type M2Row } from './m2-publication-contract';
 import { authorityKey } from './discovery';
-import { proposeCanonicalId, publicationValueHash } from './publication-package';
+import { proposeCanonicalId } from './publication-package';
 
 export const m2MatterProposal = z.strictObject({
   matter: z.string().regex(/^MM(?:[1-9]|1[0-3])$/u), title: z.string().min(1),
@@ -70,17 +71,6 @@ export function commissionRows(rows: M2Row[], source: M2CommissionInput) {
   });
 }
 
-// Hints only. A shared surname and given-name token (including a clear shared
-// prefix) can prevent a duplicate proposal but cannot establish a binding.
-function possibleNameVariant(name: string, other: string) {
-  if (!name || !other) return false;
-  if (name === other) return true;
-  const left = name.split(' ');
-  const right = other.split(' ');
-  return left.at(-1) === right.at(-1) && left.slice(0, -1).some(part => right.slice(0, -1).some(candidate =>
-    part === candidate || (part.length >= 4 && candidate.length >= 4 && part.slice(0, 4) === candidate.slice(0, 4))));
-}
-
 export function cabinetGapPlans(rows: M2Row[], census: M2CanonicalSnapshot, occupiedPlans: string[]) {
   const roster = rows.filter(row => row.kind === 'roster_link');
   const occupied = new Set([...census.entities.map(row => row.id), ...occupiedPlans, ...roster.flatMap(row =>
@@ -95,14 +85,14 @@ export function cabinetGapPlans(rows: M2Row[], census: M2CanonicalSnapshot, occu
   const proposedProfiles = new Set<string>();
   const plans = gaps.map(row => {
     const name = normalizeEntityName(row.data.name);
-    const matches = (value: string) => possibleNameVariant(name, normalizeEntityName(value));
+    const matches = (value: string) => possibleCabinetNameVariant(name, normalizeEntityName(value));
     const canonicalCandidates = census.entities.filter(entity => [entity.name, ...entity.aliases].some(matches))
       .map(({ id, name, type }) => ({ id, name, type }));
     const rosterCandidates = roster.filter(candidate => [candidate.data.officialName, candidate.data.rosterName].some(matches))
       .map(candidate => ({ name: candidate.data.officialName, rosterName: candidate.data.rosterName,
         authorityKey: candidate.data.identity.authorityKey }));
     const roleCandidates = [...new Set(relatedPeople.filter(matches))];
-    const candidateId = proposeCanonicalId(publicationValueHash(['m2-cabinet-profile', row.source.locator]));
+    const candidateId = proposeCabinetPersonId(row.source.locator);
     const codes = [];
     if (canonicalCandidates.length) codes.push('CANONICAL_REVIEW_REQUIRED');
     if (rosterCandidates.length) codes.push('POSSIBLE_ROSTER_MATCH');

@@ -18,8 +18,9 @@ publisher cannot execute this contract.
 - Parliament accepts exact, A and B links and uses the existing seven-day directory
   window. The contract applies the same conservative window to the current Cabinet
   directory. The boundary is exclusive, measured from the capture instant. Cabinet
-  entries use a passing roster link or an explicitly confirmed incumbent canonical
-  person. Gaps and label holds remain in the audit.
+  entries use a passing roster link, an explicitly confirmed existing canonical
+  person, or a founder-approved deterministic new person. A captured label hold
+  needs its own bound correction.
 - Reviewed office facts have an inclusive review-until day in SAST. A review expires at
   midnight SAST starting the following day; the supporting document date does not stand
   in for a capture instant. A suspended office holder remains suspended in the historical
@@ -252,6 +253,34 @@ writing a new founder file. A member confirmation uses the approved roster key
 even when the input also lists a census candidate. Binding that census ID
 requires a separate roster reuse decision. A non-member confirmation pins its person ID
 to the census in the independently validated baseline package.
+
+A `new_person` identity decision pins the exact unlinked claim, profile,
+canonical snapshot payload hash and deterministic `proposedId`. The ID comes
+from the publication canonical-ID derivation for the Cabinet profile. A census
+collision, roster or census name candidate, or duplicate profile or identity
+blocks admission. A passing row carries `matchType: "founder"` with the new
+canonical ID. Its audit carries `createPerson: true`. Publication must create
+that person under the locked census checks before publishing the Cabinet
+binding. A name candidate supplies a reason to hold the row for review.
+
+A separate `cabinetLabel` decision pins the exact captured claim and profile
+and supplies the founder’s office and portfolio. The applied row adds
+`founderLabel` while preserving the captured `listedOffice`, `office`,
+`portfolio` and `hold`. The capture receipt still verifies the original claim.
+A minister or deputy minister needs a portfolio. The validator clears a held
+label only after checking its founder decision and keeps the identity gate
+independent. A corrected Police label is directory data. Acting and suspended
+status come from the separate Police office facts.
+
+```text
+npx --no-install tsx scripts/prepare-m2-cabinet-closeout.ts INPUT.json INPUT_FILE_SHA256 CHECKED_AT OUTPUT.json
+```
+
+The close-out converter reads pinned references for `founderDecisions`,
+`closeout`, `remainingBlocks`, `package` and `evidence`. It verifies the
+remaining-blocks file hash against the founder answers and binds each eligible
+answer to the corresponding refused baseline row. It writes a new mode-0600
+founder file and refuses an existing output path.
 
 A directory departure carries an authority key, the last capture that contained
 the member and the first capture in this comparison that lacked the member. Both

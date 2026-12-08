@@ -14,6 +14,7 @@ export const m2SourceUrl = z.url({ protocol: /^https$/u }).max(2048).refine(valu
 });
 export const cabinetOffice = z.enum(['president', 'deputy_president', 'minister', 'deputy_minister']);
 export const cabinetLabelHold = z.enum(['PORTFOLIO_MISSING', 'OFFICE_CONFLICT']);
+const cabinetLabelFields = { office: cabinetOffice, portfolio: label.nullable() };
 export const parliamentHouse = z.enum(['National Assembly', 'National Council of Provinces']);
 const officeStatus = z.enum(['acting', 'suspended', 'in_office', 'ended']);
 const entityType = z.enum(['person', 'institution', 'organization', 'matter', 'company', 'political_party', 'industry', 'context']);
@@ -55,7 +56,7 @@ export const m2RowSchema = z.discriminatedUnion('kind', [
     name: label, parliamentKey: m2Digest.nullable(), matchType: z.enum(['exact', 'reviewed', 'founder']).nullable(),
     canonicalId: m2CanonicalId.optional(),
     listedOffice: cabinetOffice, office: cabinetOffice.nullable(), portfolio: label.nullable(),
-    hold: cabinetLabelHold.nullable(), ...term,
+    hold: cabinetLabelHold.nullable(), founderLabel: z.strictObject(cabinetLabelFields).optional(), ...term,
   }) }),
   z.strictObject({ ...common, kind: z.literal('office_fact'), data: z.strictObject({
     identity, personName: label, office: label, status: officeStatus, ...term, verifiedOn: day, reverifiedOn: day.optional(), reviewUntil: day,
@@ -115,7 +116,10 @@ const cabinetReview = {
 export const m2CabinetIdentityDecision = z.discriminatedUnion('kind', [
   z.strictObject({ ...cabinetReview, kind: z.literal('member'), authorityKey: m2Digest }),
   z.strictObject({ ...cabinetReview, kind: z.literal('non_member'), entityId: m2CanonicalId, canonicalSnapshotSha256: m2Digest }),
+  z.strictObject({ ...cabinetReview, kind: z.literal('new_person'), proposedId: m2CanonicalId, canonicalSnapshotSha256: m2Digest }),
 ]);
+export const m2CabinetLabelDecision = z.strictObject({ ...cabinetReview, ...cabinetLabelFields });
+export type M2CabinetLabelDecision = z.infer<typeof m2CabinetLabelDecision>;
 export type M2CabinetIdentityDecision = z.infer<typeof m2CabinetIdentityDecision>;
 export type M2CabinetRow = Extract<M2Row, { kind: 'cabinet_entry' }>;
 
@@ -132,6 +136,7 @@ export const m2ValidationEvidence = z.strictObject({
     decisionSha256: m2Digest, reviewedOn: day, claimSha256: m2Digest,
     batch: z.strictObject({ kind: m2BatchKind, listSha256: m2Digest }).optional(),
     cabinetIdentity: m2CabinetIdentityDecision.optional(),
+    cabinetLabel: m2CabinetLabelDecision.optional(),
   })).max(2000),
 });
 export type M2ValidationEvidence = z.infer<typeof m2ValidationEvidence>;
