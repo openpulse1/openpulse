@@ -1,0 +1,111 @@
+{
+ "version": "discovery-golden-fixture-identities-v1",
+ "note": "Identities the golden cases name that are not yet admitted records. Used only for the second scoring register, standing in for identities later admitted through review.",
+ "people": [
+  {
+   "name": "Nhlanhla Mkhwanazi",
+   "context": [
+    "saps",
+    "kwazulu-natal",
+    "provincial",
+    "lieutenant-general",
+    "police"
+   ]
+  },
+  {
+   "name": "Julius Mkhwanazi",
+   "context": [
+    "empd",
+    "ekurhuleni",
+    "blue-lights",
+    "metro"
+   ]
+  },
+  {
+   "name": "Dumisani Khumalo",
+   "context": [
+    "crime-intelligence",
+    "lt-gen",
+    "saps"
+   ]
+  },
+  {
+   "name": "Xolani Khumalo",
+   "context": [
+    "sizokthola",
+    "actionsa",
+    "host"
+   ]
+  },
+  {
+   "name": "Sandile Khumalo",
+   "context": [
+    "madlanga-commission",
+    "commissioner",
+    "advocate"
+   ]
+  },
+  {
+   "name": "Vuyiswa Ramokgopa",
+   "context": [
+    "mec",
+    "gauteng"
+   ]
+  },
+  {
+   "name": "Aiden McKenzie",
+   "context": []
+  },
+  {
+   "name": "Jacob Zuma",
+   "context": [
+    "former",
+    "president"
+   ]
+  },
+  {
+   "name": "Duduzane Zuma",
+   "context": [
+    "first deputy president"
+   ]
+  },
+  {
+   "name": "Nkosazana Dlamini-Zuma",
+   "context": []
+  },
+  {
+   "name": "Jacinta Ngobese-Zuma",
+   "context": [
+    "march-and-march"
+   ]
+  },
+  {
+   "name": "Nasiphi Moya",
+   "context": [
+    "actionsa",
+    "tshwane",
+    "mayor",
+    "dr"
+   ]
+  },
+  {
+   "name": "Mbuyiseli Madlanga",
+   "context": [
+    "madlanga-commission",
+    "chairperson",
+    "justice"
+   ]
+  },
+  {
+   "name": "Andrea Johnson",
+   "context": [
+    "idac",
+    "head"
+   ]
+  },
+  {
+   "name": "Eugene Johnson",
+   "context": []
+  }
+ ]
+}

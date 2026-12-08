@@ -75,4 +75,16 @@ describe('discovery v2 extraction (golden-set surfaces)', () => {
     expect(people('Mkhwanazi said')).toEqual(['Mkhwanazi']);
     expect(people('Solly and Mpho met Zandile')).toEqual(['Solly', 'Mpho', 'Zandile']);
   });
+
+  it('reads names inside a "Photo by" credit as photo credits, including after an agency', () => {
+    const text = 'People queued. (Photo by Gallo Images/Frennie Shivambu) Later (Photo by Lefty Shivambu/Gallo Images) Floyd Shivambu spoke.';
+    const kinds = extractMentions(text).filter(m => /Shivambu/.test(m.name)).map(m => [m.name, m.kind]);
+    expect(kinds).toEqual([['Frennie Shivambu', 'photo_credit'], ['Lefty Shivambu', 'photo_credit'], ['Floyd Shivambu', 'person']]);
+  });
+
+  it('keeps the armed wing apart from the party, including its lower-case spelling', () => {
+    const found = extractMentions('The ANC stalwart and uMkhonto weSizwe veteran joined the uMkhonto weSizwe Party (MKP).')
+      .filter(m => m.kind === 'organisation').map(m => [m.surface, m.organisationKey]);
+    expect(found).toEqual([['ANC', 'anc'], ['uMkhonto weSizwe', 'mk-armed-wing'], ['uMkhonto weSizwe Party', 'mk-party'], ['MKP', 'mk-party']]);
+  });
 });

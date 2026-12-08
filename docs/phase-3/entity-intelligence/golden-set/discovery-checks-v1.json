@@ -1,0 +1,385 @@
+{
+ "version": "discovery-golden-checks-v1",
+ "basis": "cases-v1.json (founder-approved 25 Nov 2026)",
+ "note": "One machine check per mention under test, scored on the case evidence articles. person: must resolve to that identity. self: must not resolve to anyone else. newCandidate: must surface as a new person. kind: the surface type. Cases without article evidence, register-row cases (B) and matter/relationship cases are scored elsewhere.",
+ "checks": [
+  {
+   "case": "A1",
+   "surface": "Nhlanhla Mkhwanazi",
+   "expect": {
+    "person": "Nhlanhla Mkhwanazi"
+   }
+  },
+  {
+   "case": "A2",
+   "surface": "Julius Mkhwanazi",
+   "expect": {
+    "person": "Julius Mkhwanazi"
+   }
+  },
+  {
+   "case": "A3",
+   "surface": "Mkhwanazi",
+   "expect": {
+    "person": "Julius Mkhwanazi"
+   }
+  },
+  {
+   "case": "A5",
+   "surface": "Dumisani Khumalo",
+   "expect": {
+    "person": "Dumisani Khumalo"
+   }
+  },
+  {
+   "case": "A6",
+   "surface": "Xolani Khumalo",
+   "expect": {
+    "person": "Xolani Khumalo"
+   }
+  },
+  {
+   "case": "A7",
+   "surface": "Xolani Khumalo",
+   "expect": {
+    "person": "Xolani Khumalo"
+   }
+  },
+  {
+   "case": "A8",
+   "surface": "Vuyiswa Ramokgopa",
+   "expect": {
+    "person": "Vuyiswa Ramokgopa"
+   }
+  },
+  {
+   "case": "A11",
+   "surface": "Gayton McKenzie",
+   "expect": {
+    "person": "Gayton McKenzie"
+   }
+  },
+  {
+   "case": "A11",
+   "surface": "Aiden McKenzie",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "A12",
+   "surface": "Bheki Cele",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "A12",
+   "surface": "Sibonelo Cele",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "A13",
+   "surface": "Jacob Zuma",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "A13",
+   "surface": "Duduzane Zuma",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "A13",
+   "surface": "Nkosazana Dlamini-Zuma",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "A14",
+   "surface": "Frennie Shivambu",
+   "expect": {
+    "kind": "photo_credit"
+   }
+  },
+  {
+   "case": "C1",
+   "surface": "Nasiphi Moya",
+   "expect": {
+    "person": "Nasiphi Moya"
+   }
+  },
+  {
+   "case": "C2",
+   "surface": "Moya",
+   "expect": {
+    "person": "Nasiphi Moya"
+   }
+  },
+  {
+   "case": "C3",
+   "surface": "Firoz Cachalia",
+   "expect": {
+    "person": "Firoz Cachalia"
+   }
+  },
+  {
+   "case": "C4",
+   "surface": "Senzo Mchunu",
+   "expect": {
+    "person": "Senzo Mchunu"
+   }
+  },
+  {
+   "case": "C6",
+   "surface": "Shadrack Sibiya",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "C7",
+   "surface": "Floyd Shivambu",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "C8",
+   "surface": "Mbuyiseni Ndlozi",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "C9",
+   "surface": "Thabo Mbeki",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "C10",
+   "surface": "Paul Mashatile",
+   "expect": {
+    "person": "Paul Mashatile"
+   }
+  },
+  {
+   "case": "C11",
+   "surface": "Phumzile Mlambo-Ngcuka",
+   "expect": {
+    "newCandidate": true
+   }
+  },
+  {
+   "case": "C12",
+   "surface": "Herman Mashaba",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "C13",
+   "surface": "Gayton McKenzie",
+   "expect": {
+    "person": "Gayton McKenzie"
+   }
+  },
+  {
+   "case": "D1",
+   "surface": "Idac",
+   "expect": {
+    "kind": "organisation"
+   }
+  },
+  {
+   "case": "D3",
+   "surface": "MKP",
+   "expect": {
+    "kind": "organisation"
+   }
+  },
+  {
+   "case": "D4",
+   "surface": "uMkhonto weSizwe",
+   "expect": {
+    "kind": "organisation"
+   }
+  },
+  {
+   "case": "D5",
+   "surface": "Patriotic Alliance",
+   "expect": {
+    "kind": "organisation"
+   }
+  },
+  {
+   "case": "D7",
+   "surface": "NPA",
+   "expect": {
+    "kind": "organisation"
+   }
+  },
+  {
+   "case": "D8",
+   "surface": "EMPD",
+   "expect": {
+    "kind": "organisation"
+   }
+  },
+  {
+   "case": "D9",
+   "surface": "SAPS",
+   "expect": {
+    "kind": "organisation"
+   }
+  },
+  {
+   "case": "D10",
+   "surface": "Legal Practice Council",
+   "expect": {
+    "kind": "organisation"
+   }
+  },
+  {
+   "case": "E1",
+   "surface": "Madlanga Commission",
+   "expect": {
+    "kind": "organisation"
+   }
+  },
+  {
+   "case": "E2",
+   "surface": "Mbuyiseli Madlanga",
+   "expect": {
+    "person": "Mbuyiseli Madlanga"
+   }
+  },
+  {
+   "case": "E3",
+   "surface": "Madlanga",
+   "expect": {
+    "person": "Mbuyiseli Madlanga"
+   }
+  },
+  {
+   "case": "E4",
+   "surface": "Tembisa Hospital",
+   "expect": {
+    "kind": "organisation"
+   }
+  },
+  {
+   "case": "E5",
+   "surface": "Tembisa",
+   "expect": {
+    "kind": "place"
+   }
+  },
+  {
+   "case": "E6",
+   "surface": "March and March",
+   "expect": {
+    "kind": "organisation"
+   }
+  },
+  {
+   "case": "E7",
+   "surface": "People’s Movement for Change",
+   "expect": {
+    "kind": "organisation"
+   }
+  },
+  {
+   "case": "F1",
+   "surface": "Matlala",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "F2",
+   "surface": "Suliman Carrim",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "F3",
+   "surface": "Ulrich Roux",
+   "expect": {
+    "newCandidate": true
+   }
+  },
+  {
+   "case": "F4",
+   "surface": "Brown Mogotsi",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "F5",
+   "surface": "Matthew Chaskalson",
+   "expect": {
+    "newCandidate": true
+   }
+  },
+  {
+   "case": "F6",
+   "surface": "Witness T",
+   "expect": {
+    "kind": "protected_witness"
+   }
+  },
+  {
+   "case": "F7",
+   "surface": "Witness C",
+   "expect": {
+    "kind": "protected_witness"
+   }
+  },
+  {
+   "case": "F8",
+   "surface": "Brian Padayachee",
+   "expect": {
+    "newCandidate": true
+   }
+  },
+  {
+   "case": "G1",
+   "surface": "Gavin Watson",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "G2",
+   "surface": "Pravin Gordhan",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "H2",
+   "surface": "Andrea Johnson",
+   "expect": {
+    "self": true
+   }
+  },
+  {
+   "case": "H3",
+   "surface": "March and March",
+   "expect": {
+    "kind": "organisation"
+   }
+  }
+ ]
+}

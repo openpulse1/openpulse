@@ -62,7 +62,9 @@ export const ORGANISATION_SURFACES: Readonly<Record<string, readonly string[]>> 
   saps: ['South African Police Service', 'SAPS'],
   empd: ['Ekurhuleni Metropolitan Police Department', 'Ekurhuleni Metro Police Department', 'EMPD'],
   iec: ['Electoral Commission of South Africa', 'Electoral Commission', 'IEC'],
-  'mk-party': ['uMkhonto weSizwe Party', 'uMkhonto weSizwe party', 'MK Party', 'MKP'],
+  'mk-party': ['uMkhonto weSizwe (MK) Party', 'uMkhonto weSizwe Party', 'uMkhonto weSizwe party', 'MK Party', 'MKP'],
+  // The historical armed wing is a separate organisation; the longer party surfaces match first.
+  'mk-armed-wing': ['uMkhonto weSizwe', 'uMkhonto we Sizwe'],
   'patriotic-alliance': ['Patriotic Alliance'],
   anc: ['African National Congress', 'ANC'],
   eff: ['Economic Freedom Fighters', 'EFF'],
@@ -143,10 +145,18 @@ const EVENT_SCAN = /(?<![\p{L}\p{N}])(?:LGE|NGE)\s?\d{4}(?!\p{N})/gu;
 const WITNESS_PATTERN = /\bWitness\s+[A-Z]{1,2}\b/gu;
 /** Caption labels that introduce a photo credit; checked against the trimmed text before a name. */
 const PHOTO_LABELS = ['photo:', 'photos:', 'picture:', 'pictures:', 'image:', 'images:', 'photo credit:', 'photo |', 'picture |'];
+const CREDIT_LEADS = ['photo by ', 'photos by ', 'picture by ', 'pictures by ', 'image by ', 'images by ', 'photograph by '];
+
+/**
+ * True when a name sits inside a photo credit: after a caption label ("Photo:"), or anywhere in an
+ * open "Photo by ..." credit, including after an agency ("Photo by Gallo Images/Frennie Shivambu").
+ */
 function isPhotoCredit(before: string) {
-  const line = before.slice(before.lastIndexOf('\n') + 1).trimEnd().toLowerCase();
+  const line = before.slice(before.lastIndexOf('\n') + 1).toLowerCase();
   const tail = line.slice(line.lastIndexOf('(') + 1).trimStart();
-  return PHOTO_LABELS.some(label => line === label || tail === label);
+  const trimmed = line.trimEnd();
+  if (PHOTO_LABELS.some(label => trimmed === label || tail.trimEnd() === label)) return true;
+  return [line.trimStart(), tail].some(segment => CREDIT_LEADS.some(lead => segment.startsWith(lead)) && !segment.includes(')'));
 }
 
 const NAME_WORD = String.raw`\p{Lu}[\p{L}\p{M}'’\-]*`;
