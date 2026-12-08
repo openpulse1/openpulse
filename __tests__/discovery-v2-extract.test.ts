@@ -91,7 +91,7 @@ describe('discovery v2 extraction (golden-set surfaces)', () => {
 
 describe('organisation connector names', () => {
   it('reports the new extraction version', () => {
-    expect(EXTRACTION_VERSION).toBe('entity-extraction-v2.1');
+    expect(EXTRACTION_VERSION).toBe('entity-extraction-v2.2');
   });
 
   it.each([
@@ -187,5 +187,31 @@ describe('organisation connector names', () => {
     expect(extractMentions(text)).toEqual([
       { start, end: start + surface.length, surface, name: 'Department of Health', kind: 'organisation', roleEvidence: [] },
     ]);
+  });
+
+  it('strips portfolio words that precede an office title inside a name run', () => {
+    const text = 'Cooperative Governance Deputy Minister Namane Dickson Masemola has assured residents.';
+    const [person] = extractMentions(text).filter(m => m.kind === 'person');
+    expect(person.name).toBe('Namane Dickson Masemola');
+    expect(text.slice(person.start, person.end)).toBe('Namane Dickson Masemola');
+    expect(person.roleEvidence).toEqual(expect.arrayContaining(['minister']));
+  });
+
+  it('strips a portfolio before a single-word office title', () => {
+    const text = 'Sport, Arts and Culture Minister Gayton McKenzie spoke.';
+    const people = extractMentions(text).filter(m => m.kind === 'person');
+    expect(people.map(m => m.name)).toContain('Gayton McKenzie');
+    expect(people.some(m => /Minister/u.test(m.surface))).toBe(false);
+  });
+
+  it('never cuts a name at a word that is also a given name', () => {
+    const text = 'Advocate Thabo Justice Mokoena and Ms Precious General Dlamini attended.';
+    const names = extractMentions(text).filter(m => m.kind === 'person').map(m => m.name);
+    expect(names).toEqual(expect.arrayContaining(['Thabo Justice Mokoena', 'Precious General Dlamini']));
+  });
+
+  it('keeps a bare office title with no name after it as role wording', () => {
+    const text = 'The Cooperative Governance Minister said nothing.';
+    expect(extractMentions(text).filter(m => m.kind === 'person')).toEqual([]);
   });
 });

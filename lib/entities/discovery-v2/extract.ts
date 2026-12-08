@@ -8,7 +8,7 @@
  * can carry a regression test. Capitalisation alone never establishes an identity.
  */
 
-export const EXTRACTION_VERSION = 'entity-extraction-v2.1';
+export const EXTRACTION_VERSION = 'entity-extraction-v2.2';
 
 export type SurfaceKind =
   | 'person' | 'organisation' | 'place' | 'event'
@@ -36,6 +36,11 @@ const TITLES = [
   'deputy minister', 'acting minister', 'deputy president', 'president', 'premier', 'mec', 'mayor',
   'executive mayor', 'deputy mayor', 'speaker', 'chairperson', 'councillor', 'cllr',
 ].sort((a, b) => b.length - a.length);
+
+/** Office titles that can sit inside a run after portfolio words; never given names or surnames. */
+const INNER_OFFICE_TITLES = ['deputy minister', 'acting minister', 'minister', 'deputy president', 'premier', 'mec',
+  'executive mayor', 'deputy mayor', 'mayor', 'national commissioner', 'commissioner', 'chairperson', 'speaker',
+].sort((a, b) => b.split(' ').length - a.split(' ').length);
 
 /** Capitalised words that lead a name run as role or portfolio wording, never as the name. */
 const ROLE_LEAD_WORDS = new Set(['acting', 'former', 'deputy', 'national', 'provincial', 'police', 'chief',
@@ -242,6 +247,16 @@ function stripLeadingTitles(words: string[]): { words: string[]; titles: string[
     titles.push(hit);
     rest = rest.slice(hit.split(' ').length);
   }
+  // "Cooperative Governance Deputy Minister Namane Dickson Masemola": portfolio words before an
+  // office title are role wording. Only office titles cut here; "Justice" and "General" are also names.
+  const lower = rest.map(word => word.toLowerCase().replace(/\.$/u, ''));
+  // A run that ends in the title ("The Cooperative Governance Minister") names an office, not a person.
+  for (let i = lower.length - 1; i >= 1; i--) {
+    const hit = INNER_OFFICE_TITLES.find(t => lower.slice(i, i + t.split(' ').length).join(' ') === t);
+    if (!hit || i + hit.split(' ').length > lower.length) continue;
+    titles.push(...lower.slice(0, i), hit);
+    return { words: rest.slice(i + hit.split(' ').length), titles };
+  }
   return { words: rest, titles };
 }
 
@@ -403,6 +418,7 @@ export function extractMentions(text: string): ExtractedMention[] {
       if (!words.length || overlaps(taken, start, start + raw.length)) continue;
     }
     const stripped = stripLeadingTitles(words);
+    if (!stripped.words.length) continue;
     const offset = [...raw.matchAll(/[^ \t]+/gu)][words.length - stripped.words.length].index;
     const nameStart = start + offset;
     const surface = raw.slice(offset);
