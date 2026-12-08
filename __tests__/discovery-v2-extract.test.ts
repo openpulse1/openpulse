@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractMentions } from '../lib/entities/discovery-v2/extract';
+import { EXTRACTION_VERSION, extractMentions } from '../lib/entities/discovery-v2/extract';
 
 const people = (text: string) => extractMentions(text).filter(m => m.kind === 'person').map(m => m.name);
 const orgs = (text: string) => extractMentions(text).filter(m => m.kind === 'organisation').map(m => m.organisationKey);
@@ -86,5 +86,106 @@ describe('discovery v2 extraction (golden-set surfaces)', () => {
     const found = extractMentions('The ANC stalwart and uMkhonto weSizwe veteran joined the uMkhonto weSizwe Party (MKP).')
       .filter(m => m.kind === 'organisation').map(m => [m.surface, m.organisationKey]);
     expect(found).toEqual([['ANC', 'anc'], ['uMkhonto weSizwe', 'mk-armed-wing'], ['uMkhonto weSizwe Party', 'mk-party'], ['MKP', 'mk-party']]);
+  });
+});
+
+describe('organisation connector names', () => {
+  it('reports the new extraction version', () => {
+    expect(EXTRACTION_VERSION).toBe('entity-extraction-v2.1');
+  });
+
+  it.each([
+    ["People's Movement for Change", undefined],
+    ['People’s Movement for Change', undefined],
+    ['Department of Health', undefined],
+    ['Electoral Commission of South Africa', 'iec'],
+    ['ActionSA Volunteers for Reform', undefined],
+    ['Office of the President', undefined],
+    ['Council for the Arts', undefined],
+    ['Committee on Health', undefined],
+    ['Department and Agency', undefined],
+    ['Council the Arts', undefined],
+    ['Institute de France', undefined],
+  ])('joins %s as one organisation at the original offsets', (surface, organisationKey) => {
+    const text = `intro: ${surface} met.`;
+    const start = text.indexOf(surface);
+    expect(extractMentions(text)).toEqual([
+      { start, end: start + surface.length, surface, name: surface, kind: 'organisation', roleEvidence: [],
+        ...(organisationKey ? { organisationKey } : {}) },
+    ]);
+  });
+
+  it.each(['Minister', 'Deputy Minister', 'President', 'MEC', 'Premier', 'Mayor'])(
+    'keeps %s separate and attaches the role evidence to its portfolio',
+    title => {
+      const text = `${title} of Police spoke.`;
+      const mentions = extractMentions(text);
+      const start = text.indexOf('Police');
+      expect(mentions.filter(mention => mention.kind === 'organisation')).toEqual([]);
+      expect(mentions.at(-1)).toMatchObject({
+        start, end: start + 6, surface: 'Police', kind: 'common_word', roleEvidence: [title.toLowerCase()],
+      });
+      expect(mentions.every(mention => text.slice(mention.start, mention.end) === mention.surface)).toBe(true);
+    },
+  );
+
+  it('keeps a person and an affiliated party as two distinct surfaces', () => {
+    const text = 'Ramaphosa of the ANC spoke.';
+    expect(extractMentions(text)).toEqual([
+      { start: 0, end: 9, surface: 'Ramaphosa', name: 'Ramaphosa', kind: 'person', roleEvidence: [] },
+      { start: 17, end: 20, surface: 'ANC', name: 'African National Congress', kind: 'organisation',
+        roleEvidence: [], organisationKey: 'anc' },
+    ]);
+  });
+
+  it('keeps a preceding name separate from the possessive organisation name in E7', () => {
+    const text = 'Floyd Shivambu’s People’s Movement for Change spoke.';
+    const mentions = extractMentions(text);
+    expect(mentions.map(mention => [mention.surface, mention.name, mention.kind])).toEqual([
+      ['Floyd Shivambu’s', 'Floyd Shivambu', 'person'],
+      ['People’s Movement for Change', 'People’s Movement for Change', 'organisation'],
+    ]);
+    for (const mention of mentions) expect(text.slice(mention.start, mention.end)).toBe(mention.surface);
+  });
+
+  it('keeps a known party and a person separate in a conjunction', () => {
+    const text = 'ANC and Cyril Ramaphosa met.';
+    const mentions = extractMentions(text);
+    expect(mentions.map(mention => [mention.surface, mention.kind])).toEqual([
+      ['ANC', 'organisation'], ['Cyril Ramaphosa', 'person'],
+    ]);
+    for (const mention of mentions) expect(text.slice(mention.start, mention.end)).toBe(mention.surface);
+  });
+
+  it.each([
+    'Movement. For Change',
+    'Movement, for Change',
+    'Movement” for Change',
+    "Movement' for Change",
+    'Movement for “Change”',
+    'Movement\nfor Change',
+    'Movement for\nChange',
+  ])('does not join across the boundary in %j', text => {
+    const mentions = extractMentions(text);
+    const changeStart = text.indexOf('Change');
+    expect(mentions.every(mention => mention.end <= changeStart || mention.start >= changeStart)).toBe(true);
+    for (const mention of mentions) expect(text.slice(mention.start, mention.end)).toBe(mention.surface);
+  });
+
+  it('keeps name particles and cuts a joined body before a title and person', () => {
+    const text = 'Department of Health Minister Marius de Beer spoke.';
+    expect(extractMentions(text).map(mention => [mention.surface, mention.kind])).toEqual([
+      ['Department of Health', 'organisation'], ['Marius de Beer', 'person'],
+    ]);
+    for (const mention of extractMentions(text)) expect(text.slice(mention.start, mention.end)).toBe(mention.surface);
+  });
+
+  it('retains horizontal whitespace in the exact span and folds it in the name', () => {
+    const surface = 'Department\t of  Health';
+    const text = `intro: ${surface} met.`;
+    const start = text.indexOf(surface);
+    expect(extractMentions(text)).toEqual([
+      { start, end: start + surface.length, surface, name: 'Department of Health', kind: 'organisation', roleEvidence: [] },
+    ]);
   });
 });

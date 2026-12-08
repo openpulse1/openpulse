@@ -19,7 +19,7 @@ describe('compact records', () => {
     ]);
     for (const entry of row.entries) for (const [start, end] of entry.spans) expect(text.slice(start, end)).toBe(entry.surface);
     expect(row.entries[0].ref).toBe('firoz-cachalia');
-    expect(row.extraction).toBe('entity-extraction-v2.0+entity-resolver-v2.0');
+    expect(row.extraction).toBe('entity-extraction-v2.1+entity-resolver-v2.0');
   });
 
   it('never copies the record text and counts what it does not keep', () => {

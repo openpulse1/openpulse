@@ -8,7 +8,7 @@
  * can carry a regression test. Capitalisation alone never establishes an identity.
  */
 
-export const EXTRACTION_VERSION = 'entity-extraction-v2.0';
+export const EXTRACTION_VERSION = 'entity-extraction-v2.1';
 
 export type SurfaceKind =
   | 'person' | 'organisation' | 'place' | 'event'
@@ -164,6 +164,13 @@ const PARTICLE = String.raw`(?:van|der|de|du|le|la|von|ka|wa)`;
 const NAME_RUN = new RegExp(
   String.raw`(?<![\p{L}\p{M}])(?:${NAME_WORD}|'[\p{L}]+')(?:[ \t]+(?:${PARTICLE}|${NAME_WORD}|'[\p{L}]+'))*`, 'gu');
 
+// Organisation joins admit internal apostrophes (People's) while leaving quote boundaries intact.
+const ORGANISATION_WORD = String.raw`\p{Lu}[\p{L}\p{M}]*(?:['’\-][\p{L}\p{M}]+)*`;
+const CAPITAL_RUN = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${ORGANISATION_WORD}(?:[ \t]+${ORGANISATION_WORD})*`, 'gu');
+const BODY_CONNECTOR = /^[ \t]+(?:(?:of|for)(?:[ \t]+the)?|and|on|the|de)[ \t]+$/u;
+const PORTFOLIO_CONNECTOR = /\b(?:of|for)(?:[ \t]+the)?[ \t]+$/u;
+
 type Span = { start: number; end: number };
 
 function escape(value: string) { return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
@@ -238,6 +245,67 @@ function stripLeadingTitles(words: string[]): { words: string[]; titles: string[
   return { words: rest, titles };
 }
 
+function portfolioTitles(text: string, start: number) {
+  const connector = text.slice(Math.max(0, start - 16), start).match(PORTFOLIO_CONNECTOR);
+  return connector ? precedingTitles(text, start - connector[0].length).titles : [];
+}
+
+function bodyHead(run: RegExpMatchArray) {
+  const words = [...run[0].matchAll(/[^ \t]+/gu)];
+  // A preceding possessor stays outside an organisation with its own possessive name.
+  const previousPossessor = words.filter(word => /[’']s$/u.test(word[0])).at(-2);
+  const first = words.find(word => {
+    const lower = word[0].toLowerCase();
+    return word.index > (previousPossessor?.index ?? -1) && lower !== 'the' && !LEADING_FUNCTION_WORDS.has(lower);
+  });
+  if (!first) return null;
+  const title = run[0].slice(first.index).toLowerCase().replace(/[ \t]+/gu, ' ');
+  const last = words.at(-1)![0].toLowerCase();
+  if (TITLES.some(role => title === role || title.startsWith(role + ' '))
+    || (ROLE_LEAD_WORDS.has(last) && !BODY_SUFFIXES.has(last))
+    || PLACES.has(title) || KNOWN_PLACES_EXTRA.has(title)) return null;
+  return { start: run.index! + first.index, endsWithBody: BODY_SUFFIXES.has(last),
+    isPortfolioWord: ROLE_LEAD_WORDS.has(title) };
+}
+
+function bodyTailEnd(run: RegExpMatchArray) {
+  const firstRole = [...run[0].matchAll(/[^ \t]+/gu)].find(word => TITLES.includes(word[0].toLowerCase()));
+  if (firstRole?.index === 0 && firstRole[0] !== run[0]) return run.index!;
+  return run.index! + run[0].slice(0, firstRole?.index || run[0].length).trimEnd().length;
+}
+
+function connectedOrganisation(text: string, left: RegExpMatchArray, right: RegExpMatchArray,
+  reserved: readonly ExtractedMention[]): ExtractedMention | null {
+  const leftEnd = left.index! + left[0].length;
+  const gap = text.slice(leftEnd, right.index);
+  if (!BODY_CONNECTOR.test(gap)) return null;
+  const head = bodyHead(left);
+  if (!head || (head.isPortfolioWord && portfolioTitles(text, head.start).length)) return null;
+  const { start, endsWithBody } = head;
+  const end = bodyTailEnd(right);
+  if (end === right.index) return null;
+  const tail = text.slice(right.index, end);
+  // A bare capitalised name after a conjunction can be a separate person.
+  if (gap.trim() === 'and' && !BODY_SUFFIXES.has(tail.split(/[ \t]+/u).at(-1)!.toLowerCase())) return null;
+
+  // A known prefix can extend to a larger surface. Other reserved mentions keep their own spans,
+  // including complete known names with an existing organisation key.
+  const prefix = reserved.find(mention => mention.kind === 'organisation' && mention.start === start && mention.end <= leftEnd);
+  if ((!prefix && !endsWithBody) || reserved.some(mention => mention !== prefix && start < mention.end && end > mention.start)) return null;
+  const surface = text.slice(start, end);
+  return { start, end, surface, name: normaliseName(surface), kind: 'organisation', roleEvidence: [] };
+}
+
+function joinedOrganisationMentions(text: string, reserved: readonly ExtractedMention[]) {
+  const runs = [...text.matchAll(CAPITAL_RUN)];
+  const joined: ExtractedMention[] = [];
+  for (let i = 1; i < runs.length; i++) {
+    const mention = connectedOrganisation(text, runs[i - 1], runs[i], reserved);
+    if (mention && !overlaps(joined, mention.start, mention.end)) joined.push(mention);
+  }
+  return joined;
+}
+
 function normaliseName(surface: string) {
   return surface
     .replace(/[’']s$/u, '')
@@ -278,8 +346,8 @@ function classify(name: string, words: readonly string[], text: string, start: n
 
 /** Extracts classified mentions with spans. Output is ordered by position and never overlaps. */
 export function extractMentions(text: string): ExtractedMention[] {
-  const mentions: ExtractedMention[] = [...organisationMentions(text)];
-  const taken: Span[] = mentions.map(({ start, end }) => ({ start, end }));
+  let mentions: ExtractedMention[] = [...organisationMentions(text)];
+  let taken: Span[] = mentions.map(({ start, end }) => ({ start, end }));
   for (const match of text.matchAll(EVENT_SCAN)) {
     const start = match.index, end = start + match[0].length;
     if (overlaps(taken, start, end)) continue;
@@ -291,6 +359,11 @@ export function extractMentions(text: string): ExtractedMention[] {
     if (overlaps(taken, start, end)) continue;
     taken.push({ start, end });
     mentions.push({ start, end, surface: match[0], name: match[0], kind: 'protected_witness', roleEvidence: [] });
+  }
+  const joined = joinedOrganisationMentions(text, mentions);
+  if (joined.length) {
+    mentions = [...mentions.filter(mention => !overlaps(joined, mention.start, mention.end)), ...joined];
+    taken = mentions.map(({ start, end }) => ({ start, end }));
   }
   const runs = [...text.matchAll(NAME_RUN)].flatMap(match => {
     // "Ekurhuleni's Tembisa" is two surfaces: split after an internal possessive.
@@ -307,12 +380,14 @@ export function extractMentions(text: string): ExtractedMention[] {
     let start = match.index;
     let raw = match.text;
     // Trim trailing particles and title suffixes ("Sandile Khumalo SC").
-    let words = raw.split(/[ \t]+/u);
+    const originalWords = [...raw.matchAll(/[^ \t]+/gu)];
+    let words = originalWords.map(word => word[0]);
     while (words.length && (/^(?:van|der|de|du|le|la|von|ka|wa)$/u.test(words.at(-1)!) || NAME_SUFFIXES.has(words.at(-1)!)
       || (words.length > 1 && /^\p{Lu}$/u.test(words.at(-1)!))
       || (words.length > 1 && /^\p{Lu}{3,}$/u.test(words.at(-1)!) && !/^\p{Lu}{2,}$/u.test(words[0])))) words.pop();
     if (!words.length) continue;
-    raw = words.join(' ');
+    const last = originalWords[words.length - 1];
+    raw = raw.slice(0, last.index + last[0].length);
     // Cut the run where a known organisation or witness label begins inside it.
     const inner = taken.find(span => span.start > start && span.start < start + raw.length);
     if (inner) { raw = raw.slice(0, inner.start - start).trimEnd(); words = raw.split(/[ \t]+/u).filter(Boolean); }
@@ -328,9 +403,9 @@ export function extractMentions(text: string): ExtractedMention[] {
       if (!words.length || overlaps(taken, start, start + raw.length)) continue;
     }
     const stripped = stripLeadingTitles(words);
-    const offset = raw.length - stripped.words.join(' ').length;
+    const offset = [...raw.matchAll(/[^ \t]+/gu)][words.length - stripped.words.length].index;
     const nameStart = start + offset;
-    const surface = stripped.words.join(' ');
+    const surface = raw.slice(offset);
     const name = normaliseName(surface);
     if (!name) continue;
     const kind = classify(name, stripped.words, text, start);
@@ -339,7 +414,7 @@ export function extractMentions(text: string): ExtractedMention[] {
     const end = nameStart + surface.length;
     taken.push({ start: nameStart, end });
     mentions.push({ start: nameStart, end, surface, name, kind,
-      roleEvidence: [...before.titles, ...stripped.titles].map(value => value.toLowerCase()) });
+      roleEvidence: [...before.titles, ...portfolioTitles(text, start), ...stripped.titles] });
   }
   return mentions.sort((a, b) => a.start - b.start);
 }
