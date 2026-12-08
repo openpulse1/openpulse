@@ -212,3 +212,39 @@ census. Existing names and aliases, possible roster matches, shared names and
 occupied IDs remain visible as holds. Planned IDs are advisory and are kept out
 of the canonical census and publication rows. Role claims sharing a proven
 Parliament authority use the same proposed roster ID where the census permits it.
+
+### Remaining review gates
+
+The optional `remaining` input object pins three local file references. `receipts`
+and `sums` are the proclamation archive's receipt and checksum files. `proposals`
+is the founder's matter-anchor CSV. The builder verifies the four original PDF
+hashes locally. It uses the host's `/usr/bin/pdftotext` to verify the founding instrument and the latest amendment's
+recital in the archived text. Earlier amendments identified only in that recital
+are recorded as cited instruments without fabricated capture receipts.
+
+`CABINET` and `DIRECTORY_DEPARTURES` use the same sorted claim-hash approval
+format. Cabinet eligibility is computed after the roster has been admitted.
+Individual label holds and identity gaps stay outside that batch. An exact
+captured label is shown in the sheet, including an empty label. The missing-name
+plan checks the census, roster and planned identities. Name variants can hold a
+candidate for review but cannot confirm an identity.
+
+A directory departure carries an authority key, the last capture that contained
+the member and the first capture in this comparison that lacked the member. Both
+source receipts bind the same claim. The older receipt is checked as historical
+evidence. Neither the row nor its approval establishes an exact departure date
+or a legal end of mandate. A departure and current roster link for the same
+authority in one package both refuse, and the departure cannot establish a
+current Cabinet or Police identity.
+
+A Police fact with the exact Parliament authority can reuse a passing roster
+identity from the same package. The audit names the canonical ID and the roster
+claim hash. The office fact still needs its own capture and review. A Cabinet
+directory label cannot establish an acting appointment.
+
+The Commission body and the inquiry are distinct. The founding instrument
+supports the body's register key and the MM1 inquiry anchor, with separate claims
+and reviews. MM2 remains explicitly held for the unresolved location. The
+remaining matter proposals are review data until their own authoritative record
+supports an anchor. A place, date or participant cannot serve as the missing
+court case number. The builder creates no identity, matter or production row.

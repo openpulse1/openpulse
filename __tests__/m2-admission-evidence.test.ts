@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { buildM2AdmissionEvidence, type AdmissionInput } from '@/lib/entities/m2-admission-evidence';
+import { parseParliamentDirectory } from '@/lib/entities/connectors/parliament';
 import { buildReviewedM2 } from '@/lib/entities/m2-reviewed-package';
 import { publicationValueHash } from '@/lib/entities/publication-package';
 import { sha256 } from '@/lib/entities/discovery';
@@ -211,5 +212,82 @@ describe('Milestone 2 decision carry-forward', () => {
     expect(buildM2AdmissionEvidence(input).audit.byKind.roster_link.passed).toBe(1);
     reuse.claimSha256 = sha256('changed current claim');
     expect(() => buildM2AdmissionEvidence(input)).toThrow('M2_IDENTITY_REUSE_MISMATCH');
+  });
+});
+
+function refreeze(input: AdmissionInput) {
+  const frozen = buildReviewedM2(input.historical);
+  input.rehearsal = frozen;
+  input.frozenCrosswalks.parliament.rowHash = frozen.replay.parliament;
+  input.frozenCrosswalks.cabinet.rowHash = frozen.replay.cabinet;
+}
+
+describe('Milestone 2 remaining blocks', () => {
+  it('requires an admitted roster key for Cabinet and rejects a changed batch digest', () => {
+    const input = fixture();
+    input.historical.cabinet = input.historical.cabinet.replace(
+      'Mchunu, Senzo , Mr</a></span></span><span class="views-field-field-organisation"><span class="field-content"></span>',
+      'Mchunu, Senzo , Mr</a></span></span><span class="views-field-field-organisation"><span class="field-content">Police [ Ministry of ]</span>',
+    );
+    refreeze(input);
+    input.fresh = refresh(input);
+    input.remaining = {};
+    const original = buildM2AdmissionEvidence(input);
+    expect(original.remaining?.batches.CABINET.count).toBe(0);
+    const rosterDecision = { kind: 'EXACT_ROSTER', listSha256: original.carryForward!.batches.EXACT_ROSTER.listSha256,
+      reviewedBy: 'founder', reviewedOn: '2026-12-08' };
+    const file = { version: 'm2-founder-decisions-v1', decisions: [], crosswalks: [], batches: [rosterDecision] };
+    input.decisionFile = file;
+    const checked = buildM2AdmissionEvidence(input);
+    expect(checked.remaining?.batches.CABINET.count).toBe(1);
+    expect(checked.audit.byKind.cabinet_entry.passed).toBe(0);
+    const batch = { ...rosterDecision, kind: 'CABINET', listSha256: sha256('different Cabinet list') };
+    file.batches.push(batch);
+    expect(() => buildM2AdmissionEvidence(input)).toThrow('M2_BATCH_LIST_HASH_MISMATCH');
+    batch.listSha256 = checked.remaining!.batches.CABINET.listSha256;
+    expect(buildM2AdmissionEvidence(input).audit.byKind.cabinet_entry.passed).toBe(1);
+
+    input.fresh.cabinet = input.fresh.cabinet.replace('Police [ Ministry of ]', 'Other Portfolio [ Ministry of ]');
+    expect(() => buildM2AdmissionEvidence(input)).toThrow('M2_BATCH_LIST_HASH_MISMATCH');
+  });
+
+  it('records a missing directory member as a dated departure observation only', () => {
+    const input = fixture();
+    input.fresh = refresh(input);
+    input.remaining = {};
+    const names = parseParliamentDirectory(input.fresh.directory).filter(row => row.full_name !== 'Jack Brian Bloom');
+    input.fresh.directory = '<h1>All Members</h1><group-details member-count="1" members=\'' + JSON.stringify({ all: names }) + '\'></group-details>';
+    const draft = buildM2AdmissionEvidence(input);
+    const [row] = draft.remaining!.departures;
+    expect(row).toMatchObject({ kind: 'roster_departure', source: { capturedAt: input.fresh.parliamentRetrievedAt },
+      data: { status: 'left_directory', lastPresent: { capturedAt: input.historical.parliamentRetrievedAt } } });
+    expect(draft.envelope.payload.rows.some(item => item.kind === 'roster_link' && item.data.officialName === 'Jack Brian Bloom')).toBe(false);
+    expect(draft.audit.byKind.roster_departure.passed).toBe(0);
+    input.decisionFile = { version: 'm2-founder-decisions-v1', decisions: [], crosswalks: [], batches: [{
+      kind: 'DIRECTORY_DEPARTURES', listSha256: draft.remaining!.batches.DIRECTORY_DEPARTURES.listSha256,
+      reviewedBy: 'founder', reviewedOn: '2026-12-08',
+    }] };
+    expect(buildM2AdmissionEvidence(input).audit.byKind.roster_departure).toEqual({ passed: 1, refused: 0 });
+  });
+
+  it('uses the proclamation for MM1 and retains MM2 as an unresolved location', () => {
+    const input = fixture();
+    input.fresh = refresh(input);
+    const proclamations = ['R269/2025', '320/2026', '330/2026', '352/2026'].map(reference => ({
+      reference, url: 'https://example.org/' + reference, captureSha256: sha256(reference), capturedAt: '2026-12-08T00:00:00Z',
+    }));
+    const matters = Array.from({ length: 13 }, (_, i) => ({ matter: 'MM' + (i + 1), title: 'Candidate',
+      proposed_anchor_type: 'case', proposed_anchor: 'proposed reference', official_source_candidate: 'court record',
+      source_held_locally: '', founder_verdict: i === 1 ? 'unsure: location' : '', notes: '',
+    }));
+    input.remaining = { commission: { proclamations, matters } };
+    const built = buildM2AdmissionEvidence(input);
+    const mm1 = built.envelope.payload.rows.find(row => row.kind === 'matter_candidate' && row.data.reviewReference === 'MM1');
+    const mm2 = built.envelope.payload.rows.findIndex(row => row.kind === 'matter_candidate' && row.data.reviewReference === 'MM2');
+    expect(mm1).toMatchObject({ data: { anchor: { reference: 'Proclamation R.269 of 2025, Gazette 53048' } } });
+    expect(built.envelope.payload.rows[mm2]).toMatchObject({ data: { anchor: null, hold: 'LOCATION_UNRESOLVED' } });
+    expect(built.audit.rows[mm2].codes).toContain('MATTER_REVIEW_HELD');
+    matters[1].founder_verdict = 'approved';
+    expect(() => buildM2AdmissionEvidence(input)).toThrow('M2_MATTER_PROPOSALS_INVALID');
   });
 });

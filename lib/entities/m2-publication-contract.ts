@@ -29,6 +29,11 @@ const review = z.strictObject({ decisionSha256: m2Digest, reviewedOn: day });
 const versionRef = z.strictObject({ recordKey: m2Digest, versionSha256: m2Digest });
 const common = { source, founderReview: review.nullable(), dependencies: z.array(versionRef).max(50) };
 
+export const m2BatchKind = z.enum(['CARRY_FORWARD', 'EXACT_ROSTER', 'CABINET', 'DIRECTORY_DEPARTURES']);
+export const m2ProclamationReceipt = z.strictObject({
+  reference: label, url: m2SourceUrl, captureSha256: m2Digest, capturedAt: m2Timestamp,
+});
+
 export const m2MatterAnchor = z.strictObject({
   issuingAuthority: label, jurisdiction: label, recordType: label, reference: z.string().min(1).max(300),
 });
@@ -41,6 +46,11 @@ export const m2RowSchema = z.discriminatedUnion('kind', [
   z.strictObject({ ...common, kind: z.literal('roster_gap'), data: z.strictObject({
     name: label, house: parliamentHouse, party: label, tier: z.literal('C').nullable(),
   }) }),
+  z.strictObject({ ...common, kind: z.literal('roster_departure'), data: z.strictObject({
+    authorityKey: m2Digest, officialName: label, house: parliamentHouse, party: label,
+    status: z.literal('left_directory'),
+    lastPresent: z.strictObject({ captureSha256: m2Digest, capturedAt: m2Timestamp }),
+  }) }),
   z.strictObject({ ...common, kind: z.literal('cabinet_entry'), data: z.strictObject({
     name: label, parliamentKey: m2Digest.nullable(), matchType: z.enum(['exact', 'reviewed']).nullable(),
     listedOffice: cabinetOffice, office: cabinetOffice.nullable(), portfolio: label.nullable(),
@@ -49,7 +59,11 @@ export const m2RowSchema = z.discriminatedUnion('kind', [
   z.strictObject({ ...common, kind: z.literal('office_fact'), data: z.strictObject({
     identity, personName: label, office: label, status: officeStatus, ...term, verifiedOn: day, reverifiedOn: day.optional(), reviewUntil: day,
   }) }),
-  z.strictObject({ ...common, kind: z.literal('commission_body'), data: z.strictObject({ identity, name: label }) }),
+  z.strictObject({ ...common, kind: z.literal('commission_body'), data: z.strictObject({
+    identity, name: label, proclamationChain: z.strictObject({
+      captured: z.array(m2ProclamationReceipt).min(1).max(10), cited: z.array(label).max(10),
+    }).optional(),
+  }) }),
   z.strictObject({ ...common, kind: z.literal('commission_office_holder'), data: z.strictObject({
     identity, body: m2CanonicalId.nullable(), name: label, role: label, ...term,
   }) }),
@@ -58,7 +72,7 @@ export const m2RowSchema = z.discriminatedUnion('kind', [
   }) }),
   z.strictObject({ ...common, kind: z.literal('matter_candidate'), data: z.strictObject({
     title: label, reviewReference: label, body: m2CanonicalId.nullable(), canonicalId: m2CanonicalId.nullable(),
-    anchor: m2MatterAnchor.nullable(),
+    anchor: m2MatterAnchor.nullable(), hold: z.literal('LOCATION_UNRESOLVED').optional(),
   }) }),
   z.strictObject({ ...common, kind: z.literal('correction'), data: z.discriminatedUnion('action', [
     z.strictObject({ action: z.literal('retract'), target: versionRef, reason: label }),
@@ -105,14 +119,14 @@ export const m2ValidationEvidence = z.strictObject({
   identityReuse: z.array(m2IdentityReuseDecision).max(1000).optional(),
   founderDecisions: z.array(z.strictObject({
     decisionSha256: m2Digest, reviewedOn: day, claimSha256: m2Digest,
-    batch: z.strictObject({ kind: z.enum(['CARRY_FORWARD', 'EXACT_ROSTER']), listSha256: m2Digest }).optional(),
+    batch: z.strictObject({ kind: m2BatchKind, listSha256: m2Digest }).optional(),
   })).max(2000),
 });
 export type M2ValidationEvidence = z.infer<typeof m2ValidationEvidence>;
 export type M2CanonicalSnapshot = z.infer<typeof m2CanonicalSnapshot>;
 
 export function rosterSourceUrl(kind: M2Row['kind']) {
-  if (kind === 'roster_link' || kind === 'roster_gap') return PARLIAMENT_MEMBERS_URL;
+  if (kind === 'roster_link' || kind === 'roster_gap' || kind === 'roster_departure') return PARLIAMENT_MEMBERS_URL;
   if (kind === 'cabinet_entry') return CABINET_DIRECTORY_URL;
   return null;
 }

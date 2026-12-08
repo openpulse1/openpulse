@@ -16,7 +16,8 @@ const DIRECTORY_MAX_AGE = PARLIAMENT_POLICY.maxAgeDays * MS_PER_DAY;
 const captureKey = (url: string, sha256: string, capturedAt: string) => publicationValueHash([url, sha256, capturedAt]);
 
 type Refusal =
-  | 'LEGACY_AUDIT_ONLY' | 'ROSTER_LINK_UNRESOLVED' | 'TIER_C_GAP' | 'CABINET_IDENTITY_GAP' | 'CABINET_IDENTITY_MISMATCH' | 'CABINET_LABEL_HOLD'
+  | 'LEGACY_AUDIT_ONLY' | 'DIRECTORY_DEPARTURE_WINDOW_INVALID' | 'DIRECTORY_STATUS_CONFLICT' | 'DIRECTORY_PRESENCE_PROOF_MISSING'
+  | 'PROCLAMATION_PROOF_MISSING' | 'ROSTER_LINK_UNRESOLVED' | 'TIER_C_GAP' | 'CABINET_IDENTITY_GAP' | 'CABINET_IDENTITY_MISMATCH' | 'CABINET_LABEL_HOLD'
   | 'ROSTER_LINK_REFUSED' | 'ROSTER_EXACT_MISMATCH' | 'REVIEW_ONLY_ROW' | 'DUPLICATE_RECORD' | 'DUPLICATE_CANONICAL_CLAIM'
   | 'SOURCE_URL_MISSING' | 'SOURCE_URL_MISMATCH' | 'CAPTURE_MISSING' | 'CAPTURE_UNVERIFIED' | 'CAPTURE_CLAIM_MISMATCH'
   | 'CAPTURE_REVOKED' | 'CAPTURE_IN_FUTURE' | 'CAPTURE_EXPIRED'
@@ -24,7 +25,7 @@ type Refusal =
   | 'OFFICE_REVIEW_EXPIRED' | 'OFFICE_REVIEW_NOT_STARTED' | 'OFFICE_REVIEW_INVALID' | 'TERM_DATES_INVALID'
   | 'CANONICAL_SNAPSHOT_MISSING' | 'CANONICAL_IDENTITY_MISSING' | 'CANONICAL_CONFLICT'
   | 'CANONICAL_REUSE_REVIEW_REQUIRED' | 'CANONICAL_REUSE_MISMATCH' | 'CANONICAL_ROSTER_NAME_CONFLICT' | 'COMMISSION_BODY_UNRESOLVED'
-  | 'MATTER_ANCHOR_MISSING' | 'MATTER_ANCHOR_INVALID' | 'DEPENDENCY_MISMATCH' | 'CORRECTION_TARGET_CHANGED'
+  | 'MATTER_REVIEW_HELD' | 'MATTER_ANCHOR_MISSING' | 'MATTER_ANCHOR_INVALID' | 'DEPENDENCY_MISMATCH' | 'CORRECTION_TARGET_CHANGED'
   | 'CORRECTION_REPLACEMENT_REFUSED';
 
 type RowResult = {
@@ -33,6 +34,7 @@ type RowResult = {
   claimSha256: string;
   codes: Set<Refusal>;
   officeReviewCurrent?: boolean;
+  rosterIdentity?: { authorityKey: string; canonicalId: string; rosterClaimSha256: string };
 };
 type GlobalRefusal = 'VALIDATION_TIME_INVALID' | 'PACKAGE_SCHEMA_INVALID' | 'PACKAGE_HASH_MISMATCH'
   | 'EVIDENCE_SCHEMA_INVALID' | 'DUPLICATE_EVIDENCE_RECEIPT' | 'CANONICAL_SNAPSHOT_HASH_MISMATCH' | 'CANONICAL_SNAPSHOT_INVALID';
@@ -153,7 +155,7 @@ function rosterIdentity(row: Extract<M2Row, { kind: 'roster_link' }>, entry: Row
 
 function identityRow(row: M2Row, entry: RowResult, canonical: Canonical | null, reuse: IdentityReuse, day: string) {
   const { codes } = entry;
-  if (row.kind === 'review_only' || row.kind === 'roster_gap'
+  if (row.kind === 'review_only' || row.kind === 'roster_gap' || row.kind === 'roster_departure'
     || (row.kind === 'cabinet_entry' && !row.data.parliamentKey)) return null;
   if (!canonical) codes.add('CANONICAL_SNAPSHOT_MISSING');
   if (!canonical) return null;
@@ -161,6 +163,7 @@ function identityRow(row: M2Row, entry: RowResult, canonical: Canonical | null, 
     case 'roster_link':
       return rosterIdentity(row, entry, canonical, reuse, day);
     case 'office_fact':
+      if (usesAdmittedRoster(row, canonical)) return null;
       return canonicalIdentity(canonical, codes, { ...row.data.identity, name: row.data.personName, type: 'person' });
     case 'commission_body':
       return canonicalIdentity(canonical, codes, { ...row.data.identity, name: row.data.name, type: 'institution', allowNew: true });
@@ -200,6 +203,7 @@ function contentChecks(row: M2Row, entry: RowResult, day: string) {
       checkOfficeReview(row, entry, day);
       break;
     case 'matter_candidate':
+      if (row.data.hold) codes.add('MATTER_REVIEW_HELD');
       if (!row.data.anchor) codes.add('MATTER_ANCHOR_MISSING');
       else if (!validAnchor(row.data.anchor)) codes.add('MATTER_ANCHOR_INVALID');
       break;
@@ -257,8 +261,34 @@ function captureChecks(row: M2Row, entry: RowResult, now: number, captures: Capt
   }
   const officialKind = row.kind === 'matter_candidate' ? 'authoritative_matter_anchor' : 'official_record';
   if (capture.revoked) codes.add('CAPTURE_REVOKED');
-  if (capture.kind !== (directory ? 'directory' : officialKind) || !capture.claims.includes(claimSha256)) {
+  const foundingInstrument = row.kind === 'commission_body' && row.data.proclamationChain
+    && capture.kind === 'authoritative_matter_anchor';
+  if ((!foundingInstrument && capture.kind !== (directory ? 'directory' : officialKind))
+    || !capture.claims.includes(claimSha256)) {
     codes.add('CAPTURE_CLAIM_MISMATCH');
+  }
+}
+
+function historicalCaptureChecks(row: M2Row, entry: RowResult, captures: Captures, now: number) {
+  if (row.kind === 'roster_departure') {
+    const last = row.data.lastPresent;
+    const current = row.source.capturedAt;
+    if (!current || Date.parse(last.capturedAt) >= Date.parse(current) || last.captureSha256 === row.source.captureSha256) {
+      entry.codes.add('DIRECTORY_DEPARTURE_WINDOW_INVALID');
+    }
+    if (!row.source.url) return;
+    const receipt = captures.get(captureKey(row.source.url, last.captureSha256, last.capturedAt));
+    if (!receipt || receipt.revoked || receipt.kind !== 'directory' || !receipt.claims.includes(entry.claimSha256)) {
+      entry.codes.add('DIRECTORY_PRESENCE_PROOF_MISSING');
+    }
+    return;
+  }
+  if (row.kind !== 'commission_body' || !row.data.proclamationChain) return;
+  for (const capture of row.data.proclamationChain.captured) {
+    const receipt = captures.get(captureKey(capture.url, capture.captureSha256, capture.capturedAt));
+    if (!receipt || receipt.revoked || Date.parse(capture.capturedAt) > now
+      || !['official_record', 'authoritative_matter_anchor'].includes(receipt.kind)
+      || !receipt.claims.includes(entry.claimSha256)) entry.codes.add('PROCLAMATION_PROOF_MISSING');
   }
 }
 
@@ -279,6 +309,7 @@ function reviewChecks(row: M2Row, entry: RowResult, day: string, decisions: Deci
 function recordKey(row: M2Row) {
   switch (row.kind) {
     case 'roster_link': return publicationValueHash([row.kind, row.data.identity.authorityKey]);
+    case 'roster_departure': return publicationValueHash([row.kind, row.data.authorityKey, row.source.captureSha256]);
     case 'cabinet_entry': return publicationValueHash([row.kind, row.data.parliamentKey ?? row.source.locator, row.data.listedOffice, row.data.portfolio]);
     case 'office_fact': return publicationValueHash([row.kind, row.data.identity, row.data.office]);
     case 'matter_candidate': return row.data.anchor ? anchorKey(row.data.anchor) : m2ClaimHash(row);
@@ -288,6 +319,40 @@ function recordKey(row: M2Row) {
 }
 
 type RosterMatch = { row: Extract<M2Row, { kind: 'roster_link' }>; entry: RowResult; key: string };
+
+function usesAdmittedRoster(row: Extract<M2Row, { kind: 'office_fact' }>, canonical: Canonical | null) {
+  const { authorityKey, canonicalId } = row.data.identity;
+  return !!(canonical && authorityKey && !canonicalId && !canonical.keys.has(authorityKey));
+}
+
+function checkOfficeRosterReference(row: Extract<M2Row, { kind: 'office_fact' }>, entry: RowResult,
+  roster: Map<string, RosterMatch[]>, resolved: (string | null)[]) {
+  const authorityKey = row.data.identity.authorityKey;
+  if (!authorityKey) return;
+  const matches = roster.get(authorityKey) ?? [];
+  const match = matches.length === 1 ? matches[0] : null;
+  const id = match && resolved[match.entry.index - 1];
+  if (!match || !id || match.entry.codes.size) {
+    entry.codes.add('CANONICAL_IDENTITY_MISSING');
+    return;
+  }
+  const name = parliamentNameKey(row.data.personName);
+  if (![match.row.data.officialName, match.row.data.rosterName].some(value => parliamentNameKey(value) === name)) {
+    entry.codes.add('CANONICAL_CONFLICT');
+    return;
+  }
+  entry.rosterIdentity = { authorityKey, canonicalId: id, rosterClaimSha256: match.entry.claimSha256 };
+}
+
+function checkDepartureConflicts(rows: M2Row[], entries: RowResult[], roster: Map<string, RosterMatch[]>) {
+  for (const [index, row] of rows.entries()) {
+    if (row.kind !== 'roster_departure') continue;
+    const matches = roster.get(row.data.authorityKey);
+    if (!matches?.length) continue;
+    entries[index].codes.add('DIRECTORY_STATUS_CONFLICT');
+    for (const match of matches) match.entry.codes.add('DIRECTORY_STATUS_CONFLICT');
+  }
+}
 
 function checkCabinetReference(row: Extract<M2Row, { kind: 'cabinet_entry' }>, codes: Set<Refusal>, roster: Map<string, RosterMatch[]>) {
   if (!row.data.parliamentKey) return;
@@ -327,12 +392,14 @@ function checkReferences(rows: M2Row[], entries: RowResult[], canonical: Canonic
   checkVersions(rows, entries, canonical);
   const roster = groups(rows.flatMap((row, index) => row.kind === 'roster_link' && row.data.identity.authorityKey
     ? [{ row, entry: entries[index], key: row.data.identity.authorityKey }] : []), item => item.key);
+  checkDepartureConflicts(rows, entries, roster);
   const commissionBodies = new Set(rows.flatMap((row, index) =>
     row.kind === 'commission_body' && !entries[index].codes.size && resolved[index] ? [resolved[index]] : []));
   for (const [index, row] of rows.entries()) {
     const { codes } = entries[index];
     if ('body' in row.data && (!row.data.body || !commissionBodies.has(row.data.body))) codes.add('COMMISSION_BODY_UNRESOLVED');
     if (row.kind === 'cabinet_entry') checkCabinetReference(row, codes, roster);
+    if (row.kind === 'office_fact' && usesAdmittedRoster(row, canonical)) checkOfficeRosterReference(row, entries[index], roster, resolved);
   }
   const claims = new Map(entries.map(entry => [entry.claimSha256, entry]));
   for (const [index, row] of rows.entries()) {
@@ -387,6 +454,7 @@ function initialRowChecks(row: M2Row, entry: RowResult, options: {
   contentChecks(row, entry, day);
   if (row.kind === 'review_only' || row.kind === 'roster_gap') return null;
   captureChecks(row, entry, now, captures);
+  historicalCaptureChecks(row, entry, captures, now);
   reviewChecks(row, entry, day, decisions);
   return identityRow(row, entry, canonical, options.reuse, day);
 }

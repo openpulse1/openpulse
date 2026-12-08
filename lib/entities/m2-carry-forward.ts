@@ -1,15 +1,15 @@
 import { z } from 'zod';
 import { isDirectoryClaim, m2DirectorySlot, type refreshM2Directories } from './m2-directory-refresh';
-import { m2Digest, type M2Row } from './m2-publication-contract';
+import { m2BatchKind, m2Digest, type M2Row } from './m2-publication-contract';
 import { m2ClaimHash } from './m2-publication-validator';
 import { publicationValueHash } from './publication-package';
 
 type Refresh = ReturnType<typeof refreshM2Directories>;
 export const m2BatchDecision = z.strictObject({
-  kind: z.enum(['CARRY_FORWARD', 'EXACT_ROSTER']), listSha256: m2Digest,
+  kind: m2BatchKind, listSha256: m2Digest,
   reviewedBy: z.literal('founder'), reviewedOn: z.iso.date(),
 });
-type BatchDecision = z.infer<typeof m2BatchDecision>;
+export type BatchDecision = z.infer<typeof m2BatchDecision>;
 type ReviewStatus = BatchDecision['kind'] | 'CHANGED' | 'NEEDS_REVIEW' | 'HELD' | 'UNCHANGED_APPROVED';
 type Side = { row: M2Row; claimSha256: string; directoryRecord: unknown } | null;
 type Change = { slot: string; before: Side; after: Side; status: ReviewStatus };
@@ -52,10 +52,16 @@ function compare(before: Side, after: Side, approved: ReadonlySet<string>): Revi
   return 'NEEDS_REVIEW';
 }
 
+export function m2ExactBatch(claims: string[]) {
+  const sorted = claims.toSorted();
+  if (new Set(sorted).size !== sorted.length) throw new Error('M2_BATCH_DUPLICATE_CLAIM');
+  return { count: sorted.length, listSha256: publicationValueHash(sorted), claims: sorted };
+}
+
+export type M2BatchLists = Partial<Record<BatchDecision['kind'], ReturnType<typeof m2ExactBatch>>>;
+
 function exactList(changes: Change[], status: BatchDecision['kind']) {
-  const claims = changes.flatMap(change => change.status === status && change.after ? [change.after.claimSha256] : []).sort();
-  if (new Set(claims).size !== claims.length) throw new Error('M2_BATCH_DUPLICATE_CLAIM');
-  return { count: claims.length, listSha256: publicationValueHash(claims), claims };
+  return m2ExactBatch(changes.flatMap(change => change.status === status && change.after ? [change.after.claimSha256] : []));
 }
 
 export function m2CarryForwardReport(baseline: M2Row[], refresh: Refresh, approved: ReadonlySet<string>) {
@@ -73,10 +79,10 @@ export function m2CarryForwardReport(baseline: M2Row[], refresh: Refresh, approv
   };
 }
 
-export function expandM2Batches(report: ReturnType<typeof m2CarryForwardReport> | null, batches: BatchDecision[]) {
+export function expandM2Batches(lists: M2BatchLists, batches: BatchDecision[]) {
   if (new Set(batches.map(batch => batch.kind)).size !== batches.length) throw new Error('M2_DUPLICATE_BATCH_DECISION');
   return batches.flatMap(batch => {
-    const list = report?.batches[batch.kind];
+    const list = lists[batch.kind];
     if (!list?.count || list.listSha256 !== batch.listSha256) throw new Error('M2_BATCH_LIST_HASH_MISMATCH');
     return list.claims.map(claimSha256 => ({ claimSha256, reviewedOn: batch.reviewedOn, reviewedBy: batch.reviewedBy,
       batch: { kind: batch.kind, listSha256: batch.listSha256 } }));

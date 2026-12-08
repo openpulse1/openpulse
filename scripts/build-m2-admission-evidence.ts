@@ -7,6 +7,8 @@ import { z } from 'zod';
 import { buildM2AdmissionEvidence, m2DirectoryArchives, type AdmissionInput } from '../lib/entities/m2-admission-evidence';
 import { m2Digest } from '../lib/entities/m2-publication-contract';
 import { csv } from '../lib/entities/m2-reviewed-package';
+import { m2ClaimHash } from '../lib/entities/m2-publication-validator';
+import { readCommissionArchive } from './lib/m2-commission-archive';
 import { publicationValueHash } from '../lib/entities/publication-package';
 
 const fileRef = z.strictObject({ path: z.string().refine(isAbsolute), sha256: m2Digest });
@@ -15,6 +17,7 @@ const inputSchema = z.strictObject({
   rehearsal: fileRef, snapshot: fileRef, founderDecisions: fileRef,
   fresh: fileRef.optional(),
   prior: z.strictObject({ package: fileRef, evidence: fileRef }).optional(),
+  remaining: z.strictObject({ receipts: fileRef, sums: fileRef, proposals: fileRef }).optional(),
 });
 const rehearsalSchema = z.object({
   payload: z.object({ version: z.literal('m2-reviewed-package-v1') }).passthrough(),
@@ -23,12 +26,16 @@ const rehearsalSchema = z.object({
 
 function readJson(text: string): unknown { return JSON.parse(text); }
 
-export function readPinnedM2File(ref: z.infer<typeof fileRef>) {
+function readPinnedM2Bytes(ref: z.infer<typeof fileRef>) {
   const file = lstatSync(ref.path);
   if (!isAbsolute(ref.path) || !file.isFile() || file.size > 8_000_000) throw new Error('M2_INPUT_FILE_INVALID');
   const bytes = readFileSync(ref.path);
   if (createHash('sha256').update(bytes).digest('hex') !== ref.sha256) throw new Error('M2_FILE_HASH_MISMATCH');
-  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  return bytes;
+}
+
+export function readPinnedM2File(ref: z.infer<typeof fileRef>) {
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readPinnedM2Bytes(ref));
 }
 
 function frozenInputs(path: string, sha256: string) {
@@ -64,6 +71,7 @@ function frozenInputs(path: string, sha256: string) {
     snapshot: readJson(readPinnedM2File(input.snapshot)),
     decisionFile: readJson(readPinnedM2File(input.founderDecisions)),
     fresh: input.fresh ? readFresh(input.fresh) : undefined,
+    remaining: input.remaining ? { commission: readCommissionArchive(input.remaining, readPinnedM2File, readPinnedM2Bytes) } : undefined,
     prior: input.prior ? {
       package: readJson(readPinnedM2File(input.prior.package)),
       evidence: readJson(readPinnedM2File(input.prior.evidence)),
@@ -123,6 +131,36 @@ function carrySheet(report: NonNullable<Built['carryForward']>, plan: Built['ide
     ...sourceChanges, ...rows('NEEDS_REVIEW'), ...rows('HELD'), ...rows('UNCHANGED_APPROVED'), ...reuse, ...people]);
 }
 
+function remainingSheet(built: Built, remaining: NonNullable<Built['remaining']>) {
+  const header = ['Section', 'Record', 'Claim SHA-256', 'Approval list SHA-256', 'Details'];
+  const batches = Object.entries(remaining.batches).map(([kind, batch]) =>
+    ['BATCH', kind, '', batch.listSha256, String(batch.count)]);
+  const cabinetClaims = new Set(remaining.batches.CABINET.claims);
+  const cabinet = built.envelope.payload.rows.flatMap(row => {
+    if (row.kind !== 'cabinet_entry' || !cabinetClaims.has(m2ClaimHash(row))) return [];
+    return [['CABINET', row.data.name, m2ClaimHash(row), '', JSON.stringify({ ...row.data, profile: row.source.locator })]];
+  });
+  const departures = remaining.departures.map(row => ['DIRECTORY_DEPARTURES', row.data.officialName, m2ClaimHash(row), '',
+    JSON.stringify({ ...row.data, firstAbsent: row.source })]);
+  const gaps = remaining.cabinetGaps.map(row => ['CABINET_IDENTITY_GAP', row.name, '', '', JSON.stringify(row)]);
+  const holds = remaining.cabinetLabelHolds.map(row => ['CABINET_LABEL_HOLD', reviewLabel(row.row.data), m2ClaimHash(row.row), '',
+    JSON.stringify({ exactNameLabel: row.exactNameLabel, exactOfficeLabel: row.exactOfficeLabel, listedOffice: row.row.data.listedOffice,
+      code: row.row.data.hold, profile: row.row.source.locator })]);
+  const body = built.envelope.payload.rows.flatMap(row => row.kind === 'commission_body'
+    ? [['COMMISSION_BODY', row.data.name, m2ClaimHash(row), '', JSON.stringify(row.data.proclamationChain)]] : []);
+  const matter = built.envelope.payload.rows.flatMap(row => {
+    if (row.kind !== 'matter_candidate') return [];
+    const plan = remaining.commission?.matters.find(item => item.matter === row.data.reviewReference);
+    return [['MATTER', row.data.reviewReference, m2ClaimHash(row), '', JSON.stringify({ ...plan, anchor: row.data.anchor, hold: row.data.hold })]];
+  });
+  const people = built.identityPlan.people.map(person => {
+    const outcome = built.audit.rows[person.rowNumber - 1];
+    return [person.kind === 'office_fact' ? 'POLICE_IDENTITY' : 'COMMISSION_IDENTITY', person.name, person.claimSha256, '',
+      JSON.stringify({ ...person, admittedRosterIdentity: outcome.rosterIdentity, refusalCodes: outcome.codes })];
+  });
+  return csv([header, ...batches, ...cabinet, ...gaps, ...holds, ...departures, ...body, ...matter, ...people]);
+}
+
 export function main(args: string[]) {
   const [path, sha256, out, checkedAt, ...extra] = args;
   if (!path || !m2Digest.safeParse(sha256).success || !out || !isAbsolute(out) || !checkedAt || extra.length) throw new Error('M2_EVIDENCE_USAGE');
@@ -134,7 +172,11 @@ export function main(args: string[]) {
   json('admission-package.json', built.envelope);
   json('trusted-evidence.json', built.evidence);
   json('admission-validation.json', built.audit);
-  if (built.carryForward) {
+  if (built.remaining) {
+    json('remaining-blocks.json', built.remaining);
+    json('identity-plan.json', built.identityPlan);
+    write('founder-review.csv', remainingSheet(built, built.remaining));
+  } else if (built.carryForward) {
     json('carry-forward.json', built.carryForward);
     json('identity-plan.json', built.identityPlan);
     write('founder-review.csv', carrySheet(built.carryForward, built.identityPlan, built.envelope.payload.canonicalSnapshotSha256!));

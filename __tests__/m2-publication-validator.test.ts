@@ -281,3 +281,43 @@ describe('founder-bound legacy roster reuse', () => {
     expect(run(fixture([row], state)).byCode).toEqual({ CANONICAL_ROSTER_NAME_CONFLICT: 1 });
   });
 });
+
+describe('remaining Milestone 2 contract checks', () => {
+  it('cannot admit both a directory departure and a current roster link for the same authority', () => {
+    const existing = roster();
+    const previous = { captureSha256: publicationValueHash('previous directory'), capturedAt: '2026-11-25T00:00:00Z' };
+    const departure: M2Row = { kind: 'roster_departure', ...provenance(PARLIAMENT_MEMBERS_URL), data: {
+      authorityKey: key, officialName: 'First Example', house: 'National Assembly', party: 'Example Party',
+      status: 'left_directory', lastPresent: previous,
+    } };
+    const input = fixture([existing, departure]);
+    input.evidence.captures.push({ url: PARLIAMENT_MEMBERS_URL, ...previous, kind: 'directory', revoked: false,
+      claims: [m2ClaimHash(departure)] });
+    expect(run(input).byCode).toEqual({ DIRECTORY_STATUS_CONFLICT: 2 });
+    input.evidence.captures.pop();
+    expect(run(input).byCode).toMatchObject({ DIRECTORY_PRESENCE_PROOF_MISSING: 1 });
+  });
+
+  it('refuses a held matter even if an anchor and decision are supplied', () => {
+    const held = matter();
+    held.data.reviewReference = 'MM2';
+    held.data.hold = 'LOCATION_UNRESOLVED';
+    const result = run(fixture([body(), held]));
+    expect(result.byCode).toEqual({ MATTER_REVIEW_HELD: 1 });
+  });
+});
+
+it('reuses a verified roster identity for the Police fact while retaining the separate capture refusal', () => {
+  const state: M2CanonicalSnapshot = { ...canonical, entities: [] };
+  const person = roster();
+  person.data.identity.canonicalId = null;
+  const fact = office();
+  fact.data.identity.canonicalId = null;
+  fact.source.capturedAt = null;
+  const checked = run(fixture([person, fact], state));
+  expect(checked.rows[1]).toMatchObject({ codes: ['CAPTURE_MISSING'],
+    rosterIdentity: { authorityKey: key, canonicalId: proposeCanonicalId(key), rosterClaimSha256: m2ClaimHash(person) } });
+  const incomplete = fixture([person, fact], state);
+  incomplete.evidence.founderDecisions.shift();
+  expect(run(incomplete).rows[1].codes).toContain('CANONICAL_IDENTITY_MISSING');
+});
