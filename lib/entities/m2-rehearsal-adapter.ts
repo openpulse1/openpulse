@@ -35,7 +35,7 @@ const rehearsalPayload = z.object({
   }),
   police: z.object({
     kind: z.literal('founder_verified'), reviewedBy: z.literal('founder'),
-    verifiedOn: z.iso.date(), reviewDue: z.iso.date(),
+    verifiedOn: z.iso.date(), reverifiedOn: z.iso.date().optional(), reviewDue: z.iso.date(),
     facts: z.array(z.object({
       personName: text, personKey, office: text, status: z.enum(['acting', 'suspended']), ...dates,
       supportingDocument: z.object({ url: m2SourceUrl, originalSha256: m2Digest, physicalPage: z.number().int().positive() }).nullable(),
@@ -95,7 +95,8 @@ export function adaptM2Rehearsal(value: unknown): M2Payload | null {
         kind: 'office_fact',
         ...provenance(supportingDocument?.url ?? null,
           supportingDocument ? `page ${supportingDocument.physicalPage}` : null, supportingDocument?.originalSha256),
-        data: { ...data, identity: identity(personKey), verifiedOn: police.verifiedOn, reviewUntil },
+        data: { ...data, identity: identity(personKey), verifiedOn: police.verifiedOn,
+          ...(police.reverifiedOn ? { reverifiedOn: police.reverifiedOn } : {}), reviewUntil },
       })),
       { kind: 'commission_body', ...commissionSource(body.sourceReference), data: { name: body.value, identity: identity() } },
       ...madlanga.officeHolders.map((row): M2Row => ({

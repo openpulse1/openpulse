@@ -47,7 +47,7 @@ export const m2RowSchema = z.discriminatedUnion('kind', [
     hold: cabinetLabelHold.nullable(), ...term,
   }) }),
   z.strictObject({ ...common, kind: z.literal('office_fact'), data: z.strictObject({
-    identity, personName: label, office: label, status: officeStatus, ...term, verifiedOn: day, reviewUntil: day,
+    identity, personName: label, office: label, status: officeStatus, ...term, verifiedOn: day, reverifiedOn: day.optional(), reviewUntil: day,
   }) }),
   z.strictObject({ ...common, kind: z.literal('commission_body'), data: z.strictObject({ identity, name: label }) }),
   z.strictObject({ ...common, kind: z.literal('commission_office_holder'), data: z.strictObject({

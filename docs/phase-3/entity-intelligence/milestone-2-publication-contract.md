@@ -123,3 +123,55 @@ The future implementation needs bounded row counts, explicit RLS and grants, a f
 search path for privileged functions and exact catalog checks. Before approval, rehearse
 first apply, zero-write replay, rollback, concurrent ownership conflict, stale evidence and
 correction propagation in the approved isolated environment.
+
+## Admission evidence preparation
+
+`scripts/m2-canonical-snapshot.sql` exports the frozen census from a verified local
+restore in a read-only transaction. It includes canonical names, established aliases,
+stored name surfaces, authority keys and matter anchors. The 30 November backup has no
+Milestone 2 fact revision store. Its revision array stays empty rather than treating
+older publication receipts as active Milestone 2 versions.
+
+```text
+npx --no-install tsx scripts/build-m2-admission-evidence.ts INPUT.json INPUT_FILE_SHA256 OUTPUT_DIR CHECKED_AT
+```
+
+The input object names an absolute `archiveRoot` for the historical evidence and
+`rehearsal`, `snapshot` and `founderDecisions` file references. A reference has an
+absolute `path` and its independently pinned file `sha256`. An optional `fresh`
+reference pins the refreshed `archives.json` written by the directory capture command.
+Use a new or empty mode-0700 output directory and an ISO timestamp with an offset.
+
+The builder replays the pinned roster and Cabinet crosswalks from the archived directory
+bytes. It requires the replay to match the frozen results and the rehearsal claims. It
+emits a new candidate, validator evidence, row-level results and a private founder CSV.
+Stale captures receive no capture-claim receipt. Refusing an individual row leaves the
+rest of the audit available. A changed pinned file, a changed historical claim or a
+founder decision for an unknown claim refuses the build.
+
+The founder file uses version `m2-founder-decisions-v1`. Its `decisions` array binds
+`claimSha256`, `reviewedBy: "founder"` and an actual ISO `reviewedOn` date. Its
+`crosswalks` array can carry a dated founder approval of the exact retained whole-file
+hash, with `kind: "parliament_exact"` or `kind: "cabinet"` and `fileSha256` in place
+of the claim digest. A crosswalk approval cannot apply to a new capture. Re-capturing
+changes the claim hash even if the displayed name and role are identical. Keep matching
+fresh claims for explicit founder review. If the refreshed Parliament source no longer
+reconciles to the frozen roster and approved matches, the builder stops for a new roster
+or review. It cannot silently carry that linkage forward.
+
+The Police facts retain the original verification date and use the later re-verification
+date for their founder decisions. The current review window ends at midnight SAST
+starting 7 January 2027. A founder decision alone cannot establish a verified capture or
+canonical person. The current package supplies no complete capture receipts for these
+facts.
+
+```text
+npx --no-install tsx scripts/capture-m2-directories.ts plan
+npx --no-install tsx scripts/capture-m2-directories.ts apply /absolute/new/archive-directory
+```
+
+The plan performs no requests. Applying requires interactive confirmation and separate
+founder permission. The command performs at most four requests against the two fixed
+official hosts, saves robots before the relevant page, spaces starts by at least two
+seconds, and declines redirects. It writes a complete pinned archive index only after
+both directory layouts pass.

@@ -1,0 +1,119 @@
+#!/usr/bin/env tsx
+import { createHash } from 'node:crypto';
+import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { z } from 'zod';
+import { buildM2AdmissionEvidence, m2DirectoryArchives, type AdmissionInput } from '../lib/entities/m2-admission-evidence';
+import { m2Digest } from '../lib/entities/m2-publication-contract';
+import { csv } from '../lib/entities/m2-reviewed-package';
+import { publicationValueHash } from '../lib/entities/publication-package';
+
+const fileRef = z.strictObject({ path: z.string().refine(isAbsolute), sha256: m2Digest });
+const inputSchema = z.strictObject({
+  archiveRoot: z.string().refine(isAbsolute),
+  rehearsal: fileRef, snapshot: fileRef, founderDecisions: fileRef,
+  fresh: fileRef.optional(),
+});
+const rehearsalSchema = z.object({
+  payload: z.object({ version: z.literal('m2-reviewed-package-v1') }).passthrough(),
+  packageSha256: m2Digest, sourceHashes: z.record(z.string(), m2Digest),
+});
+
+function readJson(text: string): unknown { return JSON.parse(text); }
+
+export function readPinnedM2File(ref: z.infer<typeof fileRef>) {
+  const file = lstatSync(ref.path);
+  if (!isAbsolute(ref.path) || !file.isFile() || file.size > 8_000_000) throw new Error('M2_INPUT_FILE_INVALID');
+  const bytes = readFileSync(ref.path);
+  if (createHash('sha256').update(bytes).digest('hex') !== ref.sha256) throw new Error('M2_FILE_HASH_MISMATCH');
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+}
+
+function frozenInputs(path: string, sha256: string) {
+  const input = inputSchema.parse(readJson(readPinnedM2File({ path, sha256 })));
+  const rehearsal = rehearsalSchema.parse(readJson(readPinnedM2File(input.rehearsal)));
+  const raw = (relative: string) => readPinnedM2File({
+    path: join(input.archiveRoot, relative), sha256: m2Digest.parse(rehearsal.sourceHashes[relative]),
+  });
+  const json = (relative: string) => readJson(raw(relative));
+  const parliament = 'm2-parliament-20261125/samples';
+  const cabinet = 'm2-cabinet-20261125/samples';
+  const parliamentCrosswalk = 'm2-cabinet-20261125/part3/parliament-reconciliation.json';
+  const cabinetCrosswalk = 'm2-cabinet-20261125/part3/cabinet-reconciliation.json';
+  const savedCabinet = z.object({ records: z.array(z.unknown()), sourceSha256: m2Digest, retrievedAt: z.string() }).parse(json(cabinetCrosswalk));
+  const historical: AdmissionInput['historical'] = {
+    roster: json('m2-parliament-20261125/roster.json'),
+    directory: raw(parliament + '/directory.html'),
+    parliamentRetrievedAt: raw(parliament + '/directory.retrieved-at').trim(),
+    tiers: [json('m2-parliament-review-20261125/accepted-tier-A.json'), json('m2-parliament-review-20261125/accepted-tier-B.json')],
+    gapProposals: json('m2-parliament-review-20261125/proposals.json'),
+    cabinet: raw(cabinet + '/directory.html'),
+    cabinetRetrievedAt: raw(cabinet + '/directory.retrieved-at').trim(),
+    madlangaDraft: raw('m2-madlanga-20261125/MADLANGA-DRAFT-1.md'),
+  };
+  if (savedCabinet.retrievedAt !== historical.cabinetRetrievedAt
+    || savedCabinet.sourceSha256 !== rehearsal.sourceHashes[cabinet + '/directory.html']) throw new Error('M2_FROZEN_CAPTURE_MISMATCH');
+  return {
+    historical, rehearsal: rehearsal as unknown as AdmissionInput['rehearsal'],
+    frozenCrosswalks: {
+      parliament: { rowHash: publicationValueHash(json(parliamentCrosswalk)), fileSha256: rehearsal.sourceHashes[parliamentCrosswalk] },
+      cabinet: { rowHash: publicationValueHash(savedCabinet.records), fileSha256: rehearsal.sourceHashes[cabinetCrosswalk] },
+    },
+    snapshot: readJson(readPinnedM2File(input.snapshot)),
+    decisionFile: readJson(readPinnedM2File(input.founderDecisions)),
+    fresh: input.fresh ? readFresh(input.fresh) : undefined,
+  };
+}
+
+function readFresh(ref: z.infer<typeof fileRef>) {
+  const archive = m2DirectoryArchives.parse(readJson(readPinnedM2File(ref)));
+  const directory = resolve(ref.path, '..');
+  return {
+    directory: readPinnedM2File({ path: join(directory, 'parliament.html'), sha256: archive.parliament.sha256 }),
+    parliamentRetrievedAt: archive.parliament.retrievedAt,
+    cabinet: readPinnedM2File({ path: join(directory, 'cabinet.html'), sha256: archive.cabinet.sha256 }),
+    cabinetRetrievedAt: archive.cabinet.retrievedAt,
+  };
+}
+
+function reviewLabel(data: (ReturnType<typeof buildM2AdmissionEvidence>)['reviewQueue'][number]['row']['data']) {
+  if ('officialName' in data) return data.officialName;
+  if ('name' in data) return data.name;
+  if ('personName' in data) return data.personName;
+  if ('title' in data) return data.title;
+  if ('reference' in data) return data.reference;
+  return '';
+}
+
+export function main(args: string[]) {
+  const [path, sha256, out, checkedAt, ...extra] = args;
+  if (!path || !m2Digest.safeParse(sha256).success || !out || !isAbsolute(out) || !checkedAt || extra.length) throw new Error('M2_EVIDENCE_USAGE');
+  const directory = lstatSync(out);
+  if (!directory.isDirectory() || (directory.mode & 0o777) !== 0o700) throw new Error('M2_PRIVATE_OUTPUT_DIRECTORY_REQUIRED');
+  const built = buildM2AdmissionEvidence({ ...frozenInputs(path, sha256), checkedAt });
+  const write = (name: string, value: string) => writeFileSync(join(out, name), value, { mode: 0o600, flag: 'wx' });
+  const json = (name: string, value: unknown) => write(name, JSON.stringify(value, null, 2) + '\n');
+  json('admission-package.json', built.envelope);
+  json('trusted-evidence.json', built.evidence);
+  json('admission-validation.json', built.audit);
+  write('founder-review.csv', csv([
+    ['Row', 'Kind', 'Record', 'Claim SHA-256', 'Source URL', 'Source locator', 'Claim details', 'Refusal codes'],
+    ...built.reviewQueue.map(({ index, row, claimSha256, codes }) => [
+      String(index), row.kind, reviewLabel(row.data), claimSha256, row.source.url ?? '', row.source.locator ?? '',
+      JSON.stringify(row.data, (field, value) =>
+        ['identity', 'parliamentKey', 'canonicalId', 'body'].includes(field) ? undefined : value), codes.join(' '),
+    ]),
+  ]));
+  console.log(JSON.stringify({ passed: built.audit.passed, refused: built.audit.refused, reviewQueue: built.reviewQueue.length,
+    decisions: built.evidence.founderDecisions.length, captures: built.evidence.captures.length,
+    packageSha256: built.envelope.packageSha256, byKind: built.audit.byKind, byCode: built.audit.byCode }));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try { main(process.argv.slice(2)); }
+  catch (error) {
+    console.error(error instanceof Error && /^[A-Z][A-Z0-9_]+$/u.test(error.message) ? error.message : 'M2_EVIDENCE_BUILD_REFUSED');
+    process.exitCode = 1;
+  }
+}

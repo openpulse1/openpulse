@@ -181,12 +181,13 @@ function checkCabinetContent(data: Extract<M2Row, { kind: 'cabinet_entry' }>['da
 
 function checkOfficeReview(row: Extract<M2Row, { kind: 'office_fact' }>, entry: RowResult, day: string) {
   const { codes } = entry;
-  const { verifiedOn, reviewUntil, effectiveDate, departureDate, status } = row.data;
-  if (verifiedOn > reviewUntil) codes.add('OFFICE_REVIEW_INVALID');
+  const { verifiedOn, reverifiedOn, reviewUntil, effectiveDate, departureDate, status } = row.data;
+  const reviewedOn = reverifiedOn ?? verifiedOn;
+  if (reviewedOn < verifiedOn || reviewedOn > reviewUntil) codes.add('OFFICE_REVIEW_INVALID');
   else if (day < verifiedOn) codes.add('OFFICE_REVIEW_NOT_STARTED');
   else if (day > reviewUntil) codes.add('OFFICE_REVIEW_EXPIRED');
-  entry.officeReviewCurrent = verifiedOn <= day && day <= reviewUntil;
-  if (row.founderReview && row.founderReview.reviewedOn !== verifiedOn) codes.add('FOUNDER_REVIEW_DATE_INVALID');
+  entry.officeReviewCurrent = !codes.has('OFFICE_REVIEW_INVALID') && verifiedOn <= day && day <= reviewUntil;
+  if (row.founderReview && row.founderReview.reviewedOn !== reviewedOn) codes.add('FOUNDER_REVIEW_DATE_INVALID');
   if (effectiveDate && effectiveDate > verifiedOn) codes.add('TERM_DATES_INVALID');
   const departed = departureDate !== null && departureDate <= verifiedOn;
   if ((status === 'ended') !== departed) codes.add('TERM_DATES_INVALID');
