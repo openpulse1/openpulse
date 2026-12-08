@@ -103,13 +103,11 @@ function contextScore(person: KnownPerson, words: ReadonlySet<string>, roles: Re
     : roles.has(word) || (words.has(word) && !GENERIC_CONTEXT.has(word)))).length;
 }
 
-/** Resolves a phrase that names an office without a person ("the Police Minister") on the record date. */
-export function resolveOfficePhrase(registry: Registry, record: RecordContext): Resolution | null {
-  const text = fold(record.text);
-  const office = registry.offices.find(candidate => candidate.phrases.some(phrase => text.includes(phrase)));
-  if (!office) return null;
+export type OfficeMention = Readonly<{ start: number; end: number; office: string; resolution: Resolution }>;
+
+function officeHolder(registry: Registry, office: string, date: string): Resolution {
   const holders = registry.people.flatMap(person => (person.offices ?? [])
-    .filter(term => term.office === office.key && holdsOn(term, record.date))
+    .filter(term => term.office === office && holdsOn(term, date))
     .map(term => ({ person, term })));
   // While a substantive holder is suspended, the acting holder exercises the office.
   const exercising = holders.filter(({ term }) => term.status !== 'suspended');
@@ -118,6 +116,34 @@ export function resolveOfficePhrase(registry: Registry, record: RecordContext): 
   }
   if (exercising.length > 1) return { level: 'ambiguous', candidates: exercising.map(({ person }) => person.id), reasons: ['OFFICE_SHARED_ON_DATE'] };
   return { level: 'unresolved', reasons: ['NO_OFFICE_HOLDER_ON_DATE'] };
+}
+
+/**
+ * Finds phrases that name an office without a person ("the Police Minister") and resolves each to
+ * the holder on the record date. The longest phrase wins where phrases overlap, so "deputy
+ * minister of police" is never read as "minister of police".
+ */
+export function resolveOfficePhrases(registry: Registry, record: RecordContext): OfficeMention[] {
+  const text = record.text.toLowerCase();
+  const hits: { start: number; end: number; office: string }[] = [];
+  for (const office of registry.offices) {
+    for (const phrase of office.phrases) {
+      let from = text.indexOf(phrase);
+      while (from >= 0) {
+        const end = from + phrase.length;
+        const bounded = !/[\p{L}\p{N}]/u.test(text[from - 1] ?? ' ') && !/[\p{L}\p{N}]/u.test(text[end] ?? ' ');
+        if (bounded) hits.push({ start: from, end, office: office.key });
+        from = text.indexOf(phrase, from + 1);
+      }
+    }
+  }
+  hits.sort((x, y) => x.start - y.start || (y.end - y.start) - (x.end - x.start));
+  const kept: typeof hits = [];
+  for (const hit of hits) {
+    if (kept.some(other => hit.start < other.end && hit.end > other.start)) continue;
+    kept.push(hit);
+  }
+  return kept.map(hit => ({ ...hit, resolution: officeHolder(registry, hit.office, record.date) }));
 }
 
 export function resolveMention(mention: ExtractedMention, record: RecordContext, registry: Registry,

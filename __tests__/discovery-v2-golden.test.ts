@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { extractMentions } from '../lib/entities/discovery-v2/extract';
-import { resolveMention, resolveOfficePhrase, resolveRecord, type Registry } from '../lib/entities/discovery-v2/resolve';
+import { resolveMention, resolveOfficePhrases, resolveRecord, type Registry } from '../lib/entities/discovery-v2/resolve';
 
 /**
  * Identity cases from docs/phase-3/entity-intelligence/golden-set/cases-v1.json (founder approved
@@ -104,10 +104,10 @@ describe('discovery v2 golden identity cases', () => {
     expect(id(resolveName('Mayor Moya said', 'Moya'))).toBe('nasiphi-moya');
     expect(id(resolveName('Acting Police Minister Firoz Cachalia', 'Firoz Cachalia'))).toBe('firoz-cachalia');
     expect(id(resolveName('former police minister Senzo Mchunu', 'Senzo Mchunu'))).toBe('senzo-mchunu');
-    const office = resolveOfficePhrase(registry, { text: 'the Police Minister said the unit would be disbanded', date: DATE });
-    expect(office).toMatchObject({ level: 'resolved', personId: 'firoz-cachalia' });
-    const before = resolveOfficePhrase(registry, { text: 'the Police Minister said', date: '2025-03-01' });
-    expect(before).toMatchObject({ level: 'resolved', personId: 'senzo-mchunu' });
+    const [office] = resolveOfficePhrases(registry, { text: 'the Police Minister said the unit would be disbanded', date: DATE });
+    expect(office.resolution).toMatchObject({ level: 'resolved', personId: 'firoz-cachalia' });
+    const [before] = resolveOfficePhrases(registry, { text: 'the Police Minister said', date: '2025-03-01' });
+    expect(before.resolution).toMatchObject({ level: 'resolved', personId: 'senzo-mchunu' });
   });
 
   it('C11, F3, F5, F8: an unknown full name is a new candidate, not a guess', () => {
