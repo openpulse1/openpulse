@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { load } from 'cheerio';
 import { z } from 'zod';
 import { INSTITUTION_APPOINTMENT_HOSTS, INSTITUTION_BODIES, isInstitutionAppointmentUrl } from '../lib/entities/connectors/institutions';
+import { isOfficeTermNoticeUrl, termCaptureTarget } from '../lib/entities/connectors/reviewed-office-terms';
 import { sha256 } from '../lib/entities/non-parliament-evidence';
 import { safeRemoteFetch, type SafeRemoteResponse } from '../lib/http/safe-remote-fetch';
 import { robotsAllowsCapture } from './lib/institution-robots';
@@ -24,7 +25,7 @@ const PAGE_MAX_BYTES = 2 * 1024 * 1024;
 const hosts = [...new Set(INSTITUTION_BODIES.map(body => body.host))];
 
 type Body = typeof INSTITUTION_BODIES[number];
-type Kind = 'robots' | 'body_page' | 'appointment_notice' | 'homepage';
+type Kind = 'robots' | 'body_page' | 'appointment_notice' | 'cabinet_notice' | 'homepage';
 type PageKind = Exclude<Kind, 'robots'>;
 type Target = { body: Body['id']; kind: 'body_page' | 'appointment_notice'; url: string; host: string };
 
@@ -76,6 +77,29 @@ export function planInstitutionCapture(input?: unknown) {
   };
 }
 
+const termTargetFile = z.object({
+  version: z.literal('office-term-capture-v1'),
+  notices: z.array(termCaptureTarget).min(1).max(CAPTURE_REQUEST_CAP),
+}).strict();
+
+export function planOfficeTermCapture(input: unknown) {
+  const parsed = termTargetFile.safeParse(input);
+  if (!parsed.success) throw new Error('INVALID_CAPTURE_PLAN');
+  const targets = parsed.data.notices.map(target => {
+    const url = URL.parse(target.url);
+    if (!url || !isOfficeTermNoticeUrl(url)) throw new Error('INVALID_CAPTURE_TARGET');
+    return { ...target, url: url.href, host: url.hostname };
+  });
+  if (new Set(targets.map(target => target.url)).size !== targets.length) throw new Error('DUPLICATE_CAPTURE_TARGET');
+  const selectedHosts = [...new Set(targets.map(target => target.host))];
+  const selectedRequests = selectedHosts.length + targets.length;
+  if (selectedRequests > CAPTURE_REQUEST_CAP) throw new Error('INVALID_SELECTED_REQUEST_COUNT');
+  return {
+    targets, selectedHosts, selectedRequests, userAgent: CAPTURE_USER_AGENT,
+    minDelayMs: CAPTURE_DELAY_MS, hardCap: CAPTURE_REQUEST_CAP,
+  };
+}
+
 export function planInstitutionDiscovery() {
   return {
     hosts: [...hosts], userAgent: CAPTURE_USER_AGENT, minDelayMs: CAPTURE_DELAY_MS,
@@ -117,7 +141,8 @@ export function redirectTarget(from: string, location: string | undefined) {
   return target.href === source.href ? null : target.href;
 }
 
-function createCaptureSession(cap: number, dependencies: CaptureDependencies) {
+function createCaptureSession(cap: number, dependencies: CaptureDependencies, strictNotices = false) {
+  const robots = new Map<string, Buffer | null>();
   const records: CaptureRecord[] = [];
   let requests = 0;
 
@@ -140,16 +165,31 @@ function createCaptureSession(cap: number, dependencies: CaptureDependencies) {
     if (next) record.redirectTo = next;
     await dependencies.save(record, response.body);
     records.push(record);
-    if (next && hops < CAPTURE_MAX_REDIRECTS) return fetchAndSave(next, kind, body, hops + 1);
+    if (next && hops < CAPTURE_MAX_REDIRECTS && (!strictNotices || noticeRedirectAllowed(sourceUrl, next, kind))) {
+      return fetchAndSave(next, kind, body, hops + 1);
+    }
     return { record, bytes: response.body };
+  }
+
+  function noticeRedirectAllowed(from: string, to: string, kind: Kind) {
+    const target = new URL(to);
+    if (target.hostname !== new URL(from).hostname) return false;
+    if (kind === 'robots') return true;
+    const rules = robots.get(target.hostname);
+    return isOfficeTermNoticeUrl(target) && (rules === null || (rules !== undefined && robotsAllowsCapture(rules, [to])));
   }
 
   async function robotGap(host: string, urls: string[]): Promise<RobotsGap | null> {
     const captured = await fetchAndSave('https://' + host + '/robots.txt', 'robots', null);
-    if (captured?.record.robotsPolicy === 'robots_absent') return null;
+    if (captured?.record.robotsPolicy === 'robots_absent') {
+      robots.set(host, null);
+      return null;
+    }
     if (captured?.record.status !== 200) return 'ROBOTS_UNAVAILABLE';
     try {
-      return robotsAllowsCapture(captured.bytes, urls) ? null : 'ROBOTS_BLOCKED';
+      if (!robotsAllowsCapture(captured.bytes, urls)) return 'ROBOTS_BLOCKED';
+      robots.set(host, captured.bytes);
+      return null;
     } catch {
       return 'ROBOTS_UNAVAILABLE';
     }
@@ -191,6 +231,24 @@ export async function runInstitutionCapture(input: unknown, confirmation: string
   }
   const bodyOrder = new Map(plan.bodies.map((body, index) => [body.body, index]));
   gaps.sort((left, right) => bodyOrder.get(left.body)! - bodyOrder.get(right.body)!);
+  return { ...session.result(), gaps };
+}
+
+export async function runOfficeTermCapture(input: unknown, confirmation: string, dependencies: CaptureDependencies) {
+  if (confirmation !== 'yes') throw new Error('CAPTURE_NOT_CONFIRMED');
+  const plan = planOfficeTermCapture(input);
+  const session = createCaptureSession(plan.hardCap, dependencies, true);
+  const gaps: { url: string; reason: RobotsGap | 'CAPTURE_FAILED' }[] = [];
+  for (const host of plan.selectedHosts) {
+    const targets = plan.targets.filter(target => target.host === host);
+    const reason = await session.robotGap(host, targets.map(target => target.url));
+    for (const target of targets) {
+      if (reason) gaps.push({ url: target.url, reason });
+      else if (!await session.capturePage(target.url, target.kind, 'body' in target ? target.body : null)) {
+        gaps.push({ url: target.url, reason: 'CAPTURE_FAILED' });
+      }
+    }
+  }
   return { ...session.result(), gaps };
 }
 
@@ -296,14 +354,18 @@ async function confirmCapture() {
 
 export async function main(args = process.argv.slice(2)) {
   const [mode, path] = args;
-  if ((mode !== 'plan' && mode !== 'apply' && mode !== 'discover') || args.length > 2
-    || (mode === 'apply' && !path) || (mode === 'discover' && path)) {
-    throw new Error('USAGE: capture-institutions <plan|apply> [targets.json] | discover');
+  const terms = mode === 'plan-terms' || mode === 'apply-terms';
+  if ((!terms && mode !== 'plan' && mode !== 'apply' && mode !== 'discover') || args.length > 2
+    || ((terms || mode === 'apply') && !path) || (mode === 'discover' && path)) {
+    throw new Error('USAGE: capture-institutions <plan|apply> [targets.json] | discover | <plan-terms|apply-terms> targets.json');
   }
   const input = await loadTargets(path);
-  const plan = mode === 'discover' ? planInstitutionDiscovery() : planInstitutionCapture(input);
+  let plan;
+  if (terms) plan = planOfficeTermCapture(input);
+  else if (mode === 'discover') plan = planInstitutionDiscovery();
+  else plan = planInstitutionCapture(input);
   console.log(JSON.stringify(plan, null, 2));
-  if (mode === 'plan') return;
+  if (mode === 'plan' || mode === 'plan-terms') return;
   if ('selectedRequests' in plan && !plan.selectedRequests) throw new Error('NO_CAPTURE_TARGETS');
 
   const confirmation = await confirmCapture();
@@ -314,9 +376,10 @@ export async function main(args = process.argv.slice(2)) {
     wait: sleep,
     now: () => new Date(),
   };
-  const result = mode === 'discover'
-    ? await runInstitutionDiscovery(confirmation, dependencies)
-    : await runInstitutionCapture(input, confirmation, dependencies);
+  let result;
+  if (mode === 'apply-terms') result = await runOfficeTermCapture(input, confirmation, dependencies);
+  else if (mode === 'discover') result = await runInstitutionDiscovery(confirmation, dependencies);
+  else result = await runInstitutionCapture(input, confirmation, dependencies);
   if ('candidates' in result) await archive.writeJson('candidates.json', result.candidates);
   await archive.writeJson('result.json', result);
   console.log(JSON.stringify({ directory: archive.directory, requests: result.requests, gaps: result.gaps }));

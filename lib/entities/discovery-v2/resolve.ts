@@ -17,6 +17,8 @@ export type OfficeTerm = Readonly<{
   status: 'substantive' | 'acting' | 'suspended';
   from: string | null;
   to: string | null;
+  /** Reviewed notice terms use an exclusive end day. */
+  source?: 'reviewed-notice';
 }>;
 
 export type KnownPerson = Readonly<{
@@ -86,7 +88,7 @@ function fullNamesBySurname(found: readonly ExtractedMention[]): Coreference {
 }
 
 function holdsOn(term: OfficeTerm, date: string) {
-  return (!term.from || term.from <= date) && (!term.to || date <= term.to);
+  return (!term.from || term.from <= date) && (!term.to || (term.source === 'reviewed-notice' ? date < term.to : date <= term.to));
 }
 
 /**
@@ -109,13 +111,20 @@ function officeHolder(registry: Registry, office: string, date: string): Resolut
   const holders = registry.people.flatMap(person => (person.offices ?? [])
     .filter(term => term.office === office && holdsOn(term, date))
     .map(term => ({ person, term })));
-  // While a substantive holder is suspended, the acting holder exercises the office.
-  const exercising = holders.filter(({ term }) => term.status !== 'suspended');
+  const datedExercising = holders.filter(({ term }) => term.source === 'reviewed-notice' && term.status !== 'suspended');
+  const suspended = new Set(holders.filter(({ term }) => term.status === 'suspended').map(({ person }) => person.id));
+  // A dated suspension can coexist with an acting holder known only from a later verification.
+  const exercising = datedExercising.length ? datedExercising : holders.filter(({ person, term }) =>
+    !suspended.has(person.id) && (term.status === 'acting' || (term.status === 'substantive' && !suspended.size)));
   if (exercising.length === 1) {
     return { level: 'resolved', personId: exercising[0].person.id, reasons: ['OFFICE_HOLDER_ON_DATE', exercising[0].term.status.toUpperCase()] };
   }
   if (exercising.length > 1) return { level: 'ambiguous', candidates: exercising.map(({ person }) => person.id), reasons: ['OFFICE_SHARED_ON_DATE'] };
   return { level: 'unresolved', reasons: ['NO_OFFICE_HOLDER_ON_DATE'] };
+}
+
+function isJuniorRoleSuffix(text: string, offset: number, office: string) {
+  return !office.startsWith('deputy-') && /\b(?:deputy|vice)[\s-]+$/u.test(text.slice(Math.max(0, offset - 24), offset));
 }
 
 /**
@@ -132,7 +141,7 @@ export function resolveOfficePhrases(registry: Registry, record: RecordContext):
       while (from >= 0) {
         const end = from + phrase.length;
         const bounded = !/[\p{L}\p{N}]/u.test(text[from - 1] ?? ' ') && !/[\p{L}\p{N}]/u.test(text[end] ?? ' ');
-        if (bounded) hits.push({ start: from, end, office: office.key });
+        if (bounded && !isJuniorRoleSuffix(text, from, office.key)) hits.push({ start: from, end, office: office.key });
         from = text.indexOf(phrase, from + 1);
       }
     }

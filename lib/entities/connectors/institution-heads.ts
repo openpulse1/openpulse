@@ -145,7 +145,7 @@ function makeAttestedProposal(claim: z.output<typeof attestedHead>, attestedOn: 
   const body = bodyForId(claim.body);
   if (!body?.headTitle) throw new InstitutionReviewError('PASSAGE_FACT_MISMATCH');
   const titles = [body.headTitle, ...headAliases[body.id] ?? []];
-  if (!titles.some(title => fold(title).toLowerCase() === fold(claim.headTitle).toLowerCase())
+  if (!titles.some(title => foldPassage(title).toLowerCase() === foldPassage(claim.headTitle).toLowerCase())
     || !/^\p{L}[\p{L}\p{M} .'’‑-]{1,148}\p{L}$/u.test(claim.personName) || !claim.personName.includes(' ')
     || (claim.effectiveDate && claim.departureDate && claim.effectiveDate >= claim.departureDate)
     || (claim.effectiveDate && claim.effectiveDate > attestedOn)) {
@@ -173,13 +173,13 @@ export function proposeInstitutionFacts(page: InstitutionPage): Proposal[] {
   });
 }
 
-const headAliases: Partial<Record<Body['id'], readonly string[]>> = {
+export const headAliases: Partial<Record<Body['id'], readonly string[]>> = {
   npa: ['NDPP'], treasury: ['Director General', 'DG'], ssa: ['Director General', 'DG'],
   agsa: ['AG'], iec: ['Chair'], sahrc: ['Chair'], jsc: ['Chair'],
 };
-const fold = (value: string) => value.normalize('NFKC').replace(/\s+/gu, ' ').trim();
+export const foldPassage = (value: string) => value.normalize('NFKC').replace(/\s+/gu, ' ').trim();
 
-function visiblePageText(bytes: Buffer) {
+export function visiblePageText(bytes: Buffer) {
   const $ = load(bytes.toString('utf8'));
   $('script, style, template, noscript, svg, [hidden], [aria-hidden="true"], dialog:not([open])').remove();
   $('[style]').each((_index, element) => {
@@ -192,20 +192,20 @@ function visiblePageText(bytes: Buffer) {
     $(element).contents().not($(element).children('summary').first()).remove();
   });
   $('br, p, div, section, article, header, footer, nav, aside, main, h1, h2, h3, h4, h5, h6, li, dt, dd, td, th').before(' ').after(' ');
-  return fold($('body').text());
+  return foldPassage($('body').text());
 }
 
-function mentions(passage: string, label: string) {
-  return new RegExp('(?<![\\p{L}\\p{M}\\p{N}])' + escape(fold(label)) + '(?![\\p{L}\\p{M}\\p{N}])', 'iu').test(passage);
+export function mentions(passage: string, label: string) {
+  return new RegExp('(?<![\\p{L}\\p{M}\\p{N}])' + escape(foldPassage(label)) + '(?![\\p{L}\\p{M}\\p{N}])', 'iu').test(passage);
 }
 
 const writtenDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-const statedDate = (passage: string, value: string | null) =>
+export const statedDate = (passage: string, value: string | null) =>
   value === null || mentions(passage, value) || mentions(passage, writtenDate.format(new Date(value)));
 
 function passageSupportsHead(body: Body, claim: z.output<typeof reviewedPassage>, passage: string) {
   const titles = [body.headTitle!, ...headAliases[body.id] ?? []];
-  if (!titles.some(title => fold(title).toLowerCase() === fold(claim.headTitle).toLowerCase())) return false;
+  if (!titles.some(title => foldPassage(title).toLowerCase() === foldPassage(claim.headTitle).toLowerCase())) return false;
   if (!mentions(passage, claim.personName) || !titles.some(title => mentions(passage, title))) return false;
   const acting = titles.some(title => ['Acting ' + title, 'Acting: ' + title, title + ' (Acting)']
     .some(label => mentions(passage, label))) || mentions(passage, 'in an acting capacity');
@@ -223,7 +223,7 @@ function makeReviewedPassageProposal(pages: readonly InstitutionPage[], claim: z
   ));
   if (!body?.headTitle || !page) throw new InstitutionReviewError('PASSAGE_FACT_MISMATCH');
   if (!checkPage(page, body)) throw new InstitutionReviewError('INVALID_CAPTURE');
-  const passage = fold(claim.passage ?? '');
+  const passage = foldPassage(claim.passage ?? '');
   if (!claim.passage || !passage || !visiblePageText(page.bytes).includes(passage)) {
     throw new InstitutionReviewError('PASSAGE_NOT_FOUND');
   }

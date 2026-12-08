@@ -7,6 +7,7 @@
  * names only the office resolve to its holder on the record date. Party keys are generic context;
  * portfolio and institution phrases are specific.
  */
+import { assertReviewedOfficeTerms, describeTermOffice, OfficeTermError, type ReviewedOfficeTerms } from '../connectors/reviewed-office-terms';
 import type { KnownOffice, KnownPerson, OfficeTerm, Registry } from './resolve';
 
 export const PARTY_KEYS: Readonly<Record<string, string>> = {
@@ -25,6 +26,7 @@ export type RegistryInput = Readonly<{
   policeVerifiedOn: string;
   /** Capture day of the Cabinet directory: it states who holds each office now, not since when. */
   cabinetCapturedOn: string;
+  reviewedTerms?: ReviewedOfficeTerms;
   headsVerifiedOn: string;
   police: readonly Readonly<{ personName: string; office: string; status: 'substantive' | 'acting' | 'suspended';
     effectiveDate: string | null; departureDate: string | null; personKey: string | null }>[];
@@ -37,7 +39,33 @@ const lower = (value: string) => value.toLowerCase().replace(/\s+/gu, ' ').trim(
 
 type Draft = { id: string; name: string; aliases: Set<string>; context: Set<string>; offices: OfficeTerm[] };
 
+function addReviewedTerms(
+  terms: ReviewedOfficeTerms,
+  people: ReadonlyMap<string, Draft>,
+  person: (id: string, name: string) => Draft,
+  addOffice: (key: string, phrases: readonly string[]) => void,
+) {
+  for (const term of terms) {
+    const { id, name } = term.person;
+    const existing = people.get(id);
+    if ((!existing && !id.startsWith('office-person:'))
+      || (existing && ![existing.name, ...existing.aliases].includes(name))) {
+      throw new OfficeTermError('UNBOUND_OFFICE_TERM_PERSON');
+    }
+    const draft = existing ?? person(id, name);
+    const { key, phrases } = describeTermOffice(term.office);
+    addOffice(key, phrases);
+    for (const phrase of phrases) draft.context.add(lower(phrase));
+    // Once an office and status are dated for this identity, the same undated observation cannot
+    // widen those boundaries or bring an ended term back.
+    draft.offices = draft.offices.filter(previous => previous.source === 'reviewed-notice'
+      || previous.office !== key || previous.status !== term.status);
+    draft.offices.push({ office: key, status: term.status, from: term.from, to: term.to, source: 'reviewed-notice' });
+  }
+}
+
 export function buildRegistry(input: RegistryInput): Registry {
+  if (input.reviewedTerms) assertReviewedOfficeTerms(input.reviewedTerms);
   const people = new Map<string, Draft>();
   const offices = new Map<string, Set<string>>();
   const addOffice = (key: string, phrases: readonly string[]) => {
@@ -90,6 +118,7 @@ export function buildRegistry(input: RegistryInput): Registry {
   // The founder-verified Police facts govern that office: they replace any directory term for it.
   for (const draft of people.values()) draft.offices = draft.offices.filter(term => !(input.police.length && term.office === 'minister-of-police'));
   for (const fact of input.police) {
+    if (fact.effectiveDate || fact.departureDate) throw new OfficeTermError('INVALID_OFFICE_TERM_REVIEW');
     const memberId = fact.personKey ? `mp:${fact.personKey}` : null;
     // Without an authority key, join only a person with the same name whom the Cabinet directory
     // lists in this same office: two official records of one office, not a match on name alone.
@@ -97,21 +126,24 @@ export function buildRegistry(input: RegistryInput): Registry {
     const cabinetId = sameOffice ? `cabinet:${slug(fact.personName)}` : null;
     const draft = (memberId && people.get(memberId)) || (cabinetId && people.get(cabinetId)) || person(`office:${slug(fact.personName)}`, fact.personName);
     addOffice('minister-of-police', ['minister of police', 'police minister']);
-    draft.offices.push({ office: 'minister-of-police', status: fact.status, from: fact.effectiveDate ?? input.policeVerifiedOn, to: fact.departureDate });
+    draft.offices.push({ office: 'minister-of-police', status: fact.status, from: input.policeVerifiedOn, to: null });
     draft.context.add('police minister');
     draft.context.add('minister of police');
   }
 
   for (const head of input.heads) {
+    if (head.effectiveDate || head.departureDate) throw new OfficeTermError('INVALID_OFFICE_TERM_REVIEW');
     const draft = person(`head:${head.body}:${slug(head.personName)}`, head.personName);
     const key = `head-of-${head.body}`;
     const bodyName = lower(head.bodyName);
     const title = lower(head.headTitle);
     addOffice(key, [`${title} of the ${bodyName}`, `${title} of ${bodyName}`, `${head.body} ${title}`]);
-    draft.offices.push({ office: key, status: head.status, from: head.effectiveDate ?? input.headsVerifiedOn, to: head.departureDate });
+    draft.offices.push({ office: key, status: head.status, from: input.headsVerifiedOn, to: null });
     draft.context.add(head.body);
     draft.context.add(`${head.body} ${title}`);
   }
+
+  addReviewedTerms(input.reviewedTerms ?? [], people, person, addOffice);
 
   const knownOffices: KnownOffice[] = [...offices].map(([key, phrases]) => ({ key, phrases: [...phrases] }));
   const knownPeople: KnownPerson[] = [...people.values()].map(draft => ({

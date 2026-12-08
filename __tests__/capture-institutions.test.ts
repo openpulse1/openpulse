@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { INSTITUTION_BODIES } from '../lib/entities/connectors/institutions';
 import { sha256 } from '../lib/entities/non-parliament-evidence';
-import { main, planInstitutionCapture, planInstitutionDiscovery, redirectTarget, runInstitutionCapture, runInstitutionDiscovery } from '../scripts/capture-institutions';
+import { main, planInstitutionCapture, planInstitutionDiscovery, planOfficeTermCapture, redirectTarget, runInstitutionCapture, runInstitutionDiscovery, runOfficeTermCapture } from '../scripts/capture-institutions';
 import { robotsAllowsCapture } from '../scripts/lib/institution-robots';
 
 const allTargets = Object.fromEntries(INSTITUTION_BODIES.map(body => [
@@ -266,5 +266,55 @@ describe('institution homepage discovery', () => {
     const raw = Buffer.from('User-agent: *\r\nDisallow: /search/\r\nDisallow: *?s=\r\n');
     expect(robotsAllowsCapture(raw, ['https://www.sars.gov.za/'])).toBe(true);
     expect(robotsAllowsCapture(raw, ['https://www.sars.gov.za/?s=commissioner'])).toBe(false);
+  });
+});
+
+describe('office term notice capture', () => {
+  const cabinet = 'https://www.gov.za/news/speeches/fixture';
+  const next = 'https://www.gov.za/news/media-statements/fixture';
+  const appointment = 'https://www.justice.gov.za/m_statements/fixture.html';
+  const file = { version: 'office-term-capture-v1', notices: [
+    { kind: 'cabinet_notice', url: cabinet }, { kind: 'cabinet_notice', url: next },
+    { kind: 'appointment_notice', body: 'npa', url: appointment },
+  ] };
+
+  it('counts each notice and one robots request per host, and refuses an oversized plan', () => {
+    expect(planOfficeTermCapture(file)).toMatchObject({
+      selectedHosts: ['www.gov.za', 'www.justice.gov.za'], selectedRequests: 5, hardCap: 54, minDelayMs: 2_000,
+    });
+    expect(() => planOfficeTermCapture({ ...file, notices: Array.from({ length: 54 }, (_, index) => ({
+      kind: 'cabinet_notice', url: cabinet + '-' + index,
+    })) })).toThrow('INVALID_SELECTED_REQUEST_COUNT');
+    expect(() => planOfficeTermCapture({ ...file, notices: [{ kind: 'cabinet_notice', url: 'https://www.gov.za/leadership/x' }] }))
+      .toThrow('INVALID_CAPTURE_TARGET');
+  });
+
+  it('requires typed yes, saves robots first, paces requests and retains the archive kinds', async () => {
+    const { dependencies, events } = replay();
+    await expect(runOfficeTermCapture(file, 'YES', dependencies)).rejects.toThrow('CAPTURE_NOT_CONFIRMED');
+    expect(events).toEqual([]);
+    const result = await runOfficeTermCapture(file, 'yes', dependencies);
+    expect(result.requests).toBe(5);
+    expect(result.records.map(record => [record.kind, record.body])).toEqual([
+      ['robots', null], ['cabinet_notice', null], ['cabinet_notice', null], ['robots', null], ['appointment_notice', 'npa'],
+    ]);
+    expect(events.filter(event => event.kind === 'fetch').map(event => event.time)).toEqual([0, 2000, 4000, 6000, 8000]);
+  });
+
+  it('rechecks robots and notice scope on redirects, even when the initial target is permitted', async () => {
+    const blocked = 'https://www.gov.za/news/media-statements/blocked';
+    const { dependencies, events } = replay({
+      'www.gov.za': { status: 200, body: Buffer.from('User-agent: GPTBot\nDisallow: /news/media-statements/blocked\n') },
+    }, {
+      [cabinet]: { status: 302, location: blocked, body: Buffer.alloc(0) },
+      [next]: { status: 302, location: 'https://gov.za/news/speeches/unverified', body: Buffer.alloc(0) },
+    });
+    const result = await runOfficeTermCapture(file, 'yes', dependencies);
+    expect(result.gaps).toEqual([
+      { url: cabinet, reason: 'CAPTURE_FAILED' }, { url: next, reason: 'CAPTURE_FAILED' },
+    ]);
+    expect(events.filter(event => event.kind === 'fetch').map(event => event.url)).toEqual([
+      'https://www.gov.za/robots.txt', cabinet, next, 'https://www.justice.gov.za/robots.txt', appointment,
+    ]);
   });
 });
