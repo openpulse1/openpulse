@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { CABINET_DIRECTORY_URL } from '@/lib/entities/connectors/cabinet';
 import { PARLIAMENT_MEMBERS_URL } from '@/lib/entities/connectors/parliament';
-import { M2_PUBLICATION_VERSION, type M2CanonicalSnapshot, type M2Row, type M2ValidationEvidence } from '@/lib/entities/m2-publication-contract';
+import { M2_PUBLICATION_VERSION, type M2CabinetIdentityDecision, type M2CabinetRow, type M2CanonicalSnapshot, type M2Row, type M2ValidationEvidence } from '@/lib/entities/m2-publication-contract';
 import { m2ClaimHash, validateM2Publication } from '@/lib/entities/m2-publication-validator';
 import { publicationValueHash, proposeCanonicalId } from '@/lib/entities/publication-package';
+import { prepareCabinetDecisions } from '../scripts/prepare-m2-cabinet-decisions';
 
 const capturedAt = '2026-12-01T09:00:00Z';
 const checkedAt = '2026-12-08T08:59:59Z';
@@ -55,7 +56,7 @@ function matter(): Extract<M2Row, { kind: 'matter_candidate' }> {
 }
 function fixture(input: M2Row[], state: M2CanonicalSnapshot = canonical) {
   const evidence: M2ValidationEvidence = { canonical: state, captures: [], founderDecisions: [] };
-  const rows = input.map(row => {
+  const rows: M2Row[] = input.map(row => {
     const claimSha256 = m2ClaimHash(row);
     const review = { decisionSha256: publicationValueHash([claimSha256, reviewedOn]), reviewedOn, claimSha256 };
     evidence.founderDecisions.push(review);
@@ -320,4 +321,142 @@ it('reuses a verified roster identity for the Police fact while retaining the se
   const incomplete = fixture([person, fact], state);
   incomplete.evidence.founderDecisions.shift();
   expect(run(incomplete).rows[1].codes).toContain('CANONICAL_IDENTITY_MISSING');
+});
+
+describe('founder-confirmed Cabinet identities', () => {
+  const profile = 'https://www.gov.za/about-government/contact-directory/example';
+  const snapshot = (type: 'person' | 'institution' = 'person'): M2CanonicalSnapshot => ({
+    ...canonical, entities: [...canonical.entities, { id: secondId, name: 'Executive Example', type, aliases: [], authorityKeys: [] }],
+  });
+
+  function gap(name = 'Executive Example', locator = profile) {
+    const row = cabinet();
+    row.source.locator = locator;
+    row.data = { ...row.data, name, parliamentKey: null, matchType: null };
+    return row;
+  }
+
+  function bind(input: ReturnType<typeof fixture>, index: number, changes: Partial<M2CabinetIdentityDecision> = {}) {
+    const row = input.payload.rows[index] as M2CabinetRow;
+    const base = { profile: row.source.locator!, claimSha256: m2ClaimHash(row), reviewedBy: 'founder' as const, reviewedOn };
+    const decision: M2CabinetIdentityDecision = changes.kind === 'member'
+      ? { ...base, ...changes, kind: 'member', authorityKey: key }
+      : { ...base, canonicalSnapshotSha256: input.payload.canonicalSnapshotSha256, ...changes, kind: 'non_member', entityId: secondId };
+    row.data.matchType = 'founder';
+    if (decision.kind === 'member') row.data.parliamentKey = decision.authorityKey;
+    else row.data.canonicalId = decision.entityId;
+    const decisionSha256 = publicationValueHash(decision);
+    row.founderReview = { reviewedOn, decisionSha256 };
+    input.evidence.founderDecisions[index] = { ...row.founderReview, claimSha256: m2ClaimHash(row), cabinetIdentity: decision };
+  }
+
+  it('admits an explicit name variant only through a passing roster authority', () => {
+    const input = fixture([roster(), gap('Alternate Name')], snapshot());
+    bind(input, 1, { kind: 'member' });
+    expect(run(input).rows[1]).toMatchObject({ verdict: 'pass', cabinetIdentity: { authorityKey: key, canonicalId: personId } });
+    input.payload.rows[0].founderReview = null;
+    expect(run(input).rows[1].codes).toContain('ROSTER_LINK_REFUSED');
+    input.payload.rows.shift();
+    expect(run(input).rows[0].codes).toContain('CABINET_IDENTITY_MISMATCH');
+  });
+
+  it('admits an existing non-member person and keeps the Police fact independent', () => {
+    const exec = gap();
+    exec.data.portfolio = 'Police';
+    const police = office();
+    police.data.personName = exec.data.name;
+    police.data.identity = { authorityKey: null, canonicalId: secondId };
+    police.source.capturedAt = null;
+    const input = fixture([exec, police], snapshot());
+    const originalOffice = run(input).rows[1];
+    bind(input, 0);
+    const audit = run(input);
+    expect(audit.rows[0]).toMatchObject({ verdict: 'pass', cabinetIdentity: { authorityKey: null, canonicalId: secondId } });
+    expect(audit.rows[1]).toEqual(originalOffice);
+    expect(audit.rows[1].codes).toEqual(['CAPTURE_MISSING']);
+    expect(input.payload.rows[0].data).not.toHaveProperty('status');
+  });
+
+  it('refuses a Cabinet identity receipt presented as an office-fact review', () => {
+    const police = office();
+    const input = fixture([gap(), police], snapshot());
+    bind(input, 0);
+    input.evidence.founderDecisions[1].cabinetIdentity = input.evidence.founderDecisions[0].cabinetIdentity;
+    expect(run(input).rows[1].codes).toEqual(['FOUNDER_REVIEW_MISMATCH']);
+  });
+
+  it('refuses a name-only match and a canonical ID without a founder identity receipt', () => {
+    expect(run(fixture([roster(), gap('First Example')], snapshot())).rows[1].codes).toContain('CABINET_IDENTITY_GAP');
+    const row = gap();
+    row.data.canonicalId = secondId;
+    row.data.matchType = 'founder';
+    expect(run(fixture([row], snapshot())).rows[0].codes).toContain('CABINET_IDENTITY_MISMATCH');
+  });
+
+  it.each([
+    ['profile', profile + '/different'],
+    ['claimSha256', publicationValueHash('different captured claim')],
+    ['canonicalSnapshotSha256', publicationValueHash('different snapshot')],
+  ] as const)('refuses a mismatch in the signed %s', (field, value) => {
+    const input = fixture([gap()], snapshot());
+    bind(input, 0, { [field]: value });
+    expect(run(input).rows[0].codes).toContain('CABINET_IDENTITY_MISMATCH');
+  });
+
+  it('refuses an amended official portfolio even if the target stays the same', () => {
+    const input = fixture([gap()], snapshot());
+    bind(input, 0);
+    (input.payload.rows[0] as M2CabinetRow).data.portfolio = 'Changed Office';
+    expect(run(input).rows[0].codes).toEqual([
+      'CABINET_IDENTITY_MISMATCH', 'CAPTURE_CLAIM_MISMATCH', 'FOUNDER_REVIEW_MISMATCH',
+    ]);
+  });
+
+  it('refuses a missing entity and an entity of the wrong type', () => {
+    const missing = fixture([gap()], canonical);
+    bind(missing, 0);
+    expect(run(missing).rows[0].codes).toEqual(['CANONICAL_IDENTITY_MISSING']);
+    const wrongType = fixture([gap()], snapshot('institution'));
+    bind(wrongType, 0);
+    expect(run(wrongType).rows[0].codes).toEqual(['CANONICAL_CONFLICT']);
+  });
+
+  it.each(['member', 'non_member'] as const)('refuses a %s target bound to two profiles', kind => {
+    const input = fixture([roster(), gap(), gap('Another Profile', profile + '-2')], snapshot());
+    bind(input, 1, { kind });
+    bind(input, 2, { kind });
+    expect(run(input).byCode).toMatchObject({ CABINET_IDENTITY_DUPLICATE: 2 });
+  });
+
+  it('keeps the label hold despite a signed confirmation', () => {
+    const held = gap();
+    held.data.hold = 'OFFICE_CONFLICT';
+    held.data.office = null;
+    const input = fixture([held], snapshot());
+    bind(input, 0);
+    expect(run(input).rows[0].codes).toEqual(['CABINET_LABEL_HOLD']);
+  });
+
+  it('converts the reviewed profiles and preserves the original founder file', () => {
+    const row = gap('Alternate Name');
+    const input = fixture([roster(), row], snapshot());
+    const digest = publicationValueHash('remaining blocks');
+    const founder = { version: 'm2-founder-decisions-v1', decisions: [], crosswalks: [] };
+    const conversion = {
+      founderDecisions: founder,
+      confirmations: { version: 'm2-cabinet-identity-confirmations-v1', sourceRemainingBlocksSha256: digest,
+        confirmations: [{ directoryName: row.data.name, profile, entityId: secondId, authorityKey: key,
+          rosterName: 'First Example', reviewedBy: 'founder', reviewedOn }] },
+      remainingBlocksSha256: digest,
+      package: { payload: input.payload, packageSha256: publicationValueHash(input.payload) },
+      evidence: input.evidence, checkedAt,
+    };
+    expect(prepareCabinetDecisions(conversion)).toEqual({ ...founder, cabinetIdentity: [
+      { kind: 'member', profile, authorityKey: key, claimSha256: m2ClaimHash(row), reviewedBy: 'founder', reviewedOn },
+    ] });
+    expect(() => prepareCabinetDecisions({ ...conversion, remainingBlocksSha256: publicationValueHash('different') }))
+      .toThrow('M2_CABINET_CONFIRMATION_SOURCE_MISMATCH');
+    conversion.evidence.founderDecisions.shift();
+    expect(() => prepareCabinetDecisions(conversion)).toThrow('M2_CABINET_ROSTER_CONFIRMATION_MISMATCH');
+  });
 });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { cabinetIdentitySourceClaim, cabinetLabelHeld, matchesCabinetDecision } from './m2-cabinet-identity';
 import { normalizeEntityName } from '@/lib/ai/entity-name-matcher';
 import { PARLIAMENT_POLICY } from './connectors/parliament';
 import { parliamentNameKey } from './connectors/parliament-roster';
@@ -6,7 +7,7 @@ import { normalizeMatterReference, questionAnchorProblem } from './matters';
 import { proposeCanonicalId, publicationValueHash } from './publication-package';
 import {
   m2EnvelopeSchema, m2PayloadSchema, m2StrictEnvelopeSchema, m2Timestamp, m2ValidationEvidence, rosterSourceUrl,
-  type M2CanonicalSnapshot, type M2Row,
+  type M2CabinetRow, type M2CanonicalSnapshot, type M2Row,
 } from './m2-publication-contract';
 import { rosterNameMatches, type M2ReuseDecision } from './m2-identity-plan';
 import { adaptM2Rehearsal } from './m2-rehearsal-adapter';
@@ -17,7 +18,7 @@ const captureKey = (url: string, sha256: string, capturedAt: string) => publicat
 
 type Refusal =
   | 'LEGACY_AUDIT_ONLY' | 'DIRECTORY_DEPARTURE_WINDOW_INVALID' | 'DIRECTORY_STATUS_CONFLICT' | 'DIRECTORY_PRESENCE_PROOF_MISSING'
-  | 'PROCLAMATION_PROOF_MISSING' | 'ROSTER_LINK_UNRESOLVED' | 'TIER_C_GAP' | 'CABINET_IDENTITY_GAP' | 'CABINET_IDENTITY_MISMATCH' | 'CABINET_LABEL_HOLD'
+  | 'PROCLAMATION_PROOF_MISSING' | 'ROSTER_LINK_UNRESOLVED' | 'TIER_C_GAP' | 'CABINET_IDENTITY_GAP' | 'CABINET_IDENTITY_MISMATCH' | 'CABINET_IDENTITY_DUPLICATE' | 'CABINET_LABEL_HOLD'
   | 'ROSTER_LINK_REFUSED' | 'ROSTER_EXACT_MISMATCH' | 'REVIEW_ONLY_ROW' | 'DUPLICATE_RECORD' | 'DUPLICATE_CANONICAL_CLAIM'
   | 'SOURCE_URL_MISSING' | 'SOURCE_URL_MISMATCH' | 'CAPTURE_MISSING' | 'CAPTURE_UNVERIFIED' | 'CAPTURE_CLAIM_MISMATCH'
   | 'CAPTURE_REVOKED' | 'CAPTURE_IN_FUTURE' | 'CAPTURE_EXPIRED'
@@ -35,6 +36,7 @@ type RowResult = {
   codes: Set<Refusal>;
   officeReviewCurrent?: boolean;
   rosterIdentity?: { authorityKey: string; canonicalId: string; rosterClaimSha256: string };
+  cabinetIdentity?: { authorityKey: string | null; canonicalId: string };
 };
 type GlobalRefusal = 'VALIDATION_TIME_INVALID' | 'PACKAGE_SCHEMA_INVALID' | 'PACKAGE_HASH_MISMATCH'
   | 'EVIDENCE_SCHEMA_INVALID' | 'DUPLICATE_EVIDENCE_RECEIPT' | 'CANONICAL_SNAPSHOT_HASH_MISMATCH' | 'CANONICAL_SNAPSHOT_INVALID';
@@ -156,7 +158,7 @@ function rosterIdentity(row: Extract<M2Row, { kind: 'roster_link' }>, entry: Row
 function identityRow(row: M2Row, entry: RowResult, canonical: Canonical | null, reuse: IdentityReuse, day: string) {
   const { codes } = entry;
   if (row.kind === 'review_only' || row.kind === 'roster_gap' || row.kind === 'roster_departure'
-    || (row.kind === 'cabinet_entry' && !row.data.parliamentKey)) return null;
+    || (row.kind === 'cabinet_entry' && !row.data.parliamentKey && !row.data.canonicalId)) return null;
   if (!canonical) codes.add('CANONICAL_SNAPSHOT_MISSING');
   if (!canonical) return null;
   switch (row.kind) {
@@ -210,10 +212,10 @@ function contentChecks(row: M2Row, entry: RowResult, day: string) {
   }
 }
 
-function checkCabinetContent(data: Extract<M2Row, { kind: 'cabinet_entry' }>['data'], codes: Set<Refusal>) {
-  if (!data.parliamentKey || !data.matchType) codes.add('CABINET_IDENTITY_GAP');
-  if (data.hold || !data.office || data.office !== data.listedOffice
-    || (['minister', 'deputy_minister'].includes(data.office) && !data.portfolio)) codes.add('CABINET_LABEL_HOLD');
+function checkCabinetContent(data: M2CabinetRow['data'], codes: Set<Refusal>) {
+  if ((!data.parliamentKey && !data.canonicalId) || !data.matchType) codes.add('CABINET_IDENTITY_GAP');
+  if (data.canonicalId && (data.parliamentKey || data.matchType !== 'founder')) codes.add('CABINET_IDENTITY_MISMATCH');
+  if (cabinetLabelHeld(data)) codes.add('CABINET_LABEL_HOLD');
 }
 
 function checkOfficeReview(row: Extract<M2Row, { kind: 'office_fact' }>, entry: RowResult, day: string) {
@@ -263,8 +265,10 @@ function captureChecks(row: M2Row, entry: RowResult, now: number, captures: Capt
   if (capture.revoked) codes.add('CAPTURE_REVOKED');
   const foundingInstrument = row.kind === 'commission_body' && row.data.proclamationChain
     && capture.kind === 'authoritative_matter_anchor';
+  const archivedClaim = row.kind === 'cabinet_entry' && row.data.matchType === 'founder'
+    ? cabinetIdentitySourceClaim(row) : claimSha256;
   if ((!foundingInstrument && capture.kind !== (directory ? 'directory' : officialKind))
-    || !capture.claims.includes(claimSha256)) {
+    || !capture.claims.includes(archivedClaim)) {
     codes.add('CAPTURE_CLAIM_MISMATCH');
   }
 }
@@ -300,7 +304,8 @@ function reviewChecks(row: M2Row, entry: RowResult, day: string, decisions: Deci
     return;
   }
   const decision = decisions.get(founderReview.decisionSha256);
-  if (!decision || decision.claimSha256 !== claimSha256 || decision.reviewedOn !== founderReview.reviewedOn) codes.add('FOUNDER_REVIEW_MISMATCH');
+  if (!decision || decision.claimSha256 !== claimSha256 || decision.reviewedOn !== founderReview.reviewedOn
+    || (decision.cabinetIdentity && row.kind !== 'cabinet_entry')) codes.add('FOUNDER_REVIEW_MISMATCH');
   if (founderReview.reviewedOn > day || (source.capturedAt && founderReview.reviewedOn < sastDay(Date.parse(source.capturedAt)))) {
     codes.add('FOUNDER_REVIEW_DATE_INVALID');
   }
@@ -354,19 +359,74 @@ function checkDepartureConflicts(rows: M2Row[], entries: RowResult[], roster: Ma
   }
 }
 
-function checkCabinetReference(row: Extract<M2Row, { kind: 'cabinet_entry' }>, codes: Set<Refusal>, roster: Map<string, RosterMatch[]>) {
-  if (!row.data.parliamentKey) return;
-  const matches = roster.get(row.data.parliamentKey) ?? [];
-  if (matches.length !== 1) {
+function checkCabinetDecision(row: M2CabinetRow, codes: Set<Refusal>, decisions: Decisions, snapshotSha256: string | null) {
+  const review = row.founderReview;
+  const receipt = review && decisions.get(review.decisionSha256);
+  const decision = receipt?.cabinetIdentity;
+  if (row.data.matchType !== 'founder' && !decision) return;
+  if (!review || !receipt || !decision) {
     codes.add('CABINET_IDENTITY_MISMATCH');
     return;
   }
+  const targetMatches = decision.kind === 'member' ? row.data.parliamentKey === decision.authorityKey && !row.data.canonicalId
+    : !row.data.parliamentKey && row.data.canonicalId === decision.entityId && decision.canonicalSnapshotSha256 === snapshotSha256;
+  if (!targetMatches || row.data.matchType !== 'founder' || receipt.batch
+    || !matchesCabinetDecision(row, decision) || decision.reviewedOn !== review.reviewedOn
+    || publicationValueHash(decision) !== review.decisionSha256) codes.add('CABINET_IDENTITY_MISMATCH');
+}
+
+function cabinetRosterId(row: M2CabinetRow, codes: Set<Refusal>, matches: RosterMatch[], resolved: (string | null)[]) {
+  if (matches.length !== 1) {
+    codes.add('CABINET_IDENTITY_MISMATCH');
+    return null;
+  }
   const [match] = matches;
   const name = parliamentNameKey(row.data.name);
-  if (![match.row.data.officialName, match.row.data.rosterName].some(value => parliamentNameKey(value) === name)) {
+  if (row.data.matchType !== 'founder'
+    && ![match.row.data.officialName, match.row.data.rosterName].some(value => parliamentNameKey(value) === name)) {
     codes.add('CABINET_IDENTITY_MISMATCH');
   }
-  if (match.entry.codes.size) codes.add('ROSTER_LINK_REFUSED');
+  const id = resolved[match.entry.index - 1];
+  if (!id || match.entry.codes.size) codes.add('ROSTER_LINK_REFUSED');
+  return id;
+}
+
+function cabinetCanonicalId(row: M2CabinetRow, codes: Set<Refusal>, canonical: Canonical | null, rosterIds: Set<string>) {
+  const id = row.data.canonicalId;
+  if (!id) return null;
+  const entity = canonical?.ids.get(id);
+  if (!entity) codes.add('CANONICAL_IDENTITY_MISSING');
+  else if (entity.type !== 'person' || rosterIds.has(id)) codes.add('CANONICAL_CONFLICT');
+  return id;
+}
+
+function checkCabinetReferences(rows: M2Row[], entries: RowResult[], roster: Map<string, RosterMatch[]>,
+  resolved: (string | null)[], options: Parameters<typeof initialRowChecks>[2]) {
+  const rosterIds = new Set([...roster.values()].flat().flatMap(({ entry }) => {
+    const id = resolved[entry.index - 1];
+    return !entry.codes.size && id ? [id] : [];
+  }));
+  const candidates = rows.flatMap((row, index) => {
+    if (row.kind !== 'cabinet_entry') return [];
+    const entry = entries[index];
+    const { codes } = entry;
+    checkCabinetDecision(row, codes, options.decisions, options.reuse.snapshotSha256);
+    const authorityKey = row.data.parliamentKey;
+    const canonicalId = authorityKey
+      ? cabinetRosterId(row, codes, roster.get(authorityKey) ?? [], resolved)
+      : cabinetCanonicalId(row, codes, options.canonical, rosterIds);
+    return [{ entry, profile: row.source.locator, authorityKey, canonicalId }];
+  });
+  for (const field of ['profile', 'authorityKey', 'canonicalId'] as const) {
+    const linked = candidates.filter(candidate => candidate[field] !== null);
+    const groupsByIdentity = groups(linked, candidate => candidate[field]!);
+    for (const matches of groupsByIdentity.values()) {
+      if (matches.length > 1) for (const { entry } of matches) entry.codes.add('CABINET_IDENTITY_DUPLICATE');
+    }
+  }
+  for (const { entry, authorityKey, canonicalId } of candidates) {
+    if (!entry.codes.size && canonicalId) entry.cabinetIdentity = { authorityKey, canonicalId };
+  }
 }
 
 function checkReplacement(row: Extract<M2Row, { kind: 'correction' }>, codes: Set<Refusal>,
@@ -388,17 +448,19 @@ function checkVersions(rows: M2Row[], entries: RowResult[], canonical: Canonical
   }
 }
 
-function checkReferences(rows: M2Row[], entries: RowResult[], canonical: Canonical | null, resolved: (string | null)[]) {
+function checkReferences(rows: M2Row[], entries: RowResult[], resolved: (string | null)[],
+  options: Parameters<typeof initialRowChecks>[2]) {
+  const { canonical } = options;
   checkVersions(rows, entries, canonical);
   const roster = groups(rows.flatMap((row, index) => row.kind === 'roster_link' && row.data.identity.authorityKey
     ? [{ row, entry: entries[index], key: row.data.identity.authorityKey }] : []), item => item.key);
   checkDepartureConflicts(rows, entries, roster);
+  checkCabinetReferences(rows, entries, roster, resolved, options);
   const commissionBodies = new Set(rows.flatMap((row, index) =>
     row.kind === 'commission_body' && !entries[index].codes.size && resolved[index] ? [resolved[index]] : []));
   for (const [index, row] of rows.entries()) {
     const { codes } = entries[index];
     if ('body' in row.data && (!row.data.body || !commissionBodies.has(row.data.body))) codes.add('COMMISSION_BODY_UNRESOLVED');
-    if (row.kind === 'cabinet_entry') checkCabinetReference(row, codes, roster);
     if (row.kind === 'office_fact' && usesAdmittedRoster(row, canonical)) checkOfficeRosterReference(row, entries[index], roster, resolved);
   }
   const claims = new Map(entries.map(entry => [entry.claimSha256, entry]));
@@ -480,7 +542,7 @@ function evaluateRows(rows: M2Row[], options: Parameters<typeof initialRowChecks
     return normalizeEntityName(row.data.officialName);
   });
   markDuplicateClaims(proposalsByName, 'CANONICAL_CONFLICT');
-  checkReferences(rows, entries, options.canonical, resolved);
+  checkReferences(rows, entries, resolved, options);
   return entries;
 }
 

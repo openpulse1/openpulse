@@ -18,7 +18,8 @@ publisher cannot execute this contract.
 - Parliament accepts exact, A and B links and uses the existing seven-day directory
   window. The contract applies the same conservative window to the current Cabinet
   directory. The boundary is exclusive, measured from the capture instant. Cabinet
-  entries require a passing roster link; gaps and label holds remain in the audit.
+  entries use a passing roster link or an explicitly confirmed incumbent canonical
+  person. Gaps and label holds remain in the audit.
 - Reviewed office facts have an inclusive review-until day in SAST. A review expires at
   midnight SAST starting the following day; the supporting document date does not stand
   in for a capture instant. A suspended office holder remains suspended in the historical
@@ -228,6 +229,29 @@ Individual label holds and identity gaps stay outside that batch. An exact
 captured label is shown in the sheet, including an empty label. The missing-name
 plan checks the census, roster and planned identities. Name variants can hold a
 candidate for review but cannot confirm an identity.
+
+The optional `cabinetIdentity` array holds individual founder decisions. Each
+decision binds the exact directory profile locator, the unlinked captured row’s
+claim hash and the review date. A `member` decision supplies the authority key
+of an admitted roster link. A `non_member` decision supplies an existing
+canonical person ID and the canonical snapshot payload hash. The resulting
+Cabinet row uses `matchType: "founder"` with the corresponding identity. The
+capture receipt still binds the unlinked source claim. The founder receipt
+binds the identity decision and the enriched claim. Multiple claims to one
+profile, roster key or canonical person fail closed, and label holds still
+refuse. Cabinet identity decisions confer no office-fact status.
+
+```text
+npx --no-install tsx scripts/prepare-m2-cabinet-decisions.ts INPUT.json INPUT_FILE_SHA256 CHECKED_AT OUTPUT.json
+```
+
+The converter takes pinned file references for `founderDecisions`,
+`confirmations`, `remainingBlocks`, `package` and `evidence`. It checks the
+confirmation source hash, profile and passing roster prerequisite before
+writing a new founder file. A member confirmation uses the approved roster key
+even when the input also lists a census candidate. Binding that census ID
+requires a separate roster reuse decision. A non-member confirmation pins its person ID
+to the census in the independently validated baseline package.
 
 A directory departure carries an authority key, the last capture that contained
 the member and the first capture in this comparison that lacked the member. Both

@@ -52,7 +52,8 @@ export const m2RowSchema = z.discriminatedUnion('kind', [
     lastPresent: z.strictObject({ captureSha256: m2Digest, capturedAt: m2Timestamp }),
   }) }),
   z.strictObject({ ...common, kind: z.literal('cabinet_entry'), data: z.strictObject({
-    name: label, parliamentKey: m2Digest.nullable(), matchType: z.enum(['exact', 'reviewed']).nullable(),
+    name: label, parliamentKey: m2Digest.nullable(), matchType: z.enum(['exact', 'reviewed', 'founder']).nullable(),
+    canonicalId: m2CanonicalId.optional(),
     listedOffice: cabinetOffice, office: cabinetOffice.nullable(), portfolio: label.nullable(),
     hold: cabinetLabelHold.nullable(), ...term,
   }) }),
@@ -108,6 +109,16 @@ export const m2IdentityReuseDecision = z.strictObject({
   claimSha256: m2Digest, canonicalSnapshotSha256: m2Digest,
 });
 
+const cabinetReview = {
+  profile: m2SourceUrl, claimSha256: m2Digest, reviewedBy: z.literal('founder'), reviewedOn: day,
+};
+export const m2CabinetIdentityDecision = z.discriminatedUnion('kind', [
+  z.strictObject({ ...cabinetReview, kind: z.literal('member'), authorityKey: m2Digest }),
+  z.strictObject({ ...cabinetReview, kind: z.literal('non_member'), entityId: m2CanonicalId, canonicalSnapshotSha256: m2Digest }),
+]);
+export type M2CabinetIdentityDecision = z.infer<typeof m2CabinetIdentityDecision>;
+export type M2CabinetRow = Extract<M2Row, { kind: 'cabinet_entry' }>;
+
 export const m2ValidationEvidence = z.strictObject({
   canonical: m2CanonicalSnapshot.nullable(),
   // The package cannot attest to its own captures, claims or review decisions.
@@ -120,6 +131,7 @@ export const m2ValidationEvidence = z.strictObject({
   founderDecisions: z.array(z.strictObject({
     decisionSha256: m2Digest, reviewedOn: day, claimSha256: m2Digest,
     batch: z.strictObject({ kind: m2BatchKind, listSha256: m2Digest }).optional(),
+    cabinetIdentity: m2CabinetIdentityDecision.optional(),
   })).max(2000),
 });
 export type M2ValidationEvidence = z.infer<typeof m2ValidationEvidence>;
