@@ -8,7 +8,7 @@
  * can carry a regression test. Capitalisation alone never establishes an identity.
  */
 
-export const EXTRACTION_VERSION = 'entity-extraction-v2.2';
+export const EXTRACTION_VERSION = 'entity-extraction-v2.3';
 
 export type SurfaceKind =
   | 'person' | 'organisation' | 'place' | 'event'
@@ -47,7 +47,8 @@ const ROLE_LEAD_WORDS = new Set(['acting', 'former', 'deputy', 'national', 'prov
   'executive', 'head', 'senior', 'retired', 'late', 'the', 'then', 'sport', 'arts', 'and', 'culture', 'finance',
   'justice', 'health', 'home', 'affairs', 'public', 'enterprises', 'evidence', 'leader', 'party', 'secretary',
   'treasurer', 'spokesperson', 'chair', 'host', 'businessman', 'businesswoman', 'lawyer', 'attorney', 'mec',
-  'minister', 'mayor', 'president', 'premier', 'speaker', 'commissioner', 'chairperson']);
+  'minister', 'mayor', 'president', 'premier', 'speaker', 'commissioner', 'chairperson', 'presidency', 'disabilities',
+  'parliamentary', 'whip']);
 
 /** Function words that start sentences and captions; stripped before a name. */
 const LEADING_FUNCTION_WORDS = new Set(['in', 'on', 'at', 'a', 'an', 'but', 'and', 'when', 'after', 'before',
@@ -236,7 +237,9 @@ function stripLeadingTitles(words: string[]): { words: string[]; titles: string[
   let rest = words;
   for (;;) {
     const first = rest[0]?.toLowerCase().replace(/\.$/u, '');
-    if (rest.length > 1 && first && (ROLE_LEAD_WORDS.has(first) || LEADING_FUNCTION_WORDS.has(first) || COMMON_WORDS.has(first))) {
+    // A headline place run into a name ("…as rain batters Durban Mantashe says") is not part of it.
+    if (rest.length > 1 && first && (ROLE_LEAD_WORDS.has(first) || LEADING_FUNCTION_WORDS.has(first) || COMMON_WORDS.has(first)
+      || (PLACES.has(first) && rest.length > 1))) {
       if (ROLE_LEAD_WORDS.has(first)) titles.push(first);
       rest = rest.slice(1);
       continue;

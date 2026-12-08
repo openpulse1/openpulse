@@ -91,7 +91,7 @@ describe('discovery v2 extraction (golden-set surfaces)', () => {
 
 describe('organisation connector names', () => {
   it('reports the new extraction version', () => {
-    expect(EXTRACTION_VERSION).toBe('entity-extraction-v2.2');
+    expect(EXTRACTION_VERSION).toBe('entity-extraction-v2.3');
   });
 
   it.each([
@@ -213,5 +213,20 @@ describe('organisation connector names', () => {
   it('keeps a bare office title with no name after it as role wording', () => {
     const text = 'The Cooperative Governance Minister said nothing.';
     expect(extractMentions(text).filter(m => m.kind === 'person')).toEqual([]);
+  });
+
+  it('strips the last portfolio word glued to a name after "Minister in the"', () => {
+    for (const [text, name] of [
+      ['Minister in the Presidency Khumbudzo Ntshavheni said on Sunday.', 'Khumbudzo Ntshavheni'],
+      ['Minister in the Presidency for Women, Youth and Persons with Disabilities Sindisiwe Chikunga has called.', 'Sindisiwe Chikunga'],
+      ['ANC Parliamentary Chief Whip Mdumiseni Ntuli says the party is ready.', 'Mdumiseni Ntuli'],
+    ]) expect(extractMentions(text).filter(m => m.kind === 'person').map(m => m.name)).toContain(name);
+  });
+
+  it('drops a headline place name run into a person', () => {
+    const text = 'flooding as rain batters Durban Mantashe says there is no relief.';
+    const people = extractMentions(text).filter(m => m.kind === 'person');
+    expect(people.map(m => m.name)).toEqual(['Mantashe']);
+    expect(text.slice(people[0].start, people[0].end)).toBe('Mantashe');
   });
 });
