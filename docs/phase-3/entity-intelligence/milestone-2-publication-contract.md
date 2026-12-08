@@ -153,11 +153,13 @@ The founder file uses version `m2-founder-decisions-v1`. Its `decisions` array b
 `claimSha256`, `reviewedBy: "founder"` and an actual ISO `reviewedOn` date. Its
 `crosswalks` array can carry a dated founder approval of the exact retained whole-file
 hash, with `kind: "parliament_exact"` or `kind: "cabinet"` and `fileSha256` in place
-of the claim digest. A crosswalk approval cannot apply to a new capture. Re-capturing
-changes the claim hash even if the displayed name and role are identical. Keep matching
-fresh claims for explicit founder review. If the refreshed Parliament source no longer
-reconciles to the frozen roster and approved matches, the builder stops for a new roster
-or review. It cannot silently carry that linkage forward.
+of the claim digest. A historical crosswalk approval applies to the captured claim it
+reviewed. A new capture changes the claim hash. The optional `prior` object pins
+the earlier admission `package` and `evidence` files. The builder verifies their
+complete claim set against the replayed baseline and checks every prior review
+receipt against its exact claim. The captured Parliament directory can change
+independently of the frozen spreadsheet. Added and removed source entries go into
+the comparison. A lost roster link stays unresolved, and a tier C gap stays held.
 
 The Police facts retain the original verification date and use the later re-verification
 date for their founder decisions. The current review window ends at midnight SAST
@@ -175,3 +177,38 @@ founder permission. The command performs at most four requests against the two f
 official hosts, saves robots before the relevant page, spaces starts by at least two
 seconds, and declines redirects. It writes a complete pinned archive index only after
 both directory layouts pass.
+
+
+### Directory review batches and canonical reuse
+
+For a refresh, the builder writes one founder CSV and a machine-readable
+comparison. `CARRY_FORWARD` contains dated, previously approved claims where
+only the capture hash or capture instant changed. It compares the full record
+values, source URL and locator, dependencies, and parsed directory fields without
+a normalized name or party shortcut. `EXACT_ROSTER` contains unchanged exact
+matches that still need a dated founder decision. A changed row remains outside
+both batches and has old and new values in the sheet. Additions and removals in
+the Parliament directory are also reported, including people outside the frozen
+roster. Other gaps, holds and undated Cabinet claims retain their own sections.
+
+The optional `batches` array in the founder decision file takes
+`kind: "CARRY_FORWARD"` or `kind: "EXACT_ROSTER"`, the exact `listSha256`,
+`reviewedBy: "founder"` and `reviewedOn`. Each digest is the publication JSON
+hash of the sorted array of distinct **new** claim digests. The builder recomputes
+the whole list, refuses a changed or empty list, and records the batch provenance
+with each expanded decision. A batch approval and an individual decision cannot
+both claim the same row.
+
+The optional `identityReuse` array takes `authorityKey`, `entityId`,
+`claimSha256`, `canonicalSnapshotSha256`, `reviewedBy: "founder"` and
+`reviewedOn`. The builder checks the candidate against the frozen census,
+and the validator independently checks that exact reviewed pair. A casing or
+alias hit can identify a candidate for review. An unapproved name hit cannot
+reuse an existing ID or justify creating a duplicate. Direct official-name
+matches and alternate roster-name matches have independent review sections.
+
+The new identity section lists Office and Commission people against the frozen
+census. Existing names and aliases, possible roster matches, shared names and
+occupied IDs remain visible as holds. Planned IDs are advisory and are kept out
+of the canonical census and publication rows. Role claims sharing a proven
+Parliament authority use the same proposed roster ID where the census permits it.

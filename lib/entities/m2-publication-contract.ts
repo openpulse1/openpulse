@@ -17,8 +17,8 @@ export const cabinetLabelHold = z.enum(['PORTFOLIO_MISSING', 'OFFICE_CONFLICT'])
 export const parliamentHouse = z.enum(['National Assembly', 'National Council of Provinces']);
 const officeStatus = z.enum(['acting', 'suspended', 'in_office', 'ended']);
 const entityType = z.enum(['person', 'institution', 'organization', 'matter', 'company', 'political_party', 'industry', 'context']);
-const canonicalId = z.uuid().refine(value => value === value.toLowerCase());
-const identity = z.strictObject({ authorityKey: m2Digest.nullable(), canonicalId: canonicalId.nullable() });
+export const m2CanonicalId = z.uuid().refine(value => value === value.toLowerCase());
+const identity = z.strictObject({ authorityKey: m2Digest.nullable(), canonicalId: m2CanonicalId.nullable() });
 const term = { effectiveDate: day.nullable(), departureDate: day.nullable() };
 const source = z.strictObject({
   url: m2SourceUrl.nullable(), captureSha256: m2Digest.nullable(),
@@ -39,7 +39,7 @@ export const m2RowSchema = z.discriminatedUnion('kind', [
     matchTier: z.enum(['exact', 'A', 'B']),
   }) }),
   z.strictObject({ ...common, kind: z.literal('roster_gap'), data: z.strictObject({
-    name: label, house: parliamentHouse, party: label, tier: z.literal('C'),
+    name: label, house: parliamentHouse, party: label, tier: z.literal('C').nullable(),
   }) }),
   z.strictObject({ ...common, kind: z.literal('cabinet_entry'), data: z.strictObject({
     name: label, parliamentKey: m2Digest.nullable(), matchType: z.enum(['exact', 'reviewed']).nullable(),
@@ -51,13 +51,13 @@ export const m2RowSchema = z.discriminatedUnion('kind', [
   }) }),
   z.strictObject({ ...common, kind: z.literal('commission_body'), data: z.strictObject({ identity, name: label }) }),
   z.strictObject({ ...common, kind: z.literal('commission_office_holder'), data: z.strictObject({
-    identity, body: canonicalId.nullable(), name: label, role: label, ...term,
+    identity, body: m2CanonicalId.nullable(), name: label, role: label, ...term,
   }) }),
   z.strictObject({ ...common, kind: z.literal('commission_participant'), data: z.strictObject({
-    identity, body: canonicalId.nullable(), name: label, roleAsStated: label,
+    identity, body: m2CanonicalId.nullable(), name: label, roleAsStated: label,
   }) }),
   z.strictObject({ ...common, kind: z.literal('matter_candidate'), data: z.strictObject({
-    title: label, reviewReference: label, body: canonicalId.nullable(), canonicalId: canonicalId.nullable(),
+    title: label, reviewReference: label, body: m2CanonicalId.nullable(), canonicalId: m2CanonicalId.nullable(),
     anchor: m2MatterAnchor.nullable(),
   }) }),
   z.strictObject({ ...common, kind: z.literal('correction'), data: z.discriminatedUnion('action', [
@@ -81,12 +81,17 @@ export type M2Payload = z.infer<typeof m2PayloadSchema>;
 
 export const m2CanonicalSnapshot = z.strictObject({
   entities: z.array(z.strictObject({
-    id: canonicalId, name: label, type: entityType,
+    id: m2CanonicalId, name: label, type: entityType,
     // Include aliases and name surfaces as well as canonical names.
     aliases: z.array(label).max(200), authorityKeys: z.array(m2Digest).max(50),
   })).max(10000),
-  anchors: z.array(m2MatterAnchor.extend({ canonicalId })).max(10000),
+  anchors: z.array(m2MatterAnchor.extend({ canonicalId: m2CanonicalId })).max(10000),
   revisions: z.array(versionRef).max(20000),
+});
+
+export const m2IdentityReuseDecision = z.strictObject({
+  reviewedBy: z.literal('founder'), reviewedOn: day, authorityKey: m2Digest, entityId: m2CanonicalId,
+  claimSha256: m2Digest, canonicalSnapshotSha256: m2Digest,
 });
 
 export const m2ValidationEvidence = z.strictObject({
@@ -97,8 +102,10 @@ export const m2ValidationEvidence = z.strictObject({
     kind: z.enum(['directory', 'official_record', 'authoritative_matter_anchor']),
     claims: z.array(m2Digest).max(2000),
   })).max(1000),
+  identityReuse: z.array(m2IdentityReuseDecision).max(1000).optional(),
   founderDecisions: z.array(z.strictObject({
     decisionSha256: m2Digest, reviewedOn: day, claimSha256: m2Digest,
+    batch: z.strictObject({ kind: z.enum(['CARRY_FORWARD', 'EXACT_ROSTER']), listSha256: m2Digest }).optional(),
   })).max(2000),
 });
 export type M2ValidationEvidence = z.infer<typeof m2ValidationEvidence>;

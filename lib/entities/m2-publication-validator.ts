@@ -8,6 +8,7 @@ import {
   m2EnvelopeSchema, m2PayloadSchema, m2StrictEnvelopeSchema, m2Timestamp, m2ValidationEvidence, rosterSourceUrl,
   type M2CanonicalSnapshot, type M2Row,
 } from './m2-publication-contract';
+import { rosterNameMatches, type M2ReuseDecision } from './m2-identity-plan';
 import { adaptM2Rehearsal } from './m2-rehearsal-adapter';
 
 const MS_PER_DAY = 86_400_000;
@@ -15,13 +16,14 @@ const DIRECTORY_MAX_AGE = PARLIAMENT_POLICY.maxAgeDays * MS_PER_DAY;
 const captureKey = (url: string, sha256: string, capturedAt: string) => publicationValueHash([url, sha256, capturedAt]);
 
 type Refusal =
-  | 'LEGACY_AUDIT_ONLY' | 'TIER_C_GAP' | 'CABINET_IDENTITY_GAP' | 'CABINET_IDENTITY_MISMATCH' | 'CABINET_LABEL_HOLD'
+  | 'LEGACY_AUDIT_ONLY' | 'ROSTER_LINK_UNRESOLVED' | 'TIER_C_GAP' | 'CABINET_IDENTITY_GAP' | 'CABINET_IDENTITY_MISMATCH' | 'CABINET_LABEL_HOLD'
   | 'ROSTER_LINK_REFUSED' | 'ROSTER_EXACT_MISMATCH' | 'REVIEW_ONLY_ROW' | 'DUPLICATE_RECORD' | 'DUPLICATE_CANONICAL_CLAIM'
   | 'SOURCE_URL_MISSING' | 'SOURCE_URL_MISMATCH' | 'CAPTURE_MISSING' | 'CAPTURE_UNVERIFIED' | 'CAPTURE_CLAIM_MISMATCH'
   | 'CAPTURE_REVOKED' | 'CAPTURE_IN_FUTURE' | 'CAPTURE_EXPIRED'
   | 'FOUNDER_REVIEW_MISSING' | 'FOUNDER_REVIEW_MISMATCH' | 'FOUNDER_REVIEW_DATE_INVALID'
   | 'OFFICE_REVIEW_EXPIRED' | 'OFFICE_REVIEW_NOT_STARTED' | 'OFFICE_REVIEW_INVALID' | 'TERM_DATES_INVALID'
-  | 'CANONICAL_SNAPSHOT_MISSING' | 'CANONICAL_IDENTITY_MISSING' | 'CANONICAL_CONFLICT' | 'COMMISSION_BODY_UNRESOLVED'
+  | 'CANONICAL_SNAPSHOT_MISSING' | 'CANONICAL_IDENTITY_MISSING' | 'CANONICAL_CONFLICT'
+  | 'CANONICAL_REUSE_REVIEW_REQUIRED' | 'CANONICAL_REUSE_MISMATCH' | 'CANONICAL_ROSTER_NAME_CONFLICT' | 'COMMISSION_BODY_UNRESOLVED'
   | 'MATTER_ANCHOR_MISSING' | 'MATTER_ANCHOR_INVALID' | 'DEPENDENCY_MISMATCH' | 'CORRECTION_TARGET_CHANGED'
   | 'CORRECTION_REPLACEMENT_REFUSED';
 
@@ -118,7 +120,38 @@ function compatibleCanonicalId(canonical: Canonical, id: string, type: string, b
   return boundId === id && (type === 'matter' || named.some(item => item.entity.id === id));
 }
 
-function identityRow(row: M2Row, entry: RowResult, canonical: Canonical | null) {
+type IdentityReuse = { decisions: Map<string, M2ReuseDecision>; snapshotSha256: string | null };
+
+function rosterIdentity(row: Extract<M2Row, { kind: 'roster_link' }>, entry: RowResult,
+  canonical: Canonical, reuse: IdentityReuse, day: string) {
+  const { authorityKey, canonicalId } = row.data.identity;
+  const boundId = authorityKey ? canonical.keys.get(authorityKey)?.entity.id : null;
+  const decision = reuse.decisions.get(entry.claimSha256);
+  if (decision) {
+    const target = canonical.ids.get(decision.entityId);
+    if (!authorityKey || decision.authorityKey !== authorityKey || boundId
+      || decision.canonicalSnapshotSha256 !== reuse.snapshotSha256 || (canonicalId && canonicalId !== decision.entityId)
+      || target?.type !== 'person' || target.authorityKeys.length || !rosterNameMatches(row, target)
+      || decision.reviewedOn > day || (row.source.capturedAt && decision.reviewedOn < sastDay(Date.parse(row.source.capturedAt)))) {
+      entry.codes.add('CANONICAL_REUSE_MISMATCH');
+      return null;
+    }
+    return target.id;
+  }
+  if (canonicalId && !boundId && canonical.ids.has(canonicalId)) {
+    entry.codes.add('CANONICAL_REUSE_REVIEW_REQUIRED');
+    return null;
+  }
+  const name = normalizeEntityName(row.data.officialName);
+  const rosterName = normalizeEntityName(row.data.rosterName);
+  if (!boundId && name !== rosterName && canonical.byName.has(rosterName)) {
+    entry.codes.add('CANONICAL_ROSTER_NAME_CONFLICT');
+    return null;
+  }
+  return canonicalIdentity(canonical, entry.codes, { ...row.data.identity, name: row.data.officialName, type: 'person', allowNew: true });
+}
+
+function identityRow(row: M2Row, entry: RowResult, canonical: Canonical | null, reuse: IdentityReuse, day: string) {
   const { codes } = entry;
   if (row.kind === 'review_only' || row.kind === 'roster_gap'
     || (row.kind === 'cabinet_entry' && !row.data.parliamentKey)) return null;
@@ -126,7 +159,7 @@ function identityRow(row: M2Row, entry: RowResult, canonical: Canonical | null) 
   if (!canonical) return null;
   switch (row.kind) {
     case 'roster_link':
-      return canonicalIdentity(canonical, codes, { ...row.data.identity, name: row.data.officialName, type: 'person', allowNew: true });
+      return rosterIdentity(row, entry, canonical, reuse, day);
     case 'office_fact':
       return canonicalIdentity(canonical, codes, { ...row.data.identity, name: row.data.personName, type: 'person' });
     case 'commission_body':
@@ -152,7 +185,7 @@ function contentChecks(row: M2Row, entry: RowResult, day: string) {
   }
   switch (row.kind) {
     case 'roster_gap':
-      codes.add('TIER_C_GAP');
+      codes.add(row.data.tier === 'C' ? 'TIER_C_GAP' : 'ROSTER_LINK_UNRESOLVED');
       break;
     case 'roster_link':
       if (!row.data.identity.authorityKey) codes.add('CANONICAL_IDENTITY_MISSING');
@@ -338,12 +371,15 @@ function evidenceInput(value: unknown, legacy: boolean, expectedCanonicalSha256:
   if (!legacy && snapshot && !canonical) return { error: 'CANONICAL_SNAPSHOT_INVALID' } as const;
   const captures = uniqueIndex(evidence.data.captures, receipt => captureKey(receipt.url, receipt.captureSha256, receipt.capturedAt));
   const decisions = uniqueIndex(evidence.data.founderDecisions, decision => decision.decisionSha256);
-  if (!captures || !decisions) return { error: 'DUPLICATE_EVIDENCE_RECEIPT' } as const;
-  return { canonical, captures, decisions };
+  const reuseRows = evidence.data.identityReuse ?? [];
+  const reuseDecisions = uniqueIndex(reuseRows, row => row.claimSha256);
+  if (!captures || !decisions || !reuseDecisions || !uniqueIndex(reuseRows, row => row.authorityKey)
+    || !uniqueIndex(reuseRows, row => row.entityId)) return { error: 'DUPLICATE_EVIDENCE_RECEIPT' } as const;
+  return { canonical, captures, decisions, reuse: { decisions: reuseDecisions, snapshotSha256: expectedCanonicalSha256 } };
 }
 
 function initialRowChecks(row: M2Row, entry: RowResult, options: {
-  legacy: boolean; now: number; day: string; captures: Captures; decisions: Decisions; canonical: Canonical | null;
+  legacy: boolean; now: number; day: string; captures: Captures; decisions: Decisions; canonical: Canonical | null; reuse: IdentityReuse;
 }) {
   const { legacy, now, day, captures, decisions, canonical } = options;
   if (legacy) entry.codes.add('LEGACY_AUDIT_ONLY');
@@ -352,7 +388,7 @@ function initialRowChecks(row: M2Row, entry: RowResult, options: {
   if (row.kind === 'review_only' || row.kind === 'roster_gap') return null;
   captureChecks(row, entry, now, captures);
   reviewChecks(row, entry, day, decisions);
-  return identityRow(row, entry, canonical);
+  return identityRow(row, entry, canonical, options.reuse, day);
 }
 
 function markDuplicateClaims(items: Map<string, RowResult[]>, code: Refusal) {

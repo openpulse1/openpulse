@@ -243,3 +243,41 @@ describe('Milestone 2 offline publication contract', () => {
       .toEqual({ CORRECTION_REPLACEMENT_REFUSED: 1 });
   });
 });
+
+describe('founder-bound legacy roster reuse', () => {
+  function mckenzies() {
+    const row = roster();
+    row.data.officialName = 'Gayton McKenzie';
+    row.data.rosterName = 'Gayton McKenzie';
+    const state: M2CanonicalSnapshot = { entities: [
+      { id: personId, name: 'Gayton McKenzie', type: 'person', aliases: [], authorityKeys: [] },
+      { id: secondId, name: 'Aiden McKenzie', type: 'person', aliases: [], authorityKeys: [] },
+    ], anchors: [], revisions: [] };
+    return { row, state };
+  }
+
+  it('refuses an unbound canonical ID based on a matching name alone', () => {
+    const { row, state } = mckenzies();
+    expect(run(fixture([row], state)).byCode).toEqual({ CANONICAL_REUSE_REVIEW_REQUIRED: 1 });
+  });
+
+  it('reuses Gayton only with the exact founder authorization and keeps Aiden separate', () => {
+    const { row, state } = mckenzies();
+    row.data.identity.canonicalId = null;
+    const input = fixture([row], state);
+    const decision = { authorityKey: key, entityId: personId, reviewedBy: 'founder' as const, reviewedOn,
+      claimSha256: m2ClaimHash(row), canonicalSnapshotSha256: publicationValueHash(state) };
+    input.evidence.identityReuse = [decision];
+    expect(run(input)).toMatchObject({ passed: 1, refused: 0 });
+    input.evidence.identityReuse = [{ ...decision, entityId: secondId }];
+    expect(run(input).byCode).toEqual({ CANONICAL_REUSE_MISMATCH: 1 });
+  });
+
+  it('holds an alternate roster-name hit to avoid creating a second canonical identity', () => {
+    const { row, state } = mckenzies();
+    row.data.identity.canonicalId = null;
+    row.data.officialName = 'Gayton Extended McKenzie';
+    row.data.matchTier = 'A';
+    expect(run(fixture([row], state)).byCode).toEqual({ CANONICAL_ROSTER_NAME_CONFLICT: 1 });
+  });
+});

@@ -124,3 +124,92 @@ describe('Milestone 2 evidence admission', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+
+function refresh(input: AdmissionInput) {
+  return { ...input.historical, parliamentRetrievedAt: '2026-12-08T00:00:00Z', cabinetRetrievedAt: '2026-12-08T00:00:01Z' };
+}
+
+describe('Milestone 2 decision carry-forward', () => {
+  it('requires separate dated approval for the carried list and the exact roster list', () => {
+    const input = fixture();
+    input.fresh = refresh(input);
+    const previous = buildM2AdmissionEvidence({ ...input, fresh: undefined });
+    input.prior = { package: previous.envelope, evidence: previous.evidence };
+    const prepared = buildM2AdmissionEvidence(input);
+    const batches = prepared.carryForward!.batches;
+    expect(batches.CARRY_FORWARD.count).toBe(1);
+    expect(batches.EXACT_ROSTER.count).toBe(1);
+    expect(prepared.audit.passed).toBe(0);
+
+    input.decisionFile = { version: 'm2-founder-decisions-v1', decisions: [], crosswalks: [], batches: [{
+      kind: 'CARRY_FORWARD', listSha256: batches.CARRY_FORWARD.listSha256, reviewedBy: 'founder', reviewedOn: '2026-12-08',
+    }] };
+    const admitted = buildM2AdmissionEvidence(input);
+    expect(admitted.audit.byKind.roster_link).toEqual({ passed: 1, refused: 1 });
+    expect(admitted.evidence.founderDecisions).toContainEqual(expect.objectContaining({
+      claimSha256: batches.CARRY_FORWARD.claims[0], batch: expect.objectContaining({ kind: 'CARRY_FORWARD' }),
+    }));
+  });
+
+  it('refuses changed batch list hashes even if every underlying claim is unchanged', () => {
+    const input = fixture();
+    input.fresh = refresh(input);
+    input.decisionFile = { version: 'm2-founder-decisions-v1', decisions: [], crosswalks: [], batches: [{
+      kind: 'EXACT_ROSTER', listSha256: sha256('different list'), reviewedBy: 'founder', reviewedOn: '2026-12-08',
+    }] };
+    expect(() => buildM2AdmissionEvidence(input)).toThrow('M2_BATCH_LIST_HASH_MISMATCH');
+  });
+
+  it('reports old and new data when a reviewed member changes party, and invalidates a previously prepared batch', () => {
+    const input = fixture();
+    input.fresh = refresh(input);
+    const original = buildM2AdmissionEvidence(input).carryForward!.batches.CARRY_FORWARD;
+    input.fresh.directory = input.fresh.directory.replace('"party":"DA"', '"party":"Other party"');
+    const result = buildM2AdmissionEvidence(input);
+    expect(result.carryForward?.membershipDrift).toMatchObject([{ before: { party: 'DA' }, after: { party: 'Other party' } }]);
+    expect(result.carryForward?.changes.find(row => row.before?.row.kind === 'roster_link'
+      && row.before.row.data.matchTier === 'A')).toMatchObject({
+      status: 'CHANGED', before: { row: { kind: 'roster_link' } }, after: { row: { kind: 'roster_gap', data: { tier: null } } },
+    });
+    input.decisionFile = { version: 'm2-founder-decisions-v1', decisions: [], crosswalks: [], batches: [{
+      kind: 'CARRY_FORWARD', listSha256: original.listSha256, reviewedBy: 'founder', reviewedOn: '2026-12-08',
+    }] };
+    expect(() => buildM2AdmissionEvidence(input)).toThrow('M2_BATCH_LIST_HASH_MISMATCH');
+  });
+
+  it('reports a changed Cabinet portfolio and replaced directory authority as changes', () => {
+    const input = fixture();
+    input.fresh = refresh(input);
+    input.fresh.cabinet = input.fresh.cabinet.replace('Water and Sanitation: 2', 'New Portfolio: 2');
+    input.fresh.directory = input.fresh.directory.replace('"id":9728', '"id":9999');
+    const report = buildM2AdmissionEvidence(input).carryForward!;
+    expect(report.membershipDrift).toEqual(expect.arrayContaining([
+      expect.objectContaining({ before: expect.objectContaining({ full_name: 'Jack Brian Bloom' }), after: null }),
+      expect.objectContaining({ before: null, after: expect.objectContaining({ full_name: 'Jack Brian Bloom' }) }),
+    ]));
+    expect(report.changes.find(row => row.status === 'CHANGED' && row.after?.row.kind === 'cabinet_entry')).toMatchObject({
+      after: { row: { data: expect.objectContaining({ portfolio: 'New Portfolio' }) } },
+    });
+  });
+
+  it('binds a founder identity decision to the planned target, snapshot and exact current claim', () => {
+    const input = fixture();
+    input.fresh = refresh(input);
+    input.snapshot = { entities: [{ id: '0fc6861a-3124-4b17-b9b7-e9cdf5d33331', name: 'Senzo Mchunu', type: 'person',
+      aliases: [], authorityKeys: [] }], anchors: [], revisions: [] };
+    const prepared = buildM2AdmissionEvidence(input);
+    const [plan] = prepared.identityPlan.reuse;
+    expect(plan).toMatchObject({ basis: 'official_name' });
+    expect(prepared.identityPlan.people.find(row => row.name === 'Senzo Mchunu' && row.kind === 'office_fact')).toMatchObject({
+      proposedId: null, codes: ['CANONICAL_REVIEW_REQUIRED'],
+    });
+    const reuse = { authorityKey: plan.authorityKey, claimSha256: plan.claimSha256, entityId: plan.entityId,
+      canonicalSnapshotSha256: publicationValueHash(input.snapshot), reviewedBy: 'founder', reviewedOn: '2026-12-08' };
+    input.decisionFile = { version: 'm2-founder-decisions-v1', decisions: [], crosswalks: [], identityReuse: [reuse],
+      batches: [{ kind: 'EXACT_ROSTER', listSha256: prepared.carryForward!.batches.EXACT_ROSTER.listSha256,
+        reviewedBy: 'founder', reviewedOn: '2026-12-08' }] };
+    expect(buildM2AdmissionEvidence(input).audit.byKind.roster_link.passed).toBe(1);
+    reuse.claimSha256 = sha256('changed current claim');
+    expect(() => buildM2AdmissionEvidence(input)).toThrow('M2_IDENTITY_REUSE_MISMATCH');
+  });
+});

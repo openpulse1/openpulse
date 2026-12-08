@@ -14,6 +14,7 @@ const inputSchema = z.strictObject({
   archiveRoot: z.string().refine(isAbsolute),
   rehearsal: fileRef, snapshot: fileRef, founderDecisions: fileRef,
   fresh: fileRef.optional(),
+  prior: z.strictObject({ package: fileRef, evidence: fileRef }).optional(),
 });
 const rehearsalSchema = z.object({
   payload: z.object({ version: z.literal('m2-reviewed-package-v1') }).passthrough(),
@@ -63,6 +64,10 @@ function frozenInputs(path: string, sha256: string) {
     snapshot: readJson(readPinnedM2File(input.snapshot)),
     decisionFile: readJson(readPinnedM2File(input.founderDecisions)),
     fresh: input.fresh ? readFresh(input.fresh) : undefined,
+    prior: input.prior ? {
+      package: readJson(readPinnedM2File(input.prior.package)),
+      evidence: readJson(readPinnedM2File(input.prior.evidence)),
+    } : undefined,
   };
 }
 
@@ -86,6 +91,38 @@ function reviewLabel(data: (ReturnType<typeof buildM2AdmissionEvidence>)['review
   return '';
 }
 
+type Built = ReturnType<typeof buildM2AdmissionEvidence>;
+
+function carrySheet(report: NonNullable<Built['carryForward']>, plan: Built['identityPlan'], snapshotSha256: string) {
+  const header = ['Section', 'Kind', 'Record', 'Old values', 'New values', 'Claim SHA-256', 'Approval list SHA-256'];
+  const summary = Object.entries(report.batches).map(([section, batch]) =>
+    ['BATCH', section, String(batch.count), '', '', '', batch.listSha256]);
+  summary.push(['BATCH', 'HISTORICAL_EXACT_ROSTER', String(report.exactPreviously), '', '', '', '']);
+  const display = (side: (typeof report.changes)[number]['before']) =>
+    side ? JSON.stringify({ kind: side.row.kind, ...side.row.data, source: side.row.source, directory: side.directoryRecord }) : '';
+  const rows = (status: (typeof report.changes)[number]['status']) => report.changes
+    .filter(change => change.status === status)
+    .map(({ before, after }) => {
+      const side = after ?? before!;
+      return [status, side.row.kind, reviewLabel(side.row.data), display(before), display(after),
+        after?.claimSha256 ?? '', ''];
+    });
+  const sourceChanges = report.membershipDrift.map(row =>
+    ['CHANGED', 'parliament_directory', row.after?.full_name ?? row.before?.full_name ?? '', JSON.stringify(row.before),
+      JSON.stringify(row.after), '', '']);
+  const reuse = plan.reuse.map(row => [row.basis === 'official_name' ? 'IDENTITY_REUSE' : 'IDENTITY_VARIANT_REVIEW',
+    'roster_link', row.name,
+    JSON.stringify({ name: row.entityName, entityId: row.entityId }),
+    JSON.stringify({ authorityKey: row.authorityKey, entityId: row.entityId, canonicalSnapshotSha256: snapshotSha256 }),
+    row.claimSha256, '']);
+  const people = plan.people.map(row => ['NEW_IDENTITY_PLAN', row.kind, row.name,
+    JSON.stringify({ canonicalCandidates: row.canonicalCandidates }),
+    JSON.stringify({ proposedId: row.proposedId, sharedRosterAuthority: row.sharedRosterAuthority, codes: row.codes }),
+    row.claimSha256, '']);
+  return csv([header, ...summary, ...rows('CARRY_FORWARD'), ...rows('EXACT_ROSTER'), ...rows('CHANGED'),
+    ...sourceChanges, ...rows('NEEDS_REVIEW'), ...rows('HELD'), ...rows('UNCHANGED_APPROVED'), ...reuse, ...people]);
+}
+
 export function main(args: string[]) {
   const [path, sha256, out, checkedAt, ...extra] = args;
   if (!path || !m2Digest.safeParse(sha256).success || !out || !isAbsolute(out) || !checkedAt || extra.length) throw new Error('M2_EVIDENCE_USAGE');
@@ -97,7 +134,11 @@ export function main(args: string[]) {
   json('admission-package.json', built.envelope);
   json('trusted-evidence.json', built.evidence);
   json('admission-validation.json', built.audit);
-  write('founder-review.csv', csv([
+  if (built.carryForward) {
+    json('carry-forward.json', built.carryForward);
+    json('identity-plan.json', built.identityPlan);
+    write('founder-review.csv', carrySheet(built.carryForward, built.identityPlan, built.envelope.payload.canonicalSnapshotSha256!));
+  } else write('founder-review.csv', csv([
     ['Row', 'Kind', 'Record', 'Claim SHA-256', 'Source URL', 'Source locator', 'Claim details', 'Refusal codes'],
     ...built.reviewQueue.map(({ index, row, claimSha256, codes }) => [
       String(index), row.kind, reviewLabel(row.data), claimSha256, row.source.url ?? '', row.source.locator ?? '',
