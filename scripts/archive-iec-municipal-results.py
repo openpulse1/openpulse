@@ -25,6 +25,7 @@ from zipfile import BadZipFile, ZipFile
 
 
 ORIGIN = "https://results.elections.org.za"
+PUBLISHER_ORIGIN = "https://www.elections.org.za"
 MUNICIPAL_PAGE = ORIGIN + "/home/Downloads/ME-Results"
 NATIONAL_PAGE = ORIGIN + "/home/downloads/npe-results"
 ELECTION_PAGES = {
@@ -37,7 +38,6 @@ ELECTION_PAGES = {
     "municipal-2016": MUNICIPAL_PAGE,
     "municipal-2011": MUNICIPAL_PAGE,
 }
-ROBOTS = ORIGIN + "/robots.txt"
 AGENT = "OpenPulseIECArchive"
 ELECTION = "ctl00$MainContent$ddlElections"
 REPORT = "ctl00$MainContent$radReports"
@@ -158,38 +158,49 @@ class Client:
     def __init__(self, operator):
         self.opener = build_opener(NoRedirect(), HTTPCookieProcessor(CookieJar()))
         self.user_agent = f"{AGENT}/1.0 ({operator})"
-        self.rules = []
+        self.rules = {}
         self.last_request = None
         self.interval = 2.0
 
-    def load_robots(self):
-        reply = self.request(ROBOTS, robots=True)
+    def load_robots(self, origin=ORIGIN):
+        if origin in self.rules:
+            return
+        reply = self.request(origin + "/robots.txt", robots=True)
         if reply.status == 404:
+            self.rules[origin] = []
             return
         if reply.headers.get_content_type() == "text/html" or b"<html" in reply.body.lower():
             raise Stop("robots.txt returned HTML")
         try:
-            self.rules = robots_rules(reply.body.decode("utf-8-sig"))
-            for key, value in self.rules:
+            rules = robots_rules(reply.body.decode("utf-8-sig"))
+            for key, value in rules:
                 if key == "crawl-delay":
                     self.interval = max(self.interval, int(value))
                 if key == "request-rate":
                     requests, seconds = map(int, value.split("/"))
                     self.interval = max(self.interval, seconds / requests)
+            self.rules[origin] = rules
         except (UnicodeError, ValueError, ZeroDivisionError):
             raise Stop("robots.txt could not be interpreted") from None
 
     def request(self, url, fields=None, *, robots=False, export=False):
         for _ in range(6):
             parts = urlsplit(url)
-            if parts.scheme != "https" or parts.netloc != urlsplit(ORIGIN).netloc:
-                raise Stop("IEC request left the reviewed results origin")
+            origin = f"{parts.scheme}://{parts.netloc}"
+            if origin != ORIGIN and (origin != PUBLISHER_ORIGIN or not (export or robots)):
+                if export:
+                    raise Unavailable("the export link left the reviewed IEC origins")
+                raise Stop("the IEC form request left the reviewed results origin")
             # Some of the rendered download links contain literal spaces.
             path = quote(parts.path, safe="/%:@!$&'()*+,;=-._~")
             query = quote(parts.query, safe="/%?:@!$&'()*+,;=-._~")
             url = urlunsplit((parts.scheme, parts.netloc, path, query, ""))
-            if not robots and not robots_permits(self.rules, url):
-                raise Stop("robots.txt disallowed the requested path")
+            if not robots:
+                self.load_robots(origin)
+                if not robots_permits(self.rules[origin], url):
+                    if export:
+                        raise Unavailable("robots.txt disallowed the export path")
+                    raise Stop("robots.txt disallowed the requested form path")
             if self.last_request is not None:
                 time.sleep(max(0, self.interval - (time.monotonic() - self.last_request)))
             request = Request(url, data=None if fields is None else urlencode(fields).encode("ascii"),
@@ -463,26 +474,30 @@ def archive_extension(reply, fmt):
         except (BadZipFile, ET.ParseError):
             raise Unavailable("the Excel export could not be read") from None
     if fmt == "csv" and (suffix == ".csv" or content_type in {"text/csv", "application/csv"}):
-        encoding = "utf-16" if reply.body.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
-        try:
-            stream = TextIOWrapper(BytesIO(reply.body), encoding=encoding, newline="")
-            wide_lines = 0
-            delimiter = None
-            for line in stream:
-                if not wide_lines and line.lstrip().startswith("<"):
-                    raise Unavailable("the CSV export returned markup")
-                check_text(line)
+        encodings = ("utf-16",) if reply.body.startswith((b"\xff\xfe", b"\xfe\xff")) else ("utf-8-sig", "cp1252")
+        for encoding in encodings:
+            try:
+                with TextIOWrapper(BytesIO(reply.body), encoding=encoding, newline="") as stream:
+                    wide_lines = 0
+                    delimiter = None
+                    for line in stream:
+                        if not wide_lines and line.lstrip().startswith("<"):
+                            raise Unavailable("the CSV export returned markup")
+                        check_text(line)
+                        if wide_lines >= 2:
+                            continue
+                        if delimiter is None:
+                            delimiter = next((sep for sep in (",", ";", "\t") if sep in line), None)
+                        if delimiter and len(next(csv.reader([line], delimiter=delimiter))) >= 2:
+                            wide_lines += 1
                 if wide_lines >= 2:
-                    continue
-                if delimiter is None:
-                    delimiter = next((sep for sep in (",", ";", "\t") if sep in line), None)
-                if delimiter and len(next(csv.reader([line], delimiter=delimiter))) >= 2:
-                    wide_lines += 1
-            if wide_lines >= 2:
-                return ".csv"
-            raise Unavailable("the CSV export lacked tabular results")
-        except (UnicodeError, csv.Error):
-            raise Unavailable("the CSV export could not be read") from None
+                    return ".csv"
+                raise Unavailable("the CSV export lacked tabular results")
+            except UnicodeDecodeError:
+                continue
+            except csv.Error:
+                raise Unavailable("the CSV export could not be read") from None
+        raise Unavailable("the CSV export did not use a supported text encoding")
     raise Unavailable("the response format could not be verified for archival")
 
 
@@ -711,12 +726,13 @@ def archive_report(client, archive, election, report, variant, first_province=No
                 archive.skip(mun_scope, str(error))
 
 
-def fetch(output, operator, resume, election_key, first_report, first_province):
+def fetch(output, operator, resume, election_key, first_report, first_province, only_report):
     archive = Archive(output, resume)
     client = Client(operator)
     national = election_key.startswith("national-")
     reports = NATIONAL_REPORTS if national else REPORTS
     start_index = next(i for i, item in enumerate(reports) if item.key == first_report) if first_report else 0
+    selected_reports = [item for item in reports[start_index:] if not only_report or item.key == only_report]
     current = ""
     try:
         client.load_robots()
@@ -746,7 +762,7 @@ def fetch(output, operator, resume, election_key, first_report, first_province):
                         archive.skip({"variant": ballot}, "IEC did not confirm the selected ballot")
                         continue
                 variant = {"variant": ballot} if ballot else election_variant
-                for report in reports[start_index:]:
+                for report in selected_reports:
                     current = report.key
                     archive.outcome({"report": current, **variant}, status="started")
                     archive_report(client, archive, ballot_form, report, variant,
@@ -773,8 +789,11 @@ def main():
     download = stages.add_parser("fetch", help="archive permitted public report exports")
     download.add_argument("--output", type=Path, required=True)
     download.add_argument("--resume", action="store_true", help="verify and reuse files after an interruption")
-    download.add_argument("--from-report", choices=[item.key for item in REPORTS],
-                          help="resume at the first unfinished report")
+    selection = download.add_mutually_exclusive_group()
+    selection.add_argument("--from-report", choices=[item.key for item in REPORTS],
+                           help="resume at the first unfinished report")
+    selection.add_argument("--only-report", choices=[item.key for item in REPORTS],
+                           help="recover one report from an existing archive")
     download.add_argument("--from-province", help="resume the first unfinished report at a displayed province")
     download.add_argument("--operator", required=True, help="name for the User-Agent")
     for stage in (plan_stage, download):
@@ -794,12 +813,13 @@ def main():
         return 0
     if args.from_province and not args.from_report:
         parser.error("--from-province requires --from-report")
-    if args.from_report and not args.resume:
-        parser.error("--from-report requires --resume")
+    if (args.from_report or args.only_report) and not args.resume:
+        parser.error("report resumption requires --resume")
     if not re.fullmatch(r"[A-Za-z][A-Za-z .-]{0,79}", args.operator):
         parser.exit(2, "The operator name must contain only letters, spaces, periods or hyphens.\n")
     try:
-        return fetch(args.output, args.operator, args.resume, args.election, args.from_report, args.from_province)
+        return fetch(args.output, args.operator, args.resume, args.election,
+                     args.from_report, args.from_province, args.only_report)
     except Stop as error:
         print(json.dumps({"status": "stopped", "reason": str(error)}))
         return 1

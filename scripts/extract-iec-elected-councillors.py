@@ -22,6 +22,16 @@ POSITION_LABELS = {
     "LC Ward": "code", "MC Ward": "code",
     "LC PR": "list position", "MC PR": "list position", 'DC "40%"': "list position",
 }
+# Plain-language seat names, so a chunk can be found by "ward councillor" or "PR councillor".
+SEAT_LABELS = {
+    "LC Ward": "local council ward councillor", "MC Ward": "metropolitan council ward councillor",
+    "LC PR": "local council proportional representation (PR) councillor",
+    "MC PR": "metropolitan council proportional representation (PR) councillor",
+    'DC "40%"': "district council 40% list councillor",
+}
+# Every chunk opens with one context line; record text is budgeted around it.
+HEADER_WORD_BUDGET = 40
+HEADER_CHAR_BUDGET = 400
 EXPECTED_SEATS = {"LC Ward": 3731, "LC PR": 3591, "MC Ward": 745, "MC PR": 742, 'DC "40%"': 692}
 REGISTER_HEADER = (
     "source_id source_title domain publisher official_index_url source_url local_path "
@@ -149,7 +159,8 @@ def reconcile(sheets):
 def record_text(values):
     province, council, party, position, surname, names, seat = (" ".join(value.split()) for value in values)
     # Surname-first form keeps the two printed name fields distinct.
-    return f"{surname}, {names} ({party}). {council}, {province}. {seat} ({POSITION_LABELS[seat]} {position})."
+    return (f"{surname}, {names} ({party}). {council}, {province}. "
+            f"{SEAT_LABELS[seat]}: {seat} ({POSITION_LABELS[seat]} {position}).")
 
 
 def chunks(rows):
@@ -162,10 +173,12 @@ def chunks(rows):
     for row, values in rows:
         text = record_text(values)
         words_in_row = len(text.split())
-        require(words_in_row <= 400 and len(text) <= 4000, "ROW_EXCEEDS_CHUNK_LIMIT")
-        if units and (values[:2] != council or words + words_in_row > 400 or end + 1 + len(text) > 4000):
+        require(words_in_row <= 400 - HEADER_WORD_BUDGET and len(text) <= 4000 - HEADER_CHAR_BUDGET,
+                "ROW_EXCEEDS_CHUNK_LIMIT")
+        if units and (values[:2] != council or words + words_in_row > 400 - HEADER_WORD_BUDGET
+                      or end + 1 + len(text) > 4000 - HEADER_CHAR_BUDGET):
             count += 1
-            yield make_chunk(count, lines, units, words)
+            yield make_chunk(count, lines, units, council)
             lines, units, words, end = [], [], 0, 0
         start = end + bool(units)
         end = start + len(text)
@@ -174,11 +187,23 @@ def chunks(rows):
         council = values[:2]
         words += words_in_row
     if units:
-        yield make_chunk(count + 1, lines, units, words)
+        yield make_chunk(count + 1, lines, units, council)
 
 
-def make_chunk(count, lines, units, words):
-    text = "\n".join(lines)
+def make_chunk(count, lines, units, council):
+    province, municipality = (" ".join(value.split()) for value in council)
+    first, last = units[0]["row"], units[-1]["row"]
+    rows = f"row {first}" if first == last else f"rows {first}-{last}"
+    header = (f"Prepared document extract: {TITLE} ({PUBLISHER}). Elected councillors for "
+              f"{municipality}, {province}. Sheet \"{SHEET}\", {rows}.")
+    require(len(header.split()) <= HEADER_WORD_BUDGET and len(header) <= HEADER_CHAR_BUDGET, "HEADER_TOO_LONG")
+    shift = len(header) + 1
+    units = [{**unit, "start_char": unit["start_char"] + shift, "end_char": unit["end_char"] + shift} for unit in units]
+    text = header + "\n" + "\n".join(lines)
+    words = len(text.split())
+    require(words <= 400 and len(text) <= 4000, "CHUNK_LIMIT")
+    for unit in units:
+        require(text_hash(text[unit["start_char"]:unit["end_char"]]) == unit["text_sha256"], "UNIT_OFFSET")
     return {
         "schema_version": "document_record_chunks_v1", "chunk_id": f"{SOURCE}:chunk-{count}",
         "source_id": SOURCE, "source_sha256": WORKBOOK_SHA256,
