@@ -1,0 +1,791 @@
+{
+ "version": "r0-questions-v1",
+ "frozen": "2026-12-09",
+ "relevance": "a chunk is relevant when its source_title starts with document (case-insensitive) and its whitespace-normalised content contains answer (case-insensitive) or matches answer_regex",
+ "questions": [
+  {
+   "id": "r0-001",
+   "class": "candidates",
+   "question": "Which party is Johannes Jabulani Dhlamini standing for in Ekurhuleni in the 2026 local elections?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"JOHANNES JABULANI\" Value surname: \"DHLAMINI\""
+  },
+  {
+   "id": "r0-002",
+   "class": "candidates",
+   "question": "Is Chatarina Page a Freedom Front Plus ward candidate in Polokwane?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"CHATARINA PHILIPINA JAKOMINA\" Value surname: \"PAGE\""
+  },
+  {
+   "id": "r0-003",
+   "class": "candidates",
+   "question": "Where is Nceba Ndikinda on the ANC list for Amathole district?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"NCEBA\" Value surname: \"NDIKINDA\""
+  },
+  {
+   "id": "r0-004",
+   "class": "candidates",
+   "question": "Which party nominated Pieter Jacobus Bruwer in Langeberg?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"PIETER JACOBUS\" Value surname: \"BRUWER\""
+  },
+  {
+   "id": "r0-005",
+   "class": "candidates",
+   "question": "Who is the African Freedom Party candidate Malefo Mametja in Greater Tzaneen?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"MALEFO TRYPHINA\" Value surname: \"MAMETJA\""
+  },
+  {
+   "id": "r0-006",
+   "class": "candidates",
+   "question": "Which party list is Mojalefa William Mongale on in Mangaung?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"MOJALEFA WILLIAM\" Value surname: \"MONGALE\""
+  },
+  {
+   "id": "r0-007",
+   "class": "candidates",
+   "question": "Which ward is Sizwe Eric Ngcobo contesting in Alfred Duma?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"SIZWE ERIC\" Value surname: \"NGCOBO\""
+  },
+  {
+   "id": "r0-008",
+   "class": "candidates",
+   "question": "Is Jacobus Krynauw a Service Delivery Party candidate in Cape Town?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"JACOBUS CORNELIUS\" Value surname: \"KRYNAUW\""
+  },
+  {
+   "id": "r0-009",
+   "class": "candidates",
+   "question": "Which party is Takalani Mulaudzi standing for in Musina?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"TAKALANI ILIASA\" Value surname: \"MULAUDZI\""
+  },
+  {
+   "id": "r0-010",
+   "class": "candidates",
+   "question": "Who are the Community First Party candidates in Prince Albert, such as Ju-Vantë Michaels?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"JU-VANTË MYLDRIM\" Value surname: \"MICHAELS\""
+  },
+  {
+   "id": "r0-011",
+   "class": "candidates",
+   "question": "Is Olebogeng Mareka on the ACDP list for the West Rand district council?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"OLEBOGENG BOITUMELO\" Value surname: \"MAREKA\""
+  },
+  {
+   "id": "r0-012",
+   "class": "candidates",
+   "question": "Which ward is UDM candidate Theresa Tlhoka contesting in Mogalakwena?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"THERESA MOKGAETJI\" Value surname: \"TLHOKA\""
+  },
+  {
+   "id": "r0-013",
+   "class": "councillors",
+   "question": "Which party does councillor Polane Simon Selala represent in Makhuduthamaga?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "SELALA, POLANE SIMON"
+  },
+  {
+   "id": "r0-014",
+   "class": "councillors",
+   "question": "Who is the ward councillor for ward 41804002 in Matjhabeng?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "MOSALA, MOLEFI ANDREW (AFRICAN NATIONAL CONGRESS). FS184 - Matjhabeng, Free State. local council ward councillor: LC Ward (code 41804002"
+  },
+  {
+   "id": "r0-015",
+   "class": "councillors",
+   "question": "Who won ward 94703023 in Makhuduthamaga in 2026?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "HLONGWANE, OUBOET PIET (AFRICAN NATIONAL CONGRESS). LIM473 - Makhuduthamaga, Limpopo. local council ward councillor: LC Ward (code 94703023"
+  },
+  {
+   "id": "r0-016",
+   "class": "councillors",
+   "question": "Which MK Party councillors won wards in Ndwedwe?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "(UMKHONTO WESIZWE PARTY). KZN293 - Ndwedwe"
+  },
+  {
+   "id": "r0-017",
+   "class": "councillors",
+   "question": "Who are the Freedom Front Plus PR councillors in Mogale City?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "FREEDOM FRONT PLUS). GT481 - Mogale City"
+  },
+  {
+   "id": "r0-018",
+   "class": "councillors",
+   "question": "Who is the DA ward councillor for ward 79800124 in Johannesburg?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "MBETSE, ISHMAEL QINISO MAVANDLA (DEMOCRATIC ALLIANCE). JHB - City of Johannesburg, Gauteng. metropolitan council ward councillor: MC Ward (code 79800124"
+  },
+  {
+   "id": "r0-019",
+   "class": "councillors",
+   "question": "Who is the councillor for ward 93403007 in Thulamela?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "NEMAKONDE, MALUTA LIVINGSTONE (AFRICAN NATIONAL CONGRESS). LIM343 - Thulamela, Limpopo. local council ward councillor: LC Ward (code 93403007"
+  },
+  {
+   "id": "r0-020",
+   "class": "councillors",
+   "question": "Which DA councillor is first on the PR list in Kagisano-Molopo?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "GROBBELAAR, JOHANNA MARIA (DEMOCRATIC ALLIANCE). NW397 - Kagisano-Molopo"
+  },
+  {
+   "id": "r0-021",
+   "class": "councillors",
+   "question": "Who represents ward 83206045 in City of Mbombela?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "MKHONTO, NJABULO DENNIS (AFRICAN NATIONAL CONGRESS). MP326 - City of Mbombela, Mpumalanga. local council ward councillor: LC Ward (code 83206045"
+  },
+  {
+   "id": "r0-022",
+   "class": "councillors",
+   "question": "Who are the EFF councillors in Maquassi Hills?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "(ECONOMIC FREEDOM FIGHTERS). NW404 - Maquassi Hills"
+  },
+  {
+   "id": "r0-023",
+   "class": "councillors",
+   "question": "Who won ward 21505031 in Nyandeni?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "GCELU, BONISWA (AFRICAN NATIONAL CONGRESS). EC155 - Nyandeni, Eastern Cape. local council ward councillor: LC Ward (code 21505031"
+  },
+  {
+   "id": "r0-024",
+   "class": "councillors",
+   "question": "Which party does Jacqulique von Brandis represent on George council?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "VON BRANDIS, JACQULIQUE"
+  },
+  {
+   "id": "r0-025",
+   "class": "voting_stations",
+   "question": "Which ward is the Ingqungqulu High School voting station in, in eThekwini?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "INGQUNGQULU HIGH SCHOOL"
+  },
+  {
+   "id": "r0-026",
+   "class": "voting_stations",
+   "question": "What is the address of the Tswelangpele Intermediate School voting station?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "TSWELANGPELE INTERMEDIATE SCHOOL"
+  },
+  {
+   "id": "r0-027",
+   "class": "voting_stations",
+   "question": "Is Caiphus Nyoka High School in Daveyton a voting station, and in which ward?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "CAIPHUS NYOKA HIGH SCHOOL"
+  },
+  {
+   "id": "r0-028",
+   "class": "voting_stations",
+   "question": "Which voting station is at Khotso Primary School in Phiri, Soweto?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "KHOTSO PRIMARY SCHOOL"
+  },
+  {
+   "id": "r0-029",
+   "class": "voting_stations",
+   "question": "Which ward is the Candilanga Senior Primary School voting station in, in King Sabata Dalindyebo?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "CANDILANGA SENIOR PRIMARY SCHOOL"
+  },
+  {
+   "id": "r0-030",
+   "class": "voting_stations",
+   "question": "Where is the voting station for Masaleng village near Witsieshoek?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "MASALENG VILLAGE"
+  },
+  {
+   "id": "r0-031",
+   "class": "voting_stations",
+   "question": "Which voting station serves Lwandlana near Flagstaff?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "LWANDLANA"
+  },
+  {
+   "id": "r0-032",
+   "class": "voting_stations",
+   "question": "What voting stations are there in Toleni, Butterworth?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "TOLENI LOCATION"
+  },
+  {
+   "id": "r0-033",
+   "class": "results",
+   "question": "What were the provincial ballot results by party in the 2024 elections?",
+   "document": "IEC 2024 National and Provincial Election Results",
+   "answer": "Provincial Ballot"
+  },
+  {
+   "id": "r0-034",
+   "class": "results",
+   "question": "How late were the municipal and ward boundaries finalised before the 2000 municipal elections?",
+   "document": "IEC Municipal Elections Report 2000",
+   "answer": "performed a near miracle in delivering these boundaries"
+  },
+  {
+   "id": "r0-035",
+   "class": "results",
+   "question": "What were the ward, PR and DC 40% votes per party in the 2021 local government elections?",
+   "document": "IEC 2021 Local Government Election Results",
+   "answer": "DC40%"
+  },
+  {
+   "id": "r0-036",
+   "class": "results",
+   "question": "How many votes did the African Transformation Movement get in the 2021 municipal elections?",
+   "document": "IEC Municipal Elections Report 2021",
+   "answer": "AFRICAN TRANSFORMATION MOVEMENT | 63 531"
+  },
+  {
+   "id": "r0-037",
+   "class": "results",
+   "question": "What did the Electoral Commission do on civic and voter education for the 2011 municipal elections?",
+   "document": "IEC Municipal Elections Report 2011",
+   "answer": "CIVIC AND VOTER EDUCATION"
+  },
+  {
+   "id": "r0-038",
+   "class": "results",
+   "question": "When did special vote applications open for the 2024 elections?",
+   "document": "National and Provincial Elections Report2024",
+   "answer": "Applications for special votes open on 15 April 2024"
+  },
+  {
+   "id": "r0-039",
+   "class": "results",
+   "question": "Which media organisations did the IEC consult during the 2016 local elections?",
+   "document": "IEC Local Government Elections Report 2016",
+   "answer": "Primedia, SABC"
+  },
+  {
+   "id": "r0-040",
+   "class": "results",
+   "question": "What was the deadline for parties to submit candidate lists for the 2006 municipal elections?",
+   "document": "IEC Municipal Elections Report 2006",
+   "answer": "19 January 2006"
+  },
+  {
+   "id": "r0-041",
+   "class": "results",
+   "question": "What were the total valid votes in the 2021 local government elections?",
+   "document": "IEC 2021 Local Government Election Results",
+   "answer": "Total Valid Votes"
+  },
+  {
+   "id": "r0-042",
+   "class": "results",
+   "question": "What did IEC chairperson Pansy Tlakula write in the foreword to the 2011 municipal elections report?",
+   "document": "IEC Municipal Elections Report 2011",
+   "answer": "Pansy Tlakula"
+  },
+  {
+   "id": "r0-043",
+   "class": "results",
+   "question": "Did the IEC set up a results centre for the 2000 municipal elections?",
+   "document": "IEC Municipal Elections Report 2000",
+   "answer": "establish a similar centre for the 2000 municipal elections"
+  },
+  {
+   "id": "r0-044",
+   "class": "commissions",
+   "question": "How did SAA end up with Airbus as a supplier?",
+   "document": "Zondo Commission Final Report Part 4 Vol I",
+   "answer": "Airbus being the preferred supplier of 15 A320-200"
+  },
+  {
+   "id": "r0-045",
+   "class": "commissions",
+   "question": "What did Tom Moyane claim about Pravin Gordhan and the SARS rogue unit?",
+   "document": "State Capture Commission Part I — Volume 3",
+   "answer": "blew the whistle on the illegal and corrupt activities Minister Gordhan left behind at SARS"
+  },
+  {
+   "id": "r0-046",
+   "class": "commissions",
+   "question": "What tension did Mr Wessels describe between the CEOs of DLS and LMT?",
+   "document": "Judicial Commission of Inquiry into State Capture: Part II, Volume 2",
+   "answer": "tension arose between Mr Burger and Dr Nell"
+  },
+  {
+   "id": "r0-047",
+   "class": "commissions",
+   "question": "What did Tony Gupta tell Mr Tsotsi about the investigation?",
+   "document": "State Capture Commission Part I — Volume 2",
+   "answer": "the investigation was impeding the conclusion of the contract"
+  },
+  {
+   "id": "r0-048",
+   "class": "commissions",
+   "question": "Why did Transnet pay Siyabonga Gama's legal costs?",
+   "document": "State Capture Commission Part II Volume 1: Transnet — report",
+   "answer": "pay 75% of Transnet's taxed costs to Mr Gama"
+  },
+  {
+   "id": "r0-049",
+   "class": "commissions",
+   "question": "Why did SAA's auditors PwC and Nkonki miss the irregular contract?",
+   "document": "State Capture Commission Part I — Volume 1",
+   "answer": "PWC and Nkonki did not have this contract in their testing sample"
+  },
+  {
+   "id": "r0-050",
+   "class": "commissions",
+   "question": "What did Agrizzi say about Bosasa's food costs at the Lindela facility?",
+   "document": "Judicial Commission of Inquiry into State Capture: Part III, Volume 2",
+   "answer": "variable costs for food would only be applicable"
+  },
+  {
+   "id": "r0-051",
+   "class": "commissions",
+   "question": "Which adviser was paid R93.48 million in fees under a contract authorised by Mr Gama?",
+   "document": "State Capture Commission Part II Volume 1: Transnet — evidence",
+   "answer": "R93.48 million in fees"
+  },
+  {
+   "id": "r0-052",
+   "class": "commissions",
+   "question": "How did McKinsey's fees at Transnet grow?",
+   "document": "Zondo Commission (State Capture) Report Part IV Vol 4",
+   "answer": "McKinsey would land seven contracts by confinement at Transnet"
+  },
+  {
+   "id": "r0-053",
+   "class": "commissions",
+   "question": "How did Bosasa use Jumbo Liquor Wholesalers to generate cash?",
+   "document": "Zondo Commission Final Report Part 3 VI",
+   "answer": "Jumbo Liquor Wholesalers of Randfontein"
+  },
+  {
+   "id": "r0-054",
+   "class": "commissions",
+   "question": "What were the terms of Transnet's China Development Bank loan?",
+   "document": "State Capture Commission Part II Volume 1: Transnet — procurement",
+   "answer": "the CDB agreed to transact cross-currency swaps"
+  },
+  {
+   "id": "r0-055",
+   "class": "commissions",
+   "question": "What did Agrizzi say about Cedric Frolick and withdrawing the litigation?",
+   "document": "Zondo Commission Final Report Part 3 VIII",
+   "answer": "advice to withdraw the litigation from Mr Frolick"
+  },
+  {
+   "id": "r0-056",
+   "class": "commissions",
+   "question": "Did Dudu Myeni want Bosasa to take over SAA's security contract?",
+   "document": "State Capture Commission Part III Volume 4",
+   "answer": "Ms Myeni wanted Bosasa to look into the possibility of taking over the security contract"
+  },
+  {
+   "id": "r0-057",
+   "class": "commissions",
+   "question": "Who testified at the Madlanga Commission in the week of 27 October 2025?",
+   "document": "2025-10-26_Madlanga-Commission_Media-Statement",
+   "answer": "ballistics expert"
+  },
+  {
+   "id": "r0-058",
+   "class": "legislation",
+   "question": "How many Eastern Cape municipalities have effectively staffed LED units?",
+   "document": "Local Government: Municipal Systems Act: Consolidated Annual",
+   "answer": "Eastern Cape 36 municipalities with effective staffed LED units"
+  },
+  {
+   "id": "r0-059",
+   "class": "legislation",
+   "question": "How many asylum seekers and refugees are there in South Africa according to the immigration white paper?",
+   "document": "White Paper on Citizenship, Immigration and Refugee Protection (April",
+   "answer": "figures for asylum seekers and refugees in South Africa"
+  },
+  {
+   "id": "r0-060",
+   "class": "legislation",
+   "question": "What is the purpose of the National Health Insurance Act?",
+   "document": "National Health Insurance Act 20 of 2023",
+   "answer": "pooling public revenue in order to actively and strategically purchase health care services"
+  },
+  {
+   "id": "r0-061",
+   "class": "legislation",
+   "question": "What are resource quality objectives in the proposed water resource classes?",
+   "document": "National Water: Proposed water resource classes",
+   "answer_regex": "resource quality objectives.{0,3} means"
+  },
+  {
+   "id": "r0-062",
+   "class": "legislation",
+   "question": "What is the admission age for grade R under the BELA Act?",
+   "document": "BELA Act 32 of 2024",
+   "answer": "grade R is age four turning five by 30 June"
+  },
+  {
+   "id": "r0-063",
+   "class": "legislation",
+   "question": "What are the strategic goals of the draft National Energy Efficiency Strategy?",
+   "document": "National Energy Act: Draft National Energy Efficiency Strategy",
+   "answer": "NEES sets five strategic goals"
+  },
+  {
+   "id": "r0-064",
+   "class": "legislation",
+   "question": "How is the grade of a municipality determined for councillor remuneration?",
+   "document": "Local Government: Municipal Systems Act (32/2000): Upper limits",
+   "answer": "Determination of grade of municipality"
+  },
+  {
+   "id": "r0-065",
+   "class": "legislation",
+   "question": "When must the B-BBEE report under section 13G(3) be submitted to the Commission?",
+   "document": "Broad-Based Black Economic Empowerment Act: Draft Amendment",
+   "answer": "within ninety (90) days of the end of the financial"
+  },
+  {
+   "id": "r0-066",
+   "class": "legislation",
+   "question": "What oath do ministers swear under the Constitution?",
+   "document": "Constitution of the Republic of South Africa, 1996",
+   "answer": "Minister and Deputy Minister, before the Chief Justice"
+  },
+  {
+   "id": "r0-067",
+   "class": "legislation",
+   "question": "Is it an offence to persuade someone they are entitled to register as a voter when they are not?",
+   "document": "Electoral Act 73 of 1998",
+   "answer": "persuade that other person that that other person is entitled to be registered as a voter"
+  },
+  {
+   "id": "r0-068",
+   "class": "legislation",
+   "question": "Which constitutional rights to health care does the revised citizenship white paper cite?",
+   "document": "Revised White Paper on Citizenship, Immigration and Refugee Protection",
+   "answer": "No one may be refused emergency medical treatment"
+  },
+  {
+   "id": "r0-069",
+   "class": "legislation",
+   "question": "What is the Vision 2030 for international migration in South Africa?",
+   "document": "White Paper on International Migration for South Africa (July 2017)",
+   "answer": "South Africans embrace international migration for development"
+  },
+  {
+   "id": "r0-070",
+   "class": "legislation",
+   "question": "What must regulations on integrated development plans cover under the Municipal Systems Act?",
+   "document": "Municipal Systems Act 32 of 2000 — as published",
+   "answer": "criteria municipalities must take into account when planning, drafting, adopting or reviewing their integrated development plans"
+  },
+  {
+   "id": "r0-071",
+   "class": "legislation",
+   "question": "How long does a party have to fill a PR councillor vacancy?",
+   "document": "Municipal Structures Act 117 of 1998",
+   "answer": "vacancy must be filled within 14 days"
+  },
+  {
+   "id": "r0-072",
+   "class": "manifestos",
+   "question": "What does the ANC 2024 manifesto promise young people?",
+   "document": "ANC 2024 Election Manifesto",
+   "answer": "Expand and institutionalise the National Youth Service"
+  },
+  {
+   "id": "r0-073",
+   "class": "manifestos",
+   "question": "What does the DA 2026 local manifesto say about municipal water resilience?",
+   "document": "DA 2026 Local Government Elections Manifesto",
+   "answer": "municipal water resilience"
+  },
+  {
+   "id": "r0-074",
+   "class": "manifestos",
+   "question": "Who leads the ACDP according to its 2024 manifesto?",
+   "document": "ACDP 2024 Election Manifesto",
+   "answer": "REV KENNETH MESHOE"
+  },
+  {
+   "id": "r0-075",
+   "class": "manifestos",
+   "question": "What is the UDM's energy policy on Eskom?",
+   "document": "UDM 2024 Election Manifesto",
+   "answer_regex": "Eskom.s monopolistic practices"
+  },
+  {
+   "id": "r0-076",
+   "class": "manifestos",
+   "question": "What does the EFF promise for South Africa's harbours?",
+   "document": "EFF 2024 Election Manifesto",
+   "answer": "increase the fuel storage capacity of all harbours by 30% by 2027"
+  },
+  {
+   "id": "r0-077",
+   "class": "manifestos",
+   "question": "What does the FF Plus 2024 election manifesto promise?",
+   "document": "FF Plus 2024 Election Manifesto",
+   "answer_regex": "."
+  },
+  {
+   "id": "r0-078",
+   "class": "manifestos",
+   "question": "Who is Nobuntu in BOSA's 2024 manifesto?",
+   "document": "BOSA 2024 Election Manifesto",
+   "answer": "Nobuntu is an alumnus of Future-Elect"
+  },
+  {
+   "id": "r0-079",
+   "class": "manifestos",
+   "question": "What does ActionSA promise about libraries, parks and community facilities?",
+   "document": "ActionSA 2026 Local Government Elections Manifesto",
+   "answer": "Well-run libraries, parks, sports facilities"
+  },
+  {
+   "id": "r0-080",
+   "class": "manifestos",
+   "question": "What does BOSA's 2026 local manifesto say about accountability?",
+   "document": "BOSA 2026 Local Government Elections Manifesto",
+   "answer": "A promise without a mechanism to enforce it is not a promise"
+  },
+  {
+   "id": "r0-081",
+   "class": "manifestos",
+   "question": "What does the Patriotic Alliance say about the supply of medicines?",
+   "document": "Patriotic Alliance 2024 Election Manifesto",
+   "answer": "ensure the supply of medicines"
+  },
+  {
+   "id": "r0-082",
+   "class": "manifestos",
+   "question": "What does Sunrise mean in the MK Party manifesto?",
+   "document": "MK Party 2024 Election Manifesto",
+   "answer": "Sunrise: The renewed hope"
+  },
+  {
+   "id": "r0-083",
+   "class": "manifestos",
+   "question": "When is the 2026 local election according to the ANC manifesto?",
+   "document": "ANC 2026 Local Government Elections Manifesto",
+   "answer": "VOTE ANC 4 NOVEMBER 2026"
+  },
+  {
+   "id": "r0-084",
+   "class": "manifestos",
+   "question": "How many councillors does the EFF have?",
+   "document": "EFF 2026 Local Government Elections Manifesto",
+   "answer": "The EFF has 1 075 councillors"
+  },
+  {
+   "id": "r0-085",
+   "class": "manifestos",
+   "question": "What does the UDM say is the core purpose of local government?",
+   "document": "UDM 2026 Local Government Elections Manifesto",
+   "answer": "local government must return to its core purpose"
+  },
+  {
+   "id": "r0-086",
+   "class": "statssa",
+   "question": "What is the sampling variability for Johannesburg labour force figures in Q2 2026?",
+   "document": "Quarterly Labour Force Survey Q2 2026 — Appendix 2",
+   "answer": "Gauteng - City of Johannesburg"
+  },
+  {
+   "id": "r0-087",
+   "class": "statssa",
+   "question": "What is the labour force participation rate in non-metro Western Cape?",
+   "document": "Quarterly Labour Force Survey Q2 2026 — Appendix 1: Population",
+   "answer_regex": "Western Cape - Non metro .*Labour force participation rate"
+  },
+  {
+   "id": "r0-088",
+   "class": "statssa",
+   "question": "What share of young children attended school in Kouga in 2022?",
+   "document": "Census 2022 Municipal fact sheet",
+   "answer": "EC108 : Kouga"
+  },
+  {
+   "id": "r0-089",
+   "class": "statssa",
+   "question": "How many employees are trade union members according to the labour force survey?",
+   "document": "Quarterly Labour Force Survey Q4 2025 — Appendix 1: Employment",
+   "answer": "Trade union membership"
+  },
+  {
+   "id": "r0-090",
+   "class": "statssa",
+   "question": "How much property rates revenue did municipalities collect by province?",
+   "document": "Financial census of municipalities, year ended 30 June 2023 — Provinci",
+   "answer": "Property rates revenue by province"
+  },
+  {
+   "id": "r0-091",
+   "class": "statssa",
+   "question": "How does diary-keeping work in the income and expenditure survey?",
+   "document": "Poverty Trends in South Africa 2006–2023",
+   "answer": "Collect completed diaries"
+  },
+  {
+   "id": "r0-092",
+   "class": "statssa",
+   "question": "How many households live in flats in South Africa?",
+   "document": "General Household Survey 2024 (P0318) — Services",
+   "answer": "Flat or apartment in a block of flats"
+  },
+  {
+   "id": "r0-093",
+   "class": "statssa",
+   "question": "What is the composite measure of labour underutilisation in KwaZulu-Natal?",
+   "document": "Quarterly Labour Force Survey Q4 2025 — Appendix 1: Population",
+   "answer_regex": "KwaZulu-Natal .*LU4 - Composite measure of labour underutilisation"
+  },
+  {
+   "id": "r0-094",
+   "class": "statssa",
+   "question": "How much did municipalities spend on finance, administration, executive and council in 2023?",
+   "document": "Financial census of municipalities, year ended 30 June 2023 — Financia",
+   "answer": "Finance, administration, executive and council / 2023"
+  },
+  {
+   "id": "r0-095",
+   "class": "statssa",
+   "question": "What water sources do households use during water interruptions?",
+   "document": "General Household Survey 2024 (P0318) — Grants",
+   "answer": "alternative water sources used during water interruptions"
+  },
+  {
+   "id": "r0-096",
+   "class": "party_funding",
+   "question": "Which donations did parties declare in the 2025-26 fourth quarter?",
+   "document": "IEC party funding 2025-2026-Q4",
+   "answer_regex": "."
+  },
+  {
+   "id": "r0-097",
+   "class": "party_funding",
+   "question": "Which donors declared donations themselves in FY2023/24 Q4?",
+   "document": "Party Funding Disclosure FY2023/24 Q4",
+   "answer_regex": "Section 9\\(2\\): declaration by the donor"
+  },
+  {
+   "id": "r0-098",
+   "class": "party_funding",
+   "question": "Which donations did parties declare in FY2021/22 Q3?",
+   "document": "Party Funding Disclosure FY2021/22 Q3",
+   "answer_regex": "Section 9\\(1\\)"
+  },
+  {
+   "id": "r0-099",
+   "class": "party_funding",
+   "question": "How much was contributed to the Multi-Party Democracy Fund in FY2022/23 Q4?",
+   "document": "Party Funding Disclosure FY2022/23 Q4",
+   "answer": "Multi-Party Democracy Fund"
+  },
+  {
+   "id": "r0-100",
+   "class": "party_funding",
+   "question": "What powers do inspectors have under the Political Party Funding Act?",
+   "document": "Political Party Funding Act 6 of 2018",
+   "answer": "enter any premises during ordinary working hours to inspect"
+  },
+  {
+   "id": "r0-101",
+   "class": "party_funding",
+   "question": "Did Predator Securities donate to the DA?",
+   "document": "IEC party funding 2026-2027-Q1",
+   "answer": "PREDATOR SECURITIES"
+  },
+  {
+   "id": "r0-102",
+   "class": "party_funding",
+   "question": "Which late and below-threshold donations were declared in FY2022/23 Q2?",
+   "document": "Party Funding Disclosure FY2022/23 Q2",
+   "answer": "late_and_below_threshold"
+  },
+  {
+   "id": "r0-103",
+   "class": "budget",
+   "question": "How much was spent on the agriculture vote in 2022/23?",
+   "document": "Budget Review 2026 — Statistical annex tables 1 to 5",
+   "answer": "29 Agriculture: 2022/23 Expenditure on budget vote outcome = 8 038.9"
+  },
+  {
+   "id": "r0-104",
+   "class": "budget",
+   "question": "What share of total revenue is non-tax revenue in 2025/26?",
+   "document": "Budget Review 2026 — Statistical annex tables 6 to 11",
+   "answer": "Non-tax revenue: 2025/26 percent of total"
+  },
+  {
+   "id": "r0-105",
+   "class": "budget",
+   "question": "What is the outlook for budget revenue, including dividends tax?",
+   "document": "Budget Review 2026 — Revenue, spending",
+   "answer": "Table 4.2 Budget revenue outcomes and outlook"
+  },
+  {
+   "id": "r0-106",
+   "class": "budget",
+   "question": "How much income tax will someone earning R300 000 pay in 2026/27?",
+   "document": "Budget Review 2026 — Tax expenditure",
+   "answer": "Taxable income R 300 000"
+  },
+  {
+   "id": "r0-107",
+   "class": "budget",
+   "question": "How did the JSE All Share Index perform according to the Budget Review?",
+   "document": "Budget Review 2026 — Overview",
+   "answer": "FTSE/JSE All Share Index"
+  },
+  {
+   "id": "r0-108",
+   "class": "budget",
+   "question": "Whom did the minister thank at the end of the 2026 budget speech?",
+   "document": "National Budget Speech 2026",
+   "answer": "I thank every South African"
+  },
+  {
+   "id": "r0-109",
+   "class": "budget",
+   "question": "What does Treasury say about poverty data in the local government equitable share formula?",
+   "document": "Budget Review 2026 — Public institutions",
+   "answer_regex": "equitable share formula with poverty data"
+  },
+  {
+   "id": "r0-110",
+   "class": "budget",
+   "question": "What is a water trading account?",
+   "document": "Budget Review 2026 — Financial sector",
+   "answer": "Water trading account: A departmental account"
+  },
+  {
+   "id": "r0-111",
+   "class": "budget",
+   "question": "What was total spending on votes and direct charges in 2023/24?",
+   "document": "Budget Review 2026 — Statistical annex tables 1 to 5",
+   "answer": "Subtotal: votes and direct charges"
+  },
+  {
+   "id": "r0-112",
+   "class": "budget",
+   "question": "How much was raised through the sovereign infrastructure bond?",
+   "document": "Budget Review 2026 — Revenue, spending",
+   "answer": "inaugural sovereign infrastructure and development finance bond"
+  }
+ ]
+}
