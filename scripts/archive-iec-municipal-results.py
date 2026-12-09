@@ -370,10 +370,10 @@ def read_legacy_excel(payload):
                 populated |= sheet.nrows > 1 and sheet.ncols > 1
                 for row in sheet.get_rows():
                     for cell in row:
-                        value = cell.value
-                        if cell.ctype == xlrd.XL_CELL_NUMBER and value.is_integer():
-                            value = int(value)
-                        check_text(str(value))
+                        if cell.ctype == xlrd.XL_CELL_TEXT:
+                            check_text(cell.value)
+                        elif cell.ctype == xlrd.XL_CELL_NUMBER and cell.value.is_integer():
+                            check_text(str(int(cell.value)))
             if not populated:
                 raise Unavailable("the legacy Excel export lacked tabular results")
         finally:
@@ -595,7 +595,7 @@ def archive_wards(client, archive, report, municipality, broader, scope):
         archive.skip(scope, str(error))
 
 
-def archive_report(client, archive, election, report, variant):
+def archive_report(client, archive, election, report, variant, first_province=None):
     base_scope = {"report": report.key, **variant}
     try:
         radio, value, event = election.report_selection(report.title)
@@ -604,6 +604,10 @@ def archive_report(client, archive, election, report, variant):
         provinces = start.choices(province_control)
         if not provinces:
             raise Unavailable("IEC offered no province choices for this report")
+        if first_province:
+            start_index = only([i for i, option in enumerate(provinces) if label(option[1]) == label(first_province)],
+                               "IEC offered no unique matching province for resumption")
+            provinces = provinces[start_index:]
     except Unavailable as error:
         archive.skip(base_scope, str(error))
         return
@@ -644,15 +648,18 @@ def archive_report(client, archive, election, report, variant):
                 archive.skip(mun_scope, str(error))
 
 
-def fetch(output, operator, resume, election_key):
+def fetch(output, operator, resume, election_key, first_report, first_province):
     archive = Archive(output, resume)
     client = Client(operator)
+    start_index = next(i for i, item in enumerate(REPORTS) if item.key == first_report) if first_report else 0
     current = ""
     try:
         client.load_robots()
         landing = Form(client.request(ELECTION_PAGES[election_key]))
         year = election_key.rsplit("-", 1)[1]
         choices = landing.election_options(year)
+        if first_province and len(choices) != 1:
+            raise Stop("province resumption requires a single election selector option")
         for control, selected, title in choices:
             check_text(title)
             election_form = Form(landing.post(client, control, {control: selected}))
@@ -660,10 +667,11 @@ def fetch(output, operator, resume, election_key):
                 raise Stop(f"IEC form did not confirm the {year} election")
             variant = {"variant": title} if len(choices) > 1 else {}
             archive.outcome({"election": election_key, **variant}, status="selected")
-            for report in REPORTS:
+            for report in REPORTS[start_index:]:
                 current = report.key
                 archive.outcome({"report": current, **variant}, status="started")
-                archive_report(client, archive, election_form, report, variant)
+                archive_report(client, archive, election_form, report, variant,
+                               first_province if report.key == first_report else None)
     except (Stop, Unavailable) as error:
         reason = str(error)
         if "challenge" in reason or reason in {"IEC returned HTTP 403", "IEC returned HTTP 429"}:
@@ -685,6 +693,9 @@ def main():
     download = stages.add_parser("fetch", help="archive permitted public report exports")
     download.add_argument("--output", type=Path, required=True)
     download.add_argument("--resume", action="store_true", help="verify and reuse files after an interruption")
+    download.add_argument("--from-report", choices=[item.key for item in REPORTS],
+                          help="resume at the first unfinished report")
+    download.add_argument("--from-province", help="resume the first unfinished report at a displayed province")
     download.add_argument("--operator", required=True, help="name for the User-Agent")
     for stage in (plan_stage, download):
         stage.add_argument("--election", choices=ELECTION_PAGES, default="municipal-2026")
@@ -696,10 +707,14 @@ def main():
                           "excluded_reports": ["Party Results (one export per party)"],
                           "unavailable_levels": {"seat-calculation-detail": ["W"]}}, indent=2))
         return 0
+    if args.from_province and not args.from_report:
+        parser.error("--from-province requires --from-report")
+    if args.from_report and not args.resume:
+        parser.error("--from-report requires --resume")
     if not re.fullmatch(r"[A-Za-z][A-Za-z .-]{0,79}", args.operator):
         parser.exit(2, "The operator name must contain only letters, spaces, periods or hyphens.\n")
     try:
-        return fetch(args.output, args.operator, args.resume, args.election)
+        return fetch(args.output, args.operator, args.resume, args.election, args.from_report, args.from_province)
     except Stop as error:
         print(json.dumps({"status": "stopped", "reason": str(error)}))
         return 1
