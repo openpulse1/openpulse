@@ -474,13 +474,25 @@ def archive_extension(reply, fmt):
         except (BadZipFile, ET.ParseError):
             raise Unavailable("the Excel export could not be read") from None
     if fmt == "csv" and (suffix == ".csv" or content_type in {"text/csv", "application/csv"}):
-        encodings = ("utf-16",) if reply.body.startswith((b"\xff\xfe", b"\xfe\xff")) else ("utf-8-sig", "cp1252")
+        sample = reply.body[:512]
+        if sample.startswith((b"\xff\xfe", b"\xfe\xff")):
+            encodings = ("utf-16",)
+        elif sample[1::2].count(0) > len(sample) // 4 and sample[::2].count(0) == 0:
+            encodings = ("utf-16-le",)
+        elif sample[::2].count(0) > len(sample) // 4 and sample[1::2].count(0) == 0:
+            encodings = ("utf-16-be",)
+        else:
+            # Preserve the supplied bytes. A single-byte decoder keeps the CSV structure
+            # and identifier screening usable in exports with legacy mixed encodings.
+            encodings = ("utf-8-sig", "cp1252", "latin-1")
         for encoding in encodings:
             try:
                 with TextIOWrapper(BytesIO(reply.body), encoding=encoding, newline="") as stream:
                     wide_lines = 0
                     delimiter = None
                     for line in stream:
+                        if chr(0) in line:
+                            raise Unavailable("the CSV export contained unexpected null characters")
                         if not wide_lines and line.lstrip().startswith("<"):
                             raise Unavailable("the CSV export returned markup")
                         check_text(line)
