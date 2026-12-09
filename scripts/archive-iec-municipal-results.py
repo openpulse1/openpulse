@@ -1,6 +1,7 @@
 """Plan or archive the IEC's public 2026 municipal results via its WebForms page.
 
-The HTTP client uses the standard library. Legacy Excel screening uses xlrd.
+The HTTP client uses the standard library. Screening uses xlrd for legacy Excel
+and pdftotext for PDF fallback reports.
 """
 import argparse
 import csv
@@ -8,10 +9,11 @@ from dataclasses import dataclass
 import hashlib
 from html.parser import HTMLParser
 from http.cookiejar import CookieJar
-from io import BytesIO, StringIO
+from io import BytesIO, StringIO, TextIOWrapper
 import json
 from pathlib import Path
 import re
+import subprocess
 import unicodedata
 import time
 from urllib.error import HTTPError, URLError
@@ -22,11 +24,21 @@ from zipfile import BadZipFile, ZipFile
 
 
 ORIGIN = "https://results.elections.org.za"
-PAGE = ORIGIN + "/home/Downloads/ME-Results"
+MUNICIPAL_PAGE = ORIGIN + "/home/Downloads/ME-Results"
+NATIONAL_PAGE = ORIGIN + "/home/downloads/npe-results"
+ELECTION_PAGES = {
+    "municipal-2026": MUNICIPAL_PAGE,
+    "national-2024": NATIONAL_PAGE,
+    "national-2019": NATIONAL_PAGE,
+    "national-2014": NATIONAL_PAGE,
+    "national-2009": NATIONAL_PAGE,
+    "municipal-2021": MUNICIPAL_PAGE,
+    "municipal-2016": MUNICIPAL_PAGE,
+    "municipal-2011": MUNICIPAL_PAGE,
+}
 ROBOTS = ORIGIN + "/robots.txt"
 AGENT = "OpenPulseIECArchive"
 ELECTION = "ctl00$MainContent$ddlElections"
-ELECTION_LABEL = "2026 LOCAL GOVERNMENT ELECTIONS"
 REPORT = "ctl00$MainContent$radReports"
 CONTROL_PREFIX = "ctl00$MainContent$"
 
@@ -38,22 +50,19 @@ class Report:
     province: str
     municipality: str
     ward: str = ""
-    party: str = ""
     ballot: str = ""
 
     @property
     def formats(self):
-        return ("excel", "csv") if self.ballot else ("excel",)
+        return ("excel", "csv") if self.key == "detailed-results" else ("excel", "pdf")
 
 
 REPORTS = (
-    Report("party-results", "Party Results", "ddlPartyResultsProvinces",
-           "ddlPartyResultsMunicipalities", party="ddlPartyResultsParties"),
-    Report("seat-calculation-detail", "Seat Calculation Detail", "ddlSealCalculationProvinces",
-           "ddlSeatCalculationMunicipalities"),
     Report("detailed-results", "Downloadable detailed results", "ddlProvinceDownloadableDetailedResults",
            "ddlMunicipalityDownloadableDetailedResults", ward="ddlWardsDownloadableDetailedResults",
            ballot="ddlBallotTypeDownloadableDetailedResults"),
+    Report("seat-calculation-detail", "Seat Calculation Detail", "ddlSealCalculationProvinces",
+           "ddlSeatCalculationMunicipalities"),
     Report("results-summary", "Results Summary", "ddlResultsSummaryProvinces",
            "ddlResultsSummaryMunicipalities", ward="ddlResultsSummaryWards"),
     Report("voter-turnout", "Percentage Voter Turnout", "ddlProvinceVoterTurnout",
@@ -72,8 +81,9 @@ PERSONAL_ID = re.compile(
     r"|(?<![\w*])(?:[0-9]{4,7}[Xx*]{3,9}[0-9]{0,5}|[Xx*]{3,9}[0-9]{4,7})(?![\w*])"
 )
 ID_HEADER = re.compile(r"\b(?:national id|identity (?:number|no)|id (?:number|no))\b", re.I)
-MAX_BYTES = 128 * 1024 * 1024
-AGGREGATE_LABELS = {"all provinces", "all municipalities", "all ballot types", "all wards", "all parties"}
+MAX_FORM_BYTES = 4 * 1024 * 1024
+MAX_EXPORT_BYTES = 512 * 1024 * 1024
+AGGREGATE_LABELS = {"all provinces", "all municipalities", "all ballot types", "all wards"}
 
 
 class Stop(Exception):
@@ -186,8 +196,9 @@ class Client:
                 code, headers = response.code, response.headers
                 if headers.get("cf-mitigated", "").lower() == "challenge":
                     raise Stop(f"IEC challenge at HTTP {code}")
+                limit = MAX_EXPORT_BYTES if export else MAX_FORM_BYTES
                 try:
-                    body = response.read(MAX_BYTES + 1)
+                    body = response.read(limit + 1)
                 except (TimeoutError, OSError):
                     raise Stop("IEC response read failed") from None
             if CHALLENGE.search(body[:262144]):
@@ -198,7 +209,7 @@ class Client:
                 url = urljoin(url, headers["Location"])
                 fields = None
                 continue
-            if len(body) > MAX_BYTES:
+            if len(body) > limit:
                 raise Stop("IEC response exceeded the archive size limit")
             if code == 200 or (robots and code == 404):
                 return Reply(url, code, headers, body)
@@ -246,7 +257,7 @@ class Form(HTMLParser):
         if tag in {"option", "label"}:
             self.capture = (tag, a, [])
         if tag == "a" and a.get("href"):
-            match = re.fullmatch(r"MainContent_imgbtn(EXCEL|CSV)[A-Za-z]+", a.get("id", ""))
+            match = re.fullmatch(r"MainContent_imgbtn(EXCEL|CSV|PDF)[A-Za-z]+", a.get("id", ""))
             if match:
                 self.exports.setdefault(match[1].lower(), []).append(urljoin(self.url, a["href"]))
 
@@ -277,14 +288,43 @@ class Form(HTMLParser):
         data = {**self.fields, **(changes or {}), "__EVENTTARGET": event, "__EVENTARGUMENT": argument}
         return client.request(self.action, data)
 
-    def election_value(self):
-        return only([value for value, text in self.selects.get(ELECTION, []) if label(text) == label(ELECTION_LABEL)],
-                    "2026 election selector was absent or ambiguous")
+    def election_options(self, year):
+        matches = [
+            (name, value, text)
+            for name, options in self.selects.items()
+            if name == ELECTION or name.lower().endswith(("$ddlelection", "$ddlelections"))
+            for value, text in options
+            if re.search(rf"\b{year}\b", label(text)) and not re.search(r"\bby[ -]election", label(text))
+        ]
+        if not matches:
+            raise Unavailable(f"IEC did not offer the {year} election")
+        if len({name for name, _, _ in matches}) != 1:
+            raise Unavailable(f"IEC exposed ambiguous election selectors for {year}")
+        return matches
 
     def report_selection(self, report):
-        return only([(value, event) for key, value, event in self.radios.get(REPORT, [])
-                     if event and label(self.labels.get(key, "")).startswith(label(report))],
-                    "report selector was absent or ambiguous")
+        wanted = label(report)
+        labels = (wanted, wanted.removeprefix("percentage "))
+        return only([
+            (name, value, event)
+            for name, options in self.radios.items()
+            if name == REPORT or "report" in name.lower()
+            for key, value, event in options
+            if event and label(self.labels.get(key, "")).startswith(labels)
+        ], "report selector was absent or ambiguous")
+
+    def control(self, preferred, role):
+        if CONTROL_PREFIX + preferred in self.selects:
+            return preferred
+        aliases = {"province": ("provin",), "municipality": ("municipal",),
+                   "ward": ("ward",), "ballot": ("ballot",)}
+        candidates = [
+            name.removeprefix(CONTROL_PREFIX)
+            for name in self.selects
+            if name.startswith(CONTROL_PREFIX) and any(
+                word in name.lower() for word in aliases[role])
+        ]
+        return only(candidates, f"IEC offered no unique {role} control") if candidates else preferred
 
     def choices(self, control, *, aggregate=False):
         options = []
@@ -346,6 +386,19 @@ def archive_extension(reply, fmt):
     content_type = reply.headers.get_content_type()
     filename = reply.headers.get_filename()
     suffix = Path(filename or urlsplit(reply.url).path).suffix.casefold()
+    if fmt == "pdf" and reply.body.startswith(b"%PDF-"):
+        try:
+            result = subprocess.run(
+                ["pdftotext", "-enc", "UTF-8", "-", "-"], input=reply.body, capture_output=True,
+                check=True, timeout=30,
+            )
+            text = result.stdout.decode("utf-8")
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            raise Unavailable("the PDF report could not be screened") from None
+        if not text.strip():
+            raise Unavailable("the PDF report lacked extractable text")
+        check_text(text)
+        return ".pdf"
     if fmt == "excel" and suffix == ".xls" and reply.body.startswith(bytes.fromhex("D0CF11E0A1B11AE1")):
         read_legacy_excel(reply.body)
         return ".xls"
@@ -353,7 +406,7 @@ def archive_extension(reply, fmt):
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"):
         try:
             with ZipFile(BytesIO(reply.body)) as workbook:
-                if sum(info.file_size for info in workbook.infolist()) > 4 * MAX_BYTES:
+                if sum(info.file_size for info in workbook.infolist()) > 4 * MAX_EXPORT_BYTES:
                     raise Unavailable("the workbook expanded beyond the archive size limit")
                 if "xl/workbook.xml" not in workbook.namelist():
                     raise Unavailable("the Excel export was missing a workbook")
@@ -368,17 +421,24 @@ def archive_extension(reply, fmt):
         except (BadZipFile, ET.ParseError):
             raise Unavailable("the Excel export could not be read") from None
     if fmt == "csv" and (suffix == ".csv" or content_type in {"text/csv", "application/csv"}):
+        encoding = "utf-16" if reply.body.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
         try:
-            encoding = "utf-16" if reply.body.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
-            text = reply.body.decode(encoding)
-            if text.lstrip().startswith("<"):
-                raise Unavailable("the CSV export returned markup")
-            rows = csv.reader(StringIO(text, newline=""), strict=True)
-            first = next(rows, [])
-            if len(first) < 2 or not next(rows, []):
-                raise Unavailable("the CSV export lacked tabular results")
-            check_text(text)
-            return ".csv"
+            stream = TextIOWrapper(BytesIO(reply.body), encoding=encoding, newline="")
+            wide_lines = 0
+            delimiter = None
+            for line in stream:
+                if not wide_lines and line.lstrip().startswith("<"):
+                    raise Unavailable("the CSV export returned markup")
+                check_text(line)
+                if wide_lines >= 2:
+                    continue
+                if delimiter is None:
+                    delimiter = next((sep for sep in (",", ";", "\t") if sep in line), None)
+                if delimiter and len(next(csv.reader([line], delimiter=delimiter))) >= 2:
+                    wide_lines += 1
+            if wide_lines >= 2:
+                return ".csv"
+            raise Unavailable("the CSV export lacked tabular results")
         except (UnicodeError, csv.Error):
             raise Unavailable("the CSV export could not be read") from None
     raise Unavailable("the response format could not be verified for archival")
@@ -447,13 +507,13 @@ class Archive:
 
     def stem(self, report, scope):
         path = Path(report.key, scope["level"].lower())
-        for key in ("province", "municipality", "ward", "party"):
+        for key in ("variant", "province", "municipality", "ward"):
             if key in scope:
                 path = path / slug(scope[key])
         return path
 
     def saved_file(self, stem, fmt):
-        suffixes = (".xls", ".xlsx") if fmt == "excel" else (".csv",)
+        suffixes = (".xls", ".xlsx") if fmt == "excel" else (f".{fmt}",)
         return next((stem.with_suffix(suffix) for suffix in suffixes
                      if stem.with_suffix(suffix) in self.saved), None)
 
@@ -461,6 +521,13 @@ class Archive:
         self.outcome({**scope, "format": fmt}, file=path.as_posix(), sha256=self.saved[path], reused=True)
 
     def export(self, client, form, report, scope, *, broader=None):
+        if report.key != "detailed-results":
+            for fmt in report.formats:
+                prior = self.saved_file(self.stem(report, scope), fmt)
+                if prior:
+                    self.report_saved(scope, fmt, prior)
+                    return
+        last_error = None
         for fmt in report.formats:
             target = {**scope, "format": fmt}
             try:
@@ -484,35 +551,20 @@ class Archive:
                     manifest.write(f"{digest}  {path.as_posix()}\n")
                 self.saved[path] = digest
                 self.outcome(target, file=path.as_posix(), sha256=digest, bytes=len(response.body))
+                if report.key != "detailed-results":
+                    return
             except Unavailable as error:
-                self.skip(target, str(error))
+                if report.key == "detailed-results":
+                    self.skip(target, str(error))
+                else:
+                    last_error = error
+        if last_error:
+            self.skip(scope, str(last_error))
 
 
 def aggregate(client, form, control):
     options = form.choices(control, aggregate=True)
     return form.choose(client, control, only(options, "aggregate selection was ambiguous")) if options else form
-
-
-def archive_geography(client, archive, report, form, scope):
-    if report.party:
-        try:
-            parties = form.choices(report.party, aggregate=True) or form.choices(report.party)
-            if not parties:
-                raise Unavailable("IEC offered no party choices at this scope")
-            for option in parties:
-                target = {**scope, "party": option[1]}
-                try:
-                    prior = archive.saved_file(archive.stem(report, target), "excel")
-                    if prior:
-                        archive.report_saved(target, "excel", prior)
-                    else:
-                        archive.export(client, form.choose(client, report.party, option), report, target)
-                except Unavailable as error:
-                    archive.skip(target, str(error))
-        except Unavailable as error:
-            archive.skip(scope, str(error))
-    else:
-        archive.export(client, form, report, scope)
 
 
 def archive_wards(client, archive, report, municipality, broader, scope):
@@ -522,16 +574,20 @@ def archive_wards(client, archive, report, municipality, broader, scope):
     try:
         form = municipality
         if report.ballot:
-            ballot = only([item for item in form.choices(report.ballot) if label(item[1]) == "ward"],
-                          "IEC offered no unique Ward ballot at this municipality")
-            form = form.choose(client, report.ballot, ballot)
-        wards = form.choices(report.ward, aggregate=True) or form.choices(report.ward)
+            ballot_control = form.control(report.ballot, "ballot")
+            ballot_options = form.choices(ballot_control)
+            if ballot_options:
+                ballot = only([item for item in ballot_options if label(item[1]) == "ward"],
+                              "IEC offered no unique Ward ballot at this municipality")
+                form = form.choose(client, ballot_control, ballot)
+        ward_control = form.control(report.ward, "ward")
+        wards = form.choices(ward_control, aggregate=True) or form.choices(ward_control)
         if not wards:
             raise Unavailable("IEC offered no ward selections at this municipality")
         for ward in wards:
             target = {**scope, "ward": ward[1]}
             try:
-                state = form.choose(client, report.ward, ward)
+                state = form.choose(client, ward_control, ward)
                 archive.export(client, state, report, target, broader=broader)
             except Unavailable as error:
                 archive.skip(target, str(error))
@@ -539,12 +595,13 @@ def archive_wards(client, archive, report, municipality, broader, scope):
         archive.skip(scope, str(error))
 
 
-def archive_report(client, archive, election, report):
-    base_scope = {"report": report.key}
+def archive_report(client, archive, election, report, variant):
+    base_scope = {"report": report.key, **variant}
     try:
-        value, event = election.report_selection(report.title)
-        start = Form(election.post(client, event, {REPORT: value}))
-        provinces = start.choices(report.province)
+        radio, value, event = election.report_selection(report.title)
+        start = Form(election.post(client, event, {radio: value}))
+        province_control = start.control(report.province, "province")
+        provinces = start.choices(province_control)
         if not provinces:
             raise Unavailable("IEC offered no province choices for this report")
     except Unavailable as error:
@@ -553,44 +610,60 @@ def archive_report(client, archive, election, report):
     for option in provinces:
         province_scope = {**base_scope, "province": option[1]}
         try:
-            province = start.choose(client, report.province, option)
+            province = start.choose(client, province_control, option)
         except Unavailable as error:
             archive.skip(province_scope, str(error))
             continue
         try:
-            provincial = aggregate(client, province, report.municipality)
-            archive_geography(client, archive, report, provincial, {**province_scope, "level": "P"})
+            municipality_control = province.control(report.municipality, "municipality")
+        except Unavailable as error:
+            archive.skip({**province_scope, "level": "M"}, str(error))
+            municipality_control = None
+        try:
+            provincial = aggregate(client, province, municipality_control) if municipality_control else province
+            archive.export(client, provincial, report, {**province_scope, "level": "P"})
         except Unavailable as error:
             archive.skip({**province_scope, "level": "P"}, str(error))
-        municipalities = province.choices(report.municipality)
+        if municipality_control is None:
+            continue
+        municipalities = province.choices(municipality_control)
         if not municipalities:
             archive.skip({**province_scope, "level": "M"}, "IEC offered no municipality choices")
         for option in municipalities:
             mun_scope = {**province_scope, "municipality": option[1]}
             try:
-                municipality = province.choose(client, report.municipality, option)
-                municipal = aggregate(client, municipality, report.ballot) if report.ballot else municipality
-                archive_geography(client, archive, report, municipal, {**mun_scope, "level": "M"})
+                municipality = province.choose(client, municipality_control, option)
+                if report.ballot:
+                    ballot_control = municipality.control(report.ballot, "ballot")
+                    municipal = aggregate(client, municipality, ballot_control)
+                else:
+                    municipal = municipality
+                archive.export(client, municipal, report, {**mun_scope, "level": "M"})
                 archive_wards(client, archive, report, municipality, municipal, mun_scope)
             except Unavailable as error:
                 archive.skip(mun_scope, str(error))
 
 
-def fetch(output, operator, resume):
+def fetch(output, operator, resume, election_key):
     archive = Archive(output, resume)
     client = Client(operator)
     current = ""
     try:
         client.load_robots()
-        landing = Form(client.request(PAGE))
-        election = landing.election_value()
-        election_form = Form(landing.post(client, ELECTION, {ELECTION: election}))
-        if election_form.fields.get(ELECTION) != election:
-            raise Stop("IEC form did not confirm the 2026 election")
-        for report in REPORTS:
-            current = report.key
-            archive.outcome({"report": current}, status="started")
-            archive_report(client, archive, election_form, report)
+        landing = Form(client.request(ELECTION_PAGES[election_key]))
+        year = election_key.rsplit("-", 1)[1]
+        choices = landing.election_options(year)
+        for control, selected, title in choices:
+            check_text(title)
+            election_form = Form(landing.post(client, control, {control: selected}))
+            if election_form.fields.get(control) != selected:
+                raise Stop(f"IEC form did not confirm the {year} election")
+            variant = {"variant": title} if len(choices) > 1 else {}
+            archive.outcome({"election": election_key, **variant}, status="selected")
+            for report in REPORTS:
+                current = report.key
+                archive.outcome({"report": current, **variant}, status="started")
+                archive_report(client, archive, election_form, report, variant)
     except (Stop, Unavailable) as error:
         reason = str(error)
         if "challenge" in reason or reason in {"IEC returned HTTP 403", "IEC returned HTTP 429"}:
@@ -608,23 +681,25 @@ def fetch(output, operator, resume):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     stages = parser.add_subparsers(dest="stage", required=True)
-    stages.add_parser("plan", help="print the reviewed request plan without contacting the site")
+    plan_stage = stages.add_parser("plan", help="print the request plan without contacting the site")
     download = stages.add_parser("fetch", help="archive permitted public report exports")
     download.add_argument("--output", type=Path, required=True)
     download.add_argument("--resume", action="store_true", help="verify and reuse files after an interruption")
     download.add_argument("--operator", required=True, help="name for the User-Agent")
+    for stage in (plan_stage, download):
+        stage.add_argument("--election", choices=ELECTION_PAGES, default="municipal-2026")
     args = parser.parse_args()
     if args.stage == "plan":
-        print(json.dumps({"entry_page": PAGE, "minimum_request_interval_seconds": 2, "targets": plan(),
+        print(json.dumps({"election": args.election, "entry_page": ELECTION_PAGES[args.election], "minimum_request_interval_seconds": 2, "targets": plan(),
                           "geography": "Post each province and municipality offered by the form. "
                                        "Use its aggregate ward export where offered.",
-                          "party": "Use all parties when offered. Otherwise select each advertised party.",
-                          "unavailable_levels": {"party-results": ["W"], "seat-calculation-detail": ["W"]}}, indent=2))
+                          "excluded_reports": ["Party Results (one export per party)"],
+                          "unavailable_levels": {"seat-calculation-detail": ["W"]}}, indent=2))
         return 0
     if not re.fullmatch(r"[A-Za-z][A-Za-z .-]{0,79}", args.operator):
         parser.exit(2, "The operator name must contain only letters, spaces, periods or hyphens.\n")
     try:
-        return fetch(args.output, args.operator, args.resume)
+        return fetch(args.output, args.operator, args.resume, args.election)
     except Stop as error:
         print(json.dumps({"status": "stopped", "reason": str(error)}))
         return 1
