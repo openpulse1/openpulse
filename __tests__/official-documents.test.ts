@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { parseGazetteIndex, parseGazettePdfLinks, parseCommissionCatalogue, commissionDownloadUrl, commissionSigningUrl, sha256 } from '@/lib/official-documents/catalogues';
 import { publisherUrl, COMMISSION_CATALOGUE } from '@/lib/official-documents/http';
 import { extractPhysicalPages } from '@/lib/official-documents/paged-pdf';
@@ -79,7 +79,15 @@ describe('bounded PDF extraction with physical pages', { timeout: 20_000 }, () =
   });
 });
 
-describe('official collector authorization and independent source failures', () => {
+// Every case clears the module registry and imports the route afresh. The first cold import of
+// the route and next/server costs ~0.5 s alone but several seconds under full-suite load, which
+// is what timed out. Warm the transform cache once, outside any case (the route module only
+// declares functions on import), so each case measures the route, not module loading.
+describe('official collector authorization and independent source failures', { timeout: 30_000 }, () => {
+  beforeAll(async () => {
+    await import('@/app/api/ingest/official-documents/route');
+    await import('next/server');
+  }, 120_000);
   beforeEach(() => vi.resetModules());
   it.each([
     { age: 0, parked: 0, health: 'warning' },

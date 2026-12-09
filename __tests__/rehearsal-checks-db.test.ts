@@ -24,6 +24,9 @@ const psql = (sql: string) => {
   if (r.status !== 0) throw new Error(r.stderr);
   return r.stdout.trim();
 };
+const LAST_ENTITY_MIGRATION = '20261120090000_entity_identity_predicate_scope.sql';
+const AS_REHEARSAL = "set openpulse.check_target = 'rehearsal';\n";
+const age = (days: number) => psql(`update public.entity_register_versions set observed_at = observed_at - interval '${days} days'`);
 const leftovers = () => psql(`select (select count(*) from public.entities where type = 'matter') || '/'
   || (select count(*) from public.entity_reevaluation_queue) || '/' || (select count(*) from public.entity_evidence_retractions)`);
 
@@ -40,6 +43,8 @@ describe.skipIf(!enabled)('rehearsal checks (isolated local Postgres, all entity
     psql(fixture('base.sql'));
     const migrations = readdirSync(join(root, 'supabase/migrations')).filter((f) => f.endsWith('.sql') && f >= FIRST_ENTITY_MIGRATION
       && f !== '20261107010000_narrative_one_active_shift.sql' // unrelated job, outside this entity fixture
+      && f !== '20261119090000_scheduler_source_health.sql' // scheduler health tables, outside this entity fixture
+      && f <= LAST_ENTITY_MIGRATION // later files (chunk citations, the M3 worker) are outside these checks
     ).sort();
     expect(migrations.at(-1)).toBe('20261120090000_entity_identity_predicate_scope.sql');
     for (const name of migrations) psql(readFileSync(join(root, 'supabase/migrations', name), 'utf8'));
@@ -74,6 +79,22 @@ describe.skipIf(!enabled)('rehearsal checks (isolated local Postgres, all entity
     expect(leftovers()).toBe('0/0/0');
   });
 
+  it('tolerates identity proofs that aged past 7 days only on a rehearsal run', () => {
+    age(8);
+    try {
+      const strict = run(CHECKS); // what production-migrate.sh runs
+      expect(strict.status).not.toBe(0);
+      expect(strict.stderr).toContain('CHECK_FAIL task2 readiness has diagnostics');
+      expect(strict.stderr).toContain('PERSON_IDENTITY_PROOF_STALE');
+      const rehearsal = run(AS_REHEARSAL + CHECKS); // what rehearsal-migrate.sh runs
+      expect(rehearsal.status, rehearsal.stderr).toBe(0);
+      expect(rehearsal.stderr).toContain('identity proofs older than 7 days on the rehearsal snapshot; tolerated on rehearsal only');
+      expect(rehearsal.stderr).toContain('all rehearsal checks passed');
+      expect(leftovers()).toBe('0/0/0');
+    } finally { age(-8); }
+    expect(run(CHECKS).status).toBe(0);
+  });
+
   it('the 0404ccf checks derived the expected set from the capped walk and fail on the same data', () => {
     expect(run(PREVIOUS).stderr).toContain('CHECK_FAIL retraction queued 12, expected 6');
   });
@@ -85,6 +106,10 @@ describe.skipIf(!enabled)('rehearsal checks (isolated local Postgres, all entity
     const r = run(CHECKS);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain('CHECK_FAIL task2 readiness has diagnostics');
+    // The rehearsal tolerance covers staleness only: an unreconciled register still fails there.
+    const asRehearsal = run(AS_REHEARSAL + CHECKS);
+    expect(asRehearsal.status).not.toBe(0);
+    expect(asRehearsal.stderr).toContain('CHECK_FAIL task2 readiness has diagnostics');
     const previous = run(PREVIOUS).stderr;
     expect(previous).toContain('task2 readiness: {"state": "unreconciled"');
     expect(previous).not.toContain('CHECK_FAIL task2');

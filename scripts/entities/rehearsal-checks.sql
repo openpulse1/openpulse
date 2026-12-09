@@ -35,8 +35,20 @@ begin
     from public.entity_publication_binding_versions v
     join public.entity_publication_receipts x on x.id = v.publication_hash
     where x.manifest->>'registerId' = 'za-verified-people' and x.publication_revision is not null;
+  -- An identity proof becomes stale 7 days after its register observation. Production refreshes
+  -- them; a rehearsal copy is a snapshot nobody refreshes, so its proofs age into staleness
+  -- without any migration fault. Only the rehearsal runner sets openpulse.check_target, and only
+  -- there are diagnostics tolerated, and only when every one is time-based staleness: no legacy
+  -- or invalid identity and no register diagnostic. Production stays strict.
   if coalesce((r->>'diagnosticCount')::bigint, -1) <> 0 or coalesce((r->>'registerDiagnosticCount')::bigint, -1) <> 0 then
-    raise exception 'CHECK_FAIL task2 readiness has diagnostics: %', left(r::text, 300);
+    if current_setting('openpulse.check_target', true) is not distinct from 'rehearsal'
+      and coalesce((r->>'registerDiagnosticCount')::bigint, -1) = 0
+      and not exists (select 1 from public.person_read_identity_states() s where s.read_state not in ('ready', 'stale')) then
+      raise notice 'task2 readiness: % identity proofs older than 7 days on the rehearsal snapshot; tolerated on rehearsal only',
+        (r->>'diagnosticCount');
+    else
+      raise exception 'CHECK_FAIL task2 readiness has diagnostics: %', left(r::text, 300);
+    end if;
   end if;
   if accepted_receipts = 0 then
     if r->>'state' is distinct from 'absent' then

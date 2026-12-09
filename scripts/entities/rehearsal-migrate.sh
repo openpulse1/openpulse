@@ -110,7 +110,9 @@ done
 say "Counts after"; token; counts | tee "$OUT/counts-after.txt"
 say "Checks (rolled back)"; token
 # psql's own status counts: a connection drop after the success notice must still fail the run.
-set +e; pg -f /repo/scripts/entities/rehearsal-checks.sql > "$OUT/checks.log" 2>&1; checks_status=$?; set -e
+# check_target=rehearsal lets the checks tolerate identity proofs that aged past 7 days on this
+# unrefreshed snapshot, and nothing else. production-migrate.sh never sets it.
+set +e; pg -c "set openpulse.check_target = 'rehearsal'" -f /repo/scripts/entities/rehearsal-checks.sql > "$OUT/checks.log" 2>&1; checks_status=$?; set -e
 grep -E "NOTICE|ERROR|CHECK_FAIL" "$OUT/checks.log" || true
 [ "$checks_status" = 0 ] || { echo "rehearsal checks FAILED (psql exit $checks_status); evidence in $OUT"; (cd "$OUT" && sha256sum ./* > SHA256SUMS); exit 1; }
 (cd "$OUT" && sha256sum ./* > SHA256SUMS)
