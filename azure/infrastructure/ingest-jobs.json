@@ -1,0 +1,537 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Ingestion workers (RSS, scrapers, YouTube) as Container Apps jobs in the existing backup environment. Jobs deploy MANUAL unless jobsEnabled=true. Deploy only through azure/ingest/deploy.sh."
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "keyVaultName": {
+      "type": "string"
+    },
+    "registryName": {
+      "type": "string"
+    },
+    "environmentName": {
+      "type": "string",
+      "defaultValue": "cae-openpulse-backup-prod"
+    },
+    "image": {
+      "type": "string",
+      "metadata": {
+        "description": "Digest-pinned ingest worker image"
+      }
+    },
+    "dataApiUrl": {
+      "type": "string"
+    },
+    "upstashUrl": {
+      "type": "string"
+    },
+    "azureRedisHost": {
+      "type": "string"
+    },
+    "dataCacheProvider": {
+      "type": "string",
+      "defaultValue": "upstash"
+    },
+    "sourceDateEvidenceEnabled": {
+      "type": "string",
+      "defaultValue": "false"
+    },
+    "jobsEnabled": {
+      "type": "bool",
+      "defaultValue": false
+    },
+    "rssCron": {
+      "type": "string",
+      "defaultValue": "15,45 * * * *"
+    },
+    "scrapersCron": {
+      "type": "string",
+      "defaultValue": "20 */6 * * *"
+    },
+    "youtubeCron": {
+      "type": "string",
+      "defaultValue": "0 13 * * *"
+    },
+    "cpu": {
+      "type": "string",
+      "defaultValue": "1.0"
+    },
+    "memory": {
+      "type": "string",
+      "defaultValue": "2Gi"
+    }
+  },
+  "variables": {
+    "identityName": "id-openpulse-ingest-prod",
+    "kvUri": "[format('https://{0}.vault.azure.net/secrets/', parameters('keyVaultName'))]",
+    "kvSecretsUserRole": "4633458b-17de-408a-b874-0445c86b69e6",
+    "acrPullRole": "7f951dda-4ed3-4680-a7ca-43fe172d538d"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[variables('identityName')]",
+      "location": "[parameters('location')]"
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[format('Microsoft.ContainerRegistry/registries/{0}', parameters('registryName'))]",
+      "name": "[guid(parameters('registryName'), variables('identityName'), variables('acrPullRole'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('acrPullRole'))]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName')), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[format('Microsoft.KeyVault/vaults/{0}/secrets/{1}', parameters('keyVaultName'), 'CRON-SECRET')]",
+      "name": "[guid(parameters('keyVaultName'), 'CRON-SECRET', variables('identityName'), variables('kvSecretsUserRole'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('kvSecretsUserRole'))]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName')), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[format('Microsoft.KeyVault/vaults/{0}/secrets/{1}', parameters('keyVaultName'), 'openpulse-api-service-role-key')]",
+      "name": "[guid(parameters('keyVaultName'), 'openpulse-api-service-role-key', variables('identityName'), variables('kvSecretsUserRole'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('kvSecretsUserRole'))]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName')), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[format('Microsoft.KeyVault/vaults/{0}/secrets/{1}', parameters('keyVaultName'), 'AZURE-DATA-CACHE-PASSWORD')]",
+      "name": "[guid(parameters('keyVaultName'), 'AZURE-DATA-CACHE-PASSWORD', variables('identityName'), variables('kvSecretsUserRole'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('kvSecretsUserRole'))]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName')), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[format('Microsoft.KeyVault/vaults/{0}/secrets/{1}', parameters('keyVaultName'), 'backend-upstash-redis-rest-token')]",
+      "name": "[guid(parameters('keyVaultName'), 'backend-upstash-redis-rest-token', variables('identityName'), variables('kvSecretsUserRole'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('kvSecretsUserRole'))]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName')), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[format('Microsoft.KeyVault/vaults/{0}/secrets/{1}', parameters('keyVaultName'), 'backend-youtube-api-key')]",
+      "name": "[guid(parameters('keyVaultName'), 'backend-youtube-api-key', variables('identityName'), variables('kvSecretsUserRole'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('kvSecretsUserRole'))]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName')), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.App/jobs",
+      "apiVersion": "2024-03-01",
+      "name": "job-openpulse-ingest-rss-prod",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'CRON-SECRET'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'CRON-SECRET', variables('identityName'), variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'openpulse-api-service-role-key'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'openpulse-api-service-role-key', variables('identityName'), variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'AZURE-DATA-CACHE-PASSWORD'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'AZURE-DATA-CACHE-PASSWORD', variables('identityName'), variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'backend-upstash-redis-rest-token'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'backend-upstash-redis-rest-token', variables('identityName'), variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'backend-youtube-api-key'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'backend-youtube-api-key', variables('identityName'), variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.ContainerRegistry/registries', parameters('registryName')), 'Microsoft.Authorization/roleAssignments', guid(parameters('registryName'), variables('identityName'), variables('acrPullRole')))]"
+      ],
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]": {}
+        }
+      },
+      "properties": {
+        "environmentId": "[resourceId('Microsoft.App/managedEnvironments', parameters('environmentName'))]",
+        "workloadProfileName": "Consumption",
+        "configuration": {
+          "triggerType": "[if(parameters('jobsEnabled'), 'Schedule', 'Manual')]",
+          "manualTriggerConfig": "[if(parameters('jobsEnabled'), json('null'), createObject('parallelism', 1, 'replicaCompletionCount', 1))]",
+          "scheduleTriggerConfig": "[if(parameters('jobsEnabled'), createObject('cronExpression', parameters('rssCron'), 'parallelism', 1, 'replicaCompletionCount', 1), json('null'))]",
+          "replicaTimeout": 600,
+          "replicaRetryLimit": 0,
+          "secrets": [
+            {
+              "name": "cron-secret",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'CRON-SECRET')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            },
+            {
+              "name": "service-role-key",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'openpulse-api-service-role-key')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            },
+            {
+              "name": "cache-password",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'AZURE-DATA-CACHE-PASSWORD')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            },
+            {
+              "name": "upstash-token",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'backend-upstash-redis-rest-token')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            },
+            {
+              "name": "youtube-key",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'backend-youtube-api-key')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            }
+          ],
+          "registries": [
+            {
+              "server": "[format('{0}.azurecr.io', parameters('registryName'))]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            }
+          ]
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "ingest",
+              "image": "[parameters('image')]",
+              "resources": {
+                "cpu": "[json(parameters('cpu'))]",
+                "memory": "[parameters('memory')]"
+              },
+              "env": [
+                {
+                  "name": "INGEST_JOB",
+                  "value": "rss"
+                },
+                {
+                  "name": "NEXT_PUBLIC_SUPABASE_URL",
+                  "value": "[parameters('dataApiUrl')]"
+                },
+                {
+                  "name": "UPSTASH_REDIS_REST_URL",
+                  "value": "[parameters('upstashUrl')]"
+                },
+                {
+                  "name": "AZURE_REDIS_HOST",
+                  "value": "[parameters('azureRedisHost')]"
+                },
+                {
+                  "name": "DATA_CACHE_PROVIDER",
+                  "value": "[parameters('dataCacheProvider')]"
+                },
+                {
+                  "name": "SOURCE_DATE_EVIDENCE_ENABLED",
+                  "value": "[parameters('sourceDateEvidenceEnabled')]"
+                },
+                {
+                  "name": "CRON_SECRET",
+                  "secretRef": "cron-secret"
+                },
+                {
+                  "name": "SUPABASE_SERVICE_ROLE_KEY",
+                  "secretRef": "service-role-key"
+                },
+                {
+                  "name": "AZURE_REDIS_PASSWORD",
+                  "secretRef": "cache-password"
+                },
+                {
+                  "name": "UPSTASH_REDIS_REST_TOKEN",
+                  "secretRef": "upstash-token"
+                },
+                {
+                  "name": "YOUTUBE_API_KEY",
+                  "secretRef": "youtube-key"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.App/jobs",
+      "apiVersion": "2024-03-01",
+      "name": "job-openpulse-ingest-scrapers-prod",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'CRON-SECRET'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'CRON-SECRET', variables('identityName'), variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'openpulse-api-service-role-key'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'openpulse-api-service-role-key', variables('identityName'), variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'AZURE-DATA-CACHE-PASSWORD'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'AZURE-DATA-CACHE-PASSWORD', variables('identityName'), variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'backend-upstash-redis-rest-token'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'backend-upstash-redis-rest-token', variables('identityName'), variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'backend-youtube-api-key'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'backend-youtube-api-key', variables('identityName'), variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.ContainerRegistry/registries', parameters('registryName')), 'Microsoft.Authorization/roleAssignments', guid(parameters('registryName'), variables('identityName'), variables('acrPullRole')))]"
+      ],
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]": {}
+        }
+      },
+      "properties": {
+        "environmentId": "[resourceId('Microsoft.App/managedEnvironments', parameters('environmentName'))]",
+        "workloadProfileName": "Consumption",
+        "configuration": {
+          "triggerType": "[if(parameters('jobsEnabled'), 'Schedule', 'Manual')]",
+          "manualTriggerConfig": "[if(parameters('jobsEnabled'), json('null'), createObject('parallelism', 1, 'replicaCompletionCount', 1))]",
+          "scheduleTriggerConfig": "[if(parameters('jobsEnabled'), createObject('cronExpression', parameters('scrapersCron'), 'parallelism', 1, 'replicaCompletionCount', 1), json('null'))]",
+          "replicaTimeout": 600,
+          "replicaRetryLimit": 0,
+          "secrets": [
+            {
+              "name": "cron-secret",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'CRON-SECRET')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            },
+            {
+              "name": "service-role-key",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'openpulse-api-service-role-key')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            },
+            {
+              "name": "cache-password",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'AZURE-DATA-CACHE-PASSWORD')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            },
+            {
+              "name": "upstash-token",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'backend-upstash-redis-rest-token')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            },
+            {
+              "name": "youtube-key",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'backend-youtube-api-key')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            }
+          ],
+          "registries": [
+            {
+              "server": "[format('{0}.azurecr.io', parameters('registryName'))]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            }
+          ]
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "ingest",
+              "image": "[parameters('image')]",
+              "resources": {
+                "cpu": "[json(parameters('cpu'))]",
+                "memory": "[parameters('memory')]"
+              },
+              "env": [
+                {
+                  "name": "INGEST_JOB",
+                  "value": "scrapers"
+                },
+                {
+                  "name": "NEXT_PUBLIC_SUPABASE_URL",
+                  "value": "[parameters('dataApiUrl')]"
+                },
+                {
+                  "name": "UPSTASH_REDIS_REST_URL",
+                  "value": "[parameters('upstashUrl')]"
+                },
+                {
+                  "name": "AZURE_REDIS_HOST",
+                  "value": "[parameters('azureRedisHost')]"
+                },
+                {
+                  "name": "DATA_CACHE_PROVIDER",
+                  "value": "[parameters('dataCacheProvider')]"
+                },
+                {
+                  "name": "SOURCE_DATE_EVIDENCE_ENABLED",
+                  "value": "[parameters('sourceDateEvidenceEnabled')]"
+                },
+                {
+                  "name": "CRON_SECRET",
+                  "secretRef": "cron-secret"
+                },
+                {
+                  "name": "SUPABASE_SERVICE_ROLE_KEY",
+                  "secretRef": "service-role-key"
+                },
+                {
+                  "name": "AZURE_REDIS_PASSWORD",
+                  "secretRef": "cache-password"
+                },
+                {
+                  "name": "UPSTASH_REDIS_REST_TOKEN",
+                  "secretRef": "upstash-token"
+                },
+                {
+                  "name": "YOUTUBE_API_KEY",
+                  "secretRef": "youtube-key"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.App/jobs",
+      "apiVersion": "2024-03-01",
+      "name": "job-openpulse-ingest-youtube-prod",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'CRON-SECRET'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'CRON-SECRET', variables('identityName'), variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'openpulse-api-service-role-key'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'openpulse-api-service-role-key', variables('identityName'), variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'AZURE-DATA-CACHE-PASSWORD'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'AZURE-DATA-CACHE-PASSWORD', variables('identityName'), variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'backend-upstash-redis-rest-token'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'backend-upstash-redis-rest-token', variables('identityName'), variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults/secrets', parameters('keyVaultName'), 'backend-youtube-api-key'), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultName'), 'backend-youtube-api-key', variables('identityName'), variables('kvSecretsUserRole')))]",
+        "[extensionResourceId(resourceId('Microsoft.ContainerRegistry/registries', parameters('registryName')), 'Microsoft.Authorization/roleAssignments', guid(parameters('registryName'), variables('identityName'), variables('acrPullRole')))]"
+      ],
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]": {}
+        }
+      },
+      "properties": {
+        "environmentId": "[resourceId('Microsoft.App/managedEnvironments', parameters('environmentName'))]",
+        "workloadProfileName": "Consumption",
+        "configuration": {
+          "triggerType": "[if(parameters('jobsEnabled'), 'Schedule', 'Manual')]",
+          "manualTriggerConfig": "[if(parameters('jobsEnabled'), json('null'), createObject('parallelism', 1, 'replicaCompletionCount', 1))]",
+          "scheduleTriggerConfig": "[if(parameters('jobsEnabled'), createObject('cronExpression', parameters('youtubeCron'), 'parallelism', 1, 'replicaCompletionCount', 1), json('null'))]",
+          "replicaTimeout": 1800,
+          "replicaRetryLimit": 0,
+          "secrets": [
+            {
+              "name": "cron-secret",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'CRON-SECRET')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            },
+            {
+              "name": "service-role-key",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'openpulse-api-service-role-key')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            },
+            {
+              "name": "cache-password",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'AZURE-DATA-CACHE-PASSWORD')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            },
+            {
+              "name": "upstash-token",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'backend-upstash-redis-rest-token')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            },
+            {
+              "name": "youtube-key",
+              "keyVaultUrl": "[concat(variables('kvUri'), 'backend-youtube-api-key')]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            }
+          ],
+          "registries": [
+            {
+              "server": "[format('{0}.azurecr.io', parameters('registryName'))]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]"
+            }
+          ]
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "ingest",
+              "image": "[parameters('image')]",
+              "resources": {
+                "cpu": "[json(parameters('cpu'))]",
+                "memory": "[parameters('memory')]"
+              },
+              "env": [
+                {
+                  "name": "INGEST_JOB",
+                  "value": "youtube"
+                },
+                {
+                  "name": "NEXT_PUBLIC_SUPABASE_URL",
+                  "value": "[parameters('dataApiUrl')]"
+                },
+                {
+                  "name": "UPSTASH_REDIS_REST_URL",
+                  "value": "[parameters('upstashUrl')]"
+                },
+                {
+                  "name": "AZURE_REDIS_HOST",
+                  "value": "[parameters('azureRedisHost')]"
+                },
+                {
+                  "name": "DATA_CACHE_PROVIDER",
+                  "value": "[parameters('dataCacheProvider')]"
+                },
+                {
+                  "name": "SOURCE_DATE_EVIDENCE_ENABLED",
+                  "value": "[parameters('sourceDateEvidenceEnabled')]"
+                },
+                {
+                  "name": "CRON_SECRET",
+                  "secretRef": "cron-secret"
+                },
+                {
+                  "name": "SUPABASE_SERVICE_ROLE_KEY",
+                  "secretRef": "service-role-key"
+                },
+                {
+                  "name": "AZURE_REDIS_PASSWORD",
+                  "secretRef": "cache-password"
+                },
+                {
+                  "name": "UPSTASH_REDIS_REST_TOKEN",
+                  "secretRef": "upstash-token"
+                },
+                {
+                  "name": "YOUTUBE_API_KEY",
+                  "secretRef": "youtube-key"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -59,6 +59,7 @@ __pycache__/
 
 # Local deployment state for the backup runbook (image digests only)
 azure/backup/.deploy-state.env
+azure/ingest/.deploy-state.env
 /.claude/
 /.agents/
 /.codex
