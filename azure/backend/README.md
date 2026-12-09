@@ -23,6 +23,16 @@ runtime dependencies, static files and public assets. It refuses environment
 files. Startup is `node server.js`; Node 22, HTTPS, TLS 1.2 and Always On are
 required. The plan is paid B2, with one instance and no automatic scale increase.
 
+## Provider keys in Key Vault
+
+`keyvault-refs.sh` moves the plain provider keys in the backend settings into Key Vault
+secrets named `backend-<setting>`. The backend identity gets read access to each of those
+secrets, and each setting becomes a Key Vault reference. The script also deletes the
+unused `QWEN_API_KEY`. Run `plan` first, then `apply`, then `verify`. `apply` checks
+that every reference resolves and the app answers, and restores the plain values by
+itself if either check fails within ten minutes. `rollback` restores them on demand. No
+stage prints a value. The Upstash and YouTube secret names match `azure/ingest/deploy.sh`.
+
 `native-backend.json` records the plan, app and server-error alert. Apply it
 incrementally. It intentionally contains no secret app settings. Keep existing
 runtime settings when updating infrastructure. Console/platform diagnostics go
