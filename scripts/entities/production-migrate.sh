@@ -79,6 +79,7 @@ MIGRATIONS=(
   "20261107170000_entity_question_reference.sql|4128d3e13615bc4fb994510c9bacb70053c9ed6451133a01412ed1cd943646a4|$(granted 'public.matter_question_anchor_problem(text,text)') and $(def_has 'public.normalize_matter_reference(text)' 'QUESTION-')"
   "20261119090000_scheduler_source_health.sql|73b461dfe06e83c263a18d2c643b5d389a8b42990b5855555c41382c846084cf|to_regclass('public.scheduler_source_health') is not null and $(granted 'public.record_scheduler_source_health(text,boolean)') and $(def_has 'public.observe_official_documents(jsonb)' 'consecutive_failures < 3')"
   "20261120090000_entity_identity_predicate_scope.sql|483466862fb2935aaf77390a21f64a16292ae29d5c21ffd36f69a9cc708e9a11|$(def_has 'public.person_mention_attachment_lexicon()' 'person-attachment-grammar-v2') and $(def_has 'public.person_mention_grammar_attachment(text,text,text[])' 'predicates')"
+  "20261209150000_tabular_chunk_provenance.sql|c04734a3cc887557448f66993057939c4c9aee17bd7b9e6d96be3443a9734fc4|$(def_has 'public.valid_chunk_provenance(jsonb,integer,integer)' 'source_table_row_1_based') and $(granted 'public.valid_chunk_provenance(jsonb,integer,integer)')"
 )
 m_file() { printf '%s' "${1%%|*}"; }
 m_sha() { local rest=${1#*|}; printf '%s' "${rest%%|*}"; }

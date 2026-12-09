@@ -2,7 +2,7 @@ import { readFileSync, realpathSync, openSync, readSync, closeSync } from 'node:
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { chunkProvenanceSchema } from '../../lib/knowledge/provenance';
+import { chunkProvenanceSchema, PDF_PAGE_BASIS, TABLE_ROW_BASIS } from '../../lib/knowledge/provenance';
 import { parseRegisterCsv, resolveDocumentType, type PreparedDocument } from '../ingest-canonical-documents';
 import { sealReviewedRows } from './reviewed-row-chunks';
 
@@ -22,13 +22,16 @@ const releaseSchema = z.object({
   artifacts: z.record(z.string(), artifact), documents: z.array(document).min(1),
   registered_source_ids: z.array(z.string()).min(1), source_count: positive, chunk_count: positive,
 });
-const unitSchema = z.object({ start_char: offset, end_char: positive, text_sha256: sha }).passthrough();
+const unitSchema = z.object({ start_char: offset, end_char: positive, text_sha256: sha, row: positive.optional() }).passthrough();
 const recordSchema = z.object({
   schema_version: z.literal('document_record_chunks_v1'), chunk_id: z.string().min(1),
   source_id: z.string(), source_sha256: sha, text: z.string().min(1), text_sha256: sha,
   page_start: positive, page_end: positive, word_count: positive, char_count: positive,
   review_approval: z.literal('pending'), retrieval_eligibility: z.literal('blocked'),
   units: z.array(unitSchema).min(1),
+  // Absent means PDF pages. Table chunks name their sheet and give every record its physical row.
+  page_reference_basis: z.enum([PDF_PAGE_BASIS, TABLE_ROW_BASIS]).optional(),
+  source_table: z.string().trim().min(1).max(200).optional(),
 }).passthrough();
 const legacySchema = z.object({ index: offset, text: z.string().min(1), sha256: sha,
   page_start: positive, page_end: positive,
@@ -42,11 +45,37 @@ const codepoints = (s: string) => Array.from(s);
 
 export interface ReleaseChunk {
   text: string; hash: string; firstPage: number; lastPage: number;
+  basis: typeof PDF_PAGE_BASIS | typeof TABLE_ROW_BASIS; table?: string;
   evidence: z.infer<ReturnType<typeof z.json>>; spans: Array<{ original_page: number; derivative_page: number; word_start: number; word_end_exclusive: number }>;
 }
+/** A table chunk names its sheet and a row for every record; a PDF chunk has neither. */
+function isTableChunk(r: z.infer<typeof recordSchema>): boolean {
+  const table = (r.page_reference_basis ?? PDF_PAGE_BASIS) === TABLE_ROW_BASIS;
+  const rows = r.units.filter(u => u.row !== undefined).length;
+  if (table !== (r.source_table !== undefined) || rows !== (table ? r.units.length : 0)) throw new Error('RECORD_CHUNK_BASIS');
+  return table;
+}
+
+/** One record per physical row, rows strictly ascending and bounding the chunk's stated range. */
+function tableRowChunk(r: z.infer<typeof recordSchema>, chars: string[], raw: unknown): ReleaseChunk {
+  const rows = r.units.map(u => u.row!);
+  if (rows.some((row, i) => i > 0 && row <= rows[i - 1]) || rows[0] !== r.page_start || rows.at(-1) !== r.page_end) {
+    throw new Error('RECORD_CHUNK_ROWS');
+  }
+  return {text: r.text, hash: r.text_sha256, firstPage: r.page_start, lastPage: r.page_end, basis: TABLE_ROW_BASIS,
+    table: r.source_table, evidence: z.json().parse(raw),
+    spans: r.units.map(u => ({original_page: u.row!, derivative_page: u.row!, word_start: 0,
+      word_end_exclusive: words(chars.slice(u.start_char, u.end_char).join(''))}))};
+}
+
 export interface ReleaseUnit {
   id: string; sourceId: string; identity: string; title: string; start: number; end: number;
   chunks: ReleaseChunk[]; document: z.infer<typeof document>;
+}
+
+function wordReferenceBasis(format: string, basis: ReleaseChunk['basis']): string {
+  if (format === 'legacy_json') return 'original_prepared_extraction';
+  return basis === TABLE_ROW_BASIS ? 'prepared_record_text_per_row' : 'prepared_chunk_text_not_pdf_word_offsets';
 }
 
 /** Reads only files explicitly bound by the operator-pinned release manifest. */
@@ -109,11 +138,12 @@ export function loadDocumentChunkRelease(file: string, expected: string) {
         const r = legacySchema.parse(rawChunk);
         if (r.index !== index || r.source_spans.some(s => s.word_end_exclusive <= s.word_start)
           || r.source_spans[0].original_page !== r.page_start || r.source_spans.at(-1)!.original_page !== r.page_end) throw new Error('LEGACY_CHUNK_SPANS');
-        c = {text: r.text, hash: r.sha256, firstPage: r.page_start, lastPage: r.page_end,
+        c = {text: r.text, hash: r.sha256, firstPage: r.page_start, lastPage: r.page_end, basis: PDF_PAGE_BASIS,
           spans: r.source_spans, evidence: z.json().parse(rawChunk)};
       } else {
         const r = recordSchema.parse(rawChunk); const chars = codepoints(r.text);
-        if (r.source_id !== d.source_id || r.source_sha256 !== d.source.sha256 || r.page_start !== r.page_end
+        const table = isTableChunk(r);
+        if (r.source_id !== d.source_id || r.source_sha256 !== d.source.sha256 || (!table && r.page_start !== r.page_end)
           || r.word_count !== words(r.text) || r.word_count > 400 || r.char_count !== chars.length || chars.length > 4000
           || chunkIds.has(r.chunk_id)) throw new Error('RECORD_CHUNK_INTEGRITY');
         chunkIds.add(r.chunk_id); let last = 0;
@@ -122,13 +152,15 @@ export function loadDocumentChunkRelease(file: string, expected: string) {
             || releaseHash(chars.slice(u.start_char, u.end_char).join('')) !== u.text_sha256) throw new Error('RECORD_UNIT_INTEGRITY');
           last = u.end_char;
         }
-        c = {text: r.text, hash: r.text_sha256, firstPage: r.page_start, lastPage: r.page_end,
-          spans: [{original_page: r.page_start, derivative_page: r.page_start, word_start: 0, word_end_exclusive: words(r.text)}],
-          evidence: z.json().parse(rawChunk)};
+        c = table ? tableRowChunk(r, chars, rawChunk) : {text: r.text, hash: r.text_sha256, firstPage: r.page_start,
+          lastPage: r.page_end, basis: PDF_PAGE_BASIS, evidence: z.json().parse(rawChunk),
+          spans: [{original_page: r.page_start, derivative_page: r.page_start, word_start: 0, word_end_exclusive: words(r.text)}]};
       }
       if (releaseHash(c.text) !== c.hash || c.firstPage > c.lastPage || c.lastPage > d.source.pages) throw new Error('CHUNK_HASH_OR_PAGE');
       return c;
     });
+    // A document is cited one way throughout, and a table document from one sheet.
+    if (new Set(chunks.map(c => `${c.basis}\u0000${c.table ?? ''}`)).size !== 1) throw new Error('RELEASE_MIXED_REFERENCE_BASIS');
     // Preserve every chunk, including repeated printed records. Never split a chunk to meet a unit ceiling.
     for (let start = 0; start < chunks.length; start += 500) {
       const part = Math.floor(start / 500) + 1;
@@ -164,12 +196,13 @@ export function loadDocumentChunkRelease(file: string, expected: string) {
         manifest_sha256: expected, original_sha256: d.source.sha256, original_file: path.basename(d.source.path), original_pages: d.source.pages,
         derivative_sha256: d.chunks.sha256, derivative_file: row.ingestion_source_path,
         derivative_pages: Math.max(d.source.pages, ...c.spans.map(s => s.derivative_page)), source_content_hash: contentHash,
-        chunk_sha256: c.hash, page_reference_basis: 'original_pdf_physical_page_1_based', page_start: c.firstPage, page_end: c.lastPage,
+        chunk_sha256: c.hash, page_reference_basis: c.basis, ...(c.table === undefined ? {} : {source_table: c.table}),
+        page_start: c.firstPage, page_end: c.lastPage,
         derivative_page_start: c.spans[0].derivative_page, derivative_page_end: c.spans.at(-1)!.derivative_page,
         word_start: 0, word_end_exclusive: c.spans.reduce((n,s) => n+s.word_end_exclusive-s.word_start,0), source_spans: c.spans,
         omissions: d.omissions, corrections_sha256: d.chunks.sha256,
         corrections: {source_identity: d.identity, source_document_id: d.source_id, original_chunk: c.evidence, source_metadata: d.metadata,
-          word_reference_basis: d.format === 'legacy_json' ? 'original_prepared_extraction' : 'prepared_chunk_text_not_pdf_word_offsets'},
+          word_reference_basis: wordReferenceBasis(d.format, c.basis)},
       }))};
     return sealReviewedRows(prepared);
   }

@@ -7,6 +7,7 @@ import { loadDocumentChunkRelease, releaseHash } from '../scripts/lib/document-c
 import { runDocumentChunkIngestion } from '../scripts/ingest-document-chunks';
 import { EXPECTED_HEADER, publishDocument, fingerprintDocument, preflightExecution, preparedChunkMetadata } from '../scripts/ingest-canonical-documents';
 import { sealReviewedRows } from '../scripts/lib/reviewed-row-chunks';
+import { chunkProvenanceSchema, citationSection } from '../lib/knowledge/provenance';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 const dirs: string[] = [];
@@ -43,6 +44,31 @@ function fixture(count = 1, mutate?: (r: Record<string, unknown>) => void, legac
       format: legacy ? 'legacy_json' : 'document_record_chunks_v1', metadata: {}, omissions: []}]};
   const save = () => {const text = JSON.stringify(manifest); writeFileSync(path.join(root, 'release.json'), text); return releaseHash(text);};
   return {root, manifest, file: path.join(root, 'release.json'), sha: save(), save};
+}
+/** Three councillor-style records on physical rows 2-4 of one sheet, in one chunk. */
+function tableFixture(mutate?: (r: Record<string, unknown>) => void) {
+  return fixture(1, r => {
+    const header = 'Prepared document extract: elected councillors\n';
+    const lines = ['Record: "Full List:2" Ward 1', 'Record: "Full List:3" PR(1)', 'Record: "Full List:4" PR(2)'];
+    let text = header; const units = [];
+    for (const [i, line] of lines.entries()) {
+      if (i) text += '\n\n';
+      const start = Array.from(text).length; text += line;
+      units.push({start_char: start, end_char: Array.from(text).length, text_sha256: releaseHash(line), row: i + 2});
+    }
+    Object.assign(r, {text, text_sha256: releaseHash(text), word_count: text.trim().split(/\s+/u).length,
+      char_count: Array.from(text).length, page_start: 2, page_end: 4, units,
+      page_reference_basis: 'source_table_row_1_based', source_table: 'Full List'});
+    mutate?.(r);
+  });
+}
+function withRows(f: ReturnType<typeof fixture>, rows: number) {
+  f.manifest.documents[0].source.pages = rows;
+  const inventory = JSON.parse(readFileSync(path.join(f.root, 'inventory.json'), 'utf8'));
+  inventory.new_batches[0].sources[0].source.pages = rows;
+  const text = JSON.stringify(inventory); writeFileSync(path.join(f.root, 'inventory.json'), text);
+  f.manifest.artifacts['/original/inventory.json'].sha256 = f.manifest.inventory.sha256 = releaseHash(text);
+  f.sha = f.save(); return f;
 }
 function enrichedFixture() {
   const f = fixture();
@@ -126,6 +152,37 @@ describe('document chunk release', () => {
     ['forged approval', (r: Record<string, unknown>) => {r.review_approval = 'approved';}],
   ])('rejects %s even when the containing artifact hashes are refreshed', (_, mutate) => {
     const f = fixture(1, mutate); expect(() => loadDocumentChunkRelease(f.file, f.sha)).toThrow();
+  });
+  it('cites a spreadsheet chunk by sheet and physical rows, one span per record', () => {
+    const f = withRows(tableFixture(), 9502); const r = loadDocumentChunkRelease(f.file, f.sha);
+    const p = r.prepare(r.units[0]).provenance![0];
+    expect(chunkProvenanceSchema.parse(p)).toMatchObject({page_reference_basis: 'source_table_row_1_based',
+      source_table: 'Full List', page_start: 2, page_end: 4, original_pages: 9502});
+    expect(p.source_spans.map(s => s.original_page)).toEqual([2, 3, 4]);
+    expect(p.corrections).toMatchObject({word_reference_basis: 'prepared_record_text_per_row'});
+    expect(citationSection({source_provenance: p})).toContain('Spreadsheet sheet "Full List", rows 2-4');
+    expect(citationSection({source_provenance: p})).not.toContain('PDF');
+  });
+  it.each([
+    ['a row range on a PDF chunk', (r: Record<string, unknown>) => {delete r.page_reference_basis; delete r.source_table;}],
+    ['a table chunk without its sheet', (r: Record<string, unknown>) => {delete r.source_table;}],
+    ['a sheet named on a PDF chunk', (r: Record<string, unknown>) => {r.page_reference_basis = 'original_pdf_physical_page_1_based';}],
+    ['a record without its row', (r: Record<string, unknown>) => {delete (r.units as Record<string, unknown>[])[1].row;}],
+    ['rows out of order', (r: Record<string, unknown>) => {(r.units as Record<string, unknown>[])[1].row = 2;}],
+    ['a stated range the rows do not fill', (r: Record<string, unknown>) => {r.page_end = 5;}],
+    ['an unknown reference basis', (r: Record<string, unknown>) => {r.page_reference_basis = 'printed_folio';}],
+  ])('refuses %s', (_, mutate) => {
+    const f = withRows(tableFixture(mutate), 9502); expect(() => loadDocumentChunkRelease(f.file, f.sha)).toThrow();
+  });
+  it('refuses rows beyond the sheet', () => {
+    const f = withRows(tableFixture(), 3); expect(() => loadDocumentChunkRelease(f.file, f.sha)).toThrow('CHUNK_HASH_OR_PAGE');
+  });
+  it('keeps the PDF provenance contract unchanged for page chunks', () => {
+    const f = fixture(); const r = loadDocumentChunkRelease(f.file, f.sha); const p = r.prepare(r.units[0]).provenance![0];
+    expect(p.page_reference_basis).toBe('original_pdf_physical_page_1_based');
+    expect('source_table' in p).toBe(false);
+    expect(() => chunkProvenanceSchema.parse({...p, source_table: 'Sheet1'})).toThrow();
+    expect(() => chunkProvenanceSchema.parse({...p, page_reference_basis: 'source_table_row_1_based'})).toThrow();
   });
   it('rejects a rehashed release that silently changes selected source identity', () => {
     const f = fixture(); f.manifest.documents[0].identity = 'KB-002';

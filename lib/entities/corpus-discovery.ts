@@ -38,7 +38,7 @@ function* nameMatches(text: string) {
 
 export const CORPUS_COLUMNS = {
   articles: 'id,url,title,content,published_at,platform',
-  knowledge_chunks: 'id,source_url,content,published_at,page_start,page_end',
+  knowledge_chunks: 'id,source_url,content,published_at,page_start,page_end,page_basis:source_provenance->>page_reference_basis',
   pmg_content: 'id,source_url,title,body,published_at',
 } as const;
 const SOURCE_CLASSES = { articles: 'news', pmg_content: 'parliament', knowledge_chunks: 'document' } as const;
@@ -54,8 +54,9 @@ export function corpusSourceFor(table: CorpusSource, row: Record<string, unknown
     sourceUrl: typeof url === 'string' ? url : null,
     sourceClass: SOURCE_CLASSES[table],
     sourceSha256: sha256(text), text,
-    pageStart: typeof row.page_start === 'number' ? row.page_start : null,
-    pageEnd: typeof row.page_end === 'number' ? row.page_end : null,
+    // Entity evidence cites PDF pages; a spreadsheet row is not a page, so it is left uncited.
+    pageStart: typeof row.page_start === 'number' && row.page_basis !== 'source_table_row_1_based' ? row.page_start : null,
+    pageEnd: typeof row.page_end === 'number' && row.page_basis !== 'source_table_row_1_based' ? row.page_end : null,
     publishedAt: typeof row.published_at === 'string' ? row.published_at : null };
 }
 

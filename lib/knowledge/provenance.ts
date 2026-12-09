@@ -12,7 +12,12 @@ export const sourceSpanSchema = z.object({
   word_end_exclusive: offset,
 }).refine(s => s.word_end_exclusive > s.word_start, 'Empty source span');
 
-/** Original physical PDF pages, never the derivative page or printed folio. */
+/** How page_start/page_end and every span's original_page are counted. */
+export const PDF_PAGE_BASIS = 'original_pdf_physical_page_1_based';
+/** Physical 1-based row of one named sheet of an official spreadsheet or CSV; row 1 is the sheet's first row. */
+export const TABLE_ROW_BASIS = 'source_table_row_1_based';
+
+/** Original physical PDF pages or spreadsheet rows, never the derivative page or printed folio. */
 export const chunkProvenanceSchema = z.object({
   version: z.literal(1),
   chunker_version: z.enum(['chunk_text_v1', 'source_line_rows_v1', 'source_record_rows_v1', 'document_record_chunks_v1']).optional(),
@@ -30,7 +35,8 @@ export const chunkProvenanceSchema = z.object({
   derivative_pages: page,
   source_content_hash: sha256,
   chunk_sha256: sha256,
-  page_reference_basis: z.literal('original_pdf_physical_page_1_based'),
+  page_reference_basis: z.enum([PDF_PAGE_BASIS, TABLE_ROW_BASIS]),
+  source_table: z.string().trim().min(1).max(200).optional(),
   page_start: page,
   page_end: page,
   derivative_page_start: page,
@@ -43,6 +49,9 @@ export const chunkProvenanceSchema = z.object({
   corrections: z.json(),
 }).superRefine((p, ctx) => {
   const spans = p.source_spans;
+  if ((p.page_reference_basis === TABLE_ROW_BASIS) !== (p.source_table !== undefined)) {
+    ctx.addIssue({ code: 'custom', message: 'A table row reference names its sheet; a PDF page reference does not' });
+  }
   if ((p.publication_date !== null) !== (p.publication_date_state === 'known')
     || p.page_start > p.page_end || p.page_end > p.original_pages
     || p.derivative_page_start > p.derivative_page_end || p.derivative_page_end > p.derivative_pages
@@ -74,13 +83,22 @@ export interface CitationMetadata {
   source_date_evidence?: ResolvedSourceDate | null;
 }
 
+function pdfPageCitation(p: ChunkProvenance): string {
+  const pages = [...new Set(p.source_spans.map(s => s.original_page))];
+  return `Original PDF pages ${pages.join(', ')} (physical pages; stored chunk range)`;
+}
+
+function tableRowCitation(p: ChunkProvenance): string {
+  const rows = p.page_start === p.page_end ? String(p.page_start) : `${p.page_start}-${p.page_end}`;
+  return `Spreadsheet sheet "${p.source_table}", rows ${rows} (physical rows; stored chunk range)`;
+}
+
 /** section is already carried into both document and ordinary evidence rendering. */
 export function citationSection(metadata: CitationMetadata, section?: string): string | undefined {
   const parts = section ? [section] : [];
   const p = metadata.source_provenance;
   if (p) {
-    const pages = [...new Set(p.source_spans.map(s => s.original_page))];
-    parts.push(`Original PDF pages ${pages.join(', ')} (physical pages; stored chunk range)`);
+    parts.push(p.page_reference_basis === TABLE_ROW_BASIS ? tableRowCitation(p) : pdfPageCitation(p));
   }
   if (metadata.source_author) parts.push(`Issuer: ${metadata.source_author}`);
   const date = metadata.source_date_evidence;
