@@ -46,8 +46,15 @@ size check. Roles `anon`, `authenticated`, `service_role`; keys in Key Vault
    - Not covered by rollback: database creation, `concurrently` indexes, sequence use,
      external effects. Restores and large loads need a staged plan, a verified backup,
      bounded commits and a resumable journal.
-3. Measure before and after (counts, digests); record both in the devlog.
-4. Never evade a guard by relabelling rows or disabling triggers.
+3. Before rehearsal, prove the migration in a throwaway local Postgres: a
+   `__tests__/*-db.test.ts` that is skipped unless its `*_DB_TEST=isolated-local` variable is
+   set, starts `postgres:17-alpine` with `--network none` and tmpfs, applies the real
+   migration file and checks the old and new behaviour, the grants and the runner's probe.
+   Where application code writes the rows, feed it that code's real output (see
+   `__tests__/tabular-chunk-provenance-db.test.ts`). Break the migration once by hand and
+   confirm the test fails, then restore it and re-check the pinned hash.
+4. Measure before and after (counts, digests); record both in the devlog.
+5. Never evade a guard by relabelling rows or disabling triggers.
    - `knowledge_chunks` release-format rows need bound enrichment (`ENRICHMENT_REQUIRED`);
      use openpulse-document-release.
    - A legacy-row restore is its own approved operation: prove the source dump, reviewed
@@ -55,18 +62,18 @@ size check. Roles `anon`, `authenticated`, `service_role`; keys in Key Vault
      bindings and absence of conflicts; insert runs before chunks and compare every row
      afterwards. The 98 Madlanga chunks are the precedent, not blanket permission.
    - `entity_authority_bindings` need proof (`CANONICAL_AUTHORITY_PROOF_REQUIRED`).
-5. Migrations in `supabase/migrations/YYYYMMDDHHMMSS_name.sql` (historical folder name):
+6. Migrations in `supabase/migrations/YYYYMMDDHHMMSS_name.sql` (historical folder name):
    additive and idempotent where possible; ownership, RLS, policies and SECURITY DEFINER
    search paths explicit; grant each Data API role only what its interface needs
    (publication and cleanup functions stay service-only); `notify pgrst, 'reload schema'`
    after DDL the Data API must see.
-6. Bound every write loop and watch CPU and storage (an unbounded scanner once wrote
+7. Bound every write loop and watch CPU and storage (an unbounded scanner once wrote
    2.5 million rows).
-7. Before a destructive step: confirm backup coverage for the actual target (the nightly
+8. Before a destructive step: confirm backup coverage for the actual target (the nightly
    backup excludes `rescue_*`), keep a verified dump in S3 (`azure-manual/`), list the
    exact targets and any outside dependencies (ignoring the target's own `pg_toast`),
    then a typed `yes`.
-8. Scripts follow the plan/apply pattern (openpulse-azure-ops).
+9. Scripts follow the plan/apply pattern (openpulse-azure-ops).
 
 ## After a change (within the approved scope)
 Verify changed schema, rows and grants directly against the expected state; check the

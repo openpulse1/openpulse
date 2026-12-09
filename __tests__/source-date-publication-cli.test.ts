@@ -1,8 +1,13 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fixture } from './fixtures/publication-v2/harness';
+
+// Each case starts the real CLI as a child process (up to two, each allowed 15 s by spawnSync).
+// Under full-suite load a cold start alone can pass vitest's 5 s default, so the test limit sits
+// above the children's own budget: only a CLI that really hangs can fail on time.
+vi.setConfig({ testTimeout: 40_000 });
 
 const dirs: string[] = [];
 const corpus = () => { const f = fixture(); dirs.push(f.dir); return f; };

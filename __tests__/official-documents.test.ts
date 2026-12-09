@@ -52,7 +52,9 @@ describe('official document catalogue provenance', () => {
   });
 });
 
-describe('bounded PDF extraction with physical pages', () => {
+// Extraction runs in a worker with its own 10 s budget. The test limit sits above that budget so
+// that under full-suite load only the extractor's own deadline can fail a test, not vitest's 5 s default.
+describe('bounded PDF extraction with physical pages', { timeout: 20_000 }, () => {
   it('preserves both complete pages and their physical ordering', async () => {
     const bytes = readFileSync(new URL('./fixtures/official-two-pages.pdf', import.meta.url));
     const extracted = await extractPhysicalPages(bytes, Date.now() + 10_000);
