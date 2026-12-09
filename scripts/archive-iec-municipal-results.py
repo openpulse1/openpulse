@@ -6,6 +6,7 @@ and pdftotext for PDF fallback reports.
 import argparse
 import csv
 from dataclasses import dataclass
+from datetime import date
 from email.message import Message
 import hashlib
 from html.parser import HTMLParser
@@ -18,7 +19,7 @@ import subprocess
 import unicodedata
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, Request, build_opener
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
@@ -239,6 +240,10 @@ class Client:
         raise Stop("IEC redirect limit reached")
 
 
+def is_bulk_link(url):
+    return unquote(urlsplit(url).path).casefold().rstrip("/").endswith((".zip", "(zipped-csv)"))
+
+
 def label(text):
     return " ".join(text.split()).casefold()
 
@@ -280,7 +285,7 @@ class Form(HTMLParser):
             match = re.fullmatch(r"MainContent_imgbtn(EXCEL|CSV|PDF)[A-Za-z]+", a.get("id", ""))
             if match:
                 self.exports.setdefault(match[1].lower(), []).append(urljoin(self.url, a["href"]))
-            if urlsplit(a["href"]).path.casefold().endswith(".zip"):
+            if is_bulk_link(a["href"]):
                 href = urljoin(self.url, a["href"])
                 bulk = self.exports.setdefault("bulk", [])
                 if href not in bulk:
@@ -387,6 +392,33 @@ def check_text(text):
         raise Stop("a response triggered the personal identifier check")
 
 
+def check_csv_line(line, delimiter):
+    if ID_HEADER.search(line) or not delimiter:
+        check_text(line)
+        return
+    if not PERSONAL_ID.search(line):
+        return
+    for field in next(csv.reader([line], delimiter=delimiter)):
+        field = field.strip()
+        if not re.fullmatch(r"[-+]?[0-9]+\.[0-9]+", field):
+            check_text(field)
+            continue
+        digits = field.lstrip("+-").replace(".", "")
+        if len(digits) != 13:
+            check_text(field)
+            continue
+        # A fractional coordinate or measure cannot be an ID if its leading
+        # digits could not encode a date of birth in either supported century.
+        year, month, day = (int(digits[i:i + 2]) for i in (0, 2, 4))
+        for century in (1900, 2000):
+            try:
+                date(century + year, month, day)
+            except ValueError:
+                continue
+            check_text(field)
+            break
+
+
 def read_legacy_excel(payload):
     try:
         import xlrd
@@ -410,6 +442,40 @@ def read_legacy_excel(payload):
             workbook.release_resources()
     except (xlrd.biffh.XLRDError, OSError, ValueError):
         raise Unavailable("the legacy Excel export could not be screened") from None
+
+
+class PublishedZipLinks(HTMLParser):
+    def __init__(self, reply, *, allow_catalog=False):
+        super().__init__()
+        self.matches = {}
+        self.url = reply.url
+        self.allow_catalog = allow_catalog
+        self.anchor = None
+        self.feed(reply.body.decode("utf-8", errors="replace"))
+
+    def handle_starttag(self, tag, attrs):
+        href = dict(attrs).get("href")
+        if tag == "a" and href:
+            url = urljoin(self.url, href)
+            if urlsplit(url).path.casefold().endswith(".zip") or (self.allow_catalog and is_bulk_link(url)):
+                self.anchor = (url, [])
+
+    def handle_data(self, data):
+        if self.anchor is not None:
+            self.anchor[1].append(data)
+
+    def handle_endtag(self, tag):
+        if tag != "a" or self.anchor is None:
+            return
+        url, text = self.anchor
+        self.anchor = None
+        link_text = label(" ".join(text))
+        sized_download = bool(re.fullmatch(r"download\s*\([0-9.]+\s*(?:kb|mb|gb)\)", link_text))
+        self.matches[url] = self.matches.get(url, False) or sized_download
+
+    def candidates(self):
+        sized = [url for url, marked in self.matches.items() if marked]
+        return sized or list(self.matches)
 
 
 def screen_bulk_archive(reply):
@@ -436,7 +502,7 @@ def archive_extension(reply, fmt):
     content_type = reply.headers.get_content_type()
     filename = reply.headers.get_filename()
     suffix = Path(filename or urlsplit(reply.url).path).suffix.casefold()
-    if fmt == "bulk" and suffix == ".zip":
+    if fmt == "bulk" and reply.body.startswith(b"PK\x03\x04"):
         screen_bulk_archive(reply)
         return ".zip"
     if fmt == "pdf" and reply.body.startswith(b"%PDF-"):
@@ -495,11 +561,11 @@ def archive_extension(reply, fmt):
                             raise Unavailable("the CSV export contained unexpected null characters")
                         if not wide_lines and line.lstrip().startswith("<"):
                             raise Unavailable("the CSV export returned markup")
-                        check_text(line)
-                        if wide_lines >= 2:
-                            continue
                         if delimiter is None:
                             delimiter = next((sep for sep in (",", ";", "\t") if sep in line), None)
+                        check_csv_line(line, delimiter)
+                        if wide_lines >= 2:
+                            continue
                         if delimiter and len(next(csv.reader([line], delimiter=delimiter))) >= 2:
                             wide_lines += 1
                 if wide_lines >= 2:
@@ -618,6 +684,11 @@ class Archive:
                 if broader and href in broader.exports.get(fmt, []):
                     raise Unavailable("IEC displayed the broader export for this scope")
                 response = client.request(href, export=True)
+                if (fmt == "bulk" and response.headers.get_content_type() == "text/html"
+                        and unquote(urlsplit(href).path).casefold().rstrip("/").endswith("(zipped-csv)")):
+                    published = only(PublishedZipLinks(response).candidates(),
+                                     "the IEC download page offered no unique ZIP link")
+                    response = client.request(published, export=True)
                 suffix = archive_extension(response, fmt)
                 path = stem.with_suffix(suffix)
                 target_file = self.output / path
@@ -677,8 +748,11 @@ def archive_report(client, archive, election, report, variant, first_province=No
     base_scope = {"report": report.key, **variant}
     try:
         radio, value, event = election.report_selection(report.title)
-        start = Form(election.post(client, event, {radio: value}))
+        response = election.post(client, event, {radio: value})
+        start = Form(response)
         if national and report.key == "detailed-results":
+            if len(start.exports.get("bulk", [])) != 1:
+                start.exports["bulk"] = PublishedZipLinks(response, allow_catalog=True).candidates()
             archive.export(client, start, report, {**base_scope, "level": "bulk"}, formats=("bulk",))
             return
         if national and not report.province:
@@ -738,7 +812,7 @@ def archive_report(client, archive, election, report, variant, first_province=No
                 archive.skip(mun_scope, str(error))
 
 
-def fetch(output, operator, resume, election_key, first_report, first_province, only_report):
+def fetch(output, operator, resume, election_key, first_report, first_province, only_report, first_ballot):
     archive = Archive(output, resume)
     client = Client(operator)
     national = election_key.startswith("national-")
@@ -746,13 +820,14 @@ def fetch(output, operator, resume, election_key, first_report, first_province, 
     start_index = next(i for i, item in enumerate(reports) if item.key == first_report) if first_report else 0
     selected_reports = [item for item in reports[start_index:] if not only_report or item.key == only_report]
     current = ""
+    waiting_for_ballot = bool(first_ballot)
     try:
         client.load_robots()
         landing = Form(client.request(ELECTION_PAGES[election_key]))
         year = election_key.rsplit("-", 1)[1]
         choices = landing.election_options(year)
-        if first_province and len(choices) != 1:
-            raise Stop("province resumption requires a single election selector option")
+        if (first_province or first_ballot) and len(choices) != 1:
+            raise Stop("scoped resumption requires a single election selector option")
         for control, selected, title in choices:
             check_text(title)
             election_form = Form(landing.post(client, control, {control: selected}))
@@ -762,6 +837,8 @@ def fetch(output, operator, resume, election_key, first_report, first_province, 
             archive.outcome({"election": election_key, **election_variant}, status="selected")
             ballots = election_form.ballot_choices() if national else []
             for selected_ballot, event, ballot in ballots or [(None, None, None)]:
+                if waiting_for_ballot and (not ballot or label(ballot) != label(first_ballot)):
+                    continue
                 if ballot:
                     check_text(ballot)
                 ballot_form = election_form
@@ -774,12 +851,16 @@ def fetch(output, operator, resume, election_key, first_report, first_province, 
                         archive.skip({"variant": ballot}, "IEC did not confirm the selected ballot")
                         continue
                 variant = {"variant": ballot} if ballot else election_variant
-                for report in selected_reports:
+                resume_this_ballot = waiting_for_ballot or not first_ballot
+                waiting_for_ballot = False
+                for report in selected_reports if resume_this_ballot else reports:
                     current = report.key
                     archive.outcome({"report": current, **variant}, status="started")
                     archive_report(client, archive, ballot_form, report, variant,
-                                   first_province if report.key == first_report else None,
+                                   first_province if resume_this_ballot and report.key == first_report else None,
                                    national=national)
+        if waiting_for_ballot:
+            raise Stop("IEC did not confirm the ballot requested for resumption")
     except (Stop, Unavailable) as error:
         reason = str(error)
         if "challenge" in reason or reason in {"IEC returned HTTP 403", "IEC returned HTTP 429"}:
@@ -807,6 +888,7 @@ def main():
     selection.add_argument("--only-report", choices=[item.key for item in REPORTS],
                            help="recover one report from an existing archive")
     download.add_argument("--from-province", help="resume the first unfinished report at a displayed province")
+    download.add_argument("--from-ballot", help="resume at the first unfinished national ballot")
     download.add_argument("--operator", required=True, help="name for the User-Agent")
     for stage in (plan_stage, download):
         stage.add_argument("--election", choices=ELECTION_PAGES, default="municipal-2026")
@@ -823,15 +905,17 @@ def main():
                           "ward_reports": "Unavailable on the national form" if national else "Where offered"},
                          indent=2))
         return 0
-    if args.from_province and not args.from_report:
-        parser.error("--from-province requires --from-report")
+    if (args.from_province or args.from_ballot) and not args.from_report:
+        parser.error("province and ballot resumption require --from-report")
+    if args.election.startswith("national-") and args.from_report and not args.from_ballot:
+        parser.error("national report resumption requires --from-ballot")
     if (args.from_report or args.only_report) and not args.resume:
         parser.error("report resumption requires --resume")
     if not re.fullmatch(r"[A-Za-z][A-Za-z .-]{0,79}", args.operator):
         parser.exit(2, "The operator name must contain only letters, spaces, periods or hyphens.\n")
     try:
         return fetch(args.output, args.operator, args.resume, args.election,
-                     args.from_report, args.from_province, args.only_report)
+                     args.from_report, args.from_province, args.only_report, args.from_ballot)
     except Stop as error:
         print(json.dumps({"status": "stopped", "reason": str(error)}))
         return 1
