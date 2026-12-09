@@ -15,7 +15,7 @@ Resource group `rg-openpulse-scheduler-prod`, South Africa North.
 | `func-openpulse-scheduler-prod` (Flex Consumption) | scheduled jobs calling backend routes with the cron secret |
 | `pg-openpulse-primary-prod` | PostgreSQL 17 via private endpoint `pe-openpulse-postgres-prod` |
 | `stopenpulseschedprod` | Blob containers `briefs`, `official-source-archive` (backend managed identity) |
-| `kv-openpulse-scheduler` | runtime secrets (RBAC model) — some credentials are plain app settings instead; never print values |
+| `kv-openpulse-scheduler` | runtime secrets (RBAC model); every backend credential is a Key Vault reference (`backend-<setting>` secrets, per-secret read for the backend identity) except the public Clerk publishable key; never print values |
 | `redis-openpulse-cache-san` (Redis Enterprise, South Africa North) | data cache used by the backend; `azure/backend/README.md` still names an older France Central cache — the live list is authoritative |
 | `cae-openpulse-backup-prod`, jobs `job-openpulse-backup-prod` / `job-openpulse-restore-test-prod`, registry `acropenpulsebackupprod` | nightly backup and monthly restore test |
 | `log-openpulse-scheduler-prod`, `appi-openpulse-scheduler-prod`, action group `ag-openpulse-cost-alerts` (openpulse1@gmail.com) | logs and alerts |
