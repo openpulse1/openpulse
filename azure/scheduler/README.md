@@ -79,16 +79,20 @@ so a healthy slow run is not aborted as a failure.
 
 ## Local commands
 
-```
-npm install
+From the repository root, on Node 22:
+
+```bash
+npm ci
+cd azure/scheduler
+npm ci
 npm run typecheck
 npm test          # compiles, then node --test
 npm run build     # emits dist/ — the deployment artifact
 ```
 
-The repository's Node is 20; the Function App targets Node 22, so `npm install`
-prints an engine warning. Tests compile before running because
-`--experimental-strip-types` needs Node 22.6+.
+The discovery bundle uses shared source and dependencies from the repository
+root. For its default-off timer and activation prerequisites, see the
+[M3 discovery worker design](../../docs/phase-3/entity-intelligence/m3-function-worker.md).
 
 ## Retry budget vs host timeout
 
@@ -183,9 +187,10 @@ Deploy only from a committed, pushed revision. The timer must already be
 disabled before the first deploy.
 
 ```bash
+npm ci                           # from the repository root
 cd azure/scheduler
 npm ci
-npm run build                    # emits dist/ (2 JS files)
+npm run build                    # emits dist/
 func azure functionapp publish func-openpulse-scheduler-prod --javascript
 ```
 
@@ -195,6 +200,7 @@ Basic-auth publishing (SCM and FTP) is disabled on this app and on the backend
 `func ... publish` is refused with 401, deploy the same build as a zip:
 
 ```bash
+npm ci                           # from the repository root
 cd azure/scheduler && npm ci && npm run build && npm prune --omit=dev
 zip -qr /tmp/openpulse-scheduler.zip host.json package.json dist node_modules
 az functionapp deployment source config-zip -g rg-openpulse-scheduler-prod \

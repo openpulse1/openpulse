@@ -2,5 +2,5 @@
   "extends": "./tsconfig.json",
   "compilerOptions": { "outDir": "dist-test", "noEmit": false },
   "include": ["src/**/*.ts", "test/**/*.ts"],
-  "exclude": ["node_modules", "dist", "dist-test"]
+  "exclude": ["node_modules", "src/discovery", "src/functions/entityDiscoveryWorker.ts", "dist", "dist-test"]
 }

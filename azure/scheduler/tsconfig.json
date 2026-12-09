@@ -15,5 +15,5 @@
     "sourceMap": false
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["node_modules", "dist", "test"]
+  "exclude": ["node_modules", "src/discovery", "src/functions/entityDiscoveryWorker.ts", "dist", "test"]
 }

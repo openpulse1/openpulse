@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { EXTRACTION_VERSION, type ExtractedMention, type SurfaceKind } from './extract';
 import { RESOLVER_VERSION, type Resolution } from './resolve';
 
-export const COMPACT_SOURCES = ['articles', 'knowledge_chunks', 'pmg_content'] as const;
+export const COMPACT_SOURCES = ['articles', 'knowledge_chunks', 'pmg_content', 'official_document_versions'] as const;
 export type CompactSource = typeof COMPACT_SOURCES[number];
 
 /** Kinds kept as observations. Everything else is counted, not stored. */
