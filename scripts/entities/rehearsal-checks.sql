@@ -4,6 +4,58 @@
 begin;
 set local statement_timeout = '300s';
 
+-- Milestone 2 catalogs. Only the owner can pin evidence and append revocations.
+-- The service role publishes through the RPC and can read committed versions.
+do $$
+declare
+  t regclass;
+  f record;
+begin
+  foreach t in array array['public.entity_m2_publication_approvals'::regclass,
+    'public.entity_m2_publication_revocations'::regclass, 'public.entity_m2_fact_versions'::regclass,
+    'public.entity_m2_fact_heads'::regclass]
+  loop
+    if not (select relrowsecurity from pg_catalog.pg_class where oid = t)
+      or has_table_privilege('anon', t, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+      or has_table_privilege('authenticated', t, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+      or has_table_privilege('service_role', t, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+      or has_table_privilege('service_role', t, 'SELECT') is distinct from
+        (t in ('public.entity_m2_fact_versions'::regclass, 'public.entity_m2_fact_heads'::regclass))
+      then raise exception 'CHECK_FAIL M2 relation access %', t; end if;
+  end loop;
+  if has_schema_privilege('anon', 'entity_publication_internal', 'USAGE,CREATE')
+    or has_schema_privilege('authenticated', 'entity_publication_internal', 'USAGE,CREATE')
+    or has_schema_privilege('service_role', 'entity_publication_internal', 'CREATE')
+    or not has_schema_privilege('service_role', 'entity_publication_internal', 'USAGE')
+    then raise exception 'CHECK_FAIL M2 internal schema access'; end if;
+  for f in select
+    to_regprocedure(signature) as fn, executable, definer, search_path
+    from (values
+      ('public.publish_entity_publication(jsonb)', true, false, 'pg_catalog, public'),
+      ('public.get_publication_receipt(text)', true, false, 'pg_catalog, public'),
+      ('entity_publication_internal.publish_entity_publication(jsonb)', true, false, 'pg_catalog, public'),
+      ('entity_publication_internal.publish_m2(jsonb)', true, true, 'pg_catalog, pg_temp'),
+      ('entity_publication_internal.m2_census()', false, false, 'pg_catalog'),
+      ('entity_publication_internal.hash_json(jsonb)', false, false, 'pg_catalog'),
+      ('entity_publication_internal.m2_record_key(jsonb,text)', false, false, 'pg_catalog'),
+      ('entity_publication_internal.m2_capture(jsonb,jsonb,text,text[],timestamp with time zone,boolean)', false, false, 'pg_catalog'),
+      ('entity_publication_internal.m2_owner(jsonb,jsonb,text,text,boolean,jsonb)', false, false, 'pg_catalog'),
+      ('entity_publication_internal.m2_candidate(text,text)', false, false, 'pg_catalog'),
+      ('entity_publication_internal.m2_held_source(jsonb)', false, false, 'pg_catalog'),
+      ('entity_publication_internal.guard_m2_receipt()', false, false, 'pg_catalog')
+    ) expected(signature, executable, definer, search_path)
+  loop
+    if f.fn is null or has_function_privilege('anon', f.fn, 'EXECUTE')
+      or has_function_privilege('authenticated', f.fn, 'EXECUTE')
+      or has_function_privilege('service_role', f.fn, 'EXECUTE') is distinct from f.executable
+      or not exists(select 1 from pg_catalog.pg_proc where oid = f.fn and prosecdef = f.definer
+        and proconfig = array['search_path=' || f.search_path])
+      then raise exception 'CHECK_FAIL M2 function access or search path %', f.fn; end if;
+  end loop;
+  raise notice 'milestone 2 publication catalogs passed';
+end;
+$$;
+
 do $$
 declare
   m1 uuid; m2 uuid; m3 uuid; person uuid; conn text; src text; n int; expected int; r jsonb; anchor jsonb;

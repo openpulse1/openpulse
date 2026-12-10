@@ -25,6 +25,7 @@ const psql = (sql: string) => {
   return r.stdout.trim();
 };
 const LAST_ENTITY_MIGRATION = '20261120090000_entity_identity_predicate_scope.sql';
+const M2_PUBLICATION_MIGRATION = '20261210110000_m2_entity_publication.sql';
 const AS_REHEARSAL = "set openpulse.check_target = 'rehearsal';\n";
 const age = (days: number) => psql(`update public.entity_register_versions set observed_at = observed_at - interval '${days} days'`);
 const leftovers = () => psql(`select (select count(*) from public.entities where type = 'matter') || '/'
@@ -49,6 +50,7 @@ describe.skipIf(!enabled)('rehearsal checks (isolated local Postgres, all entity
     expect(migrations.at(-1)).toBe('20261120090000_entity_identity_predicate_scope.sql');
     for (const name of migrations) psql(readFileSync(join(root, 'supabase/migrations', name), 'utf8'));
     psql(fixture('policies.sql'));
+    psql(readFileSync(join(root, 'supabase/migrations', M2_PUBLICATION_MIGRATION), 'utf8'));
     psql(`insert into public.knowledge_chunks(id, title, content) values
         ('20000000-0000-4000-8000-000000000001', 'Gazette', 'Proclamation No. 1 of 2025 establishes the commission.');
       insert into public.articles(id, title, content, platform) values ('10000000-0000-4000-8000-000000000001',
@@ -61,6 +63,7 @@ describe.skipIf(!enabled)('rehearsal checks (isolated local Postgres, all entity
     const r = run(CHECKS);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).toContain('task2 readiness: {"state": "absent"');
+    expect(r.stderr).toContain('milestone 2 publication catalogs passed');
     expect(r.stderr).toContain('all rehearsal checks passed');
     expect(leftovers()).toBe('0/0/0');
   });

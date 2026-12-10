@@ -2,6 +2,13 @@ begin read only;
 set local search_path = pg_catalog, public;
 set local statement_timeout = '90s';
 
+-- On a disposable restore with M2 installed, include the live fact heads.
+-- The earlier projection remains available on pre-M2 backups.
+select to_regprocedure('entity_publication_internal.m2_census()') is not null as m2_census_installed \gset
+\if :m2_census_installed
+select entity_publication_internal.m2_census();
+\else
+
 with snapshot_entities as (
   select e.id, jsonb_build_object(
     'id', e.id, 'name', e.name, 'type', e.type,
@@ -44,4 +51,5 @@ select jsonb_build_object(
   -- Milestone 2 fact revision storage does not exist in this backup.
   'revisions', '[]'::jsonb
 );
+\endif
 commit;
