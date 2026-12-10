@@ -62,6 +62,11 @@ every document class we hold, including election results.
 
 ## Work order
 
+R0 is done (9 and 10 December). Its results changed R2 and R4: Decision-1.1 replaces
+Cohere as the reranker, and AI Search becomes the first stage. The build is planned in
+`retrieval-build-plan.md` (steps B0 to B7), which supersedes R2 and R4 below. It keeps this
+phase's place after Phase 3.6.
+
 | Step | What | Owner | Needs |
 |---|---|---|---|
 | R0 | Frozen retrieval evaluation: ~120 questions across results, candidates, councillors, manifestos, gazettes, commissions, Stats SA and party funding, each with its expected chunk(s). It runs the real `match_knowledge_chunks` read-only and reports Recall@5/10 and MRR per class. | chief engineer | embedding calls for the questions (cents) |
