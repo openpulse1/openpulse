@@ -1,6 +1,6 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { distinctPeople, reviewedCandidates } from './fixtures/person-identities/m2-name-candidates';
@@ -14,6 +14,8 @@ import { M2_PUBLICATION_VERSION, m2PayloadSchema, m2ValidationEvidence, type M2C
 import { commissionPersonAuthorityKey, m2ClaimHash, validateM2Publication } from '@/lib/entities/m2-publication-validator';
 import { preparePublication, proposeCanonicalId, publicationHash, PUBLICATION_FILES,
   serializePublication } from '@/lib/entities/publication-package';
+import { readPoliceCapture } from '../scripts/capture-m2-police-facts';
+import { policeParent, prepareM2PoliceFacts } from '../scripts/prepare-m2-police-facts';
 import { jsonLiteral, literal } from './fixtures/institution-acceptance/database';
 
 const enabled = process.env.M2_PUBLICATION_DB_TEST === 'isolated-local';
@@ -154,6 +156,42 @@ function refused(p: Request, code: string) {
   expect(result.status).not.toBe(0);
   expect(result.error).toContain(code);
   expect(state()).toEqual(before);
+}
+
+function replayPoliceFacts(parent: Request, admission: ReturnType<typeof m2PayloadSchema.parse>,
+  parentEvidence: M2ValidationEvidence, captureDir: string, outputDir: string) {
+  const canonical = census();
+  const before = state();
+  const parentBatch = m2PayloadSchema.parse(JSON.parse(parent.package_json));
+  const keys = ['acting', 'suspended'] as const;
+  const captures = keys.flatMap(key => existsSync(join(captureDir, key + '.receipt.json')) ? [readPoliceCapture(captureDir, key)] : []);
+  const candidate = prepareM2PoliceFacts({ admission, parentBatch, parentEvidence, canonical, captures,
+    checkedAt: new Date().toISOString() });
+  expect(parent.manifest.packageSha256).toBe(policeParent.packageSha256);
+  expect(before).toMatchObject({ receipts: 1, heads: policeParent.rows, versions: policeParent.rows });
+  expect(candidate.audit).toMatchObject({ passed: captures.length, refused: keys.length - captures.length });
+  expect(candidate.audit.rows.filter(row => row.verdict === 'refused').every(row => row.codes.join() === 'CAPTURE_MISSING')).toBe(true);
+  const write = (file: string, data: unknown) =>
+    writeFileSync(join(outputDir, file), JSON.stringify(data, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+  write('post-parent-census.json', canonical);
+  write('captures.json', captures);
+  write('admission-package.json', { packageSha256: candidate.packageSha256, payload: candidate.payload });
+  let receipt = null;
+  if (candidate.request) {
+    approve(candidate.request);
+    receipt = apply(candidate.request);
+    expect(receipt).toMatchObject({ replayed: false, result: { entitiesInserted: 0, bindingsInserted: 0,
+      byKind: { office_fact: { inserted: 2, corrected: 0, reused: 0 } } } });
+    const after = state();
+    expect(after).toEqual({ ...before, receipts: 2, heads: policeParent.rows + 2, versions: policeParent.rows + 2 });
+    expect(apply(candidate.request)).toEqual({ ...receipt, replayed: true });
+    expect(state()).toEqual(after);
+    write('request.json', candidate.request);
+  } else {
+    expect(state()).toEqual(before);
+  }
+  write('replay.json', { parentPackageSha256: policeParent.packageSha256, packageSha256: candidate.packageSha256,
+    canonicalSnapshotSha256: candidate.payload.canonicalSnapshotSha256, before, after: state(), verdict: candidate.audit, receipt });
 }
 
 describe.skipIf(!enabled)('Milestone 2 publication in a disposable Postgres database', { timeout: 120_000 }, () => {
@@ -606,6 +644,11 @@ describe.skipIf(!enabled)('Milestone 2 publication in a disposable Postgres data
         excluded: validation.refused, excludedPersisted: 0 };
       const evidenceDir = process.env.M2_PUBLICATION_EVIDENCE_DIR;
       if (evidenceDir) writeFileSync(join(evidenceDir, replay.summaryFile), JSON.stringify(summary, null, 2) + '\n', { mode: 0o600 });
+      const policeCaptureDir = process.env.M2_POLICE_CAPTURE_DIR;
+      const policeOutputDir = process.env.M2_POLICE_OUTPUT_DIR;
+      if (replay.label === 'founder bind' && policeCaptureDir && policeOutputDir) {
+        replayPoliceFacts(p, payload, evidence, policeCaptureDir, policeOutputDir);
+      }
     });
   }
 });
