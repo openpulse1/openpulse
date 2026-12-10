@@ -17,7 +17,18 @@ import { preparePublication, proposeCanonicalId, publicationHash, PUBLICATION_FI
 import { jsonLiteral, literal } from './fixtures/institution-acceptance/database';
 
 const enabled = process.env.M2_PUBLICATION_DB_TEST === 'isolated-local';
-const closeout = process.env.M2_PUBLICATION_CLOSEOUT_DIR;
+const replays = [
+  { label: 'founder closeout', dir: process.env.M2_PUBLICATION_CLOSEOUT_DIR, founderFile: 'founder-decisions.json',
+    packageSha256: '5956be6a41b9666df6bd3469f6e829685f0b37433789fa272b5368055e990a3e',
+    passed: 512, refused: 75, nameHolds: 9, cabinetHolds: 3, reusedRoster: 20, variants: 13,
+    variantCabinet: 12, insertedPeople: 410, reusedPeople: 22, commissionRoles: 0,
+    summaryFile: 'closeout-replay.json' },
+  { label: 'founder bind', dir: process.env.M2_PUBLICATION_BIND_DIR, founderFile: 'founder-bindings.json',
+    packageSha256: '62d18ab4a702a35e56801816268bfd91a8edcb6759e238b793b72288f62d47b4',
+    passed: 546, refused: 41, nameHolds: undefined, cabinetHolds: undefined, reusedRoster: 29, variants: 22,
+    variantCabinet: 15, insertedPeople: 422, reusedPeople: 40, commissionRoles: 22,
+    summaryFile: 'bind-replay.json' },
+];
 const root = join(__dirname, '..');
 const docker = ['/usr/bin/docker', '--host', 'unix:///var/run/docker.sock'] as const;
 const container = 'openpulse-m2-publication-' + randomBytes(5).toString('hex');
@@ -505,83 +516,96 @@ describe.skipIf(!enabled)('Milestone 2 publication in a disposable Postgres data
     expect(run('set role service_role; select count(*) from public.entity_m2_fact_heads').output).toBe('0');
   });
 
-  it.skipIf(!closeout)('publishes the passing founder-closeout subset and excludes every refused claim', () => {
-    const dir = closeout!;
-    const packageBytes = readFileSync(join(dir, 'replay/admission-package.json'), 'utf8');
-    const evidenceBytes = readFileSync(join(dir, 'replay/trusted-evidence.json'), 'utf8');
-    const founderBytes = readFileSync(join(dir, 'replay/founder-decisions.json'), 'utf8');
-    expect(sha256(founderBytes)).toBe('f93f774f367c856ae9a45095db33a9deefe16afc0bbc3e9cda1567ee943d2071');
-    const parent = JSON.parse(packageBytes);
-    expect(parent.packageSha256).toBe('5956be6a41b9666df6bd3469f6e829685f0b37433789fa272b5368055e990a3e');
-    const evidence = m2ValidationEvidence.parse(JSON.parse(evidenceBytes));
-    const hash = parent.packageSha256;
-    const checkedAt = new Date().toISOString();
-    const validation = validateM2Publication(parent, { expectedPackageSha256: hash, checkedAt, evidence });
-    expect(validation).toMatchObject({ passed: 512, refused: 75, byCode: { CANONICAL_NAME_CANDIDATE: 9, ROSTER_LINK_REFUSED: 3 } });
-    const payload = m2PayloadSchema.parse(parent.payload);
-    const canonical = evidence.canonical!;
-    seedCensus(canonical);
-    expect(census()).toEqual(canonical);
-    const capture = evidence.captures.find(c => c.url === PARLIAMENT_MEMBERS_URL && c.capturedAt.startsWith('2026-12-08'))!;
-    const raw = readFileSync('/home/lunga/openpulse-acquisition/m2-directories-20261208/parliament.html', 'utf8');
-    expect(sha256(raw)).toBe(capture.captureSha256);
-    register(raw, capture.capturedAt);
-    const rows = validation.rows.filter(row => row.verdict === 'pass').map(row => payload.rows[row.index - 1]);
-    const matter = rows.find(row => row.kind === 'matter_candidate')!;
-    expect(matter.kind === 'matter_candidate' && matter.data.reviewReference).toBe('MM1');
-    const pdfHash = matter.source.captureSha256!;
-    const pdf = readFileSync(join('/home/lunga/openpulse-acquisition/madlanga-tor-20261208', pdfHash + '.bin'));
-    expect(createHash('sha256').update(pdf).digest('hex')).toBe(pdfHash);
-    const extracted = spawnSync('/usr/bin/pdftotext', ['-layout', '-', '-'], { input: pdf, encoding: 'utf8', maxBuffer: 2_000_000 });
-    expect(extracted.status).toBe(0);
-    const text = extracted.stdout;
-    expect(/appoint a Judicial Commission of Inquiry/iu.test(text.replace(/\s+/gu, ' '))).toBe(true);
-    db(`insert into public.knowledge_chunks(id,title,content) values ('${sourceId}','Proclamation R.269 of 2025',${literal(text)})`);
-    const p = request(rows, evidence, hash, { [m2ClaimHash(matter)]: { captureSha256: pdfHash, source_identity: 'knowledge_chunks',
-      source_record_id: sourceId, source_sha256: sha256(text), participants: [] } });
-    const check = validateM2Publication({ packageSha256: p.manifest.packageSha256, payload: JSON.parse(p.package_json) },
-      { expectedPackageSha256: p.manifest.packageSha256, checkedAt, evidence });
-    expect(check).toMatchObject({ verdict: 'pass', passed: rows.length, refused: 0 });
-    approve(p);
-    const receipt = apply(p);
-    const included = new Set(rows.map(m2ClaimHash));
-    const excluded = validation.rows.filter(r => !included.has(r.claimSha256));
-    expect(db(`select count(*) from public.entity_m2_fact_versions
-      where version_sha256 in (select jsonb_array_elements_text(${jsonLiteral(excluded.map(r => r.claimSha256))}))`)).toBe('0');
-    expect(state()).toMatchObject({ versions: rows.length, heads: rows.length, receipts: 1 });
-
-    const people = JSON.parse(db(`select jsonb_build_object(
-      'inserted', count(distinct f.canonical_id) filter (where c.id is null),
-      'reused', count(distinct f.canonical_id) filter (where c.id is not null))
-      from public.entity_m2_fact_versions f join public.entities e on e.id = f.canonical_id and e.type = 'person'
-      left join jsonb_to_recordset(${jsonLiteral(canonical.entities)}) c(id uuid) on c.id = e.id
-      where f.kind in ('roster_link', 'cabinet_entry', 'commission_office_holder', 'commission_participant')`));
-    const reviewed = evidence.identityReuse!;
-    const owners = new Map(census().entities.map(entity => [entity.id, entity]));
-    const before = new Map(canonical.entities.map(entity => [entity.id, entity]));
-    const variantAuthorityKeys = new Set<string>();
-    for (const decision of reviewed) {
-      const row = rows.find(candidate => m2ClaimHash(candidate) === decision.claimSha256);
-      if (row?.kind !== 'roster_link') throw new Error('M2_REVIEWED_ROSTER_REUSE_NOT_APPLIED');
-      const owner = owners.get(decision.entityId)!;
-      expect(owner.name).toBe(before.get(decision.entityId)?.name);
-      if (normalizeEntityName(owner.name) !== normalizeEntityName(row.data.officialName)) {
-        expect(owner.aliases).toContain(row.data.officialName);
-        variantAuthorityKeys.add(decision.authorityKey);
+  for (const replay of replays) {
+    it.skipIf(!replay.dir)(`publishes the passing ${replay.label} subset and excludes every refused claim`, () => {
+      const dir = replay.dir!;
+      const packageBytes = readFileSync(join(dir, 'replay/admission-package.json'), 'utf8');
+      const evidenceBytes = readFileSync(join(dir, 'replay/trusted-evidence.json'), 'utf8');
+      const founderBytes = readFileSync(join(dir, 'replay', replay.founderFile), 'utf8');
+      if (replay.label === 'founder closeout') {
+        expect(sha256(founderBytes)).toBe('f93f774f367c856ae9a45095db33a9deefe16afc0bbc3e9cda1567ee943d2071');
+      } else {
+        const founder = JSON.parse(founderBytes);
+        expect(founder.rosterReuses).toHaveLength(9);
+        expect(founder.personDecisions).toHaveLength(23);
       }
-    }
-    expect(reviewed).toHaveLength(20);
-    expect(variantAuthorityKeys.size).toBe(13);
-    const variantCabinet = payload.rows.filter(row => row.kind === 'cabinet_entry' && row.data.parliamentKey
-      && variantAuthorityKeys.has(row.data.parliamentKey));
-    expect(variantCabinet).toHaveLength(12);
-    expect(variantCabinet.every(row => included.has(m2ClaimHash(row)))).toBe(true);
-    expect(people.inserted).toBe(410);
-    const summary = { parentSha256: hash, subsetSha256: p.manifest.packageSha256, evidenceSha256: p.manifest.evidenceSha256,
-      byKind: validation.byKind, published: receipt.result, people, rosterReuses: reviewed.length,
-      variantReuses: variantAuthorityKeys.size, variantCabinetEntries: variantCabinet.length,
-      excluded: validation.refused, excludedPersisted: 0 };
-    const evidenceDir = process.env.M2_PUBLICATION_EVIDENCE_DIR;
-    if (evidenceDir) writeFileSync(join(evidenceDir, 'closeout-replay.json'), JSON.stringify(summary, null, 2) + '\n', { mode: 0o600 });
-  });
+      const parent = JSON.parse(packageBytes);
+      expect(parent.packageSha256).toBe(replay.packageSha256);
+      const evidence = m2ValidationEvidence.parse(JSON.parse(evidenceBytes));
+      const hash = parent.packageSha256;
+      const checkedAt = new Date().toISOString();
+      const validation = validateM2Publication(parent, { expectedPackageSha256: hash, checkedAt, evidence });
+      if (validation.code) throw new Error(validation.code);
+      expect(validation).toMatchObject({ passed: replay.passed, refused: replay.refused });
+      expect(validation.byCode.CANONICAL_NAME_CANDIDATE).toBe(replay.nameHolds);
+      expect(validation.byCode.ROSTER_LINK_REFUSED).toBe(replay.cabinetHolds);
+      const payload = m2PayloadSchema.parse(parent.payload);
+      const canonical = evidence.canonical!;
+      seedCensus(canonical);
+      expect(census()).toEqual(canonical);
+      const capture = evidence.captures.find(c => c.url === PARLIAMENT_MEMBERS_URL && c.capturedAt.startsWith('2026-12-08'))!;
+      const raw = readFileSync('/home/lunga/openpulse-acquisition/m2-directories-20261208/parliament.html', 'utf8');
+      expect(sha256(raw)).toBe(capture.captureSha256);
+      register(raw, capture.capturedAt);
+      const rows = validation.rows.filter(row => row.verdict === 'pass').map(row => payload.rows[row.index - 1]);
+      const matter = rows.find(row => row.kind === 'matter_candidate')!;
+      expect(matter.kind === 'matter_candidate' && matter.data.reviewReference).toBe('MM1');
+      const pdfHash = matter.source.captureSha256!;
+      const pdf = readFileSync(join('/home/lunga/openpulse-acquisition/madlanga-tor-20261208', pdfHash + '.bin'));
+      expect(createHash('sha256').update(pdf).digest('hex')).toBe(pdfHash);
+      const extracted = spawnSync('/usr/bin/pdftotext', ['-layout', '-', '-'], { input: pdf, encoding: 'utf8', maxBuffer: 2_000_000 });
+      expect(extracted.status).toBe(0);
+      const text = extracted.stdout;
+      expect(/appoint a Judicial Commission of Inquiry/iu.test(text.replace(/\s+/gu, ' '))).toBe(true);
+      db(`insert into public.knowledge_chunks(id,title,content) values ('${sourceId}','Proclamation R.269 of 2025',${literal(text)})`);
+      const p = request(rows, evidence, hash, { [m2ClaimHash(matter)]: { captureSha256: pdfHash, source_identity: 'knowledge_chunks',
+        source_record_id: sourceId, source_sha256: sha256(text), participants: [] } });
+      const check = validateM2Publication({ packageSha256: p.manifest.packageSha256, payload: JSON.parse(p.package_json) },
+        { expectedPackageSha256: p.manifest.packageSha256, checkedAt, evidence });
+      expect(check).toMatchObject({ verdict: 'pass', passed: rows.length, refused: 0 });
+      approve(p);
+      const receipt = apply(p);
+      const included = new Set(rows.map(m2ClaimHash));
+      const excluded = validation.rows.filter(r => !included.has(r.claimSha256));
+      expect(db(`select count(*) from public.entity_m2_fact_versions
+        where version_sha256 in (select jsonb_array_elements_text(${jsonLiteral(excluded.map(r => r.claimSha256))}))`)).toBe('0');
+      expect(state()).toMatchObject({ versions: rows.length, heads: rows.length, receipts: 1 });
+
+      const people = JSON.parse(db(`select jsonb_build_object(
+        'inserted', count(distinct f.canonical_id) filter (where c.id is null),
+        'reused', count(distinct f.canonical_id) filter (where c.id is not null))
+        from public.entity_m2_fact_versions f join public.entities e on e.id = f.canonical_id and e.type = 'person'
+        left join jsonb_to_recordset(${jsonLiteral(canonical.entities)}) c(id uuid) on c.id = e.id
+        where f.kind in ('roster_link', 'cabinet_entry', 'commission_office_holder', 'commission_participant')`));
+      const reviewed = evidence.identityReuse!;
+      const owners = new Map(census().entities.map(entity => [entity.id, entity]));
+      const before = new Map(canonical.entities.map(entity => [entity.id, entity]));
+      const variantAuthorityKeys = new Set<string>();
+      for (const decision of reviewed) {
+        const row = rows.find(candidate => m2ClaimHash(candidate) === decision.claimSha256);
+        if (row?.kind !== 'roster_link') throw new Error('M2_REVIEWED_ROSTER_REUSE_NOT_APPLIED');
+        const owner = owners.get(decision.entityId)!;
+        expect(owner.name).toBe(before.get(decision.entityId)?.name);
+        if (normalizeEntityName(owner.name) !== normalizeEntityName(row.data.officialName)) {
+          expect(owner.aliases).toContain(row.data.officialName);
+          variantAuthorityKeys.add(decision.authorityKey);
+        }
+      }
+      expect(reviewed).toHaveLength(replay.reusedRoster);
+      expect(variantAuthorityKeys.size).toBe(replay.variants);
+      const variantCabinet = payload.rows.filter(row => row.kind === 'cabinet_entry' && row.data.parliamentKey
+        && variantAuthorityKeys.has(row.data.parliamentKey));
+      expect(variantCabinet).toHaveLength(replay.variantCabinet);
+      expect(variantCabinet.every(row => included.has(m2ClaimHash(row)))).toBe(true);
+      expect(people).toEqual({ inserted: replay.insertedPeople, reused: replay.reusedPeople });
+      expect(Number(db("select count(*) from public.entity_m2_fact_versions where kind in ('commission_office_holder','commission_participant')")))
+        .toBe(replay.commissionRoles);
+      const summary = { parentSha256: hash, subsetSha256: p.manifest.packageSha256, evidenceSha256: p.manifest.evidenceSha256,
+        byKind: validation.byKind, published: receipt.result, people, rosterReuses: reviewed.length,
+        variantReuses: variantAuthorityKeys.size, variantCabinetEntries: variantCabinet.length,
+        excluded: validation.refused, excludedPersisted: 0 };
+      const evidenceDir = process.env.M2_PUBLICATION_EVIDENCE_DIR;
+      if (evidenceDir) writeFileSync(join(evidenceDir, replay.summaryFile), JSON.stringify(summary, null, 2) + '\n', { mode: 0o600 });
+    });
+  }
 });
