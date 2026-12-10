@@ -36,6 +36,7 @@ MIGRATIONS=(
   "20261119090000_scheduler_source_health.sql|to_regclass('public.scheduler_source_health') is not null and $(granted 'public.record_scheduler_source_health(text,boolean)') and $(def_has 'public.observe_official_documents(jsonb)' 'consecutive_failures < 3')"
   "20261120090000_entity_identity_predicate_scope.sql|$(def_has 'public.person_mention_attachment_lexicon()' 'person-attachment-grammar-v2') and $(def_has 'public.person_mention_grammar_attachment(text,text,text[])' 'predicates')"
   "20261209150000_tabular_chunk_provenance.sql|$(def_has 'public.valid_chunk_provenance(jsonb,integer,integer)' 'source_table_row_1_based') and $(granted 'public.valid_chunk_provenance(jsonb,integer,integer)')"
+  "20261210110000_m2_entity_publication.sql|to_regclass('public.entity_m2_fact_heads') is not null and $(granted 'public.publish_entity_publication(jsonb)')"
 )
 say() { printf '\n== %s\n' "$*"; }
 token() {

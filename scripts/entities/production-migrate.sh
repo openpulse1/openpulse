@@ -80,6 +80,7 @@ MIGRATIONS=(
   "20261119090000_scheduler_source_health.sql|73b461dfe06e83c263a18d2c643b5d389a8b42990b5855555c41382c846084cf|to_regclass('public.scheduler_source_health') is not null and $(granted 'public.record_scheduler_source_health(text,boolean)') and $(def_has 'public.observe_official_documents(jsonb)' 'consecutive_failures < 3')"
   "20261120090000_entity_identity_predicate_scope.sql|483466862fb2935aaf77390a21f64a16292ae29d5c21ffd36f69a9cc708e9a11|$(def_has 'public.person_mention_attachment_lexicon()' 'person-attachment-grammar-v2') and $(def_has 'public.person_mention_grammar_attachment(text,text,text[])' 'predicates')"
   "20261209150000_tabular_chunk_provenance.sql|c04734a3cc887557448f66993057939c4c9aee17bd7b9e6d96be3443a9734fc4|$(def_has 'public.valid_chunk_provenance(jsonb,integer,integer)' 'source_table_row_1_based') and $(granted 'public.valid_chunk_provenance(jsonb,integer,integer)')"
+  "20261210110000_m2_entity_publication.sql|68653f21a44baac4cc5ff873ee588a8cc4e8e9a52e72fc5b2512fb929152278a|to_regclass('public.entity_m2_fact_heads') is not null and $(granted 'public.publish_entity_publication(jsonb)')"
 )
 m_file() { printf '%s' "${1%%|*}"; }
 m_sha() { local rest=${1#*|}; printf '%s' "${rest%%|*}"; }
