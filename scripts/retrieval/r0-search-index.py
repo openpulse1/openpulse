@@ -1,15 +1,23 @@
 """R0 shadow index: copies knowledge_chunks (id, title, class, text, existing embedding) from
 Postgres, read-only, into an Azure AI Search index for comparison. No embedding calls.
 Auth: Entra token, or the admin key from SEARCH_API_KEY (env only). Prints counts only.
-Usage: python3 -I r0-search-index.py create|load  (env PGHOST PGUSER PGDATABASE; az logged in)"""
+Usage: python3 r0-search-index.py create|load [resume_after_id]  (env PGHOST PGUSER PGDATABASE; az logged in)"""
 import json, os, subprocess, sys, time, urllib.error, urllib.request
 SERVICE = "https://srch-openpulse-prod.search.windows.net"
 INDEX = "kc-shadow-r0"
 API = "2024-07-01"
 
+_tokens = {}
+
 def token(resource):
-    return subprocess.run(["az", "account", "get-access-token", "--resource", resource, "--query", "accessToken",
+    # Entra tokens last about an hour; reuse one for 30 minutes.
+    hit = _tokens.get(resource)
+    if hit and time.time() - hit[1] < 1800:
+        return hit[0]
+    value = subprocess.run(["az", "account", "get-access-token", "--resource", resource, "--query", "accessToken",
                            "-o", "tsv"], capture_output=True, text=True, check=True).stdout.strip()
+    _tokens[resource] = (value, time.time())
+    return value
 
 def auth():
     # SEARCH_API_KEY (admin key, env only) when the signed-in identity has no data-plane role.
@@ -45,10 +53,14 @@ SCHEMA = {
 }
 
 def pg_page(after, n):
-    sql = (f"begin read only; select json_build_object('id', id::text, 'title', source_title, 'document_type', "
-           f"document_type, 'content', content, 'embedding', embedding::text) from knowledge_chunks "
-           f"where embedding is not null and classification_status <> 'rejected' and id::text > '{after}' "
-           f"order by id::text limit {n}; rollback;")
+    # Page on the uuid primary key (same order as its text form) and build JSON only for the page:
+    # ordering by id::text made Postgres serialise every row before picking 1,000.
+    start = after or "00000000-0000-0000-0000-000000000000"
+    sql = (f"begin read only; with page as (select id from knowledge_chunks where embedding is not null "
+           f"and classification_status <> 'rejected' and id > '{start}'::uuid order by id limit {n}) "
+           f"select json_build_object('id', k.id::text, 'title', k.source_title, 'document_type', k.document_type, "
+           f"'content', k.content, 'embedding', k.embedding::text) from knowledge_chunks k join page using (id) "
+           f"order by k.id; rollback;")
     env = dict(os.environ, PGPASSWORD=token("https://ossrdbms-aad.database.windows.net"))
     out = subprocess.run(["psql", "-XAt", "-c", sql], capture_output=True, text=True, env=env, check=True).stdout
     return [json.loads(l) for l in out.splitlines() if l.startswith("{")]
@@ -57,7 +69,7 @@ if sys.argv[1] == "create":
     search("PUT", f"/indexes/{INDEX}", SCHEMA)
     print(f"index {INDEX} created or updated")
 elif sys.argv[1] == "load":
-    after, total = "", 0
+    after, total = (sys.argv[2] if len(sys.argv) > 2 else ""), 0  # resume after a logged id
     while True:
         rows = pg_page(after, 1000)
         if not rows: break
@@ -67,5 +79,5 @@ elif sys.argv[1] == "load":
             bad = [v for v in res.get("value", []) if not v.get("status")]
             if bad: raise SystemExit(f"{len(bad)} documents refused, first: {bad[0].get('errorMessage')}")
         total += len(rows); after = rows[-1]["id"]
-        print(f"loaded {total}", flush=True)
+        print(f"loaded {total} after={after}", flush=True)
     print(f"done: {total} documents")
