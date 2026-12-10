@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { distinctPeople, reviewedCandidates } from './fixtures/person-identities/m2-name-candidates';
 import { proposeCabinetPersonId } from '@/lib/entities/m2-cabinet-identity';
 import { CABINET_DIRECTORY_URL } from '@/lib/entities/connectors/cabinet';
 import { PARLIAMENT_MEMBERS_URL } from '@/lib/entities/connectors/parliament';
@@ -87,6 +88,27 @@ function run(input: ReturnType<typeof fixture>, asOf = checkedAt) {
   return validateM2Publication({ packageSha256, payload: input.payload },
     { expectedPackageSha256: packageSha256, checkedAt: asOf, evidence: input.evidence });
 }
+
+describe('census name candidates', () => {
+  function nameFixture(officialName: string, name: string) {
+    const row = roster();
+    row.data = { ...row.data, identity: { canonicalId: null, authorityKey: key }, officialName, rosterName: officialName };
+    const state: M2CanonicalSnapshot = { ...canonical, entities: [{ id: personId, type: 'person', name, aliases: [], authorityKeys: [] }] };
+    return { row, state, input: fixture([row], state) };
+  }
+
+  it.each(reviewedCandidates)('holds %s until its census candidate has a reuse decision', (officialName, name) => {
+    const { row, state, input } = nameFixture(officialName, name);
+    expect(run(input).byCode).toEqual({ CANONICAL_NAME_CANDIDATE: 1 });
+    input.evidence.identityReuse = [{ authorityKey: key, entityId: personId, reviewedBy: 'founder', reviewedOn,
+      claimSha256: m2ClaimHash(row), canonicalSnapshotSha256: publicationValueHash(state) }];
+    expect(run(input)).toMatchObject({ passed: 1 });
+  });
+
+  it.each(distinctPeople)('can create %s when the census has a different person with the same surname', (officialName, name) => {
+    expect(run(nameFixture(officialName, name).input)).toMatchObject({ passed: 1 });
+  });
+});
 
 describe('Milestone 2 offline publication contract', () => {
   it('audits a real-format legacy payload even inside the office window and never borrows a source URL', () => {
@@ -193,7 +215,7 @@ describe('Milestone 2 offline publication contract', () => {
     const unbound = roster();
     unbound.data.identity = { authorityKey: publicationValueHash('unbound'), canonicalId: null };
     unbound.data.officialName = unbound.data.rosterName = 'F Example';
-    expect(run(fixture([unbound])).byCode).toEqual({ CANONICAL_CONFLICT: 1 });
+    expect(run(fixture([unbound])).byCode).toEqual({ CANONICAL_NAME_CANDIDATE: 1 });
 
     const input = fixture([roster()]);
     input.evidence.canonical = null;
@@ -287,7 +309,7 @@ describe('founder-bound legacy roster reuse', () => {
     row.data.identity.canonicalId = null;
     row.data.officialName = 'Gayton Extended McKenzie';
     row.data.matchTier = 'A';
-    expect(run(fixture([row], state)).byCode).toEqual({ CANONICAL_ROSTER_NAME_CONFLICT: 1 });
+    expect(run(fixture([row], state)).byCode).toEqual({ CANONICAL_NAME_CANDIDATE: 1 });
   });
 });
 
@@ -544,7 +566,7 @@ describe('Cabinet close-out decisions', () => {
     }] };
     const input = fixture([newCandidate('Calvin Incumbent')], state);
     bindNew(input);
-    expect(run(input).rows[0].codes).toEqual(['CABINET_NEW_PERSON_CANDIDATE']);
+    expect(run(input).rows[0].codes).toEqual(['CANONICAL_NAME_CANDIDATE']);
   });
 
   it.each([true, false])('refuses a duplicated deterministic ID (same profile = %s)', sameProfile => {

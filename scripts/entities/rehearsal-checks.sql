@@ -37,10 +37,11 @@ begin
       ('entity_publication_internal.publish_m2(jsonb)', true, true, 'pg_catalog, pg_temp'),
       ('entity_publication_internal.m2_census()', false, false, 'pg_catalog'),
       ('entity_publication_internal.hash_json(jsonb)', false, false, 'pg_catalog'),
-      ('entity_publication_internal.m2_record_key(jsonb,text)', false, false, 'pg_catalog'),
+      ('entity_publication_internal.m2_record_key(jsonb,text,uuid,text)', false, false, 'pg_catalog'),
       ('entity_publication_internal.m2_capture(jsonb,jsonb,text,text[],timestamp with time zone,boolean)', false, false, 'pg_catalog'),
-      ('entity_publication_internal.m2_owner(jsonb,jsonb,text,text,boolean,jsonb)', false, false, 'pg_catalog'),
+      ('entity_publication_internal.m2_owner(jsonb,jsonb,text,text,boolean,jsonb,text)', false, false, 'pg_catalog'),
       ('entity_publication_internal.m2_candidate(text,text)', false, false, 'pg_catalog'),
+      ('entity_publication_internal.m2_given_candidate(text,text)', false, false, 'pg_catalog'),
       ('entity_publication_internal.m2_held_source(jsonb)', false, false, 'pg_catalog'),
       ('entity_publication_internal.guard_m2_receipt()', false, false, 'pg_catalog')
     ) expected(signature, executable, definer, search_path)

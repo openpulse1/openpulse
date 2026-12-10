@@ -133,14 +133,16 @@ returns jsonb language sql stable set search_path = pg_catalog as $$
   )
 $$;
 
-create function entity_publication_internal.m2_record_key(p jsonb, p_claim text)
-returns text language sql immutable strict set search_path = pg_catalog as $$
+create function entity_publication_internal.m2_record_key(p jsonb, p_claim text, p_owner uuid default null, p_body_key text default null)
+returns text language sql immutable set search_path = pg_catalog as $$
   select case p->>'kind'
     when 'roster_link' then entity_publication_internal.hash_json(jsonb_build_array(p->>'kind', p#>>'{data,identity,authorityKey}'))
     when 'roster_departure' then entity_publication_internal.hash_json(jsonb_build_array(p->>'kind', p#>>'{data,authorityKey}', p#>>'{source,captureSha256}'))
     when 'cabinet_entry' then entity_publication_internal.hash_json(jsonb_build_array(p->>'kind',
       coalesce(p#>>'{data,parliamentKey}', p#>>'{source,locator}'), p#>>'{data,listedOffice}', p#>>'{data,portfolio}'))
     when 'office_fact' then entity_publication_internal.hash_json(jsonb_build_array(p->>'kind', p#>'{data,identity}', p#>>'{data,office}'))
+    when 'commission_office_holder' then entity_publication_internal.hash_json(jsonb_build_array(p_body_key, p_owner, p->>'kind'))
+    when 'commission_participant' then entity_publication_internal.hash_json(jsonb_build_array(p_body_key, p_owner, p->>'kind'))
     when 'matter_candidate' then entity_publication_internal.hash_json(jsonb_build_array(
       lower(btrim(p#>>'{data,anchor,issuingAuthority}')), lower(btrim(p#>>'{data,anchor,jurisdiction}')),
       lower(btrim(p#>>'{data,anchor,recordType}')), public.normalize_matter_reference(p#>>'{data,anchor,reference}')))
@@ -192,22 +194,55 @@ begin
 end
 $$;
 
-create function entity_publication_internal.m2_candidate(p_name text, p_other text)
+-- Keep the candidate predicate in step with lib/entities/m2-person-name.ts.
+-- The one-edit branch compares the suffix after the first mismatch.
+create function entity_publication_internal.m2_given_candidate(p_left text, p_right text)
 returns boolean language sql immutable strict set search_path = pg_catalog as $$
-  select p_name = p_other or (
-    split_part(p_name, ' ', -1) = split_part(p_other, ' ', -1)
-    and exists (
-      select 1 from regexp_split_to_table(regexp_replace(p_name, ' [^ ]+$', ''), ' ') a
-      cross join regexp_split_to_table(regexp_replace(p_other, ' [^ ]+$', ''), ' ') b
-      where a = b or (length(a) >= 4 and length(b) >= 4 and left(a, 4) = left(b, 4))
-    )
+  with ordered as (
+    select case when length(p_left) <= length(p_right) then p_left else p_right end as shorter,
+           case when length(p_left) <= length(p_right) then p_right else p_left end as longer
+  ), lengths as (
+    select *, length(shorter) as a, length(longer) as b from ordered
+  ), mismatch as (
+    select lengths.*, (select min(n) from generate_series(1, a) n
+      where substr(shorter, n, 1) <> substr(longer, n, 1)) as pos from lengths
   )
+  select p_left = p_right or (a >= 4 and left(shorter, 4) = left(longer, 4))
+    or (b - a <= 1 and case when pos is null then b = a + 1
+      else substr(shorter, pos + (a = b)::integer) = substr(longer, pos + 1) end)
+  from mismatch
+$$;
+
+create function entity_publication_internal.m2_candidate(p_name text, p_other text)
+returns boolean language plpgsql immutable strict set search_path = pg_catalog as $$
+declare
+  a text[] := string_to_array(public.entity_connection_name(p_name), ' ');
+  b text[] := string_to_array(public.entity_connection_name(p_other), ' ');
+  a_end int := cardinality(a);
+  b_end int := cardinality(b);
+  a_surname int;
+  b_surname int;
+  particles text[] := array['van', 'von', 'der', 'den', 'de', 'du', 'le', 'la', 'del', 'da', 'di'];
+  suffixes text[] := array['sc', 'kc', 'qc'];
+begin
+  if a_end > 2 and a[a_end] = any(suffixes) then a_end := a_end - 1; end if;
+  if b_end > 2 and b[b_end] = any(suffixes) then b_end := b_end - 1; end if;
+  a_surname := a_end;
+  b_surname := b_end;
+  while a_surname > 2 and a[a_surname - 1] = any(particles) loop a_surname := a_surname - 1; end loop;
+  while b_surname > 2 and b[b_surname - 1] = any(particles) loop b_surname := b_surname - 1; end loop;
+  if array_to_string(a[a_surname:a_end], ' ') is distinct from array_to_string(b[b_surname:b_end], ' ')
+    then return false; end if;
+  return exists(select 1 from unnest(a[1:a_surname-1]) given
+    cross join unnest(b[1:b_surname-1]) candidate
+    where entity_publication_internal.m2_given_candidate(given, candidate));
+end
 $$;
 
 -- Resolve an authority or explicit identity against the locked census. A name
 -- collision can block creation. It can never create a binding on its own.
 create function entity_publication_internal.m2_owner(p_census jsonb, p_identity jsonb, p_name text,
-  p_type text, p_allow_new boolean, p_reuse jsonb default null)
+  p_type text, p_allow_new boolean, p_reuse jsonb default null, p_alternate_name text default null)
 returns uuid language plpgsql stable set search_path = pg_catalog as $$
 declare
   authority text := p_identity->>'authorityKey';
@@ -223,9 +258,11 @@ begin
   if p_reuse is not null then
     owner := (p_reuse->>'entityId')::uuid;
     if authority is null or bound is not null or (requested is not null and requested <> owner)
-      or not exists(select 1 from jsonb_array_elements(p_census) where value->>'id' = owner::text
-        and value->>'type' = 'person' and value->'authorityKeys' = '[]'::jsonb)
-      or not coalesce(owner = any(named), false)
+      or not exists(select 1 from jsonb_array_elements(p_census) e
+        cross join jsonb_array_elements_text(e.value->'aliases' || jsonb_build_array(e.value->>'name')) n
+        where e.value->>'id' = owner::text and e.value->>'type' = 'person' and e.value->'authorityKeys' = '[]'::jsonb
+          and (entity_publication_internal.m2_candidate(p_name, n)
+            or entity_publication_internal.m2_candidate(p_alternate_name, n)))
       then raise exception 'M2_CANONICAL_REUSE_MISMATCH'; end if;
     return owner;
   end if;
@@ -238,6 +275,11 @@ begin
     return owner;
   end if;
   if not p_allow_new or authority is null then raise exception 'M2_IDENTITY_MISSING'; end if;
+  if p_type = 'person' and exists(select 1 from jsonb_array_elements(p_census) e
+    cross join jsonb_array_elements_text(e.value->'aliases' || jsonb_build_array(e.value->>'name')) n
+    where e.value->>'type' = 'person' and (entity_publication_internal.m2_candidate(p_name, n)
+      or entity_publication_internal.m2_candidate(p_alternate_name, n)))
+    then raise exception 'CANONICAL_NAME_CANDIDATE'; end if;
   owner := public.entity_publication_uuid(authority);
   if named is not null or exists(select 1 from jsonb_array_elements(p_census) where value->>'id' = owner::text)
     then raise exception 'M2_CANONICAL_CONFLICT'; end if;
@@ -303,7 +345,11 @@ declare
   roster jsonb := '{}'::jsonb;
   planned jsonb := '{}'::jsonb;
   planned_names text[] := '{}';
-  bodies uuid[] := '{}';
+  bodies jsonb := '{}'::jsonb;
+  body_key text;
+  person_decision jsonb;
+  reviewed_roster_reuse boolean;
+  official_alias text;
   cabinet_people uuid[] := '{}';
   cabinet_profiles text[] := '{}';
   entries jsonb := '[]'::jsonb;
@@ -446,6 +492,8 @@ begin
     body_id := (data->>'body')::uuid;
     authority := data#>>'{identity,authorityKey}';
     link := null;
+    body_key := bodies->>body_id::text;
+    reviewed_roster_reuse := false;
     if coalesce(kind, '') not in ('roster_link', 'roster_departure', 'cabinet_entry', 'office_fact', 'commission_body',
       'commission_office_holder', 'commission_participant', 'matter_candidate', 'correction')
       or jsonb_typeof(data) is distinct from 'object' or jsonb_typeof(refs) is distinct from 'array'
@@ -473,6 +521,22 @@ begin
       or (review->>'reviewedOn')::date < ((source->>'capturedAt')::timestamptz at time zone 'Africa/Johannesburg')::date
       or exists(select 1 from public.entity_m2_publication_revocations v where v.kind = 'decision' and v.sha256 = review->>'decisionSha256')
       then raise exception 'M2_REVIEW_UNVERIFIED'; end if;
+    person_decision := decision->'personIdentity';
+    if person_decision is not null and (
+      kind not in ('commission_office_holder', 'commission_participant', 'office_fact')
+      or coalesce(person_decision->>'kind', '') not in ('new_person', 'existing_person', 'roster_member')
+      or (kind = 'office_fact' and person_decision->>'kind' <> 'existing_person')
+      or person_decision->'identity' is distinct from data->'identity'
+      or person_decision->>'claimSha256' is distinct from claim
+      or person_decision->>'canonicalSnapshotSha256' is distinct from census_hash
+      or person_decision->>'reviewedBy' is distinct from 'founder'
+      or (person_decision->>'reviewedOn')::date > today
+      or (kind <> 'office_fact' and person_decision->>'reviewedOn' is distinct from review->>'reviewedOn')
+      or (person_decision->>'kind' = 'existing_person' and (data#>>'{identity,canonicalId}' is null or authority is not null))
+      or (person_decision->>'kind' <> 'existing_person' and (data#>>'{identity,canonicalId}' is not null or authority is null))
+      or entity_publication_internal.hash_json(jsonb_build_object('claimSha256', claim,
+        'reviewedOn', review->>'reviewedOn', 'personIdentity', person_decision)) is distinct from review->>'decisionSha256'
+    ) then raise exception 'M2_PERSON_DECISION_MISMATCH'; end if;
     capture_claim := claim;
     if kind = 'cabinet_entry' then
       source_claim := data - 'founderLabel';
@@ -512,7 +576,8 @@ begin
           or proof->>'canonicalSnapshotSha256' is distinct from census_hash or proof->>'reviewedBy' is distinct from 'founder'
           or (proof->>'reviewedOn')::date not between ((source->>'capturedAt')::timestamptz at time zone 'Africa/Johannesburg')::date and today)
           then raise exception 'M2_CANONICAL_REUSE_MISMATCH'; end if;
-        owner := entity_publication_internal.m2_owner(census->'entities', data->'identity', name, entity_type, true, proof);
+        reviewed_roster_reuse := proof is not null;
+        owner := entity_publication_internal.m2_owner(census->'entities', data->'identity', name, entity_type, true, proof, data->>'rosterName');
         if exists(select 1 from jsonb_each(roster) r where r.value->>'owner' = owner::text)
           then raise exception 'M2_ROSTER_CONFLICT'; end if;
         select r.value into register_record from jsonb_array_elements(register_row#>'{snapshot,records}') r
@@ -583,12 +648,14 @@ begin
               if owner::text is distinct from proof->>'proposedId' or owner is distinct from public.entity_publication_uuid(
                 entity_publication_internal.hash_json(jsonb_build_array('m2-cabinet-profile', source->>'locator')))
                 or exists(select 1 from jsonb_array_elements(census->'entities') where value->>'id' = owner::text)
-                or exists(select 1 from jsonb_array_elements(census->'entities') e
-                  cross join jsonb_array_elements_text(e.value->'aliases' || jsonb_build_array(e.value->>'name')) n
-                  where entity_publication_internal.m2_candidate(public.entity_connection_name(name), public.entity_connection_name(n)))
-                or exists(select 1 from jsonb_array_elements(rows) r where r->>'kind' in ('roster_link', 'roster_departure')
-                  and (entity_publication_internal.m2_candidate(public.entity_connection_name(name), public.entity_connection_name(r#>>'{data,officialName}'))
-                    or entity_publication_internal.m2_candidate(public.entity_connection_name(name), public.entity_connection_name(r#>>'{data,rosterName}'))))
+                then raise exception 'M2_CABINET_NEW_PERSON_CONFLICT'; end if;
+              if exists(select 1 from jsonb_array_elements(census->'entities') e
+                cross join jsonb_array_elements_text(e.value->'aliases' || jsonb_build_array(e.value->>'name')) n
+                where e.value->>'type' = 'person' and entity_publication_internal.m2_candidate(name, n))
+                then raise exception 'CANONICAL_NAME_CANDIDATE'; end if;
+              if exists(select 1 from jsonb_array_elements(rows) r where r->>'kind' in ('roster_link', 'roster_departure')
+                  and (entity_publication_internal.m2_candidate(name, r#>>'{data,officialName}')
+                    or entity_publication_internal.m2_candidate(name, r#>>'{data,rosterName}')))
                 then raise exception 'M2_CABINET_NEW_PERSON_CONFLICT'; end if;
             elsif proof->>'kind' is distinct from 'non_member' or owner::text is distinct from proof->>'entityId'
               or not exists(select 1 from jsonb_array_elements(census->'entities')
@@ -637,8 +704,8 @@ begin
         name := data->>'name';
         entity_type := 'institution';
         owner := entity_publication_internal.m2_owner(census->'entities', data->'identity', name, entity_type, true);
-        if owner = any(bodies) then raise exception 'M2_COMMISSION_BODY_DUPLICATE'; end if;
-        bodies := array_append(bodies, owner);
+        if bodies ? owner::text then raise exception 'M2_COMMISSION_BODY_DUPLICATE'; end if;
+        bodies := bodies || jsonb_build_object(owner::text, authority);
         if data ? 'proclamationChain' and jsonb_array_length(data#>'{proclamationChain,captured}') not between 1 and 10
           then raise exception 'M2_PROCLAMATION_INVALID'; end if;
         for proof in select value from jsonb_array_elements(coalesce(data#>'{proclamationChain,captured}', '[]'::jsonb)) loop
@@ -647,7 +714,26 @@ begin
         end loop;
         proof := null;
       when 'commission_office_holder', 'commission_participant' then
-        owner := entity_publication_internal.m2_owner(census->'entities', data->'identity', data->>'name', 'person', false);
+        name := data->>'name';
+        if body_key is null then raise exception 'M2_COMMISSION_BODY_REQUIRED'; end if;
+        if person_decision->>'kind' = 'new_person' then
+          if authority is distinct from entity_publication_internal.hash_json(jsonb_build_array(
+            'm2-commission-person', body_key, public.entity_connection_name(name)))
+            then raise exception 'M2_PERSON_DECISION_MISMATCH'; end if;
+          entity_type := 'person';
+          owner := entity_publication_internal.m2_owner(census->'entities', data->'identity', name, entity_type, true);
+        elsif person_decision->>'kind' = 'roster_member' and not exists(
+          select 1 from jsonb_array_elements(census->'entities') where value->'authorityKeys' ? authority
+        ) then
+          link := roster->authority;
+          owner := (link->>'owner')::uuid;
+          if owner is null or public.entity_connection_name(name) not in (
+            public.entity_connection_name(link#>>'{data,officialName}'), public.entity_connection_name(link#>>'{data,rosterName}'))
+            then raise exception 'M2_IDENTITY_MISSING'; end if;
+        else
+          owner := entity_publication_internal.m2_owner(census->'entities', data->'identity', name, 'person', false);
+        end if;
+        key := entity_publication_internal.m2_record_key(item, claim, owner, body_key);
       when 'matter_candidate' then
         anchor := data->'anchor';
         if data->>'hold' is not null or jsonb_typeof(anchor) is distinct from 'object'
@@ -680,16 +766,16 @@ begin
           then raise exception 'M2_CORRECTION_INVALID'; end if;
     end case;
 
-    if (data ? 'body' and (body_id is null or not body_id = any(bodies))) then raise exception 'M2_COMMISSION_BODY_REQUIRED'; end if;
+    if (data ? 'body' and (body_id is null or not bodies ? body_id::text)) then raise exception 'M2_COMMISSION_BODY_REQUIRED'; end if;
     if entity_type is not null and not exists(select 1 from jsonb_array_elements(census->'entities') where value->>'id' = owner::text) then
       if owner is null or planned ? owner::text or coalesce(public.entity_connection_name(name), '') = ''
         or public.entity_connection_name(name) = any(planned_names) then raise exception 'M2_CANONICAL_CONFLICT'; end if;
       planned := planned || jsonb_build_object(owner::text, jsonb_build_object('name', name, 'type', entity_type,
-        'authority', case when kind in ('roster_link', 'commission_body') then authority end));
+        'authority', case when kind in ('roster_link', 'commission_body', 'commission_office_holder', 'commission_participant') then authority end));
       planned_names := array_append(planned_names, public.entity_connection_name(name));
     end if;
     entries := entries || jsonb_build_array(jsonb_build_object('row', item, 'claim', claim, 'key', key, 'owner', owner,
-      'proof', proof, 'link', link->>'claim'));
+      'proof', proof, 'link', link->>'claim', 'reviewedRosterReuse', reviewed_roster_reuse));
   end loop;
 
   if exists(select 1 from jsonb_array_elements(entries) e
@@ -770,20 +856,31 @@ begin
     inserted_entities := inserted_entities + 1;
   end loop;
 
-  -- On reuse, add only the separately approved authority key. Preserve canonical
-  -- names, aliases, and every other metadata field. Run the original proof guard.
+  -- Preserve the display name. Add the official name only after the reviewed
+  -- variant has been resolved and the archived register record has been checked.
   for item in select value from jsonb_array_elements(entries)
     where value#>>'{row,kind}' = 'roster_link' order by value#>>'{proof,identityKey}'
   loop
     binding := item->'proof';
     authority := binding->>'identityKey';
     owner := (item->>'owner')::uuid;
+    official_alias := binding#>>'{evidence,name}';
+    reviewed_roster_reuse := (item->>'reviewedRosterReuse')::boolean;
     if exists(select 1 from public.entity_authority_bindings b where b.identity_key = authority
       and (b.entity_id <> owner or b.register_id <> binding->>'registerId' or b.authority_id <> binding->>'authorityId'))
       then raise exception 'CONFLICTING_AUTHORITY_BINDING'; end if;
     update public.entities e set metadata = coalesce(e.metadata, '{}'::jsonb) || jsonb_build_object('authorityKeys',
       coalesce(nullif(e.metadata->'authorityKeys', 'null'), '[]'::jsonb) || jsonb_build_array(authority))
       where e.id = owner and not coalesce(e.metadata->'authorityKeys' ? authority, false);
+    if reviewed_roster_reuse then
+      update public.entities e set metadata = e.metadata || jsonb_build_object('aliases',
+        (case jsonb_typeof(e.metadata->'aliases') when 'array' then e.metadata->'aliases'
+          when 'string' then jsonb_build_array(e.metadata->'aliases') else '[]'::jsonb end) || jsonb_build_array(official_alias))
+        where e.id = owner and e.name <> official_alias and not coalesce(e.metadata->'aliases' ? official_alias, false);
+    end if;
+    -- The shared guard reads this exact binding marker only as the M2 definer owner.
+    perform set_config('openpulse.m2_reviewed_binding', case when reviewed_roster_reuse
+      then (binding->>'id') || ':' || (binding->>'versionId') else '' end, true);
     if exists(select 1 from public.entity_authority_bindings b where b.identity_key = authority) then
       reused_bindings := reused_bindings + 1;
     else
@@ -792,6 +889,7 @@ begin
     end if;
     insert into public.entity_publication_binding_versions(publication_hash, identity_key, version_id, body)
       values (package_hash, authority, binding->>'versionId', binding);
+    perform set_config('openpulse.m2_reviewed_binding', '', true);
   end loop;
 
   -- Store all new facts before advancing a correction head. Old versions remain
@@ -889,6 +987,80 @@ begin
       'bindingsReused', reused_bindings, 'dependentsQueued', queued));
   return jsonb_set(public.get_publication_receipt(package_hash), '{replayed}', 'false');
 end
+$$;
+
+-- Preserve the archived register, owner, source, and version checks of the shared
+-- authority guard. Only the separately reviewed write can use the exact added alias.
+create or replace function public.validate_entity_authority_binding(p jsonb)
+returns void language plpgsql security invoker set search_path=pg_catalog,public as $$
+declare v jsonb; r jsonb; e public.entities; proof jsonb; head_valid boolean;
+begin
+  if jsonb_typeof(p) is distinct from 'object' or (select count(*) from jsonb_object_keys(p))<>7
+    or p->>'registerId' is distinct from 'za-parliament-members'
+      and p->>'registerId' is distinct from 'za-non-parliament-institutions' and p->>'registerId' is distinct from 'za-verified-organizations' and p->>'registerId' is distinct from 'za-verified-people'
+    or coalesce(p->>'authorityId','')='' or jsonb_typeof(p->'evidence') is distinct from 'object'
+    or p->>'identityKey' is distinct from public.entity_connection_pair_hash(p->>'registerId',p->>'authorityId')
+    or p->>'id' is distinct from public.entity_connection_pair_hash(p->>'identityKey',p->>'entityId')
+    or p#>>'{evidence,existingEntityId}' is distinct from p->>'entityId'
+    or p#>>'{evidence,snapshotSha256}' is distinct from p->>'versionId'
+  then raise exception 'INVALID_AUTHORITY_BINDING'; end if;
+  select collection into v from public.entity_register_versions where id=p->>'versionId';
+  select value into r from jsonb_array_elements(v#>'{snapshot,records}')
+    where value->>'recordId'=p#>>'{evidence,recordId}' and value->>'authorityId'=p->>'authorityId';
+  select * into e from public.entities where id=(p->>'entityId')::uuid;
+  if p->>'registerId'='za-non-parliament-institutions' then
+    select value->'extraction' into proof from jsonb_array_elements((v->>'raw')::jsonb#>'{package,sources}') where value->>'source_url'=p->>'authorityId';
+    if proof is null then raise exception 'INSTITUTION_SOURCE_REQUIRED'; end if;
+  end if;
+  if p->>'registerId'='za-verified-organizations' then
+    select jsonb_build_object('source_text',value->>'sourceText','source_url',value->>'sourceUrl',
+      'source_sha256',value->>'sourceSha256','retrieved_at',value->>'observedAt') into proof
+      from jsonb_array_elements((v->>'raw')::jsonb->'identities') where value->>'authorityId'=p->>'authorityId';
+    if proof is null then raise exception 'ORGANIZATION_SOURCE_REQUIRED'; end if;
+  end if;
+  if p->>'registerId'='za-verified-people' then
+    select public.person_identity_primary_evidence(value) into proof
+      from jsonb_array_elements((v->>'raw')::jsonb->'people')
+      where value#>>'{review,canonicalId}'=p->>'entityId';
+    if proof is null or p->>'authorityId' is distinct from 'person:'||(p->>'entityId')
+      then raise exception 'PERSON_SOURCE_REQUIRED'; end if;
+    select exists(select 1 from public.entity_register_heads h
+      join public.entity_publication_receipts receipt on receipt.publication_revision=h.publication_revision
+      where h.register_id='za-verified-people' and h.version_id=p->>'versionId' and not h.revoked
+        and h.observed_at<=now() and h.observed_at>now()-interval '7 days'
+        and receipt.manifest->>'registerId'='za-verified-people' and receipt.manifest->>'versionId'=h.version_id)
+      into head_valid;
+    if not head_valid then
+      select exists(select 1 from public.readable_person_binding_versions() b
+        join public.entity_register_versions archived on archived.id=b.version_id
+        where b.identity_key=p->>'identityKey' and b.version_id=p->>'versionId'
+          and archived.observed_at<=now() and archived.observed_at>now()-interval '7 days') into head_valid;
+    end if;
+  else
+    select exists(select 1 from public.entity_register_heads h where h.register_id=p->>'registerId'
+      and h.version_id=p->>'versionId' and not h.revoked and h.observed_at<=now()
+      and h.observed_at>now()-interval '7 days') into head_valid;
+  end if;
+  if r is null or e.id is null or jsonb_typeof(e.metadata->'authorityKeys') is distinct from 'array'
+    or not (e.metadata->'authorityKeys' ? (p->>'identityKey'))
+    or e.type::text is distinct from r->>'type'
+    or (public.entity_connection_name(e.name) is distinct from public.entity_connection_name(r->>'name')
+      and not coalesce(
+        p->>'registerId' = 'za-parliament-members'
+        and current_user = pg_get_userbyid((select proowner from pg_proc
+          where oid = 'entity_publication_internal.publish_m2(jsonb)'::regprocedure))
+        and current_setting('openpulse.m2_reviewed_binding', true) = (p->>'id') || ':' || (p->>'versionId')
+        and e.metadata->'aliases' ? (r->>'name'), false))
+    or p#>>'{evidence,name}' is distinct from r->>'name'
+    or p#>>'{evidence,recordText}' is distinct from coalesce(proof->>'source_text',r->>'recordText')
+    or p#>>'{evidence,sourceUrl}' is distinct from coalesce(proof->>'source_url',v#>>'{snapshot,sourceUrl}')
+    or p#>>'{evidence,sourceSha256}' is distinct from coalesce(proof->>'source_sha256',v#>>'{snapshot,sourceSha256}')
+    or p#>>'{evidence,asOf}' is distinct from coalesce(proof->>'retrieved_at',v#>>'{snapshot,asOf}')
+    or not exists(select 1 from public.entity_register_names n where n.version_id=p->>'versionId'
+      and n.identity_key=p->>'identityKey' and n.record_id=r->>'recordId')
+    or not head_valid
+  then raise exception 'CANONICAL_AUTHORITY_PROOF_REQUIRED'; end if;
+end;
 $$;
 
 -- M1 still inserts its receipts as service_role. An M2 receipt can be

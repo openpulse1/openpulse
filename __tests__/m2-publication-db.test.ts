@@ -1,15 +1,17 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { distinctPeople, reviewedCandidates } from './fixtures/person-identities/m2-name-candidates';
+import { cabinetSourceClaim, proposeCabinetPersonId } from '@/lib/entities/m2-cabinet-identity';
 import { CABINET_DIRECTORY_URL } from '@/lib/entities/connectors/cabinet';
 import { PARLIAMENT_MEMBERS_URL, parseParliamentMembers } from '@/lib/entities/connectors/parliament';
 import { normalizeEntityName } from '@/lib/ai/entity-name-matcher';
 import { authorityKey, sha256, stableJson } from '@/lib/entities/discovery';
 import { M2_PUBLICATION_VERSION, m2PayloadSchema, m2ValidationEvidence, type M2CanonicalSnapshot,
   type M2Row, type M2ValidationEvidence } from '@/lib/entities/m2-publication-contract';
-import { m2ClaimHash, validateM2Publication } from '@/lib/entities/m2-publication-validator';
+import { commissionPersonAuthorityKey, m2ClaimHash, validateM2Publication } from '@/lib/entities/m2-publication-validator';
 import { preparePublication, proposeCanonicalId, publicationHash, PUBLICATION_FILES,
   serializePublication } from '@/lib/entities/publication-package';
 import { jsonLiteral, literal } from './fixtures/institution-acceptance/database';
@@ -378,6 +380,117 @@ describe.skipIf(!enabled)('Milestone 2 publication in a disposable Postgres data
     expect(state()).toMatchObject({ versions: 3, receipts: 1 });
   });
 
+  it('guards new roster people and appends an official alias only on reviewed reuse', () => {
+    const names = [...reviewedCandidates, ...distinctPeople];
+    const entities = names.map(([, name]) => ({ id: proposeCanonicalId(sha256('census:' + name)),
+      name, aliases: [], authorityKeys: [], type: 'person' as const }));
+    seedCensus({ entities, anchors: [], revisions: [] });
+    const archive = JSON.stringify({ members: names.map(([full_name], index) => ({
+      id: index + 1, full_name, party: 'Example Party', province: 'Gauteng', national: 1,
+    })) }).replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+    const raw = `<h1>All Members</h1><group-details members="${archive}" member-count="${names.length}"></group-details>`;
+    const capture = register(raw, now);
+    const snapshot = census();
+    const rows = names.map(([name], index): M2Row => ({
+      kind: 'roster_link', ...provenance(PARLIAMENT_MEMBERS_URL, name, now, capture.receipt.sourceSha256), data: {
+        identity: { authorityKey: authorityKey(capture.snapshot.registerId, String(index + 1)), canonicalId: null },
+        officialName: name, rosterName: name, house: 'National Assembly', party: 'Example Party', matchTier: 'exact',
+      },
+    }));
+    for (const row of rows.slice(0, reviewedCandidates.length)) {
+      const f = fixture([row], snapshot);
+      const p = request(f.rows, f.evidence);
+      approve(p);
+      refused(p, 'CANONICAL_NAME_CANDIDATE');
+    }
+    const f = fixture(rows, snapshot);
+    f.evidence.identityReuse = f.rows.slice(0, reviewedCandidates.length).map((row, index) => {
+      if (row.kind !== 'roster_link' || !row.data.identity.authorityKey) throw new Error('BAD_ROSTER_FIXTURE');
+      return { authorityKey: row.data.identity.authorityKey, entityId: entities[index].id, reviewedBy: 'founder',
+        reviewedOn: today, claimSha256: m2ClaimHash(row), canonicalSnapshotSha256: sha256(stableJson(snapshot)) };
+    });
+    const p = request(f.rows, f.evidence);
+    approve(p);
+    expect(apply(p)).toMatchObject({ result: { entitiesInserted: distinctPeople.length, bindingsInserted: names.length } });
+    const after = census();
+    for (const [index, [alias, name]] of reviewedCandidates.entries()) {
+      expect(after.entities.find(entity => entity.id === entities[index].id)).toMatchObject({ name, aliases: [alias] });
+    }
+    const body = JSON.parse(db('select body from public.entity_authority_bindings where entity_id = ' + literal(entities[0].id)));
+    const actor = run(`begin; set role service_role; select set_config('openpulse.m2_reviewed_binding',
+      ${literal(body.id + ':' + body.versionId)}, true); select public.validate_entity_authority_binding(${jsonLiteral(body)})`);
+    expect(actor.error).toContain('CANONICAL_AUTHORITY_PROOF_REQUIRED');
+  });
+
+  it('supersedes a Commission role on the body, person and role-type key', () => {
+    seedPerson();
+    const body = proposeCanonicalId(bodyKey);
+    const role: Extract<M2Row, { kind: 'commission_participant' }> = { ...provenance(), kind: 'commission_participant',
+      data: { body, name: 'First Example', roleAsStated: 'Witness', identity: { canonicalId: personId, authorityKey: null } } };
+    const f = fixture([commission(), role]);
+    const p = request(f.rows, f.evidence);
+    approve(p); apply(p);
+    const key = sha256(stableJson([bodyKey, personId, role.kind]));
+    const target = { recordKey: key, versionSha256: m2ClaimHash(role) };
+    expect(census().revisions).toContainEqual(target);
+    const replacement = { ...role, data: { ...role.data, roleAsStated: 'Witness with updated duties' } };
+    const correction: M2Row = { ...provenance(), kind: 'correction', data: { action: 'supersede', target,
+      reason: 'Reviewed role update', replacementClaimSha256: m2ClaimHash(replacement) } };
+    const revised = fixture([commission(), replacement, correction]);
+    const q = request(revised.rows, revised.evidence);
+    const offline = validateM2Publication({ packageSha256: q.manifest.packageSha256, payload: JSON.parse(q.package_json) },
+      { expectedPackageSha256: q.manifest.packageSha256, evidence: revised.evidence, checkedAt: new Date().toISOString() });
+    expect(offline).toMatchObject({ passed: 3, refused: 0 });
+    approve(q); apply(q);
+    expect(census().revisions).toContainEqual({ recordKey: key, versionSha256: m2ClaimHash(replacement) });
+    expect(db("select count(*) from public.entity_m2_fact_versions where kind = 'commission_participant'")).toBe('2');
+  });
+
+  it('guards an approved new Cabinet person against an existing name variant', () => {
+    const [name, existing] = reviewedCandidates[8];
+    seedCensus({ entities: [{ id: personId, name: existing, aliases: [], authorityKeys: [], type: 'person' }], anchors: [], revisions: [] });
+    const profile = 'https://www.gov.za/about-government/contact-directory/example';
+    const canonicalId = proposeCabinetPersonId(profile);
+    const row: Extract<M2Row, { kind: 'cabinet_entry' }> = { ...provenance(CABINET_DIRECTORY_URL, profile), kind: 'cabinet_entry',
+      data: { name, canonicalId, parliamentKey: null, matchType: 'founder', office: 'minister', listedOffice: 'minister',
+        portfolio: 'Examples', hold: null, ...term } };
+    const f = fixture([row]);
+    const claimSha256 = m2ClaimHash(row);
+    const cabinetIdentity = { kind: 'new_person' as const, reviewedOn: today, reviewedBy: 'founder' as const, profile,
+      claimSha256: cabinetSourceClaim(row), canonicalSnapshotSha256: sha256(stableJson(census())), proposedId: canonicalId };
+    const decisionSha256 = sha256(stableJson(cabinetIdentity));
+    f.evidence.captures[0].claims = [cabinetSourceClaim(row)];
+    f.evidence.founderDecisions[0] = { claimSha256, reviewedOn: today, decisionSha256, cabinetIdentity };
+    f.rows[0].founderReview = { reviewedOn: today, decisionSha256 };
+    const p = request(f.rows, f.evidence);
+    approve(p);
+    refused(p, 'CANONICAL_NAME_CANDIDATE');
+  });
+
+  it('guards a new Commission person even when the role and person are both approved', () => {
+    const [name, existing] = reviewedCandidates[0];
+    seedCensus({ entities: [{ id: personId, name: existing, aliases: [], authorityKeys: [], type: 'person' }], anchors: [], revisions: [] });
+    const role: M2Row = { ...provenance(), kind: 'commission_participant', data: {
+      body: proposeCanonicalId(bodyKey), name, roleAsStated: 'Witness',
+      identity: { authorityKey: commissionPersonAuthorityKey(bodyKey, name), canonicalId: null },
+    } };
+    const f = fixture([commission(), role]);
+    const claimSha256 = m2ClaimHash(role);
+    const personIdentity = { kind: 'new_person' as const, reviewedOn: today, reviewedBy: 'founder' as const,
+      claimSha256, sourceClaimSha256: sha256('preliminary claim'), canonicalSnapshotSha256: sha256(stableJson(census())),
+      identity: role.data.identity };
+    const receipt = { claimSha256, reviewedOn: today, personIdentity };
+    const decisionSha256 = sha256(stableJson(receipt));
+    f.evidence.founderDecisions[1] = { ...receipt, decisionSha256 };
+    f.rows[1].founderReview = { reviewedOn: today, decisionSha256 };
+    const p = request(f.rows, f.evidence);
+    const offline = validateM2Publication({ packageSha256: p.manifest.packageSha256, payload: JSON.parse(p.package_json) },
+      { expectedPackageSha256: p.manifest.packageSha256, evidence: f.evidence, checkedAt: new Date().toISOString() });
+    expect(offline.rows[1]).toMatchObject({ codes: ['CANONICAL_NAME_CANDIDATE'] });
+    approve(p);
+    refused(p, 'CANONICAL_NAME_CANDIDATE');
+  });
+
   it('restricts approvals and writes to their intended roles', () => {
     expect(run("set role anon; select public.publish_entity_publication('{}')").error).toContain('permission denied');
     expect(run("set role authenticated; select public.get_publication_receipt(repeat('a',64))").error).toContain('permission denied');
@@ -392,18 +505,19 @@ describe.skipIf(!enabled)('Milestone 2 publication in a disposable Postgres data
     expect(run('set role service_role; select count(*) from public.entity_m2_fact_heads').output).toBe('0');
   });
 
-  it.skipIf(!closeout)('publishes a validated subset of the pinned closeout and excludes every refused claim', () => {
+  it.skipIf(!closeout)('publishes the passing founder-closeout subset and excludes every refused claim', () => {
     const dir = closeout!;
     const packageBytes = readFileSync(join(dir, 'replay/admission-package.json'), 'utf8');
     const evidenceBytes = readFileSync(join(dir, 'replay/trusted-evidence.json'), 'utf8');
-    expect(sha256(packageBytes)).toBe('91e554c9437f8cdb78bbe5f3705b653c62e205581e13ba73058779dc90ca6ee7');
-    expect(sha256(evidenceBytes)).toBe('51b44e4f356c019d303ff0af2c20ef759616176496b6a0981f78ab320fc08adc');
+    const founderBytes = readFileSync(join(dir, 'replay/founder-decisions.json'), 'utf8');
+    expect(sha256(founderBytes)).toBe('f93f774f367c856ae9a45095db33a9deefe16afc0bbc3e9cda1567ee943d2071');
     const parent = JSON.parse(packageBytes);
+    expect(parent.packageSha256).toBe('5956be6a41b9666df6bd3469f6e829685f0b37433789fa272b5368055e990a3e');
     const evidence = m2ValidationEvidence.parse(JSON.parse(evidenceBytes));
-    const hash = '01ab7860153b601d1a442a6ea42c2442733bad2e1d7839a0d5bdf2a863470dbd';
+    const hash = parent.packageSha256;
     const checkedAt = new Date().toISOString();
     const validation = validateM2Publication(parent, { expectedPackageSha256: hash, checkedAt, evidence });
-    expect(validation).toMatchObject({ passed: 522, refused: 66 });
+    expect(validation).toMatchObject({ passed: 512, refused: 75, byCode: { CANONICAL_NAME_CANDIDATE: 9, ROSTER_LINK_REFUSED: 3 } });
     const payload = m2PayloadSchema.parse(parent.payload);
     const canonical = evidence.canonical!;
     seedCensus(canonical);
@@ -412,23 +526,19 @@ describe.skipIf(!enabled)('Milestone 2 publication in a disposable Postgres data
     const raw = readFileSync('/home/lunga/openpulse-acquisition/m2-directories-20261208/parliament.html', 'utf8');
     expect(sha256(raw)).toBe(capture.captureSha256);
     register(raw, capture.capturedAt);
-    const passing = validation.rows.filter(row => row.verdict === 'pass').map(row => payload.rows[row.index - 1]);
-    // The existing binding guard requires the stored canonical name to match the official
-    // register name. Offline reuse approval can also match a different, roster-only name.
-    const owners = new Map(canonical.entities.map(entity => [entity.id, entity]));
-    const reuseDecisions = new Map(evidence.identityReuse?.map(decision => [decision.claimSha256, decision]));
-    const guardIneligible = new Set(passing.flatMap(row => {
-      if (row.kind !== 'roster_link' || !row.data.identity.authorityKey) return [];
-      const reuse = reuseDecisions.get(m2ClaimHash(row));
-      const owner = reuse && owners.get(reuse.entityId);
-      return owner && normalizeEntityName(owner.name) !== normalizeEntityName(row.data.officialName)
-        ? [row.data.identity.authorityKey] : [];
-    }));
-    const rows = passing.filter(row => row.kind === 'roster_link' ? !guardIneligible.has(row.data.identity.authorityKey!)
-      : row.kind !== 'cabinet_entry' || !row.data.parliamentKey || !guardIneligible.has(row.data.parliamentKey));
-    expect(guardIneligible.size).toBe(13);
-    expect(rows).toHaveLength(497);
-    const p = request(rows, evidence, hash);
+    const rows = validation.rows.filter(row => row.verdict === 'pass').map(row => payload.rows[row.index - 1]);
+    const matter = rows.find(row => row.kind === 'matter_candidate')!;
+    expect(matter.kind === 'matter_candidate' && matter.data.reviewReference).toBe('MM1');
+    const pdfHash = matter.source.captureSha256!;
+    const pdf = readFileSync(join('/home/lunga/openpulse-acquisition/madlanga-tor-20261208', pdfHash + '.bin'));
+    expect(createHash('sha256').update(pdf).digest('hex')).toBe(pdfHash);
+    const extracted = spawnSync('/usr/bin/pdftotext', ['-layout', '-', '-'], { input: pdf, encoding: 'utf8', maxBuffer: 2_000_000 });
+    expect(extracted.status).toBe(0);
+    const text = extracted.stdout;
+    expect(/appoint a Judicial Commission of Inquiry/iu.test(text.replace(/\s+/gu, ' '))).toBe(true);
+    db(`insert into public.knowledge_chunks(id,title,content) values ('${sourceId}','Proclamation R.269 of 2025',${literal(text)})`);
+    const p = request(rows, evidence, hash, { [m2ClaimHash(matter)]: { captureSha256: pdfHash, source_identity: 'knowledge_chunks',
+      source_record_id: sourceId, source_sha256: sha256(text), participants: [] } });
     const check = validateM2Publication({ packageSha256: p.manifest.packageSha256, payload: JSON.parse(p.package_json) },
       { expectedPackageSha256: p.manifest.packageSha256, checkedAt, evidence });
     expect(check).toMatchObject({ verdict: 'pass', passed: rows.length, refused: 0 });
@@ -439,10 +549,38 @@ describe.skipIf(!enabled)('Milestone 2 publication in a disposable Postgres data
     expect(db(`select count(*) from public.entity_m2_fact_versions
       where version_sha256 in (select jsonb_array_elements_text(${jsonLiteral(excluded.map(r => r.claimSha256))}))`)).toBe('0');
     expect(state()).toMatchObject({ versions: rows.length, heads: rows.length, receipts: 1 });
-    const summary = { parentSha256: hash, subsetSha256: p.manifest.packageSha256,
-      evidenceSha256: p.manifest.evidenceSha256, byKind: validation.byKind, published: receipt.result,
-      excluded: { refused: validation.refused, rosterProofGuard: guardIneligible.size,
-        cabinetPrerequisite: passing.length - rows.length - guardIneligible.size }, excludedPersisted: 0 };
+
+    const people = JSON.parse(db(`select jsonb_build_object(
+      'inserted', count(distinct f.canonical_id) filter (where c.id is null),
+      'reused', count(distinct f.canonical_id) filter (where c.id is not null))
+      from public.entity_m2_fact_versions f join public.entities e on e.id = f.canonical_id and e.type = 'person'
+      left join jsonb_to_recordset(${jsonLiteral(canonical.entities)}) c(id uuid) on c.id = e.id
+      where f.kind in ('roster_link', 'cabinet_entry', 'commission_office_holder', 'commission_participant')`));
+    const reviewed = evidence.identityReuse!;
+    const owners = new Map(census().entities.map(entity => [entity.id, entity]));
+    const before = new Map(canonical.entities.map(entity => [entity.id, entity]));
+    const variantAuthorityKeys = new Set<string>();
+    for (const decision of reviewed) {
+      const row = rows.find(candidate => m2ClaimHash(candidate) === decision.claimSha256);
+      if (row?.kind !== 'roster_link') throw new Error('M2_REVIEWED_ROSTER_REUSE_NOT_APPLIED');
+      const owner = owners.get(decision.entityId)!;
+      expect(owner.name).toBe(before.get(decision.entityId)?.name);
+      if (normalizeEntityName(owner.name) !== normalizeEntityName(row.data.officialName)) {
+        expect(owner.aliases).toContain(row.data.officialName);
+        variantAuthorityKeys.add(decision.authorityKey);
+      }
+    }
+    expect(reviewed).toHaveLength(20);
+    expect(variantAuthorityKeys.size).toBe(13);
+    const variantCabinet = payload.rows.filter(row => row.kind === 'cabinet_entry' && row.data.parliamentKey
+      && variantAuthorityKeys.has(row.data.parliamentKey));
+    expect(variantCabinet).toHaveLength(12);
+    expect(variantCabinet.every(row => included.has(m2ClaimHash(row)))).toBe(true);
+    expect(people.inserted).toBe(410);
+    const summary = { parentSha256: hash, subsetSha256: p.manifest.packageSha256, evidenceSha256: p.manifest.evidenceSha256,
+      byKind: validation.byKind, published: receipt.result, people, rosterReuses: reviewed.length,
+      variantReuses: variantAuthorityKeys.size, variantCabinetEntries: variantCabinet.length,
+      excluded: validation.refused, excludedPersisted: 0 };
     const evidenceDir = process.env.M2_PUBLICATION_EVIDENCE_DIR;
     if (evidenceDir) writeFileSync(join(evidenceDir, 'closeout-replay.json'), JSON.stringify(summary, null, 2) + '\n', { mode: 0o600 });
   });

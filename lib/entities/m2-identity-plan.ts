@@ -2,6 +2,7 @@ import { normalizeEntityName } from '@/lib/ai/entity-name-matcher';
 import type { z } from 'zod';
 import type { m2IdentityReuseDecision, M2CanonicalSnapshot, M2Row } from './m2-publication-contract';
 import { proposeCanonicalId, publicationValueHash } from './publication-package';
+import { m2PersonNameCandidate } from './m2-person-name';
 
 type Entity = M2CanonicalSnapshot['entities'][number];
 type RosterRow = Extract<M2Row, { kind: 'roster_link' }>;
@@ -11,7 +12,7 @@ export type M2ReuseDecision = z.infer<typeof m2IdentityReuseDecision>;
 
 const names = (entity: Entity) => [entity.name, ...entity.aliases].map(normalizeEntityName);
 export const rosterNameMatches = (row: RosterRow, entity: Entity) => [row.data.officialName, row.data.rosterName]
-  .map(normalizeEntityName).some(name => name && names(entity).includes(name));
+  .some(name => [entity.name, ...entity.aliases].some(other => m2PersonNameCandidate(name, other)));
 
 export function legacyRosterTargets(row: RosterRow, snapshot: M2CanonicalSnapshot) {
   const { authorityKey } = row.data.identity;
@@ -48,7 +49,7 @@ export function identityPlan(rows: M2Row[], snapshot: M2CanonicalSnapshot, claim
     if (!authorityKey) return [];
     return legacyRosterTargets(row, snapshot).map(entity => ({
       name: row.data.officialName, entityName: entity.name, entityId: entity.id,
-      basis: names(entity).includes(normalizeEntityName(row.data.officialName)) ? 'official_name' : 'roster_name',
+      basis: names(entity).some(name => m2PersonNameCandidate(row.data.officialName, name)) ? 'official_name' : 'roster_name',
       authorityKey, claimSha256: claimHash(row),
     }));
   });

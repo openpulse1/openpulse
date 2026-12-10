@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import {
   cabinetLabelComplete, cabinetLabelHeld, cabinetSourceClaim, matchesCabinetDecision,
-  possibleCabinetNameVariant, proposeCabinetPersonId,
+  proposeCabinetPersonId,
 } from './m2-cabinet-identity';
+import { m2PersonNameCandidate } from './m2-person-name';
 import { normalizeEntityName } from '@/lib/ai/entity-name-matcher';
 import { PARLIAMENT_POLICY } from './connectors/parliament';
 import { parliamentNameKey } from './connectors/parliament-roster';
@@ -28,8 +29,8 @@ type Refusal =
   | 'CAPTURE_REVOKED' | 'CAPTURE_IN_FUTURE' | 'CAPTURE_EXPIRED'
   | 'FOUNDER_REVIEW_MISSING' | 'FOUNDER_REVIEW_MISMATCH' | 'FOUNDER_REVIEW_DATE_INVALID'
   | 'OFFICE_REVIEW_EXPIRED' | 'OFFICE_REVIEW_NOT_STARTED' | 'OFFICE_REVIEW_INVALID' | 'TERM_DATES_INVALID'
-  | 'CANONICAL_SNAPSHOT_MISSING' | 'CANONICAL_IDENTITY_MISSING' | 'CANONICAL_CONFLICT'
-  | 'CANONICAL_REUSE_REVIEW_REQUIRED' | 'CANONICAL_REUSE_MISMATCH' | 'CANONICAL_ROSTER_NAME_CONFLICT' | 'COMMISSION_BODY_UNRESOLVED'
+  | 'CANONICAL_SNAPSHOT_MISSING' | 'CANONICAL_IDENTITY_MISSING' | 'CANONICAL_CONFLICT' | 'CANONICAL_NAME_CANDIDATE'
+  | 'CANONICAL_REUSE_REVIEW_REQUIRED' | 'CANONICAL_REUSE_MISMATCH' | 'COMMISSION_BODY_UNRESOLVED'
   | 'MATTER_REVIEW_HELD' | 'MATTER_ANCHOR_MISSING' | 'MATTER_ANCHOR_INVALID' | 'DEPENDENCY_MISMATCH' | 'CORRECTION_TARGET_CHANGED'
   | 'CORRECTION_REPLACEMENT_REFUSED';
 
@@ -51,6 +52,10 @@ export function m2ClaimHash(row: M2Row) {
   return publicationValueHash({ kind: row.kind, data: row.data, source: row.source, dependencies: row.dependencies });
 }
 
+export const commissionPersonAuthorityKey = (bodyKey: string, name: string) =>
+  publicationValueHash(['m2-commission-person', bodyKey, normalizeEntityName(name)]);
+
+type CommissionRole = Extract<M2Row, { kind: 'commission_office_holder' | 'commission_participant' }>;
 type Anchor = NonNullable<Extract<M2Row, { kind: 'matter_candidate' }>['data']['anchor']>;
 function anchorKey(anchor: Anchor) {
   return publicationValueHash([anchor.issuingAuthority.trim().toLowerCase(), anchor.jurisdiction.trim().toLowerCase(),
@@ -87,13 +92,14 @@ function indexCanonical(snapshot: M2CanonicalSnapshot) {
   const byName = groups(snapshot.entities.flatMap(entity =>
     [...new Set([entity.name, ...entity.aliases].map(normalizeEntityName))].map(name => ({ name, entity }))),
   row => row.name);
-  return { ids, keys, anchors, versions, byName };
+  const personNames = [...byName].filter(([, owners]) => owners.some(owner => owner.entity.type === 'person')).map(([name]) => name);
+  return { ids, keys, anchors, versions, byName, personNames };
 }
 type Canonical = NonNullable<ReturnType<typeof indexCanonical>>;
 
 function canonicalIdentity(canonical: Canonical, codes: Set<Refusal>, input: {
   authorityKey: string | null; canonicalId: string | null; name: string; type: 'person' | 'institution' | 'matter';
-  allowNew?: boolean; matterAnchor?: Anchor;
+  allowNew?: boolean; alternateName?: string; matterAnchor?: Anchor;
 }) {
   const { authorityKey, canonicalId, type, name, matterAnchor, allowNew } = input;
   const binding = authorityKey ? canonical.keys.get(authorityKey)?.entity : undefined;
@@ -111,6 +117,11 @@ function canonicalIdentity(canonical: Canonical, codes: Set<Refusal>, input: {
   const proposedKey = authorityKey ?? (matterAnchor ? anchorKey(matterAnchor) : null);
   if (!allowNew || !proposedKey) {
     codes.add('CANONICAL_IDENTITY_MISSING');
+    return null;
+  }
+  if (type === 'person' && canonical.personNames.some(candidate => m2PersonNameCandidate(name, candidate)
+    || (input.alternateName !== undefined && m2PersonNameCandidate(input.alternateName, candidate)))) {
+    codes.add('CANONICAL_NAME_CANDIDATE');
     return null;
   }
   const proposed = proposeCanonicalId(proposedKey);
@@ -150,16 +161,11 @@ function rosterIdentity(row: Extract<M2Row, { kind: 'roster_link' }>, entry: Row
     entry.codes.add('CANONICAL_REUSE_REVIEW_REQUIRED');
     return null;
   }
-  const name = normalizeEntityName(row.data.officialName);
-  const rosterName = normalizeEntityName(row.data.rosterName);
-  if (!boundId && name !== rosterName && canonical.byName.has(rosterName)) {
-    entry.codes.add('CANONICAL_ROSTER_NAME_CONFLICT');
-    return null;
-  }
-  return canonicalIdentity(canonical, entry.codes, { ...row.data.identity, name: row.data.officialName, type: 'person', allowNew: true });
+  return canonicalIdentity(canonical, entry.codes, { ...row.data.identity, name: row.data.officialName,
+    alternateName: row.data.rosterName, type: 'person', allowNew: true });
 }
 
-function identityRow(row: M2Row, entry: RowResult, canonical: Canonical | null, reuse: IdentityReuse, day: string) {
+function identityRow(row: M2Row, entry: RowResult, canonical: Canonical | null, reuse: IdentityReuse, day: string, decision: FounderReceipt | undefined) {
   const { codes } = entry;
   if (row.kind === 'review_only' || row.kind === 'roster_gap' || row.kind === 'roster_departure'
     || (row.kind === 'cabinet_entry' && !row.data.parliamentKey && !row.data.canonicalId)) return null;
@@ -175,7 +181,10 @@ function identityRow(row: M2Row, entry: RowResult, canonical: Canonical | null, 
       return canonicalIdentity(canonical, codes, { ...row.data.identity, name: row.data.name, type: 'institution', allowNew: true });
     case 'commission_office_holder':
     case 'commission_participant':
-      return canonicalIdentity(canonical, codes, { ...row.data.identity, name: row.data.name, type: 'person' });
+      if (decision?.personIdentity?.kind === 'roster_member' && row.data.identity.authorityKey
+        && !canonical.keys.has(row.data.identity.authorityKey)) return null;
+      return canonicalIdentity(canonical, codes, { ...row.data.identity, name: row.data.name, type: 'person',
+        allowNew: decision?.personIdentity?.kind === 'new_person' });
     case 'matter_candidate':
       return row.data.anchor && validAnchor(row.data.anchor) ? canonicalIdentity(canonical, codes, {
         canonicalId: row.data.canonicalId, authorityKey: null, name: row.data.title, type: 'matter',
@@ -300,7 +309,7 @@ function historicalCaptureChecks(row: M2Row, entry: RowResult, captures: Capture
   }
 }
 
-function reviewChecks(row: M2Row, entry: RowResult, day: string, decisions: Decisions) {
+function reviewChecks(row: M2Row, entry: RowResult, day: string, decisions: Decisions, snapshotSha256: string | null) {
   const { source, founderReview } = row;
   const { codes, claimSha256 } = entry;
   if (!founderReview) {
@@ -310,17 +319,35 @@ function reviewChecks(row: M2Row, entry: RowResult, day: string, decisions: Deci
   const decision = decisions.get(founderReview.decisionSha256);
   if (!decision || decision.claimSha256 !== claimSha256 || decision.reviewedOn !== founderReview.reviewedOn
     || ((decision.cabinetIdentity || decision.cabinetLabel) && row.kind !== 'cabinet_entry')) codes.add('FOUNDER_REVIEW_MISMATCH');
+  const person = decision?.personIdentity;
+  if (person) {
+    const isRole = row.kind === 'commission_office_holder' || row.kind === 'commission_participant';
+    const isOffice = row.kind === 'office_fact';
+    const { canonicalId, authorityKey } = person.identity;
+    const identity = isRole || isOffice ? row.data.identity : null;
+    if (!identity || (isOffice && person.kind !== 'existing_person')
+      || person.claimSha256 !== claimSha256 || person.canonicalSnapshotSha256 !== snapshotSha256
+      || person.reviewedOn > day || (isRole && person.reviewedOn !== founderReview.reviewedOn)
+      || publicationValueHash(person.identity) !== publicationValueHash(identity)
+      || (person.kind === 'existing_person' ? !canonicalId || !!authorityKey : !!canonicalId || !authorityKey)
+      || decision?.decisionSha256 !== publicationValueHash({ claimSha256, reviewedOn: founderReview.reviewedOn, personIdentity: person })) {
+      codes.add('FOUNDER_REVIEW_MISMATCH');
+    }
+  }
   if (founderReview.reviewedOn > day || (source.capturedAt && founderReview.reviewedOn < sastDay(Date.parse(source.capturedAt)))) {
     codes.add('FOUNDER_REVIEW_DATE_INVALID');
   }
 }
 
-function recordKey(row: M2Row) {
+function recordKey(row: M2Row, owner: string | null, bodyKey: string | null) {
   switch (row.kind) {
     case 'roster_link': return publicationValueHash([row.kind, row.data.identity.authorityKey]);
     case 'roster_departure': return publicationValueHash([row.kind, row.data.authorityKey, row.source.captureSha256]);
     case 'cabinet_entry': return publicationValueHash([row.kind, row.data.parliamentKey ?? row.source.locator, row.data.listedOffice, row.data.portfolio]);
     case 'office_fact': return publicationValueHash([row.kind, row.data.identity, row.data.office]);
+    case 'commission_office_holder':
+    case 'commission_participant':
+      return owner && bodyKey ? publicationValueHash([bodyKey, owner, row.kind]) : m2ClaimHash(row);
     case 'matter_candidate': return row.data.anchor ? anchorKey(row.data.anchor) : m2ClaimHash(row);
     case 'correction': return publicationValueHash([row.kind, row.data.target.recordKey]);
     default: return m2ClaimHash(row);
@@ -334,10 +361,8 @@ function usesAdmittedRoster(row: Extract<M2Row, { kind: 'office_fact' }>, canoni
   return !!(canonical && authorityKey && !canonicalId && !canonical.keys.has(authorityKey));
 }
 
-function checkOfficeRosterReference(row: Extract<M2Row, { kind: 'office_fact' }>, entry: RowResult,
+function checkRosterReference(authorityKey: string, name: string, entry: RowResult,
   roster: Map<string, RosterMatch[]>, resolved: (string | null)[]) {
-  const authorityKey = row.data.identity.authorityKey;
-  if (!authorityKey) return;
   const matches = roster.get(authorityKey) ?? [];
   const match = matches.length === 1 ? matches[0] : null;
   const id = match && resolved[match.entry.index - 1];
@@ -345,12 +370,13 @@ function checkOfficeRosterReference(row: Extract<M2Row, { kind: 'office_fact' }>
     entry.codes.add('CANONICAL_IDENTITY_MISSING');
     return;
   }
-  const name = parliamentNameKey(row.data.personName);
-  if (![match.row.data.officialName, match.row.data.rosterName].some(value => parliamentNameKey(value) === name)) {
+  const nameKey = parliamentNameKey(name);
+  if (![match.row.data.officialName, match.row.data.rosterName].some(value => parliamentNameKey(value) === nameKey)) {
     entry.codes.add('CANONICAL_CONFLICT');
     return;
   }
   entry.rosterIdentity = { authorityKey, canonicalId: id, rosterClaimSha256: match.entry.claimSha256 };
+  return id;
 }
 
 function checkDepartureConflicts(rows: M2Row[], entries: RowResult[], roster: Map<string, RosterMatch[]>) {
@@ -440,9 +466,10 @@ function checkNewCabinetPerson(row: M2CabinetRow, codes: Set<Refusal>, canonical
   if (id !== proposeCabinetPersonId(row.source.locator)) codes.add('CABINET_NEW_PERSON_ID_MISMATCH');
   if (!canonical) codes.add('CANONICAL_SNAPSHOT_MISSING');
   if (canonical?.ids.has(id) || rosterIds.has(id)) codes.add('CANONICAL_CONFLICT');
-  if (!name || [...rosterNames, ...(canonical?.byName.keys() ?? [])].some(candidate => possibleCabinetNameVariant(name, candidate))) {
-    codes.add('CABINET_NEW_PERSON_CANDIDATE');
+  if (canonical?.personNames.some(candidate => m2PersonNameCandidate(name, candidate))) {
+    codes.add('CANONICAL_NAME_CANDIDATE');
   }
+  if (!name || rosterNames.some(candidate => m2PersonNameCandidate(name, candidate))) codes.add('CABINET_NEW_PERSON_CANDIDATE');
   return id;
 }
 
@@ -484,11 +511,11 @@ function checkCabinetReferences(rows: M2Row[], entries: RowResult[], roster: Map
 }
 
 function checkReplacement(row: Extract<M2Row, { kind: 'correction' }>, codes: Set<Refusal>,
-  claims: Map<string, RowResult>, rows: M2Row[]) {
+  claims: Map<string, RowResult>, keys: string[]) {
   if (row.data.action !== 'supersede') return;
   const replacement = claims.get(row.data.replacementClaimSha256);
   if (!replacement || replacement.codes.size || replacement.kind === 'correction'
-    || recordKey(rows[replacement.index - 1]) !== row.data.target.recordKey) codes.add('CORRECTION_REPLACEMENT_REFUSED');
+    || keys[replacement.index - 1] !== row.data.target.recordKey) codes.add('CORRECTION_REPLACEMENT_REFUSED');
 }
 
 function checkVersions(rows: M2Row[], entries: RowResult[], canonical: Canonical | null) {
@@ -502,6 +529,19 @@ function checkVersions(rows: M2Row[], entries: RowResult[], canonical: Canonical
   }
 }
 
+function resolveCommissionRole(row: CommissionRole, entry: RowResult, bodyKey: string | null | undefined,
+  roster: Map<string, RosterMatch[]>, resolved: (string | null)[], options: Parameters<typeof initialRowChecks>[2]) {
+  const decision = row.founderReview && options.decisions.get(row.founderReview.decisionSha256)?.personIdentity;
+  if (!decision) return;
+  const authority = row.data.identity.authorityKey;
+  if (decision.kind === 'new_person' && bodyKey && authority !== commissionPersonAuthorityKey(bodyKey, row.data.name)) {
+    entry.codes.add('FOUNDER_REVIEW_MISMATCH');
+  }
+  if (decision.kind === 'roster_member' && authority && !options.canonical?.keys.has(authority)) {
+    resolved[entry.index - 1] = checkRosterReference(authority, row.data.name, entry, roster, resolved) ?? null;
+  }
+}
+
 function checkReferences(rows: M2Row[], entries: RowResult[], resolved: (string | null)[],
   options: Parameters<typeof initialRowChecks>[2]) {
   const { canonical } = options;
@@ -510,16 +550,26 @@ function checkReferences(rows: M2Row[], entries: RowResult[], resolved: (string 
     ? [{ row, entry: entries[index], key: row.data.identity.authorityKey }] : []), item => item.key);
   checkDepartureConflicts(rows, entries, roster);
   checkCabinetReferences(rows, entries, roster, resolved, options);
-  const commissionBodies = new Set(rows.flatMap((row, index) =>
-    row.kind === 'commission_body' && !entries[index].codes.size && resolved[index] ? [resolved[index]] : []));
-  for (const [index, row] of rows.entries()) {
-    const { codes } = entries[index];
-    if ('body' in row.data && (!row.data.body || !commissionBodies.has(row.data.body))) codes.add('COMMISSION_BODY_UNRESOLVED');
-    if (row.kind === 'office_fact' && usesAdmittedRoster(row, canonical)) checkOfficeRosterReference(row, entries[index], roster, resolved);
-  }
+  const commissionBodies = new Map(rows.flatMap((row, index) =>
+    row.kind === 'commission_body' && !entries[index].codes.size && resolved[index]
+      ? [[resolved[index]!, row.data.identity.authorityKey] as const] : []));
+  const keys = rows.map((row, index) => {
+    const entry = entries[index];
+    const bodyKey = 'body' in row.data && row.data.body ? commissionBodies.get(row.data.body) : undefined;
+    if ('body' in row.data && (!row.data.body || !commissionBodies.has(row.data.body))) entry.codes.add('COMMISSION_BODY_UNRESOLVED');
+    if (row.kind === 'office_fact' && usesAdmittedRoster(row, canonical) && row.data.identity.authorityKey) {
+      checkRosterReference(row.data.identity.authorityKey, row.data.personName, entry, roster, resolved);
+    }
+    if (row.kind === 'commission_office_holder' || row.kind === 'commission_participant') {
+      if (!bodyKey) entry.codes.add('COMMISSION_BODY_UNRESOLVED');
+      resolveCommissionRole(row, entry, bodyKey, roster, resolved, options);
+    }
+    return recordKey(row, resolved[index], bodyKey ?? null);
+  });
+  markDuplicateClaims(groups(entries, entry => keys[entry.index - 1]), 'DUPLICATE_RECORD');
   const claims = new Map(entries.map(entry => [entry.claimSha256, entry]));
   for (const [index, row] of rows.entries()) {
-    if (row.kind === 'correction') checkReplacement(row, entries[index].codes, claims, rows);
+    if (row.kind === 'correction') checkReplacement(row, entries[index].codes, claims, keys);
   }
 }
 
@@ -571,8 +621,9 @@ function initialRowChecks(row: M2Row, entry: RowResult, options: {
   if (row.kind === 'review_only' || row.kind === 'roster_gap') return null;
   captureChecks(row, entry, now, captures);
   historicalCaptureChecks(row, entry, captures, now);
-  reviewChecks(row, entry, day, decisions);
-  return identityRow(row, entry, canonical, options.reuse, day);
+  reviewChecks(row, entry, day, decisions, options.reuse.snapshotSha256);
+  const decision = row.founderReview ? decisions.get(row.founderReview.decisionSha256) : undefined;
+  return identityRow(row, entry, canonical, options.reuse, day, decision);
 }
 
 function markDuplicateClaims(items: Map<string, RowResult[]>, code: Refusal) {
@@ -584,7 +635,8 @@ function markDuplicateClaims(items: Map<string, RowResult[]>, code: Refusal) {
 
 function evaluateRows(rows: M2Row[], options: Parameters<typeof initialRowChecks>[2]) {
   const entries: RowResult[] = rows.map((row, i) => ({ kind: row.kind, index: i + 1, claimSha256: m2ClaimHash(row), codes: new Set() }));
-  markDuplicateClaims(groups(entries, entry => recordKey(rows[entry.index - 1])), 'DUPLICATE_RECORD');
+  const nonRoles = entries.filter(entry => entry.kind !== 'commission_office_holder' && entry.kind !== 'commission_participant');
+  markDuplicateClaims(groups(nonRoles, entry => recordKey(rows[entry.index - 1], null, null)), 'DUPLICATE_RECORD');
   const resolved = rows.map((row, index) => initialRowChecks(row, entries[index], options));
   const roster = entries.filter(entry => entry.kind === 'roster_link');
   const rosterById = groups(roster.filter(entry => resolved[entry.index - 1] !== null), entry => resolved[entry.index - 1]!);

@@ -1,6 +1,7 @@
 import { normalizeEntityName } from '@/lib/ai/entity-name-matcher';
 import { z } from 'zod';
-import { possibleCabinetNameVariant, proposeCabinetPersonId } from './m2-cabinet-identity';
+import { proposeCabinetPersonId } from './m2-cabinet-identity';
+import { m2PersonNameCandidate } from './m2-person-name';
 import type { m2CarryForwardReport } from './m2-carry-forward';
 import type { refreshM2Directories } from './m2-directory-refresh';
 import { m2ProclamationReceipt, type M2CanonicalSnapshot, type M2Row } from './m2-publication-contract';
@@ -85,7 +86,7 @@ export function cabinetGapPlans(rows: M2Row[], census: M2CanonicalSnapshot, occu
   const proposedProfiles = new Set<string>();
   const plans = gaps.map(row => {
     const name = normalizeEntityName(row.data.name);
-    const matches = (value: string) => possibleCabinetNameVariant(name, normalizeEntityName(value));
+    const matches = (value: string) => m2PersonNameCandidate(name, value);
     const canonicalCandidates = census.entities.filter(entity => [entity.name, ...entity.aliases].some(matches))
       .map(({ id, name, type }) => ({ id, name, type }));
     const rosterCandidates = roster.filter(candidate => [candidate.data.officialName, candidate.data.rosterName].some(matches))

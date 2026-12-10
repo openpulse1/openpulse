@@ -123,6 +123,13 @@ export type M2CabinetLabelDecision = z.infer<typeof m2CabinetLabelDecision>;
 export type M2CabinetIdentityDecision = z.infer<typeof m2CabinetIdentityDecision>;
 export type M2CabinetRow = Extract<M2Row, { kind: 'cabinet_entry' }>;
 
+export const m2PersonIdentityDecision = z.strictObject({
+  kind: z.enum(['new_person', 'existing_person', 'roster_member']),
+  sourceClaimSha256: m2Digest, claimSha256: m2Digest, canonicalSnapshotSha256: m2Digest,
+  reviewedBy: z.literal('founder'), reviewedOn: day, identity,
+});
+export type M2PersonIdentityDecision = z.infer<typeof m2PersonIdentityDecision>;
+
 export const m2ValidationEvidence = z.strictObject({
   canonical: m2CanonicalSnapshot.nullable(),
   // The package cannot attest to its own captures, claims or review decisions.
@@ -137,6 +144,7 @@ export const m2ValidationEvidence = z.strictObject({
     batch: z.strictObject({ kind: m2BatchKind, listSha256: m2Digest }).optional(),
     cabinetIdentity: m2CabinetIdentityDecision.optional(),
     cabinetLabel: m2CabinetLabelDecision.optional(),
+    personIdentity: m2PersonIdentityDecision.optional(),
   })).max(2000),
 });
 export type M2ValidationEvidence = z.infer<typeof m2ValidationEvidence>;

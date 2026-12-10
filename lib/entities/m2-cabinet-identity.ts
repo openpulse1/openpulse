@@ -27,13 +27,3 @@ export function matchesCabinetDecision(row: M2CabinetRow, decision: M2CabinetIde
 export function proposeCabinetPersonId(profile: string | null) {
   return proposeCanonicalId(publicationValueHash(['m2-cabinet-profile', profile]));
 }
-
-// A shared surname and given-name token or prefix can block creation. It cannot establish identity.
-export function possibleCabinetNameVariant(name: string, other: string) {
-  if (!name || !other) return false;
-  if (name === other) return true;
-  const left = name.split(' ');
-  const right = other.split(' ');
-  return left.at(-1) === right.at(-1) && left.slice(0, -1).some(part => right.slice(0, -1).some(candidate =>
-    part === candidate || (part.length >= 4 && candidate.length >= 4 && part.slice(0, 4) === candidate.slice(0, 4))));
-}
