@@ -27,10 +27,11 @@ import { PersonReadUnavailableError } from '@/lib/entities/person-readiness';
 import { loadQueryEntityEvidenceResult, searchDirectoryProfiles as searchRuntimeDirectoryProfiles,
   searchDirectoryProfilesResult as searchRuntimeDirectoryProfilesResult, startQueryEntityEvidence } from '@/lib/entities/runtime';
 
-const CONTAINER = 'openpulse-entity-task1-bounded-pg-20261019';
+const CONTAINER = process.env.PERSON_TASK1_BOUNDARY_TEST_CONTAINER ?? 'openpulse-entity-task1-bounded-pg-20261019';
 const DATABASE = 'task1_bounded_fresh_20261019';
 const ORIGIN = 'https://task1-structural.invalid';
-const EVIDENCE_DIRECTORY = '/home/lunga/openpulse-evidence/phase37-task1-bounded-correction-20261019';
+const EVIDENCE_DIRECTORY = process.env.PERSON_TASK1_BOUNDARY_EVIDENCE_DIR
+  ?? '/home/lunga/openpulse-evidence/phase37-task1-bounded-correction-20261019';
 const docker = ['--host', 'unix:///var/run/docker.sock'];
 const digest = z.string().regex(/^[a-f0-9]{64}$/u);
 const row = z.record(z.string(), z.unknown());
@@ -114,6 +115,7 @@ export async function createTask1ReadinessPgTransport(config: Task1ReadinessPgCo
   }
   const database = config.databaseName ?? DATABASE;
   if (![DATABASE, 'task1_bounded_head_control_20261019'].includes(database)) throw new Error('FRESH_BOUNDED_DATABASE_REQUIRED');
+  if (!/^openpulse-entity-task1-bounded-[a-z0-9-]+$/u.test(CONTAINER)) throw new Error('FRESH_BOUNDED_CONTAINER_REQUIRED');
   const inspected: unknown = JSON.parse(execFileSync('/usr/bin/docker', [...docker, 'inspect', CONTAINER], { encoding: 'utf8' }));
   const inspection = z.array(z.object({ Name: z.literal('/' + CONTAINER), State: z.object({ Running: z.literal(true) }),
     HostConfig: z.object({ NetworkMode: z.literal('none'), Binds: z.array(z.string()).nullable(),
@@ -344,7 +346,7 @@ function syntheticPerson(expected: PersonCanonical, collectedAt: number, reviewe
   return { request: preparePersonPublication(buildPersonCollection(archive, now), now), alias };
 }
 function article(control: Control, index: number): ObservationSource {
-  const text = `${control.name} spoke with RiverWatch about community water monitoring.`;
+  const text = `${control.name} leads RiverWatch in community water monitoring.`;
   return { sourceIdentity: 'articles', sourceRecordId: `c9300000-0000-4000-8000-${String(index).padStart(12, '0')}`,
     text, sourceSha256: sha256(text), sourceUrl: 'https://fixture.invalid/task1-structural-' + index,
     sourceClass: 'news', publishedAt: '2020-01-01T00:00:00Z', pageStart: null, pageEnd: null };
@@ -358,7 +360,7 @@ export async function runTask1ReadinessPg(config: Task1ReadinessPgConfig) {
   if (!/^[a-z0-9-]+[.]json$/u.test(config.outputName)) throw new Error('INVALID_STRUCTURAL_EVIDENCE_NAME');
   const target = join(EVIDENCE_DIRECTORY, config.outputName);
   if (existsSync(target)) throw new Error('STRUCTURAL_EVIDENCE_ALREADY_EXISTS');
-  const local = await createTask1ReadinessPgTransport(config);
+  const local = await createTask1ReadinessPgTransport({ ...config, asynchronousReadQueries: true });
   const checks: Check[] = [], captures: Array<{ state: string; outputs: Capture[] }> = [];
   const faults: Array<{ state: string; error: SqlFailure }> = [];
   const measurements: Array<{ reader: string; query: string; returnedRows: number; milliseconds: number;
@@ -756,7 +758,7 @@ export async function runTask1ReadinessPg(config: Task1ReadinessPgConfig) {
           ['evidence', evidence.personSection?.diagnostic]] as const) {
           const actual = z.object({ sqlstate: z.string(), message: z.string(), reader: z.string() }).parse(diagnostic);
           check(name + ' application ' + reader + ' preserves unexpected SQLSTATE', code, actual.sqlstate);
-          if (expectedMessage) check(name + ' application ' + reader + ' preserves near-matching message', expectedMessage, actual.message);
+          if (expectedMessage) check(name + ' application ' + reader + ' masks unrecognized failure text', 'PERSON_READ_FAILED', actual.message);
         }
         compareCaptures(name + ' cannot interrupt nonperson readers', baseline, await captureNonperson(name, controls));
         const connector = await createPublishedCorpusConnector(local.db, Date.now() + 30000);
@@ -881,6 +883,8 @@ export async function runTask1ReadinessPg(config: Task1ReadinessPgConfig) {
     return { target, status, checks, captures, faults, measurements };
   } catch (error) {
     failure = error instanceof Error ? error.message : 'STRUCTURAL_SCENARIO_FAILED'; persist(); throw error;
+  } finally {
+    await local.closeReadSession();
   }
 }
 
@@ -1077,30 +1081,38 @@ export async function runTask1RuntimeResultPg(config: Task1ReadinessPgConfig) {
       local.write('grant select on public.entity_register_names to service_role');
       check('shared error control restores exact table ACL', sharedAcl, local.read(sharedAclSql, 'postgres'));
     }
-    const lockSql = "BEGIN;LOCK TABLE public.entity_person_name_surfaces IN ACCESS EXCLUSIVE MODE;SELECT 'TASK1_PERSON_LOCK_HELD';SELECT pg_sleep(2);ROLLBACK;";
-    local.trace.push({ sql: lockSql, readOnly: false, role: 'postgres' });
-    const lock = spawn('/usr/bin/docker', [...docker, 'exec', '-i', CONTAINER, 'psql', '-X', '-qAt', '-U', 'postgres', '-d', DATABASE,
-      '-v', 'ON_ERROR_STOP=1'], { stdio: ['pipe', 'pipe', 'pipe'] });
-    let lockOutput = '', lockError = '';
-    let announceLock: () => void = () => undefined;
-    const lockHeld = new Promise<void>(done => { announceLock = done; });
-    lock.stdout.on('data', (chunk: Buffer) => { lockOutput += chunk.toString(); if (lockOutput.includes('TASK1_PERSON_LOCK_HELD')) announceLock(); });
-    lock.stderr.on('data', (chunk: Buffer) => { lockError += chunk.toString(); });
-    const lockFinished = new Promise<void>((done, reject) => {
-      lock.on('error', reject);
-      lock.on('close', code => code === 0 ? done() : reject(new Error('REAL_PERSON_LOCK_FAILED:' + lockError)));
-    });
-    lock.stdin.end(lockSql);
-    await Promise.race([lockHeld, lockFinished.then(() => { throw new Error('PERSON_LOCK_NOT_ANNOUNCED'); })]);
-    try {
-      const pendingQuery = await loadQueryEntityEvidenceResult(local.db, 'Economic Freedom Fighters');
-      const pendingDirectory = await searchRuntimeDirectoryProfilesResult(local.db, 'Economic Freedom Fighters');
-      const deadline = z.object({ sqlstate: z.null(), message: z.literal('PERSON_READ_DEADLINE_EXCEEDED'), reader: z.string() });
-      check('genuinely pending query has an accessible deadline diagnostic with unknown SQLSTATE', null, deadline.parse(pendingQuery.personDiagnostic).sqlstate);
-      check('genuinely pending directory has an accessible deadline diagnostic with unknown SQLSTATE', null, deadline.parse(pendingDirectory.personDiagnostic).sqlstate);
-      check('pending query publishes only completed application bundles', [], pendingQuery.bundles);
-      check('pending directory publishes only completed application profiles', [], pendingDirectory.profiles);
-    } finally { await lockFinished; await local.drainReads(); }
+    async function withPersonReadLock<T>(operation: () => Promise<T>): Promise<T> {
+      const lockSql = "BEGIN;SET LOCAL idle_in_transaction_session_timeout='20s';"
+        + "LOCK TABLE public.entity_person_name_surfaces IN ACCESS EXCLUSIVE MODE;SELECT 'TASK1_PERSON_LOCK_HELD';";
+      local.trace.push({ sql: lockSql, readOnly: false, role: 'postgres' });
+      const lock = spawn('/usr/bin/docker', [...docker, 'exec', '-i', CONTAINER, 'psql', '-X', '-qAt', '-U', 'postgres', '-d', DATABASE,
+        '-v', 'ON_ERROR_STOP=1'], { stdio: ['pipe', 'pipe', 'pipe'] });
+      let lockOutput = '', lockError = '';
+      let announceLock: () => void = () => undefined;
+      const lockHeld = new Promise<void>(done => { announceLock = done; });
+      lock.stdout.on('data', (chunk: Buffer) => { lockOutput += chunk.toString(); if (lockOutput.includes('TASK1_PERSON_LOCK_HELD')) announceLock(); });
+      lock.stderr.on('data', (chunk: Buffer) => { lockError += chunk.toString(); });
+      const lockFinished = new Promise<void>((done, reject) => {
+        lock.on('error', reject);
+        lock.on('close', code => code === 0 ? done() : reject(new Error('REAL_PERSON_LOCK_FAILED:' + lockError)));
+      });
+      lock.stdin.write(lockSql + '\n');
+      try {
+        await Promise.race([lockHeld, lockFinished.then(() => { throw new Error('PERSON_LOCK_NOT_ANNOUNCED'); })]);
+        return await operation();
+      } finally {
+        lock.stdin.end('ROLLBACK;\n');
+        await lockFinished;
+        await local.drainReads();
+      }
+    }
+    const pendingQuery = await withPersonReadLock(() => loadQueryEntityEvidenceResult(local.db, 'Economic Freedom Fighters'));
+    const pendingDirectory = await withPersonReadLock(() => searchRuntimeDirectoryProfilesResult(local.db, 'Economic Freedom Fighters'));
+    const deadline = z.object({ sqlstate: z.null(), message: z.literal('PERSON_READ_DEADLINE_EXCEEDED'), reader: z.string() });
+    check('genuinely pending query has an accessible deadline diagnostic with unknown SQLSTATE', null, deadline.parse(pendingQuery.personDiagnostic).sqlstate);
+    check('genuinely pending directory has an accessible deadline diagnostic with unknown SQLSTATE', null, deadline.parse(pendingDirectory.personDiagnostic).sqlstate);
+    check('pending query publishes only completed application bundles', [], pendingQuery.bundles);
+    check('pending directory publishes only completed application profiles', [], pendingDirectory.profiles);
     status = 'PASSED';
   } catch (error) {
     failure = error instanceof Error ? error.message : 'RUNTIME_RESULT_SCENARIO_FAILED';

@@ -50,14 +50,20 @@ let interruptedLexicon: Record<string, unknown> = {};
 let interruptedGrammar = '';
 describe.skipIf(!enabled)('person mention attachment parity (isolated local Postgres)', { timeout: 120_000 }, () => {
   beforeAll(() => {
-    execFileSync(DOCKER, ['run', '-d', '--rm', '--network', 'none', '--name', container,
+    execFileSync(DOCKER, ['run', '-d', '--rm', '--pull', 'never', '--network', 'none', '--name', container,
       '--label', 'openpulse.person-attachment-test=true', '--tmpfs', '/var/lib/postgresql/data',
       '-e', 'POSTGRES_PASSWORD=local-only', 'postgres:17-alpine', '-c', 'fsync=off', '-c', 'synchronous_commit=off'],
     { stdio: 'ignore' });
-    for (let i = 0; i < 240; i++) {
-      try { execFileSync(DOCKER, ['exec', container, 'pg_isready', '-U', 'postgres', '-q'], { stdio: 'ignore' }); psql('select 1'); break; }
-      catch { execFileSync('/usr/bin/sleep', ['1']); }
+    let ready = false;
+    const deadline = Date.now() + 90_000;
+    while (Date.now() < deadline) {
+      try {
+        const pid1 = execFileSync(DOCKER, ['exec', container, 'cat', '/proc/1/comm'], { encoding: 'utf8' }).trim();
+        if (pid1 === 'postgres' && psql('select 1') === '1') { ready = true; break; }
+      } catch { /* The initialization server may still be shutting down. */ }
+      execFileSync('/usr/bin/sleep', ['1']);
     }
+    if (!ready) throw new Error('ATTACHMENT_TEST_POSTGRES_NOT_READY');
     const base = read('20261013120000_entity_connections.sql');
     const nameFunction = base.slice(base.indexOf('create function public.entity_connection_name'), base.indexOf('$$;', base.indexOf('create function public.entity_connection_name')) + 3);
     psql(`create role anon nologin; create role authenticated nologin; create role service_role nologin;\n${nameFunction}\n`);
