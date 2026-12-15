@@ -58,6 +58,8 @@ export function prepareM2PoliceFacts(input: {
   canonical: M2CanonicalSnapshot;
   captures: PoliceCapture[];
   checkedAt: string;
+  /** Admit only the rows that pass, as the first M2 batch did; refused rows stay held. */
+  passingOnly?: boolean;
 }) {
   const { admission, parentBatch, parentEvidence, captures, checkedAt } = input;
   if (publicationValueHash(admission) !== policeParent.admissionSha256
@@ -98,6 +100,22 @@ export function prepareM2PoliceFacts(input: {
   const validation = m2ValidationEvidence.parse({ canonical, founderDecisions, captures: captureReceipts });
   const audit = validateM2Publication({ payload, packageSha256 }, { expectedPackageSha256: packageSha256, checkedAt, evidence: validation });
   if (audit.code) throw new Error(audit.code);
+  if (input.passingOnly && !audit.code && audit.refused > 0 && audit.passed > 0) {
+    const kept = new Set(audit.rows.filter(r => r.verdict === 'pass').map(r => r.claimSha256));
+    const subRows = rows.filter(row => kept.has(m2ClaimHash(row)));
+    const subPayload = m2PayloadSchema.parse({ version, canonicalSnapshotSha256, rows: subRows });
+    const subSha256 = publicationValueHash(subPayload);
+    const subValidation = m2ValidationEvidence.parse({ canonical,
+      founderDecisions: founderDecisions.filter(d => kept.has(d.claimSha256)),
+      captures: captureReceipts.filter(c => c.claims.every(claim => kept.has(claim))) });
+    const subAudit = validateM2Publication({ payload: subPayload, packageSha256: subSha256 },
+      { expectedPackageSha256: subSha256, checkedAt, evidence: subValidation });
+    if (subAudit.code || subAudit.refused !== 0 || subAudit.passed !== subRows.length) throw new Error('M2_POLICE_SUBSET_NOT_CLEAN');
+    const subEvidence = { validation: subValidation, matterSources: {} };
+    return { payload: subPayload, packageSha256: subSha256, audit: subAudit, request: {
+      manifest: { version, packageSha256: subSha256, parentPackageSha256: policeParent.packageSha256, evidenceSha256: publicationValueHash(subEvidence) },
+      package_json: stableJson(subPayload), evidence_json: stableJson(subEvidence), expected_canonical_json: stableJson(canonical) } };
+  }
   const evidence = { validation, matterSources: {} };
   const request = audit.passed === 2 && audit.refused === 0 ? {
     manifest: { version, packageSha256, parentPackageSha256: policeParent.packageSha256, evidenceSha256: publicationValueHash(evidence) },
