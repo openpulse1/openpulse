@@ -149,13 +149,30 @@ const failureReasons: Readonly<Record<string, string>> = {
   DISCOVERY_RECEIPT_MISMATCH: 'receipt_mismatch',
 };
 
-export async function runEntityDiscovery(options: { enabled: boolean; createStore: () => DiscoveryStore; now?: () => number }) {
+// Telemetry only. The Data API authenticates the token. Never log claims or parse errors.
+function daysUntilExpiry(token: string | undefined, now: number): number | null {
+  if (!token || token.length > 8192) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts.every(part => /^[a-zA-Z0-9_-]+$/u.test(part))) return null;
+  try {
+    const { exp } = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    if (!Number.isSafeInteger(exp) || !Number.isSafeInteger(exp * 1000)) return null;
+    return Math.max(0, Math.ceil((exp * 1000 - now) / 86_400_000));
+  } catch {
+    return null;
+  }
+}
+
+export async function runEntityDiscovery(options: {
+  enabled: boolean; createStore: () => DiscoveryStore; now?: () => number; token?: string;
+}) {
   const now = options.now ?? Date.now;
   const start = now();
+  const tokenDaysLeft = daysUntilExpiry(options.token, start);
   const timeLeft = () => RUN_LIMIT_MS - (now() - start);
   const counts: RunCounts = { batches: 0, claimed: 0, saved: 0, parked: 0, mentions: 0 };
   const summary = (outcome: 'disabled' | 'healthy' | 'healthy_no_items' | 'warning' | 'failed', reason?: string) => ({
-    event: 'scheduler_run', route: 'entityDiscoveryWorker', outcome, ...(reason ? { reason } : {}),
+    event: 'scheduler_run', route: 'entityDiscoveryWorker', tokenDaysLeft, outcome, ...(reason ? { reason } : {}),
     durationMs: now() - start, extractionVersion: EXTRACTION_VERSION, resolverVersion: RESOLVER_VERSION, ...counts,
   });
   if (!options.enabled) return summary('disabled');

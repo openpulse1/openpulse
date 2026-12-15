@@ -5,6 +5,7 @@ export async function entityDiscoveryWorker(context: InvocationContext) {
     import('../discovery/data-api.js'), import('../discovery/worker.js'),
   ]);
   const result = await runEntityDiscovery({
+    token: process.env.DISCOVERY_DATA_API_TOKEN,
     enabled: process.env.ENTITY_DISCOVERY_WORKER_ENABLED === 'true', createStore: () => discoveryDataApi(process.env),
   });
   const line = JSON.stringify(result);

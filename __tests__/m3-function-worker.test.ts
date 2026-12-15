@@ -53,6 +53,25 @@ function fixture(items: unknown[]) {
 }
 
 describe('Function App discovery worker', () => {
+  it.each([[90 * 86400, 90], [14 * 86400 + 1, 15], [14 * 86400, 14], [1, 1], [0, 0], [-1, 0]])(
+    'reports only days remaining for an expiry offset of %i seconds', async (seconds, days) => {
+      const now = 1_800_000_000;
+      const payload = Buffer.from(JSON.stringify({ exp: now + seconds, private: 'never-emit' })).toString('base64url');
+      const token = ['header', payload, 'signature'].join('.');
+      const { store } = fixture([]);
+      const result = await runEntityDiscovery({ enabled: true, createStore: () => store, token, now: () => now * 1000 });
+      expect(result).toMatchObject({ outcome: 'healthy_no_items', tokenDaysLeft: days });
+      expect(JSON.stringify(result)).not.toContain(payload);
+      expect(JSON.stringify(result)).not.toContain('never-emit');
+    });
+
+  it.each([undefined, 'not-a-jwt', 'a.invalid.b', 'a.e30.b'])('keeps invalid expiry metadata out of failure logs', async token => {
+    const result = await runEntityDiscovery({ enabled: true, token, createStore: () => { throw new Error('private'); } });
+    expect(result).toMatchObject({ outcome: 'failed', tokenDaysLeft: null });
+    expect(JSON.stringify(result)).not.toContain('private');
+  });
+
+
   it('reads bounded batches from both sources and replays committed records as a no-op', async () => {
     const { store, done } = fixture(Array.from({ length: 19 }, (_, ix) =>
       record(ix + 1, ix % 2 ? 'articles' : 'official_document_versions')));

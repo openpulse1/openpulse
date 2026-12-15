@@ -1034,6 +1034,43 @@
           ]
         }
       }
+    },
+    {
+      "type": "Microsoft.Insights/scheduledQueryRules",
+      "apiVersion": "2023-12-01",
+      "name": "alert-entity-discovery-worker-token-expiry",
+      "location": "[parameters('location')]",
+      "properties": {
+        "displayName": "alert-entity-discovery-worker-token-expiry",
+        "enabled": false,
+        "severity": 1,
+        "evaluationFrequency": "PT5M",
+        "windowSize": "PT30M",
+        "scopes": [
+          "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]"
+        ],
+        "autoMitigate": true,
+        "actions": {
+          "actionGroups": [
+            "[resourceId('Microsoft.Insights/actionGroups', parameters('actionGroup'))]"
+          ]
+        },
+        "criteria": {
+          "allOf": [
+            {
+              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.event) == \"scheduler_run\" and tostring(d.route) == \"entityDiscoveryWorker\"\n| extend daysLeft = toint(d.tokenDaysLeft)\n| where isnotnull(daysLeft) and daysLeft <= 14",
+              "timeAggregation": "Count",
+              "operator": "GreaterThan",
+              "threshold": 0,
+              "failingPeriods": {
+                "numberOfEvaluationPeriods": 1,
+                "minFailingPeriodsToAlert": 1
+              }
+            }
+          ]
+        },
+        "description": "Rotate the discovery worker credential when 14 days or fewer remain."
+      }
     }
   ]
 }
