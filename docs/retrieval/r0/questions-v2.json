@@ -1,0 +1,1019 @@
+{
+ "sha256": "66bef5f839f4fe356cac46d0296f29a11e1f10f79a02aeaaf45dc39bc76c785f",
+ "version": "r0-questions-v2-heldout",
+ "frozen": "2026-12-16",
+ "relevance": "same rule as r0-questions-v1: a chunk is relevant when its source_title starts with document (case-insensitive) and its whitespace-normalised content contains answer (case-insensitive). no_answer questions have no relevant chunk; their top scores are recorded for setting a floor.",
+ "authoring": "Written 16 December 2026 from seeded random samples of production knowledge_chunks, before any retrieval run on this set. Questions are paraphrased; every answer was confirmed present in its named document by a read-only query.",
+ "questions": [
+  {
+   "id": "b0-001",
+   "class": "commissions",
+   "question": "According to the state capture report, what reason did Zuma give for removing Nhlanhla Nene as finance minister?",
+   "document": "Zondo Commission Final Report Part 4 Vol I",
+   "answer": "deployed to a position in the BRICS Bank"
+  },
+  {
+   "id": "b0-002",
+   "class": "commissions",
+   "question": "What did the commission conclude was the real purpose of Denel's board suspending three senior employees?",
+   "document": "Judicial Commission of Inquiry into State Capture: Part II, Volume 2",
+   "answer": "manufactured to get rid of three senior employees"
+  },
+  {
+   "id": "b0-003",
+   "class": "commissions",
+   "question": "What was the estimated cost of the security equipment Bosasa installed at Nomvula Mokonyane's home?",
+   "document": "State Capture Commission Part III Volume 4",
+   "answer": "between R100,000 and R130,000"
+  },
+  {
+   "id": "b0-004",
+   "class": "commissions",
+   "question": "Which Gupta associate received the Free State provincial government's new city concept documents?",
+   "document": "Zondo Commission Final Report Part 4 Vol II",
+   "answer": "Iqbal Sharma"
+  },
+  {
+   "id": "b0-005",
+   "class": "commissions",
+   "question": "Is there a central register of officials dismissed from organs of state, according to the 2025 progress report on state capture recommendations?",
+   "document": "State Capture Implementation Progress Report",
+   "answer": "no centralised register of people who have been dismissed"
+  },
+  {
+   "id": "b0-006",
+   "class": "commissions",
+   "question": "Which Lenasia business did Bosasa use to raise cash for illegal payments?",
+   "document": "Zondo Commission Final Report Part 3 VI",
+   "answer": "AA Wholesalers"
+  },
+  {
+   "id": "b0-007",
+   "class": "commissions",
+   "question": "On what date was Bonifacio confronted by Gavin Watson, according to Venter's evidence on Bosasa?",
+   "document": "Zondo Commission Final Report Part 3 VIII",
+   "answer": "13 November 2017"
+  },
+  {
+   "id": "b0-008",
+   "class": "commissions",
+   "question": "Why did the commission find Anoj Singh's defence of the McKinsey contracts unconvincing?",
+   "document": "State Capture Commission Part II Volume 1: Transnet",
+   "answer": "urgent and confidential confinement of four contracts"
+  },
+  {
+   "id": "b0-009",
+   "class": "commissions",
+   "question": "What is the NPA programme that lets law students follow prosecutors at work called?",
+   "document": "NPA report 2024/25",
+   "answer": "In the Shadow of a Prosecutor"
+  },
+  {
+   "id": "b0-010",
+   "class": "commissions",
+   "question": "What is SAICA's position on the state capture recommendations about Mr Natasen?",
+   "document": "State Capture Implementation Progress Report",
+   "answer": "awaiting the outcome of investigations by law enforcement"
+  },
+  {
+   "id": "b0-011",
+   "class": "commissions",
+   "question": "Under Eskom's procurement procedure, where did unsolicited offers have to be sent for supplier pre-qualification?",
+   "document": "Zondo Commission (State Capture) Report Part IV Vol 4",
+   "answer": "referred to the SDL Department"
+  },
+  {
+   "id": "b0-012",
+   "class": "commissions",
+   "question": "Who took over as chief evidence leader at the Madlanga Commission when Terry Motau stepped down?",
+   "document": "2025-09-30_Madlanga-Commission",
+   "answer": "Matthew Chaskalson"
+  },
+  {
+   "id": "b0-013",
+   "class": "commissions",
+   "question": "Who was the first witness when the Madlanga inquiry started its second phase?",
+   "document": "2025-11-17_Madlanga-Commission",
+   "answer": "Brown Mogotsi"
+  },
+  {
+   "id": "b0-014",
+   "class": "commissions",
+   "question": "What are journalists not allowed to film at the Madlanga Commission hearings?",
+   "document": "Madlanga-Commission_Media-Advisory_Camera-Use",
+   "answer": "must not capture or transmit any images of the screens"
+  },
+  {
+   "id": "b0-015",
+   "class": "commissions",
+   "question": "From what date did the Madlanga Commission go on its 2026 Easter break?",
+   "document": "2026-03-24_Madlanga-Commission",
+   "answer": "25 March 2026"
+  },
+  {
+   "id": "b0-016",
+   "class": "commissions",
+   "question": "How was Witness G's testimony before the Madlanga Commission to be given?",
+   "document": "2026-04-24_Madlanga-Commission_Final-Ruling_Witness-G",
+   "answer": "conducted virtually and off screen"
+  },
+  {
+   "id": "b0-017",
+   "class": "legislation",
+   "question": "What share of a district council's seats goes to representatives of its local municipalities?",
+   "document": "Municipal Structures Act 117 of 1998",
+   "answer": "60 per cent (fractions to be disregarded)"
+  },
+  {
+   "id": "b0-018",
+   "class": "legislation",
+   "question": "If a court later sets expropriation compensation below what was already paid, what must happen to the difference?",
+   "document": "Expropriation Act 13 of 2024",
+   "answer": "the difference must be refunded to the expropriating authority"
+  },
+  {
+   "id": "b0-019",
+   "class": "legislation",
+   "question": "Under the BELA Act, who may dissolve a school governing body that has stopped working?",
+   "document": "BELA Act 32 of 2024",
+   "answer": "The Head of Department may, on reasonable grounds, dissolve a governing body"
+  },
+  {
+   "id": "b0-020",
+   "class": "legislation",
+   "question": "When may someone help a voter to vote under the Electoral Act?",
+   "document": "Electoral Act 73 of 1998",
+   "answer": "the voter requires assistance due to a physical disability"
+  },
+  {
+   "id": "b0-021",
+   "class": "legislation",
+   "question": "In whom does the Constitution vest the executive authority of South Africa?",
+   "document": "Constitution of the Republic of South Africa, 1996",
+   "answer": "executive authority of the Republic is vested in the President"
+  },
+  {
+   "id": "b0-022",
+   "class": "legislation",
+   "question": "What is the health minister responsible for in respect of the NHI Fund?",
+   "document": "National Health Insurance Act 20 of 2023",
+   "answer": "governance and stewardship of the Fund"
+  },
+  {
+   "id": "b0-023",
+   "class": "legislation",
+   "question": "Can the NHI Fund give health providers provisional accreditation?",
+   "document": "National Health Insurance Act 20 of 2023",
+   "answer": "may grant conditional accreditation"
+  },
+  {
+   "id": "b0-024",
+   "class": "legislation",
+   "question": "Who must make regulations on the use of funds Parliament gives to parties and independent representatives?",
+   "document": "Electoral Matters Amendment Act 14 of 2024",
+   "answer": "Executive Authority must make regulations concerning the allocation and use of any funds"
+  },
+  {
+   "id": "b0-025",
+   "class": "legislation",
+   "question": "What happens to the councillors of a municipality that is disestablished and replaced by a new one?",
+   "document": "Municipal Structures Act 117 of 1998",
+   "answer": "vacation of office by councillors of the existing municipality"
+  },
+  {
+   "id": "b0-026",
+   "class": "legislation",
+   "question": "Can a municipality combine a mayoral executive with subcouncils?",
+   "document": "Municipal Structures Act 117 of 1998",
+   "answer": "mayoral executive system combined with a subcouncil participatory system"
+  },
+  {
+   "id": "b0-027",
+   "class": "manifestos",
+   "question": "What public rating would get a government worker penalised under BOSA's 2024 plans?",
+   "document": "BOSA 2024 Election Manifesto",
+   "answer": "reviewed consistently below 7/10"
+  },
+  {
+   "id": "b0-028",
+   "class": "manifestos",
+   "question": "How many health training facilities per province did the EFF promise in 2024?",
+   "document": "EFF 2024 Election Manifesto",
+   "answer": "at least one health care training facility per province"
+  },
+  {
+   "id": "b0-029",
+   "class": "manifestos",
+   "question": "Which trades would ANC-led municipalities train apprentices in, according to the 2026 local manifesto?",
+   "document": "ANC 2026 Local Government Elections Manifesto",
+   "answer": "artisan apprenticeship in plumbing, electrical work, welding"
+  },
+  {
+   "id": "b0-030",
+   "class": "manifestos",
+   "question": "What school pass mark does BOSA want?",
+   "document": "BOSA 2024 Election Manifesto",
+   "answer": "benchmark to a pass mark of 50%"
+  },
+  {
+   "id": "b0-031",
+   "class": "manifestos",
+   "question": "What does the DA propose for low-density suburbs in its 2026 municipal manifesto?",
+   "document": "DA 2026 Local Government Elections Manifesto",
+   "answer": "densification of existing, well-located, low-density neighbourhoods"
+  },
+  {
+   "id": "b0-032",
+   "class": "manifestos",
+   "question": "What does the ACDP want PRASA to finish for commuter rail in 2026?",
+   "document": "ACDP 2026 Local Government Elections Manifesto",
+   "answer": "speedily complete Metrorail"
+  },
+  {
+   "id": "b0-033",
+   "class": "manifestos",
+   "question": "What did ActionSA promise for the ocean in its 2024 manifesto?",
+   "document": "ActionSA 2024 Election Manifesto",
+   "answer": "establish more marine protected areas"
+  },
+  {
+   "id": "b0-034",
+   "class": "manifestos",
+   "question": "What did GOOD promise about school toilets?",
+   "document": "GOOD 2024 Election Manifesto",
+   "answer": "full eradication of pit toilets"
+  },
+  {
+   "id": "b0-035",
+   "class": "manifestos",
+   "question": "Which stage of schooling does BOSA want to prioritise?",
+   "document": "BOSA 2024 Election Manifesto",
+   "answer": "Strategically focus on primary schools"
+  },
+  {
+   "id": "b0-036",
+   "class": "manifestos",
+   "question": "How does the EFF describe the state of local government in its 2026 manifesto?",
+   "document": "EFF 2026 Local Government Elections Manifesto",
+   "answer": "deep and worsening crisis"
+  },
+  {
+   "id": "b0-037",
+   "class": "manifestos",
+   "question": "What did BOSA propose to do with police dockets?",
+   "document": "BOSA 2024 Election Manifesto",
+   "answer": "police dockets will be uploaded to a centralized repository"
+  },
+  {
+   "id": "b0-038",
+   "class": "manifestos",
+   "question": "What does the FF Plus say happens to a municipal post when no applicant of the preferred race applies?",
+   "document": "FF Plus 2026 Local Government Elections Manifesto",
+   "answer": "the position simply remains vacant"
+  },
+  {
+   "id": "b0-039",
+   "class": "candidates",
+   "question": "Which party is Nnditsheni Nelamvi standing for in Thulamela?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"NNDITSHENI\" Value surname: \"NELAMVI\""
+  },
+  {
+   "id": "b0-040",
+   "class": "candidates",
+   "question": "Who is the Organic Humanity Movement candidate for ward 11 in Lephalale?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"DIRK ANDRIES\" Value surname: \"VAN DER WALT\""
+  },
+  {
+   "id": "b0-041",
+   "class": "candidates",
+   "question": "Where does Cingiswa Mlindazwe appear on the ATM list in Emfuleni?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"CINGISWA\" Value surname: \"MLINDAZWE\""
+  },
+  {
+   "id": "b0-042",
+   "class": "candidates",
+   "question": "Is Lindelwe Ndlovu a ward candidate in eThekwini, and for which party?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"LINDELWE CYNTHIA\" Value surname: \"NDLOVU\""
+  },
+  {
+   "id": "b0-043",
+   "class": "candidates",
+   "question": "Who is number 37 on the ATM list for the uMgungundlovu district council?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"DUMISANI CYRIL\" Value surname: \"DLAMINI\""
+  },
+  {
+   "id": "b0-044",
+   "class": "candidates",
+   "question": "Which eThekwini ward is Melisa Kellerman contesting?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"MELISA BERNICE\" Value surname: \"KELLERMAN\""
+  },
+  {
+   "id": "b0-045",
+   "class": "candidates",
+   "question": "Who is the SACP candidate for ward 6 in eDumbe?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"NONHLANHLA GUGULETHU\" Value surname: \"NDABA\""
+  },
+  {
+   "id": "b0-046",
+   "class": "candidates",
+   "question": "Which party is Siyanda Mayana running for in Nelson Mandela Bay?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"SIYANDA\" Value surname: \"MAYANA\""
+  },
+  {
+   "id": "b0-047",
+   "class": "candidates",
+   "question": "Who is MK's candidate in Tshwane ward 25?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"PULANE ELIZABETH\" Value surname: \"SESHIBE\""
+  },
+  {
+   "id": "b0-048",
+   "class": "candidates",
+   "question": "Which party nominated Katlego Seroka in Fetakgomo Tubatse?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"KATLEGO MELVIN\" Value surname: \"SEROKA\""
+  },
+  {
+   "id": "b0-049",
+   "class": "candidates",
+   "question": "Who is the Active Citizens Coalition candidate in eThekwini ward 35?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"TOMMY\" Value surname: \"ACKERMANN\""
+  },
+  {
+   "id": "b0-050",
+   "class": "candidates",
+   "question": "Is Sibongile Mavuka on a party list in Ekurhuleni?",
+   "document": "LGE2026 Certified Candidates List",
+   "answer": "given_names: \"SIBONGILE EVELYN\" Value surname: \"MAVUKA\""
+  },
+  {
+   "id": "b0-051",
+   "class": "councillors",
+   "question": "Who won ward 10 in Thabazimbi in the 2026 local elections?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "TSHUKUDU, RANKHEDI ANDRIES (AFRICAN NATIONAL CONGRESS)"
+  },
+  {
+   "id": "b0-052",
+   "class": "councillors",
+   "question": "Which party does the ward 1 councillor in Thabazimbi belong to?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "SWANEPOEL, JOHANNA ELIZABETH ALBERTINA (DEMOCRATIC ALLIANCE)"
+  },
+  {
+   "id": "b0-053",
+   "class": "councillors",
+   "question": "Is Valencia Khan a councillor in Johannesburg?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "KHAN, VALENCIA ESTELLE (PATRIOTIC ALLIANCE)"
+  },
+  {
+   "id": "b0-054",
+   "class": "councillors",
+   "question": "Who is the councillor for ward 14 in Greater Giyani?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "DLOMU, XOLANI GODFREY (AFRICAN NATIONAL CONGRESS)"
+  },
+  {
+   "id": "b0-055",
+   "class": "councillors",
+   "question": "Who represents ward 3 in Ratlou?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "PHEHLANE, DITLHARE VIVIEN (AFRICAN NATIONAL CONGRESS)"
+  },
+  {
+   "id": "b0-056",
+   "class": "councillors",
+   "question": "Which IFP councillor holds the fifth PR seat in uMhlathuze?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "GROBBELAAR, ZONITA (INKATHA FREEDOM PARTY)"
+  },
+  {
+   "id": "b0-057",
+   "class": "councillors",
+   "question": "Who is the EFF's first PR councillor in Thabazimbi?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "MOHUTSIWA, SELLO GABRIEL (ECONOMIC FREEDOM FIGHTERS)"
+  },
+  {
+   "id": "b0-058",
+   "class": "councillors",
+   "question": "Which party won ward 16 in uMdoni?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "MAJOLA, SIMAKAHLE NOBLE (UMKHONTO WESIZWE PARTY)"
+  },
+  {
+   "id": "b0-059",
+   "class": "councillors",
+   "question": "Who are the Freedom Front Plus councillors in Ekurhuleni?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "RAUTENBACH, KARL CHOENRAAD (VRYHEIDSFRONT PLUS | FREEDOM FRONT PLUS)"
+  },
+  {
+   "id": "b0-060",
+   "class": "councillors",
+   "question": "Does the SACP have a councillor in Intsika Yethu?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "KRAAI, ZUKISWA OLIVIA (SOUTH AFRICAN COMMUNIST PARTY)"
+  },
+  {
+   "id": "b0-061",
+   "class": "councillors",
+   "question": "Who is the ward 4 councillor in Kannaland?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "SNYMAN, LORETTA FRANCIS MARIAAN (DEMOCRATIC ALLIANCE)"
+  },
+  {
+   "id": "b0-062",
+   "class": "councillors",
+   "question": "Who is the African Independent Congress councillor in Matatiele?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "DUMA, NKOSIVELILE REMEGIUS (AFRICAN INDEPENDENT CONGRESS)"
+  },
+  {
+   "id": "b0-063",
+   "class": "councillors",
+   "question": "Which IFP member sits on the King Cetshwayo district council from the 40% list?",
+   "document": "2026 Local Government Elections — Final List of Elected Councillors",
+   "answer": "MNDABA, FALAKHE (INKATHA FREEDOM PARTY)"
+  },
+  {
+   "id": "b0-064",
+   "class": "voting_stations",
+   "question": "Where is the Isibani Training Centre voting station in Colesberg?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "station_name: \"ISIBANI TRAINING CENTRE\" Value address: \"25 MATANZIMA ZWELITSHA UMSOBOMVU [COLESBERG]\""
+  },
+  {
+   "id": "b0-065",
+   "class": "voting_stations",
+   "question": "What is the address of the Kawusime Primary School voting station?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "station_name: \"KAWUSIME PRIMARY SCHOOL\" Value address: \"PAARDEPLAAS-A PAARDEPLASS MPUDULLE\""
+  },
+  {
+   "id": "b0-066",
+   "class": "voting_stations",
+   "question": "Is there a voting station at a day care centre in Heidelberg, Lesedi?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "station_name: \"SIPHILISIWE DAY CARE\" Value address: \"H56 SIPHIWE VILLAGE SEDAVEN HEIDELBERG\""
+  },
+  {
+   "id": "b0-067",
+   "class": "voting_stations",
+   "question": "Where is the Phutanang Youth Centre voting station in Kimberley?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "station_name: \"PHUTANANG YOUTH CENTRE\" Value address: \"GERALD SEKOTO STREET PHUTANANG KIMBERLEY\""
+  },
+  {
+   "id": "b0-068",
+   "class": "voting_stations",
+   "question": "Where do voters in Adelaide vote at the town hall?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "station_name: \"ADELAIDE TOWN HALL\" Value address: \"MARKET SQUARE ADELAIDE ADELAIDE\""
+  },
+  {
+   "id": "b0-069",
+   "class": "voting_stations",
+   "question": "Where is Mkambathi Senior Primary School, the voting station near Bizana?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "station_name: \"MKAMBATHI SENIOR PRIMARY SCHOOL\" Value address: \"MKHAMBATHI LOCATION NQUTHU A/A BIZANA\""
+  },
+  {
+   "id": "b0-070",
+   "class": "voting_stations",
+   "question": "Which voting station serves Mpeni location near Mount Ayliff?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "station_name: \"MPENI SENIOR SECONDARY SCHOOL\" Value address: \"MPENI LOCATION MTAMVUNA A/A MOUNT AYLIFF\""
+  },
+  {
+   "id": "b0-071",
+   "class": "voting_stations",
+   "question": "Can I vote at the Lutheran Church in Soul City, Kimberley?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "station_name: \"LUTHERAN CHURCH\" Value address: \"4436 NOBENGULA STREET SOUL CITY KIMBERLEY\""
+  },
+  {
+   "id": "b0-072",
+   "class": "voting_stations",
+   "question": "Where is the Ngxongwane Primary School voting station in Nongoma?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "station_name: \"NGXONGWANE PRIMARY SCHOOL\" Value address: \"NONGOMA EKUBUNGAZELENI AREA MANDLAKAZI TRIBAL\""
+  },
+  {
+   "id": "b0-073",
+   "class": "voting_stations",
+   "question": "Where is the Pansdrift Laerskool voting station near Brits?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "station_name: \"PANSDRIFT LAERSKOOL\" Value address: \"D2720 SOUTPANSDRIF FARM 415-JQ BRITS BRITS\""
+  },
+  {
+   "id": "b0-074",
+   "class": "results",
+   "question": "How many provincial-ballot votes did the ATM win in the Eastern Cape in 2024?",
+   "document": "IEC 2024 National and Provincial Election Results",
+   "answer": "Eastern Cape / Votes = 27,761"
+  },
+  {
+   "id": "b0-075",
+   "class": "results",
+   "question": "How did AZAPO do on the 2024 provincial ballots?",
+   "document": "IEC 2024 National and Provincial Election Results",
+   "answer": "Party Name = AZANIAN PEOPLE'S ORGANISATION"
+  },
+  {
+   "id": "b0-076",
+   "class": "results",
+   "question": "How many votes did the All Citizens Party get in the 2024 provincial elections?",
+   "document": "IEC 2024 National and Provincial Election Results",
+   "answer": "Party Name = ALL CITIZENS PARTY"
+  },
+  {
+   "id": "b0-077",
+   "class": "results",
+   "question": "How many votes did Civic Independent get in the 2021 municipal elections?",
+   "document": "IEC 2021 Local Government Election Results",
+   "answer": "Party Name = CIVIC INDEPENDENT"
+  },
+  {
+   "id": "b0-078",
+   "class": "results",
+   "question": "What was the Mangaung Community Forum's vote in 2021?",
+   "document": "IEC 2021 Local Government Election Results",
+   "answer": "Party Name = MANGAUNG COMMUNITY FORUM"
+  },
+  {
+   "id": "b0-079",
+   "class": "results",
+   "question": "Did the African Basic Republicans win any ward votes in 2021?",
+   "document": "IEC 2021 Local Government Election Results",
+   "answer": "Party Name = AFRICAN BASIC REPUBLICANS"
+  },
+  {
+   "id": "b0-080",
+   "class": "results",
+   "question": "Why is it hard to say exactly what the 2021 municipal election cost?",
+   "document": "IEC Municipal Elections Report 2021",
+   "answer": "fixed and variable costs"
+  },
+  {
+   "id": "b0-081",
+   "class": "results",
+   "question": "In the 2000 municipal elections, what did voters placed in the wrong voting district have to do?",
+   "document": "IEC Municipal Elections Report 2000",
+   "answer": "required to reregister in the correct VD"
+  },
+  {
+   "id": "b0-082",
+   "class": "results",
+   "question": "What did the IEC do before the 2006 municipal elections to promote women candidates?",
+   "document": "IEC Municipal Elections Report 2006",
+   "answer": "conference on the topic of women and their participation in politics"
+  },
+  {
+   "id": "b0-083",
+   "class": "results",
+   "question": "How many people registered online in Gauteng ahead of the 2024 elections?",
+   "document": "National and Provincial Elections Report2024",
+   "answer": "99 522"
+  },
+  {
+   "id": "b0-084",
+   "class": "results",
+   "question": "Who had to certify that voting station counts were captured correctly in the 2000 municipal elections?",
+   "document": "IEC Municipal Elections Report 2000",
+   "answer": "MEO, were required to certify that the voting station counts"
+  },
+  {
+   "id": "b0-085",
+   "class": "results",
+   "question": "What could voters without an address on the roll do on election day in 2024?",
+   "document": "National and Provincial Elections Report2024",
+   "answer": "without an address to provide their address details on Election Day"
+  },
+  {
+   "id": "b0-086",
+   "class": "statssa",
+   "question": "What was South Africa's official unemployment rate in the second quarter of 2026?",
+   "document": "Quarterly Labour Force Survey Q2 2026",
+   "answer": "to 33,6% in Q2: 2026"
+  },
+  {
+   "id": "b0-087",
+   "class": "statssa",
+   "question": "What was the unemployment rate at the end of 2025?",
+   "document": "Quarterly Labour Force Survey Q4 2025",
+   "answer": "to 31,4% in Q4: 2025"
+  },
+  {
+   "id": "b0-088",
+   "class": "statssa",
+   "question": "What is the unemployment rate in Mpumalanga according to the latest labour force survey?",
+   "document": "Quarterly Labour Force Survey Q2 2026",
+   "answer": "Row: Mpumalanga | Column 1: Official unemployment rate Apr-Jun 2025 (percent) = 34,0"
+  },
+  {
+   "id": "b0-089",
+   "class": "statssa",
+   "question": "Which province saw the biggest rise in unemployment in Q2 2026?",
+   "document": "Quarterly Labour Force Survey Q2 2026",
+   "answer": "largest increases were recorded in Eastern Cape (2,9 percentage points)"
+  },
+  {
+   "id": "b0-090",
+   "class": "statssa",
+   "question": "Where did unemployment fall most in the last quarter of 2025?",
+   "document": "Quarterly Labour Force Survey Q4 2025",
+   "answer": "largest decreases were recorded in Northern Cape (4,1 percentage points)"
+  },
+  {
+   "id": "b0-091",
+   "class": "statssa",
+   "question": "Which education levels had unemployment above the national rate in Q2 2026?",
+   "document": "Quarterly Labour Force Survey Q2 2026",
+   "answer": "matric and less than matric exceeded the national rate"
+  },
+  {
+   "id": "b0-092",
+   "class": "statssa",
+   "question": "What was the City of Tshwane's population in Census 2022?",
+   "document": "Census 2022 Provinces at a glance",
+   "answer": "2022 / Total population (persons) = 4 040 315"
+  },
+  {
+   "id": "b0-093",
+   "class": "statssa",
+   "question": "How many people lived in Fetakgomo Tubatse in 2022?",
+   "document": "Census 2022 Provinces at a glance",
+   "answer": "2022 / Total population (persons) = 575 960"
+  },
+  {
+   "id": "b0-094",
+   "class": "statssa",
+   "question": "How dependent is Fetakgomo Tubatse on government transfers for its revenue?",
+   "document": "Census 2022 Provinces at a glance",
+   "answer": "Geography: LIM476 : Fetakgomo Tubatse | MIIF category (classification) = B4 | Government transfers and subsidies, 2021 (percent of total revenue) = 78,9%"
+  },
+  {
+   "id": "b0-095",
+   "class": "statssa",
+   "question": "Which metro had the best access to improved sanitation in 2024?",
+   "document": "General Household Survey 2024 (P0318)",
+   "answer": "highest in Cape Town (96,7%)"
+  },
+  {
+   "id": "b0-096",
+   "class": "statssa",
+   "question": "What share of Limpopo households have improved sanitation compared with the national figure?",
+   "document": "General Household Survey 2024 (P0318)",
+   "answer": "LP = 30,7 percent | RSA = 66,7 percent"
+  },
+  {
+   "id": "b0-097",
+   "class": "statssa",
+   "question": "How were household numbers estimated for the 2024 General Household Survey?",
+   "document": "General Household Survey 2024 (P0318)",
+   "answer": "United Nations headship ratio methodology"
+  },
+  {
+   "id": "b0-098",
+   "class": "budget",
+   "question": "How much is gross government debt expected to grow over the medium term?",
+   "document": "Budget Review 2026 — Revenue",
+   "answer": "from R5.91 trillion to R6.84 trillion"
+  },
+  {
+   "id": "b0-099",
+   "class": "budget",
+   "question": "How much lower will the debt increase be by 2028/29 than the 2025 Budget projected?",
+   "document": "Budget Review 2026 — Revenue",
+   "answer": "R277.4 billion lower"
+  },
+  {
+   "id": "b0-100",
+   "class": "budget",
+   "question": "When was the VAT registration threshold last changed?",
+   "document": "Budget Review 2026 — Revenue",
+   "answer": "Value-added tax (VAT) compulsory registration threshold; Last amended year = 2009"
+  },
+  {
+   "id": "b0-101",
+   "class": "budget",
+   "question": "What is the Electricity and Energy budget for 2027/28?",
+   "document": "Budget Review 2026 — Statistical annex tables 1 to 5",
+   "answer": "10 Electricity and Energy: 2027/28 Budget estimate = 7 074.2 R million"
+  },
+  {
+   "id": "b0-102",
+   "class": "budget",
+   "question": "How much did government spend on housing development in 2022/23?",
+   "document": "Budget Review 2026 — Statistical annex tables 6 to 11",
+   "answer": "Housing development: 2022/23 Outcome = 36 455.2 R million"
+  },
+  {
+   "id": "b0-103",
+   "class": "budget",
+   "question": "To what amount was the loan guarantee scheme reduced in 2022?",
+   "document": "Budget Review 2026 — Revenue",
+   "answer": "reduction of the loan guarantee scheme to R20 billion"
+  },
+  {
+   "id": "b0-104",
+   "class": "budget",
+   "question": "How does the Treasury define a government of national unity?",
+   "document": "Budget Review 2026 — Financial sector",
+   "answer": "Government of national unity (GNU): A coalition government"
+  },
+  {
+   "id": "b0-105",
+   "class": "budget",
+   "question": "Why are indirect provincial grants falling over the medium term?",
+   "document": "Budget Review 2026 — Revenue",
+   "answer": "16.5 per cent reduction in indirect provincial grants"
+  },
+  {
+   "id": "b0-106",
+   "class": "budget",
+   "question": "How fast is spending on machinery and equipment for community development set to grow?",
+   "document": "Budget Review 2026 — Revenue",
+   "answer": "Average annual MTEF growth = 27.6% percent"
+  },
+  {
+   "id": "b0-107",
+   "class": "budget",
+   "question": "How much did government spend on payments for financial assets in 2019/20?",
+   "document": "Budget Review 2026 — Statistical annex tables 1 to 5",
+   "answer": "Payments for financial assets: 2019/20 Actual outcome = 64 571.6 R million"
+  },
+  {
+   "id": "b0-108",
+   "class": "budget",
+   "question": "What change to the turnover tax regime did the 2026 Budget propose for small businesses?",
+   "document": "Budget Review 2026 — Revenue",
+   "answer": "restriction on tax year end dates will be removed"
+  },
+  {
+   "id": "b0-109",
+   "class": "budget",
+   "question": "What does the 2026 Budget say about South Africa's credit ratings?",
+   "document": "Budget Review 2026 — Overview",
+   "answer": "improved sovereign credit ratings"
+  },
+  {
+   "id": "b0-110",
+   "class": "party_funding",
+   "question": "How much did Mrs G Leinberger donate to the DA in 2023?",
+   "document": "Party Funding Disclosure FY2023/24 Q2",
+   "answer": "Donor: MRS G LEINBERGER"
+  },
+  {
+   "id": "b0-111",
+   "class": "party_funding",
+   "question": "Did Harmony Gold donate to the DA in late 2021?",
+   "document": "Party Funding Disclosure FY2021/22 Q3",
+   "answer": "Recipient party: DEMOCRATIC ALLIANCE. Donor: HARMONY GOLD MINING COMPANY LIMITED"
+  },
+  {
+   "id": "b0-112",
+   "class": "party_funding",
+   "question": "How much did the EFF receive from Harmony Gold?",
+   "document": "Party Funding Disclosure FY2021/22 Q3",
+   "answer": "Recipient party: ECONOMIC FREEDOM FIGHTERS. Donor: HARMONY GOLD MINING."
+  },
+  {
+   "id": "b0-113",
+   "class": "party_funding",
+   "question": "What was the total declared by donors in the third quarter of 2021/22?",
+   "document": "Party Funding Disclosure FY2021/22 Q3",
+   "answer": "R 43 956 195,97"
+  },
+  {
+   "id": "b0-114",
+   "class": "party_funding",
+   "question": "Who is Martin Moshal and how much did he give BOSA?",
+   "document": "Party Funding Disclosure FY2023/24 Q3",
+   "answer": "Donor: MARTIN PAUL MOSHAL"
+  },
+  {
+   "id": "b0-115",
+   "class": "party_funding",
+   "question": "Did Discovery donate to a political party in 2024?",
+   "document": "Party Funding Disclosure FY2024/25 Q1",
+   "answer": "Donor: DISCOVERY CENTRAL SERVICES"
+  },
+  {
+   "id": "b0-116",
+   "class": "party_funding",
+   "question": "How much did Rob Hersov declare in political donations?",
+   "document": "Party Funding Disclosure FY2023/24 Q4",
+   "answer": "Total Amount Declared by ROB HERSOV"
+  },
+  {
+   "id": "b0-117",
+   "class": "party_funding",
+   "question": "Which company gave the Patriotic Alliance R190 000 in October 2023?",
+   "document": "Party Funding Disclosure FY2023/24 Q3",
+   "answer": "Donor: XTX TRADE"
+  },
+  {
+   "id": "b0-118",
+   "class": "party_funding",
+   "question": "When did the Friedrich Naumann Foundation make its donation to the DA in early 2022?",
+   "document": "Party Funding Disclosure FY2021/22 Q4",
+   "answer": "Donor: FRIEDRICH NAUMANN FOUNDATION. Receipt date (DD/MM/YYYY): 01/03/2022"
+  },
+  {
+   "id": "b0-119",
+   "class": "party_funding",
+   "question": "What cumulative amount had Harmony Gold declared by the second quarter of 2024/25?",
+   "document": "Party Funding Disclosure FY2024/25 Q2",
+   "answer": "Entity name: HARMONY GOLD MINING LIMITED"
+  },
+  {
+   "id": "b0-120",
+   "class": "party_funding",
+   "question": "Which financial statements must be kept for the party funding funds under the Political Party Funding Act?",
+   "document": "Political Party Funding Act 6 of 2018",
+   "answer": "a balance sheet; (e) an income and expenditure statement"
+  },
+  {
+   "id": "b0-121",
+   "class": "legislation",
+   "question": "How many members does the National Assembly have under the Constitution?",
+   "document": "Constitution of the Republic of South Africa, 1996",
+   "answer": "no fewer than 350 and no more than 400 women and men"
+  },
+  {
+   "id": "b0-122",
+   "class": "legislation",
+   "question": "Who may not serve as an electoral officer in an election, under the Electoral Act?",
+   "document": "Electoral Act 73 of 1998",
+   "answer": "is a candidate contesting that election; (b) is an agent in that election"
+  },
+  {
+   "id": "b0-123",
+   "class": "legislation",
+   "question": "What must a school governing body consider when setting a language policy under the BELA Act?",
+   "document": "BELA Act 32 of 2024",
+   "answer": "the changing number of learners who speak the language of learning and teaching"
+  },
+  {
+   "id": "b0-124",
+   "class": "legislation",
+   "question": "Can a municipal staff member try to influence the council improperly, under the Municipal Systems Act code of conduct?",
+   "document": "Municipal Systems Act 32 of 2000",
+   "answer": "may not- (a) unduly influence"
+  },
+  {
+   "id": "b0-125",
+   "class": "legislation",
+   "question": "Which body does POPIA establish to enforce data protection?",
+   "document": "Protection of Personal Information Act 4 of 2013",
+   "answer": "Establishment of Information Regulator"
+  },
+  {
+   "id": "b0-126",
+   "class": "voting_stations",
+   "question": "Where is the Deeper Life Diplomat Centre voting station in Bushbuckridge?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "station_name: \"DEEPER LIFE DIPLOMAT CENTRE\" Value address: \"ZOLA NEW STANDS ZOLA VILLAGE EHLANZENI AMASHANGANA T/A\""
+  },
+  {
+   "id": "b0-127",
+   "class": "voting_stations",
+   "question": "What is the address of Pfuxetani Primary School voting station in Giyani?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "station_name: \"PFUXETANI PRIMARY SCHOOL\" Value address: \"MAVALANI HOMU GIYANI\""
+  },
+  {
+   "id": "b0-128",
+   "class": "voting_stations",
+   "question": "Which voting station serves Singeni village near Idutywa?",
+   "document": "VotingStationListing_2026_AllVS",
+   "answer": "station_name: \"OLD DALE JUNIOR SECONDARY SCHOOL\" Value address: \"SINGENI VILLAGE CHIZELE A/A IDUTYWA\""
+  },
+  {
+   "id": "b0-129",
+   "class": "party_funding",
+   "question": "Did the Friedrich Naumann Foundation declare any new donation in the last quarter of 2023/24?",
+   "document": "Party Funding Disclosure FY2023/24 Q4",
+   "answer": "Entity name: FRIEDRICH NAUMANN FOUNDATION. Current amount as printed: R 0,00"
+  },
+  {
+   "id": "b0-130",
+   "class": "results",
+   "question": "How many votes did the ATM get nationally on the 2024 provincial ballots?",
+   "document": "IEC 2024 National and Provincial Election Results",
+   "answer": "Total / Votes = 65,042"
+  },
+  {
+   "id": "b0-131",
+   "class": "no_answer",
+   "question": "Who won the 2026 Ugandan presidential election?"
+  },
+  {
+   "id": "b0-132",
+   "class": "no_answer",
+   "question": "What did the EFF's 2029 election manifesto promise on land?"
+  },
+  {
+   "id": "b0-133",
+   "class": "no_answer",
+   "question": "What was the result of the by-election in Tshwane ward 999?"
+  },
+  {
+   "id": "b0-134",
+   "class": "no_answer",
+   "question": "How many votes did the ANC get in the 2031 local government elections?"
+  },
+  {
+   "id": "b0-135",
+   "class": "no_answer",
+   "question": "What is Julius Malema's home address?"
+  },
+  {
+   "id": "b0-136",
+   "class": "no_answer",
+   "question": "What did the Madlanga Commission's final report recommend about Senzo Mchunu?"
+  },
+  {
+   "id": "b0-137",
+   "class": "no_answer",
+   "question": "Which load-shedding stage did Eskom implement in January 2027?"
+  },
+  {
+   "id": "b0-138",
+   "class": "no_answer",
+   "question": "What is the price of a loaf of bread in Soweto this week?"
+  },
+  {
+   "id": "b0-139",
+   "class": "no_answer",
+   "question": "Who is the governor of Lagos State?"
+  },
+  {
+   "id": "b0-140",
+   "class": "no_answer",
+   "question": "How much did Kenya's 2025 budget allocate to health?"
+  },
+  {
+   "id": "b0-141",
+   "class": "no_answer",
+   "question": "What did the Constitutional Court decide about the 2030 ward boundaries?"
+  },
+  {
+   "id": "b0-142",
+   "class": "no_answer",
+   "question": "How many seats does the Zimbabwean parliament have?"
+  },
+  {
+   "id": "b0-143",
+   "class": "no_answer",
+   "question": "What is the population of ward 500 in eThekwini?"
+  },
+  {
+   "id": "b0-144",
+   "class": "no_answer",
+   "question": "What did the ANC's 2031 manifesto say about water?"
+  },
+  {
+   "id": "b0-145",
+   "class": "no_answer",
+   "question": "Which donations were declared in the fourth quarter of 2027/28?"
+  },
+  {
+   "id": "b0-146",
+   "class": "no_answer",
+   "question": "What was the unemployment rate in the third quarter of 2027?"
+  },
+  {
+   "id": "b0-147",
+   "class": "no_answer",
+   "question": "Who coached Bafana Bafana at the 2025 Africa Cup of Nations?"
+  },
+  {
+   "id": "b0-148",
+   "class": "no_answer",
+   "question": "What is the rand to euro exchange rate today?"
+  },
+  {
+   "id": "b0-149",
+   "class": "no_answer",
+   "question": "What did the Zondo Commission say about the 2026 local government elections?"
+  },
+  {
+   "id": "b0-150",
+   "class": "no_answer",
+   "question": "Which party won the 2027 Nigerian general election?"
+  }
+ ]
+}
