@@ -63,3 +63,8 @@ azure/ingest/.deploy-state.env
 /.claude/
 /.agents/
 /.codex
+
+# Local retrieval question caches and in-progress writes
+*.embeddings.json
+*.embeddings.json.lock
+*.embeddings.json.*.tmp
