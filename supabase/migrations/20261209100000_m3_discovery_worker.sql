@@ -69,6 +69,11 @@ grant select on public.entity_discovery_v2_queue, public.entity_discovery_v2_men
 -- service_role has no BYPASSRLS. Only the post-publication script writes snapshots.
 drop policy if exists m3_registry_read on public.entity_discovery_v2_registry;
 create policy m3_registry_read on public.entity_discovery_v2_registry for select to service_role using (true);
+-- Read-only monitoring of queue lag and stored mentions; the worker writes through its RPCs.
+drop policy if exists m3_queue_read on public.entity_discovery_v2_queue;
+create policy m3_queue_read on public.entity_discovery_v2_queue for select to service_role using (true);
+drop policy if exists m3_mentions_read on public.entity_discovery_v2_mentions;
+create policy m3_mentions_read on public.entity_discovery_v2_mentions for select to service_role using (true);
 drop policy if exists m3_registry_insert on public.entity_discovery_v2_registry;
 create policy m3_registry_insert on public.entity_discovery_v2_registry for insert to service_role
   with check (exists (

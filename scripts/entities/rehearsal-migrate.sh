@@ -37,6 +37,7 @@ MIGRATIONS=(
   "20261120090000_entity_identity_predicate_scope.sql|$(def_has 'public.person_mention_attachment_lexicon()' 'person-attachment-grammar-v2') and $(def_has 'public.person_mention_grammar_attachment(text,text,text[])' 'predicates')"
   "20261209150000_tabular_chunk_provenance.sql|$(def_has 'public.valid_chunk_provenance(jsonb,integer,integer)' 'source_table_row_1_based') and $(granted 'public.valid_chunk_provenance(jsonb,integer,integer)')"
   "20261210110000_m2_entity_publication.sql|to_regclass('public.entity_m2_fact_heads') is not null and $(granted 'public.publish_entity_publication(jsonb)')"
+  "20261209100000_m3_discovery_worker.sql|to_regclass('public.entity_discovery_v2_registry') is not null and to_regprocedure('entity_publication_internal.m3_projection_source(text)') is not null and to_regprocedure('public.m3_discovery_finish(uuid,text,jsonb)') is not null"
 )
 say() { printf '\n== %s\n' "$*"; }
 token() {

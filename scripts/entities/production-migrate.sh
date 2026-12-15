@@ -81,6 +81,7 @@ MIGRATIONS=(
   "20261120090000_entity_identity_predicate_scope.sql|483466862fb2935aaf77390a21f64a16292ae29d5c21ffd36f69a9cc708e9a11|$(def_has 'public.person_mention_attachment_lexicon()' 'person-attachment-grammar-v2') and $(def_has 'public.person_mention_grammar_attachment(text,text,text[])' 'predicates')"
   "20261209150000_tabular_chunk_provenance.sql|c04734a3cc887557448f66993057939c4c9aee17bd7b9e6d96be3443a9734fc4|$(def_has 'public.valid_chunk_provenance(jsonb,integer,integer)' 'source_table_row_1_based') and $(granted 'public.valid_chunk_provenance(jsonb,integer,integer)')"
   "20261210110000_m2_entity_publication.sql|68653f21a44baac4cc5ff873ee588a8cc4e8e9a52e72fc5b2512fb929152278a|to_regclass('public.entity_m2_fact_heads') is not null and $(granted 'public.publish_entity_publication(jsonb)')"
+  "20261209100000_m3_discovery_worker.sql|594cf5e2caa48a28dfdd1db7c69be1065891072e9bf7277500d27c7e23916e92|to_regclass('public.entity_discovery_v2_registry') is not null and to_regprocedure('entity_publication_internal.m3_projection_source(text)') is not null and to_regprocedure('public.m3_discovery_finish(uuid,text,jsonb)') is not null"
 )
 m_file() { printf '%s' "${1%%|*}"; }
 m_sha() { local rest=${1#*|}; printf '%s' "${rest%%|*}"; }
