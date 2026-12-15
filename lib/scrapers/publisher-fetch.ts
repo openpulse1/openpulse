@@ -27,12 +27,19 @@ export function publisherUrl(value: string): URL {
   throw new Error('PUBLISHER_HOST_BLOCKED');
 }
 
+/** Per-request ceiling. The IEC news listing answers in about 14 s (Azure p50 13.9 s, max 14.9 s
+ * over 4 days to 15 Dec 2026), so it gets 45 s; every other publisher keeps 15 s. The job deadline
+ * still bounds the whole run. */
+export function publisherRequestCapMs(url: URL): number {
+  return url.hostname === 'www.elections.org.za' ? 45_000 : 15_000;
+}
+
 /** Public publisher pages only. TLS/hostname checks and DNS pinning remain enabled. */
 export async function fetchPublisher(value: string, deadline: number,
   options: { form?: URLSearchParams; cookie?: string; manualRedirect?: boolean } = {},
 ): Promise<PublisherPage> {
   let url = publisherUrl(value);
-  const end = Math.min(deadline, Date.now() + 15_000);
+  const end = Math.min(deadline, Date.now() + publisherRequestCapMs(url));
   for (let hop = 0; hop <= 3; hop++) {
     const remaining = end - Date.now();
     if (remaining <= 0) throw new Error('SCRAPER_DEADLINE');

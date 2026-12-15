@@ -1,7 +1,7 @@
 import { X509Certificate } from 'node:crypto';
 import { rootCertificates } from 'node:tls';
 import { expect, it } from 'vitest';
-import { publisherUrl, fetchPublisher, PUBLIC_PROTECTOR_ARCHIVE_URL } from '@/lib/scrapers/publisher-fetch';
+import { publisherUrl, publisherRequestCapMs, fetchPublisher, PUBLIC_PROTECTOR_ARCHIVE_URL } from '@/lib/scrapers/publisher-fetch';
 import { PUBLISHER_INTERMEDIATES } from '@/lib/scrapers/publisher-certificates';
 const insecurePublisher = new URL('https://www.saps.gov.za');
 insecurePublisher.protocol = 'http:';
@@ -38,4 +38,10 @@ it.each([
   'https://storage.googleapis.com:80/sagov-ppsa-prod-cms-media/uploads/statement.pdf',
 ])('refuses broad hosting exceptions or private content paths: %s', url => {
   expect(() => publisherUrl(url)).toThrow('PUBLISHER_HOST_BLOCKED');
+});
+
+it('gives the slow IEC listing a longer request ceiling than other publishers', () => {
+  expect(publisherRequestCapMs(new URL('https://www.elections.org.za/pw/News-And-Media/News-List/IECNews'))).toBe(45_000);
+  expect(publisherRequestCapMs(new URL('https://www.saps.gov.za/newsroom/selnewslist.php'))).toBe(15_000);
+  expect(publisherRequestCapMs(new URL('https://www.siu.org.za/media-statements/'))).toBe(15_000);
 });
