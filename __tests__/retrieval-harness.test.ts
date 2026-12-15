@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { compare, embed, loadSet, run, score, seal } from '../scripts/retrieval/harness';
+import { compare, embed, loadKeywords, loadSet, run, score, seal } from '../scripts/retrieval/harness';
 
 const sample = { id: 'a', class: 'facts', question: 'What colour?', document: 'Ref_1', answer: 'pale blue' };
 const negative = { id: 'b', class: 'no_answer', question: 'Unknown question?' };
@@ -135,3 +135,24 @@ it.skipIf(process.env.HARNESS_DB_TEST !== 'isolated-local')('runs the repository
     expect(out.no_answer[0].topScore).toBeGreaterThan(0);
   } finally { docker(['rm', '-f', name]); }
 }, 90000);
+
+it('uses frozen keywords only when they cover the exact set, and records their hash for comparison', async () => {
+  const set = loadSet(fixture());
+  const write = (value: unknown) => { const p = join(temp(), 'kw.json'); writeFileSync(p, JSON.stringify(value)); return p; };
+  const good = write({ sha256: set.sha256, keywords: { a: 'colour', b: 'unknown' } });
+  expect(loadKeywords(set, good).keywords.a).toBe('colour');
+  expect(() => loadKeywords(set, write({ sha256: 'c'.repeat(64), keywords: { a: 'x', b: 'y' } }))).toThrow('KEYWORDS_MISMATCH');
+  expect(() => loadKeywords(set, write({ sha256: set.sha256, keywords: { a: 'x' } }))).toThrow('KEYWORDS_INCOMPLETE');
+  expect(() => loadKeywords(set, write({ sha256: set.sha256, keywords: { a: 'x', b: 'y', c: 'z' } }))).toThrow('KEYWORDS_INCOMPLETE');
+  await embed(set, true, async () => vec);
+  const sent: string[] = [];
+  const pg = (sql: string) => { sent.push(sql); return [{ ...hit, id: 'a' }]; };
+  const withKw = JSON.parse(readFileSync(join(await run(set, undefined, pg, temp(), good), 'summary.json'), 'utf8'));
+  const without = JSON.parse(readFileSync(join(await run(set, undefined, pg, temp()), 'summary.json'), 'utf8'));
+  const decoded = (sql: string) => Buffer.from(/decode\('([0-9a-f]+)'/u.exec(sql)![1], 'hex').toString('utf8');
+  expect(JSON.parse(decoded(sent[0])).map((q: { kw: string }) => q.kw)).toEqual(['colour', 'unknown']);
+  expect(JSON.parse(decoded(sent[1]))[0].kw).toBe('what colour');
+  expect(withKw.keywords).toMatch(/^[a-f0-9]{64}$/u);
+  expect(without.keywords).toBe('fallback');
+  expect(() => compare(withKw, without)).toThrow('INCOMPATIBLE');
+});

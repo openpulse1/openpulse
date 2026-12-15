@@ -100,9 +100,25 @@ type Hit = z.infer<typeof hit>;
 function postgres(sql: string): Hit[] {
   return JSON.parse(subprocess('psql', ['-XqAtw', '-v', 'ON_ERROR_STOP=1'], sql));
 }
-function query(set: SetFile, vectors: Record<string, number[]>) {
+export const fallbackKeywords = (q: Question) =>
+  q.question.toLowerCase().replace(/[^a-z0-9\s]/gu, ' ').replace(/\s+/gu, ' ').trim();
+
+// Keywords recorded from PULSE's own extraction, frozen per set. Every question must have one.
+const keywordFile = z.strictObject({ sha256: digest, keywords: z.record(label, text) });
+export function loadKeywords(set: SetFile, path: string) {
+  const raw = readFileSync(path, 'utf8');
+  const data = keywordFile.parse(JSON.parse(raw));
+  if (data.sha256 !== set.sha256) throw Error('KEYWORDS_MISMATCH');
+  const ids = new Set(set.questions.map(q => q.id));
+  if (Object.keys(data.keywords).length !== ids.size || Object.keys(data.keywords).some(id => !ids.has(id))) {
+    throw Error('KEYWORDS_INCOMPLETE');
+  }
+  return { keywords: data.keywords, hash: hash(raw) };
+}
+
+function query(set: SetFile, vectors: Record<string, number[]>, keywords?: Record<string, string>) {
   const input = set.questions.map(q => ({ id: q.id, emb: vectors[key(q)],
-    kw: q.question.toLowerCase().replace(/[^a-z0-9\s]/gu, ' ').replace(/\s+/gu, ' ').trim() }));
+    kw: keywords ? keywords[q.id] : fallbackKeywords(q) }));
   // Only hex enters the SQL text, via stdin. No psql interpolation or credentials in argv.
   return `begin read only;
     set local statement_timeout = '150s';
@@ -151,22 +167,24 @@ const results = z.object({
   })),
   no_answer: z.array(z.object({ id: label, mode: label, topScore: z.number().nullable(), titles: z.array(z.string()).max(5) })),
 });
-const summary = results.extend({ sha256: digest, cacheHash: digest, ruleHash: digest, keywords: z.literal('fallback') }).refine(s => !!s.modes.hybrid);
+const summary = results.extend({ sha256: digest, cacheHash: digest, ruleHash: digest, keywords: z.union([z.literal('fallback'), digest]) }).refine(s => !!s.modes.hybrid);
 export function score(questions: Question[], modes: Record<string, Hit[]>) {
   const data = python('score', { questions, modes: z.record(label, z.array(hit)).parse(modes) });
   return results.extend({ tsv: z.string(), report: z.string() }).parse(JSON.parse(data));
 }
 
-export async function run(set: SetFile, index?: string, pg = postgres, root = join(homedir(), 'openpulse-evidence')) {
+export async function run(set: SetFile, index?: string, pg = postgres, root = join(homedir(), 'openpulse-evidence'),
+  keywordPath?: string) {
   if (!set.sealed) throw Error('UNSEALED');
   const { vectors } = cacheFor(set, false);
   const cacheHash = seal(vectors);
   const started = new Date().toISOString();
-  const modes: Record<string, Hit[]> = { hybrid: pg(query(set, vectors)) };
+  const given = keywordPath === undefined ? undefined : loadKeywords(set, keywordPath);
+  const modes: Record<string, Hit[]> = { hybrid: pg(query(set, vectors, given?.keywords)) };
   if (index !== undefined) modes.search = await search(set, vectors, index);
   const { tsv, report, ...metrics } = score(set.questions, modes);
   const data = { ...metrics, sha256: set.sha256, fileHash: set.fileHash, started, cacheHash, model,
-    ruleHash: hash(readFileSync(join(here, 'r0_relevance.py'), 'utf8')), keywords: 'fallback', searchIndex: index ?? null };
+    ruleHash: hash(readFileSync(join(here, 'r0_relevance.py'), 'utf8')), keywords: given?.hash ?? 'fallback', searchIndex: index ?? null };
   summary.parse(data);
   const files = { 'run.tsv': tsv, 'report.md': report, 'summary.json': JSON.stringify(data, null, 2) + '\n' };
   const folder = join(root, `harness-${set.name}-${started.replace(/[-:.]/gu, '')}`);
@@ -183,7 +201,7 @@ export async function run(set: SetFile, index?: string, pg = postgres, root = jo
 export function compare(current: unknown, baseline: unknown) {
   const a = summary.parse(current), b = summary.parse(baseline);
   const keys = (obj: object) => Object.keys(obj).sort().join(',');
-  if (a.sha256 !== b.sha256 || a.cacheHash !== b.cacheHash || a.ruleHash !== b.ruleHash ||
+  if (a.sha256 !== b.sha256 || a.cacheHash !== b.cacheHash || a.ruleHash !== b.ruleHash || a.keywords !== b.keywords ||
     keys(a.modes) !== keys(b.modes)) throw Error('INCOMPATIBLE');
   const failures: string[] = [];
   for (const mode of Object.keys(b.modes) as Array<keyof typeof b.modes>) {
@@ -201,9 +219,9 @@ export function compare(current: unknown, baseline: unknown) {
 
 async function main() {
   const { values, positionals: [action, path, other, ...rest] } = parseArgs({ allowPositionals: true,
-    options: { 'yes-paid': { type: 'boolean' }, 'search-index': { type: 'string' } } });
+    options: { 'yes-paid': { type: 'boolean' }, 'search-index': { type: 'string' }, keywords: { type: 'string' } } });
   if (!path || rest.length || (action === 'compare') !== Boolean(other) ||
-    (values['yes-paid'] && action !== 'embed') || (values['search-index'] !== undefined && action !== 'run')) throw Error('USAGE');
+    (values['yes-paid'] && action !== 'embed') || ((values['search-index'] !== undefined || values.keywords !== undefined) && action !== 'run')) throw Error('USAGE');
   if (action === 'compare') {
     const failures = compare(read(path), read(other));
     console.log(JSON.stringify({ failures }));
@@ -216,10 +234,10 @@ async function main() {
     for (const q of set.questions) classes[q.class] = (classes[q.class] ?? 0) + 1;
     console.log(JSON.stringify({ sha256: set.sha256, fileHash: set.fileHash, sealed: set.sealed,
       total: set.questions.length, classes, uniqueEmbeddings: new Set(set.questions.map(key)).size,
-      run: 'Cached vectors only, fallback keywords, read-only Postgres hybrid top 10, optional --search-index hybrid. Separate no_answer diagnostics. Private evidence and checksums.' }));
+      run: 'Cached vectors only, fallback keywords unless --keywords gives a frozen file, read-only Postgres hybrid top 10, optional --search-index hybrid. Separate no_answer diagnostics. Private evidence and checksums.' }));
   } else if (action === 'embed') {
     console.log(JSON.stringify({ embedded: await embed(set, !!values['yes-paid']) }));
-  } else if (action === 'run') console.log(await run(set, values['search-index']));
+  } else if (action === 'run') console.log(await run(set, values['search-index'], undefined, undefined, values.keywords));
   else throw Error('USAGE');
 }
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
