@@ -1,3 +1,4 @@
+import { INSTITUTION_BODIES } from './connectors/institutions';
 import { z } from 'zod';
 import {
   cabinetLabelComplete, cabinetLabelHeld, cabinetSourceClaim, matchesCabinetDecision,
@@ -32,7 +33,7 @@ type Refusal =
   | 'CANONICAL_SNAPSHOT_MISSING' | 'CANONICAL_IDENTITY_MISSING' | 'CANONICAL_CONFLICT' | 'CANONICAL_NAME_CANDIDATE'
   | 'CANONICAL_REUSE_REVIEW_REQUIRED' | 'CANONICAL_REUSE_MISMATCH' | 'COMMISSION_BODY_UNRESOLVED'
   | 'MATTER_REVIEW_HELD' | 'MATTER_ANCHOR_MISSING' | 'MATTER_ANCHOR_INVALID' | 'DEPENDENCY_MISMATCH' | 'CORRECTION_TARGET_CHANGED'
-  | 'CORRECTION_REPLACEMENT_REFUSED';
+  | 'CORRECTION_REPLACEMENT_REFUSED' | 'HEAD_SUPERSESSION_REQUIRED';
 
 type RowResult = {
   kind: M2Row['kind'];
@@ -174,6 +175,8 @@ function identityRow(row: M2Row, entry: RowResult, canonical: Canonical | null, 
   switch (row.kind) {
     case 'roster_link':
       return rosterIdentity(row, entry, canonical, reuse, day);
+    case 'institution_head':
+      return canonicalIdentity(canonical, codes, { ...row.data.identity, name: row.data.personName, type: 'person' });
     case 'office_fact':
       if (usesAdmittedRoster(row, canonical)) return null;
       return canonicalIdentity(canonical, codes, { ...row.data.identity, name: row.data.personName, type: 'person' });
@@ -214,6 +217,11 @@ function contentChecks(row: M2Row, entry: RowResult, day: string) {
     case 'cabinet_entry':
       checkCabinetContent(row.data, codes);
       break;
+    case 'institution_head': {
+      checkHead(row, entry, day);
+      checkOfficeReview(row, entry, day);
+      break;
+    }
     case 'office_fact':
       checkOfficeReview(row, entry, day);
       break;
@@ -230,10 +238,19 @@ function checkCabinetContent(data: M2CabinetRow['data'], codes: Set<Refusal>) {
   if (data.canonicalId && (data.parliamentKey || data.matchType !== 'founder')) codes.add('CABINET_IDENTITY_MISMATCH');
 }
 
-function checkOfficeReview(row: Extract<M2Row, { kind: 'office_fact' }>, entry: RowResult, day: string) {
+function checkHead(row: Extract<M2Row, { kind: 'institution_head' }>, entry: RowResult, day: string) {
+  const body = INSTITUTION_BODIES.find(b => b.id === row.data.bodyKey);
+  if (!body || body.headTitle !== row.data.headTitle) entry.codes.add('OFFICE_REVIEW_INVALID');
+  if (body && row.source.url && ![body.host, body.host.slice(4)].includes(new URL(row.source.url).hostname)) {
+    entry.codes.add('SOURCE_URL_MISMATCH');
+  }
+  if (row.data.departureDate && row.data.departureDate <= day) entry.codes.add('TERM_DATES_INVALID');
+}
+
+function checkOfficeReview(row: Extract<M2Row, { kind: 'office_fact' | 'institution_head' }>, entry: RowResult, day: string) {
   const { codes } = entry;
-  const { verifiedOn, reverifiedOn, reviewUntil, effectiveDate, departureDate, status } = row.data;
-  const reviewedOn = reverifiedOn ?? verifiedOn;
+  const { verifiedOn, reviewUntil, effectiveDate, departureDate, status } = row.data;
+  const reviewedOn = row.kind === 'office_fact' ? row.data.reverifiedOn ?? verifiedOn : verifiedOn;
   if (reviewedOn < verifiedOn || reviewedOn > reviewUntil) codes.add('OFFICE_REVIEW_INVALID');
   else if (day < verifiedOn) codes.add('OFFICE_REVIEW_NOT_STARTED');
   else if (day > reviewUntil) codes.add('OFFICE_REVIEW_EXPIRED');
@@ -254,7 +271,7 @@ function captureDateChecks(row: M2Row, codes: Set<Refusal>, now: number, directo
   if (row.source.capturedAt) {
     const age = now - Date.parse(row.source.capturedAt);
     if (age < 0) codes.add('CAPTURE_IN_FUTURE');
-    if (directory && age >= DIRECTORY_MAX_AGE) codes.add('CAPTURE_EXPIRED');
+    if ((directory || row.kind === 'institution_head') && age >= DIRECTORY_MAX_AGE) codes.add('CAPTURE_EXPIRED');
   }
 }
 
@@ -317,7 +334,7 @@ function reviewChecks(row: M2Row, entry: RowResult, day: string, decisions: Deci
     return;
   }
   const decision = decisions.get(founderReview.decisionSha256);
-  if (!decision || decision.claimSha256 !== claimSha256 || decision.reviewedOn !== founderReview.reviewedOn
+  if (!decision || (row.kind === 'institution_head' && decision.batch) || decision.claimSha256 !== claimSha256 || decision.reviewedOn !== founderReview.reviewedOn
     || ((decision.cabinetIdentity || decision.cabinetLabel) && row.kind !== 'cabinet_entry')) codes.add('FOUNDER_REVIEW_MISMATCH');
   const person = decision?.personIdentity;
   if (person) {
@@ -344,6 +361,7 @@ function recordKey(row: M2Row, owner: string | null, bodyKey: string | null) {
     case 'roster_link': return publicationValueHash([row.kind, row.data.identity.authorityKey]);
     case 'roster_departure': return publicationValueHash([row.kind, row.data.authorityKey, row.source.captureSha256]);
     case 'cabinet_entry': return publicationValueHash([row.kind, row.data.parliamentKey ?? row.source.locator, row.data.listedOffice, row.data.portfolio]);
+    case 'institution_head': return publicationValueHash([row.kind, row.data.bodyKey]);
     case 'office_fact': return publicationValueHash([row.kind, row.data.identity, row.data.office]);
     case 'commission_office_holder':
     case 'commission_participant':
@@ -525,6 +543,13 @@ function checkVersions(rows: M2Row[], entries: RowResult[], canonical: Canonical
     const { codes } = entries[index];
     if (row.dependencies.some(ref => !matchingVersion(ref))
       || new Set(row.dependencies.map(ref => ref.recordKey)).size !== row.dependencies.length) codes.add('DEPENDENCY_MISMATCH');
+    if (row.kind === 'institution_head') {
+      const key = recordKey(row, null, null);
+      const prior = canonical?.versions.get(key);
+      if (prior && prior.versionSha256 !== entries[index].claimSha256 && !rows.some(r => r.kind === 'correction'
+        && r.data.action === 'supersede' && r.data.target.recordKey === key && matchingVersion(r.data.target)
+        && r.data.replacementClaimSha256 === entries[index].claimSha256)) codes.add('HEAD_SUPERSESSION_REQUIRED');
+    }
     if (row.kind === 'correction' && !matchingVersion(row.data.target)) codes.add('CORRECTION_TARGET_CHANGED');
   }
 }

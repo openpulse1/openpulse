@@ -53,8 +53,9 @@ The row contains the publication revision hash, publish time, inclusive Police
 review-until day, shared `buildRegistry` input, and canonical person IDs. The
 input uses the production register path in `score-discovery-golden.ts` for
 admitted Parliament links, cleared Cabinet offices, verified Police facts and
-accepted institution heads. The current M2 schema has no institution-head
-claim, so that list stays empty. Golden-only names and Commission roles cannot
+accepted institution heads. After the institution-head migration, each published
+`institution_head` supplies its own term and review deadline. Without a published
+claim that body has no projected holder. Golden-only names and Commission roles cannot
 supply it. An unverified Police minister is excluded by canonical ID across
 the directory and roster. The writer uses the source dates on the published records.
 Profile gaps, label holds and fixture identities stay out. The Police facts

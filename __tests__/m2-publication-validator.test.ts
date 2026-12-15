@@ -89,6 +89,33 @@ function run(input: ReturnType<typeof fixture>, asOf = checkedAt) {
     { expectedPackageSha256: packageSha256, checkedAt: asOf, evidence: input.evidence });
 }
 
+describe('institution head admission', () => {
+  const head: Extract<M2Row, { kind: 'institution_head' }> = { ...provenance('https://www.saps.gov.za/about/org_structure.php'),
+    kind: 'institution_head', data: { identity: { canonicalId: personId, authorityKey: null }, personName: 'First Example',
+      bodyKey: 'saps', headTitle: 'National Commissioner', status: 'substantive', ...term,
+      verifiedOn: reviewedOn, reviewUntil: '2026-12-08' } };
+
+  it('requires a fresh capture, a matching body and a current founder decision', () => {
+    expect(run(fixture([head])).passed).toBe(1);
+    expect(run(fixture([head]), '2026-12-08T09:00:00Z').byCode).toEqual({ CAPTURE_EXPIRED: 1 });
+    expect(run(fixture([{ ...head, ...provenance() }])).byCode).toEqual({ SOURCE_URL_MISMATCH: 1 });
+    expect(run(fixture([{ ...head, data: { ...head.data, reviewUntil: '2026-12-07' } }])).byCode)
+      .toEqual({ OFFICE_REVIEW_EXPIRED: 1 });
+    const held = fixture([head]);
+    held.evidence.founderDecisions = [];
+    expect(run(held).refused).toBe(1);
+  });
+
+  it('rejects a second current occupant without an explicit correction', () => {
+    const target = { recordKey: publicationValueHash([head.kind, head.data.bodyKey]), versionSha256: publicationValueHash('old') };
+    const snapshot = { ...canonical, revisions: [target] };
+    expect(run(fixture([head], snapshot)).byCode).toEqual({ HEAD_SUPERSESSION_REQUIRED: 1 });
+    expect(run(fixture([head, { ...provenance(), kind: 'correction', data: {
+      target, reason: 'New appointment', action: 'supersede', replacementClaimSha256: m2ClaimHash(head),
+    } }], snapshot)).passed).toBe(2);
+  });
+});
+
 describe('census name candidates', () => {
   function nameFixture(officialName: string, name: string) {
     const row = roster();

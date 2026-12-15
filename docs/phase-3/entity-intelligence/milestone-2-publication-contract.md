@@ -301,3 +301,57 @@ and reviews. MM2 remains explicitly held for the unresolved location. The
 remaining matter proposals are review data until their own authoritative record
 supports an anchor. A place, date or participant cannot serve as the missing
 court case number. The builder creates no identity, matter or production row.
+
+## Institution heads extension
+
+Migration `20261215180000_m2_institution_heads.sql` follows both M2 and M3. It
+keeps the existing publication RPC, request envelope, advisory lock, RLS and
+receipt retry semantics. The claim kind is `institution_head`. Its data contains
+`bodyKey`, `headTitle`, `personName`, `identity` (existing canonical person UUID
+and null authority key), `status` (`acting` or `substantive`), nullable
+`effectiveDate` and `departureDate`, `verifiedOn` and `reviewUntil`.
+
+The body is a stable connector key. Commission UUIDs have a separate namespace.
+The person must have a unique matching name or alias in the census. Missing or
+ambiguous identities require prior adjudication. No name inference creates a
+person. The common source must have an HTTPS URL on the matching institution
+host, a locator identifying the passage, archived digest and capture time less
+than 168 hours old. Require an unrevoked `official_record` receipt and an individual
+founder decision covering this claim, reviewed on the verification day. A reviewer
+checks the name, title, status and dates against the passage. A domain alone
+cannot establish those facts.
+
+Start is inclusive and cannot postdate verification. Without a documented start,
+use verification as the first supported day. The departure day is exclusive and
+must still be future at admission. The review deadline is inclusive in SAST.
+Projection intersects these windows for each body. The full claim preserves
+`substantive` while the existing office status column uses `in_office`.
+
+The record key hashes the canonical JSON array of kind and body key. One body
+has one current exercising head. A change of occupant or status needs an
+explicit supersession targeting the old version and binding the replacement
+claim. Only this kind permits a different canonical person on supersession.
+The old version remains in history. Concurrent substantive and acting claims
+for the same body require a further policy decision.
+
+### Capture candidates
+
+These are starting pages for a future authorized capture. Verify the exact
+title and named incumbent, follow an allowed leadership link if necessary and
+hold the claim without direct evidence. The robots notes reflect local December
+7–8 acquisition records (`institutions-dr7JDK` and `institutions-JmNasM`).
+Recheck each origin's `/robots.txt` for the actual path and agent. Stop on a
+block, challenge or unavailable policy. No live checks were made.
+
+| Key | Required title | Official target | Historical robots observation |
+| --- | --- | --- | --- |
+| ipid | Executive Director | https://www.ipid.gov.za/ | 200, recheck leadership path |
+| siu | Head | https://www.siu.org.za/ | Policy unavailable, hold |
+| npa | National Director of Public Prosecutions | https://www.npa.gov.za/npa-leadership | 200, leadership page previously retrieved |
+| public-protector | Public Protector | https://www.pprotect.org/ | Policy unavailable, hold |
+| agsa | Auditor-General | https://www.agsa.co.za/who-we-are/leadership-and-executive-committee | 404 recorded as absent |
+| iec | Chairperson | https://www.elections.org.za/content/About-Us/The-Commission/ | Origin previously blocked, hold and verify path |
+| saps | National Commissioner | https://www.saps.gov.za/about/org_structure.php | 404 recorded as absent |
+
+The IEC path is a candidate only. The IPID, SIU and Public Protector roots
+are discovery entry points. None of the seven rows is an identity approval.

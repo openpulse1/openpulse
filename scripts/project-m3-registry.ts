@@ -1,6 +1,7 @@
 /** After M2 publication: tsx scripts/project-m3-registry.ts plan|apply <receipt SHA-256>.
  * psql uses the operator's connection settings. Never log records or connection details.
  */
+import { INSTITUTION_BODIES } from '../lib/entities/connectors/institutions';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -99,8 +100,18 @@ export function projectRegistry(value: unknown) {
   const { police, verified, deadlines } = policeFacts(facts, owners);
   const excluded = heldPeople(facts, new Set(police.map(entry => owners.get(entry))));
   const { members, cabinet, captures } = directories(facts, owners, excluded);
-  // M2 has no institution-head claim kind. Commission roles are not institution heads.
-  const input: RegistryInput = { members, cabinet, police, heads: [], policeVerifiedOn: singleDay(verified),
+  const heads = facts.flatMap(({ id, row }) => {
+    if (row.kind !== 'institution_head') return [];
+    const { bodyKey, identity, ...term } = row.data;
+    const body = INSTITUTION_BODIES.find(b => b.id === bodyKey);
+    if (!body || body.headTitle !== term.headTitle || !id || identity.canonicalId !== id) {
+      throw new Error('M3_INVALID_HEAD');
+    }
+    const entry = { ...term, body: bodyKey, bodyName: body.officialName };
+    owners.set(entry, id);
+    return [entry];
+  });
+  const input: RegistryInput = { members, cabinet, police, heads, policeVerifiedOn: singleDay(verified),
     cabinetCapturedOn: singleDay(captures), headsVerifiedOn: publishedAt.slice(0, 10) };
   const canonicalIds: Record<string, string> = {};
   buildRegistry(input, (entry, key) => {

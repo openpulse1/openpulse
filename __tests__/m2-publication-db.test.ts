@@ -216,6 +216,13 @@ describe.skipIf(!enabled)('Milestone 2 publication in a disposable Postgres data
     for (const file of migrations) db(readFileSync(join(root, 'supabase/migrations', file), 'utf8'));
     db(fixture('policies.sql'));
     db(readFileSync(join(root, 'supabase/migrations', migration), 'utf8'));
+    db(`create role authenticator;
+      create function openpulse_data_api_guard() returns void language sql as 'select null::void';
+      create table official_document_versions(source_key text,native_id text,raw_sha256 text,metadata_sha256 text,
+        download_reference text,parser_version text,extraction_status text,pages jsonb,metadata jsonb);`);
+    for (const file of ['20261209100000_m3_discovery_worker.sql', '20261215180000_m2_institution_heads.sql']) {
+      db(readFileSync(join(root, 'supabase/migrations', file), 'utf8'));
+    }
     now = new Date(Date.now() - 60_000).toISOString();
     today = db("select (clock_timestamp() at time zone 'Africa/Johannesburg')::date");
   }, 120_000);
@@ -233,6 +240,34 @@ describe.skipIf(!enabled)('Milestone 2 publication in a disposable Postgres data
     seedCensus({ entities: [{ id: personId, name: 'First Example', type: 'person', aliases: [], authorityKeys: [] }],
       anchors: [], revisions: [] });
   }
+
+  it('binds a reviewed head to an existing person and refuses a mismatched institution', () => {
+    seedPerson();
+    const head: M2Row = { ...provenance('https://www.siu.org.za/'), kind: 'institution_head', data: {
+      bodyKey: 'siu', headTitle: 'Head', identity: { canonicalId: personId, authorityKey: null },
+      personName: 'First Example', status: 'acting', ...term, verifiedOn: today, reviewUntil: today,
+    } };
+    const stale = fixture([{ ...head, source: { ...head.source,
+      capturedAt: new Date(Date.now() - 168 * 3600000).toISOString() } }]);
+    const old = request(stale.rows, stale.evidence);
+    approve(old);
+    refused(old, 'M2_CAPTURE_STALE');
+    for (const valid of [false, true]) {
+      const f = fixture([{ ...head, data: { ...head.data, headTitle: valid ? 'Head' : 'Chairperson' } }]);
+      const p = request(f.rows, f.evidence);
+      const result = validateM2Publication({ packageSha256: p.manifest.packageSha256, payload: JSON.parse(p.package_json) },
+        { expectedPackageSha256: p.manifest.packageSha256, evidence: f.evidence, checkedAt: new Date().toISOString() });
+      expect(result.refused).toBe(valid ? 0 : 1);
+      approve(p);
+      if (!valid) refused(p, 'M2_HEAD_SOURCE_INVALID');
+      else {
+        expect(apply(p).result).toMatchObject({ entitiesInserted: 0, byKind: { institution_head: { inserted: 1 } } });
+        expect(apply(p).replayed).toBe(true);
+        expect(JSON.parse(db(`select entity_publication_internal.m3_projection_source('${p.manifest.packageSha256}')`))
+          .facts).toMatchObject([{ id: personId, row: { kind: 'institution_head' } }]);
+      }
+    }
+  });
 
   it('applies one batch and recovers the immutable receipt with zero new rows', () => {
     seedPerson();

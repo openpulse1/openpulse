@@ -58,6 +58,11 @@ export const m2RowSchema = z.discriminatedUnion('kind', [
     listedOffice: cabinetOffice, office: cabinetOffice.nullable(), portfolio: label.nullable(),
     hold: cabinetLabelHold.nullable(), founderLabel: z.strictObject(cabinetLabelFields).optional(), ...term,
   }) }),
+  z.strictObject({ ...common, kind: z.literal('institution_head'), data: z.strictObject({
+    bodyKey: z.enum(['ipid', 'siu', 'npa', 'public-protector', 'agsa', 'iec', 'saps']),
+    headTitle: label, identity: z.strictObject({ canonicalId: m2CanonicalId, authorityKey: z.null() }),
+    personName: label, status: z.enum(['substantive', 'acting']), ...term, verifiedOn: day, reviewUntil: day,
+  }) }),
   z.strictObject({ ...common, kind: z.literal('office_fact'), data: z.strictObject({
     identity, personName: label, office: label, status: officeStatus, ...term, verifiedOn: day, reverifiedOn: day.optional(), reviewUntil: day,
   }) }),

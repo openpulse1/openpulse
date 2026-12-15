@@ -3,6 +3,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadPublishedRegistry, runEntityDiscovery, type DiscoveryStore } from '../azure/scheduler/src/discovery/worker';
+import { acceptance } from '../scripts/m3-acceptance';
 import { projectRegistry, writeRegistry } from '../scripts/project-m3-registry';
 
 const container = 'm3-local-' + randomUUID();
@@ -117,6 +118,7 @@ describe.skipIf(process.env.M3_DISCOVERY_DB_TEST !== 'isolated-local')('M3 isola
     apply(m3);
     seed();
     apply(m3);
+    apply('supabase/migrations/20261215180000_m2_institution_heads.sql');
   }, 120_000);
   beforeEach(() => {
     db('truncate entity_discovery_v2_queue, entity_discovery_v2_mentions, entity_discovery_v2_registry');
@@ -156,6 +158,23 @@ describe.skipIf(process.env.M3_DISCOVERY_DB_TEST !== 'isolated-local')('M3 isola
       { office: 'minister-of-police', status: 'acting', from: '2026-11-25', to: '2027-01-06' }]);
   }, 30_000);
 
+  it('keeps a former MP as an acting head only for the reviewed period', () => {
+    const raw = JSON.parse(db(`select entity_publication_internal.m3_projection_source('${receipt}')`));
+    const departure = raw.facts.find((f: {row: {kind: string}}) => f.row.kind === 'roster_departure');
+    departure.row.data.authorityKey = hash(420);
+    raw.facts.push({ id: ids[420], row: { ...departure.row, kind: 'institution_head', data: {
+      bodyKey: 'siu', headTitle: 'Head', personName: 'Member Example 420', status: 'acting',
+      identity: { canonicalId: ids[420], authorityKey: null }, effectiveDate: '2026-12-01',
+      verifiedOn: '2026-12-15', departureDate: '2026-12-20', reviewUntil: '2027-01-01',
+    } } });
+    const { revision, input, canonicalIds, policeReviewUntil } = projectRegistry(raw);
+    expect(input.members.some(m => m.authorityKey === hash(420))).toBe(false);
+    const { registry } = loadPublishedRegistry({ revision, input, canonicalIds, policeReviewUntil });
+    expect(registry.people.filter(p => p.id === ids[420])).toMatchObject([{ offices: [
+      { office: 'head-of-siu', status: 'acting', from: '2026-12-01', to: '2026-12-19' },
+    ] }]);
+  });
+
   it('rejects source drift between planning and inserting', () => {
     const changed = (sql: string) => {
       const output = db(sql);
@@ -179,6 +198,11 @@ describe.skipIf(process.env.M3_DISCOVERY_DB_TEST !== 'isolated-local')('M3 isola
     expect(await run()).toMatchObject({ outcome: 'healthy', claimed: 1, saved: 1, parked: 0 });
     expect(await run()).toMatchObject({ claimed: 0 });
     expect(db('select registry_revision from entity_discovery_v2_mentions')).toBe(receipt);
+    const exported = (name: string) => JSON.parse(db('begin read only; ' +
+      readFileSync('scripts/sql/m3-export-' + name + '.sql', 'utf8') + ' commit;'));
+    const pack = acceptance(exported('mentions'), exported('sources'), 'local');
+    expect(pack.report.daily).toMatchObject([{ withinBudget: true }]);
+    expect(pack.template.records).toHaveLength(1);
   }, 30_000);
 
   it('allows exactly 8 MiB and defers the next batch to SAST midnight', async () => {

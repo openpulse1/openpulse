@@ -31,7 +31,7 @@ export type RegistryInput = Readonly<{
   police: readonly Readonly<{ personName: string; office: string; status: 'substantive' | 'acting' | 'suspended';
     effectiveDate: string | null; departureDate: string | null; personKey: string | null }>[];
   heads: readonly Readonly<{ body: string; bodyName: string; personName: string; headTitle: string;
-    status: 'substantive' | 'acting'; effectiveDate: string | null; departureDate: string | null }>[];
+    status: 'substantive' | 'acting'; verifiedOn?: string; reviewUntil?: string; effectiveDate: string | null; departureDate: string | null }>[];
 }>;
 
 const slug = (value: string) => value.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '');
@@ -65,6 +65,19 @@ function addReviewedTerms(
 }
 
 type RegisterEntry = RegistryInput['members' | 'cabinet' | 'police' | 'heads'][number];
+
+function headWindow(head: RegistryInput['heads'][number], fallback: string) {
+  const verified = head.verifiedOn ?? fallback;
+  if (!!head.verifiedOn !== !!head.reviewUntil || (!head.verifiedOn && (head.effectiveDate || head.departureDate))
+    || (head.reviewUntil && head.reviewUntil < verified) || (head.effectiveDate && head.effectiveDate > verified)
+    || (head.departureDate && head.departureDate <= verified)) throw new OfficeTermError('INVALID_OFFICE_TERM_REVIEW');
+  // Resolver directory windows include the last day. Departure is exclusive.
+  let to = head.reviewUntil ?? null;
+  if (head.departureDate && to && head.departureDate <= to) {
+    to = new Date(Date.parse(head.departureDate) - 86400000).toISOString().slice(0, 10);
+  }
+  return { from: head.effectiveDate ?? verified, to };
+}
 
 // Report each source binding before the draft map coalesces duplicate IDs.
 export function buildRegistry(input: RegistryInput, bind?: (entry: RegisterEntry, key: string) => void): Registry {
@@ -138,14 +151,13 @@ export function buildRegistry(input: RegistryInput, bind?: (entry: RegisterEntry
   }
 
   for (const head of input.heads) {
-    if (head.effectiveDate || head.departureDate) throw new OfficeTermError('INVALID_OFFICE_TERM_REVIEW');
     const draft = person(`head:${head.body}:${slug(head.personName)}`, head.personName);
     bind?.(head, draft.id);
     const key = `head-of-${head.body}`;
     const bodyName = lower(head.bodyName);
     const title = lower(head.headTitle);
     addOffice(key, [`${title} of the ${bodyName}`, `${title} of ${bodyName}`, `${head.body} ${title}`]);
-    draft.offices.push({ office: key, status: head.status, from: input.headsVerifiedOn, to: null });
+    draft.offices.push({ office: key, status: head.status, ...headWindow(head, input.headsVerifiedOn) });
     draft.context.add(head.body);
     draft.context.add(`${head.body} ${title}`);
   }
