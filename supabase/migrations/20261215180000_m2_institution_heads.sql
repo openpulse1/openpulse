@@ -72,6 +72,8 @@ declare
   bodies jsonb := '{}'::jsonb;
   body_key text;
   person_decision jsonb;
+  head_candidates text[];
+  distinctions jsonb;
   reviewed_roster_reuse boolean;
   official_alias text;
   cabinet_people uuid[] := '{}';
@@ -247,7 +249,10 @@ begin
       then raise exception 'M2_REVIEW_UNVERIFIED'; end if;
     person_decision := decision->'personIdentity';
     if person_decision is not null and (
-      kind not in ('commission_office_holder', 'commission_participant', 'office_fact')
+      kind not in ('commission_office_holder', 'commission_participant', 'office_fact', 'institution_head')
+      or (kind = 'institution_head' and (person_decision->>'kind' = 'roster_member'
+        or coalesce(person_decision->>'sourceClaimSha256','') !~ '^[0-9a-f]{64}$'))
+      or (person_decision ? 'distinctFrom' and (kind <> 'institution_head' or person_decision->>'kind' <> 'new_person'))
       or coalesce(person_decision->>'kind', '') not in ('new_person', 'existing_person', 'roster_member')
       or (kind = 'office_fact' and person_decision->>'kind' <> 'existing_person')
       or person_decision->'identity' is distinct from data->'identity'
@@ -403,7 +408,8 @@ begin
         -- A Cabinet label is a directory version, never an office status.
         if proof->>'kind' is distinct from 'new_person' then entity_type := null; end if;
       when 'institution_head' then
-        -- A head reuses a census person. Body keys belong to the institution
+        -- A head requires a census identity or a bound founder decision.
+        -- Body keys belong to the institution
         -- catalogue, never the Commission UUID namespace.
         if not exists(select 1 from (values
           ('ipid','Executive Director','ipid.gov.za'),
@@ -418,7 +424,8 @@ begin
           and source->>'url' like 'https://%' and position('#' in source->>'url')=0)
           then raise exception 'M2_HEAD_SOURCE_INVALID'; end if;
         if (data->>'reviewUntil')::date < today then raise exception 'M2_REVIEW_EXPIRED'; end if;
-        if data#>>'{identity,canonicalId}' is null or data#>'{identity,authorityKey}' is distinct from 'null'::jsonb
+        if (data->'identity' ?& array['canonicalId','authorityKey']) is not true
+          or (data#>>'{identity,canonicalId}' is null) = (authority is null)
           or nullif(data->>'verifiedOn','') is null or nullif(btrim(data->>'personName'),'') is null
           or length(data->>'personName') > 256
           or data - array['bodyKey','headTitle','identity','personName','status','effectiveDate','departureDate',
@@ -434,7 +441,41 @@ begin
           or (data->>'effectiveDate')::date > (data->>'verifiedOn')::date
           or (data->>'departureDate')::date <= today then raise exception 'M2_REVIEW_INVALID'; end if;
         name := data->>'personName';
-        owner := entity_publication_internal.m2_owner(census->'entities',data->'identity',name,'person',false);
+        if authority is null then
+          owner := entity_publication_internal.m2_owner(census->'entities',data->'identity',name,'person',false);
+        else
+          if person_decision->>'kind' is distinct from 'new_person'
+            or authority is distinct from entity_publication_internal.hash_json(jsonb_build_array(
+              'm2-institution-head',data->>'bodyKey',public.entity_connection_name(name)))
+            then raise exception 'M2_PERSON_DECISION_MISMATCH'; end if;
+          entity_type := 'person';
+          owner := public.entity_publication_uuid(authority);
+          -- A distinction can clear a name collision only. It cannot repurpose a
+          -- key, a UUID or the name of a different entity type.
+          if exists(select from jsonb_array_elements(census->'entities') e
+            where e->>'id' = owner::text or e->'authorityKeys' ? authority
+              or (e->>'type' <> 'person' and exists(select from
+                jsonb_array_elements_text(e->'aliases' || jsonb_build_array(e->>'name')) n
+                where public.entity_connection_name(n) = public.entity_connection_name(name))))
+            then raise exception 'M2_CANONICAL_CONFLICT'; end if;
+          select array(select e->>'id' from jsonb_array_elements(census->'entities') e
+            where e->>'type' = 'person' and exists(select from
+              jsonb_array_elements_text(e->'aliases' || jsonb_build_array(e->>'name')) n
+              where public.entity_connection_name(n) = public.entity_connection_name(name)
+                or entity_publication_internal.m2_candidate(name,n)) order by 1)
+            into head_candidates;
+          distinctions := coalesce(person_decision->'distinctFrom','[]'::jsonb);
+          if jsonb_typeof(distinctions) <> 'array' or jsonb_array_length(distinctions) > 50
+            or (person_decision ? 'distinctFrom' and jsonb_array_length(distinctions) = 0)
+            or exists(select from jsonb_array_elements(distinctions) d
+              where jsonb_typeof(d->'reason') is distinct from 'string'
+                or d->>'reason' !~ '[^[:space:]]' or length(d->>'reason') > 256
+                or d - array['canonicalId','reason'] <> '{}'::jsonb)
+            then raise exception 'M2_PERSON_DECISION_MISMATCH'; end if;
+          if head_candidates is distinct from array(select d->>'canonicalId'
+              from jsonb_array_elements(distinctions) d order by 1)
+            then raise exception 'CANONICAL_NAME_CANDIDATE'; end if;
+        end if;
       when 'office_fact' then
         if (data->>'reviewUntil')::date < today then raise exception 'M2_REVIEW_EXPIRED'; end if;
         if nullif(data->>'reviewUntil', '') is null or nullif(data->>'verifiedOn', '') is null
@@ -528,7 +569,7 @@ begin
       if owner is null or planned ? owner::text or coalesce(public.entity_connection_name(name), '') = ''
         or public.entity_connection_name(name) = any(planned_names) then raise exception 'M2_CANONICAL_CONFLICT'; end if;
       planned := planned || jsonb_build_object(owner::text, jsonb_build_object('name', name, 'type', entity_type,
-        'authority', case when kind in ('roster_link', 'commission_body', 'commission_office_holder', 'commission_participant') then authority end));
+        'authority', case when kind in ('roster_link', 'commission_body', 'commission_office_holder', 'commission_participant', 'institution_head') then authority end));
       planned_names := array_append(planned_names, public.entity_connection_name(name));
     end if;
     entries := entries || jsonb_build_array(jsonb_build_object('row', item, 'claim', claim, 'key', key, 'owner', owner,
@@ -600,7 +641,12 @@ begin
   end loop;
 
   -- Pre-acquire every authority key before writing any bindings.
-  for authority in select k from jsonb_object_keys(roster) k order by k loop
+  for authority in
+    select k from jsonb_object_keys(roster) k
+    union select e#>>'{row,data,identity,authorityKey}' from jsonb_array_elements(entries) e
+      where e#>>'{row,kind}' = 'institution_head' and e#>>'{row,data,identity,authorityKey}' is not null
+    order by 1
+  loop
     if not pg_try_advisory_xact_lock(hashtextextended(authority, 1))
       then raise exception 'M2_AUTHORITY_BUSY' using errcode = '55P03'; end if;
   end loop;

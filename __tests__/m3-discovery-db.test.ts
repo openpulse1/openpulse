@@ -3,6 +3,8 @@ import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadPublishedRegistry, runEntityDiscovery, type DiscoveryStore } from '../azure/scheduler/src/discovery/worker';
+import { institutionHeadAuthorityKey } from '../lib/entities/m2-publication-validator';
+import { proposeCanonicalId } from '../lib/entities/publication-package';
 import { acceptance } from '../scripts/m3-acceptance';
 import { projectRegistry, writeRegistry } from '../scripts/project-m3-registry';
 
@@ -173,6 +175,21 @@ describe.skipIf(process.env.M3_DISCOVERY_DB_TEST !== 'isolated-local')('M3 isola
     expect(registry.people.filter(p => p.id === ids[420])).toMatchObject([{ offices: [
       { office: 'head-of-siu', status: 'acting', from: '2026-12-01', to: '2026-12-19' },
     ] }]);
+  });
+
+  it('checks a newly allocated head against its authority key before projection', () => {
+    const raw = JSON.parse(db(`select entity_publication_internal.m3_projection_source('${receipt}')`));
+    const authorityKey = institutionHeadAuthorityKey('siu', 'New Example');
+    const id = proposeCanonicalId(authorityKey);
+    const head = { id, row: { ...raw.facts[0].row, kind: 'institution_head', data: {
+      bodyKey: 'siu', headTitle: 'Head', personName: 'New Example', status: 'substantive',
+      identity: { canonicalId: null, authorityKey }, effectiveDate: null, departureDate: null,
+      verifiedOn: '2026-12-15', reviewUntil: '2027-01-01',
+    } } };
+    raw.facts.push(head);
+    expect(projectRegistry(raw).canonicalIds['head:siu:new-example']).toBe(id);
+    head.id = ids[3];
+    expect(() => projectRegistry(raw)).toThrow('M3_INVALID_HEAD');
   });
 
   it('rejects source drift between planning and inserting', () => {

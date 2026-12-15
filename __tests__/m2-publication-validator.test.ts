@@ -4,7 +4,7 @@ import { proposeCabinetPersonId } from '@/lib/entities/m2-cabinet-identity';
 import { CABINET_DIRECTORY_URL } from '@/lib/entities/connectors/cabinet';
 import { PARLIAMENT_MEMBERS_URL } from '@/lib/entities/connectors/parliament';
 import { M2_PUBLICATION_VERSION, type M2CabinetIdentityDecision, type M2CabinetLabelDecision, type M2CabinetRow, type M2CanonicalSnapshot, type M2Row, type M2ValidationEvidence } from '@/lib/entities/m2-publication-contract';
-import { m2ClaimHash, validateM2Publication } from '@/lib/entities/m2-publication-validator';
+import { institutionHeadAuthorityKey, m2ClaimHash, validateM2Publication } from '@/lib/entities/m2-publication-validator';
 import { publicationValueHash, proposeCanonicalId } from '@/lib/entities/publication-package';
 import { prepareCabinetCloseout } from '../scripts/prepare-m2-cabinet-closeout';
 import { prepareCabinetDecisions } from '../scripts/prepare-m2-cabinet-decisions';
@@ -94,6 +94,41 @@ describe('institution head admission', () => {
     kind: 'institution_head', data: { identity: { canonicalId: personId, authorityKey: null }, personName: 'First Example',
       bodyKey: 'saps', headTitle: 'National Commissioner', status: 'substantive', ...term,
       verifiedOn: reviewedOn, reviewUntil: '2026-12-08' } };
+
+  function newHead(name: string, distinctFrom?: { canonicalId: string; reason: string }[],
+    authorityKey = institutionHeadAuthorityKey(head.data.bodyKey, name)) {
+    const identity = { canonicalId: null, authorityKey };
+    const row = { ...head, data: { ...head.data, identity, personName: name } };
+    const f = fixture([row]);
+    const claimSha256 = m2ClaimHash(row);
+    const personIdentity = { kind: 'new_person' as const, reviewedBy: 'founder' as const, reviewedOn, identity,
+      claimSha256, sourceClaimSha256: claimSha256, canonicalSnapshotSha256: publicationValueHash(canonical),
+      ...(distinctFrom && { distinctFrom }) };
+    const receipt = { claimSha256, reviewedOn, personIdentity };
+    const decisionSha256 = publicationValueHash(receipt);
+    f.evidence.founderDecisions[0] = { ...receipt, decisionSha256 };
+    f.payload.rows[0].founderReview = { reviewedOn, decisionSha256 };
+    return f;
+  }
+
+  it('requires the bound new-person decision and rejects a substituted authority key', () => {
+    const f = newHead('New Person');
+    expect(run(f).passed).toBe(1);
+    delete f.evidence.founderDecisions[0].personIdentity;
+    expect(run(f).byCode).toEqual({ FOUNDER_REVIEW_MISMATCH: 1 });
+    expect(run(newHead('New Person', undefined, key)).byCode).toEqual({ FOUNDER_REVIEW_MISMATCH: 1 });
+  });
+
+  it.each(['First Example', 'F Example', 'Firsta Example'])('checks the candidate for %s against the signed distinction', name => {
+    expect(run(newHead(name)).byCode).toEqual({ CANONICAL_NAME_CANDIDATE: 1 });
+    const distinction = { canonicalId: personId, reason: 'Distinct careers documented in the biographies.' };
+    expect(run(newHead(name, [{ ...distinction, canonicalId: secondId }])).refused).toBe(1);
+    expect(run(newHead(name, [distinction, distinction])).refused).toBe(1);
+    const reviewed = newHead(name, [distinction]);
+    expect(run(reviewed).passed).toBe(1);
+    distinction.reason = 'Changed after review';
+    expect(run(reviewed).byCode).toEqual({ FOUNDER_REVIEW_MISMATCH: 1 });
+  });
 
   it('requires a fresh capture, a matching body and a current founder decision', () => {
     expect(run(fixture([head])).passed).toBe(1);

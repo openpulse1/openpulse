@@ -11,7 +11,7 @@ import { normalizeEntityName } from '@/lib/ai/entity-name-matcher';
 import { authorityKey, sha256, stableJson } from '@/lib/entities/discovery';
 import { M2_PUBLICATION_VERSION, m2PayloadSchema, m2ValidationEvidence, type M2CanonicalSnapshot,
   type M2Row, type M2ValidationEvidence } from '@/lib/entities/m2-publication-contract';
-import { commissionPersonAuthorityKey, m2ClaimHash, validateM2Publication } from '@/lib/entities/m2-publication-validator';
+import { commissionPersonAuthorityKey, institutionHeadAuthorityKey, m2ClaimHash, validateM2Publication } from '@/lib/entities/m2-publication-validator';
 import { preparePublication, proposeCanonicalId, publicationHash, PUBLICATION_FILES,
   serializePublication } from '@/lib/entities/publication-package';
 import { readPoliceCapture } from '../scripts/capture-m2-police-facts';
@@ -240,6 +240,84 @@ describe.skipIf(!enabled)('Milestone 2 publication in a disposable Postgres data
     seedCensus({ entities: [{ id: personId, name: 'First Example', type: 'person', aliases: [], authorityKeys: [] }],
       anchors: [], revisions: [] });
   }
+
+  function headRequest(personName: string, options: {
+    existing?: boolean; target?: M2CanonicalSnapshot['revisions'][number];
+    distinctFrom?: { canonicalId: string; reason: string }[]; badSnapshot?: boolean;
+  } = {}) {
+    const identity = options.existing ? { canonicalId: personId, authorityKey: null }
+      : { canonicalId: null, authorityKey: institutionHeadAuthorityKey('siu', personName) };
+    const head: M2Row = { ...provenance('https://www.siu.org.za/'), kind: 'institution_head', data: {
+      bodyKey: 'siu', headTitle: 'Head', identity, personName, status: options.target ? 'substantive' : 'acting',
+      ...term, verifiedOn: today, reviewUntil: today,
+    } };
+    const claimSha256 = m2ClaimHash(head);
+    const rows: M2Row[] = [head];
+    if (options.target) rows.push({ ...provenance(), kind: 'correction', data: { action: 'supersede',
+      target: options.target, reason: 'Substantive appointment', replacementClaimSha256: claimSha256 } });
+    const f = fixture(rows);
+    const personIdentity = { kind: options.existing ? 'existing_person' as const : 'new_person' as const,
+      reviewedBy: 'founder' as const, reviewedOn: today, sourceClaimSha256: claimSha256, claimSha256, identity,
+      canonicalSnapshotSha256: sha256(options.badSnapshot ? 'stale' : stableJson(f.evidence.canonical)),
+      ...(options.distinctFrom && { distinctFrom: options.distinctFrom }) };
+    const receipt = { claimSha256, reviewedOn: today, personIdentity };
+    const decisionSha256 = sha256(stableJson(receipt));
+    f.evidence.founderDecisions[0] = { ...receipt, decisionSha256 };
+    f.rows[0].founderReview = { reviewedOn: today, decisionSha256 };
+    const p = request(f.rows, f.evidence);
+    const offline = validateM2Publication({ packageSha256: p.manifest.packageSha256, payload: JSON.parse(p.package_json) },
+      { expectedPackageSha256: p.manifest.packageSha256, evidence: f.evidence, checkedAt: new Date().toISOString() });
+    approve(p);
+    return { p, offline, claimSha256 };
+  }
+
+  it('creates an acting head once and supersedes the office without losing either person', () => {
+    const first = headRequest('Asha Example');
+    expect(first.offline.passed).toBe(1);
+    expect(apply(first.p).result.entitiesInserted).toBe(1);
+    const after = state();
+    expect(apply(first.p).replayed).toBe(true);
+    expect(state()).toEqual(after);
+    const key = institutionHeadAuthorityKey('siu', 'Asha Example');
+    expect(census().entities).toMatchObject([{ id: proposeCanonicalId(key), authorityKeys: [key], type: 'person' }]);
+    const target = census().revisions[0];
+    expect(target.versionSha256).toBe(first.claimSha256);
+    const successor = headRequest('Ben Sample', { target });
+    expect(successor.offline.passed).toBe(2);
+    expect(apply(successor.p).result.entitiesInserted).toBe(1);
+    expect(census().entities).toHaveLength(2);
+    expect(census().revisions).toContainEqual({ recordKey: target.recordKey, versionSha256: successor.claimSha256 });
+    expect(db("select string_agg(office_status,',' order by office_status) from entity_m2_fact_versions where kind='institution_head'"))
+      .toBe('acting,in_office');
+    const nextId = proposeCanonicalId(institutionHeadAuthorityKey('siu', 'Ben Sample'));
+    expect(JSON.parse(db(`select entity_publication_internal.m3_projection_source('${successor.p.manifest.packageSha256}')`))
+      .facts).toMatchObject([{ id: nextId, row: { kind: 'institution_head' } }]);
+  });
+
+  it('requires a founder explanation for each census match and binds it to the decision hash', () => {
+    seedPerson();
+    const duplicate = headRequest('First Example');
+    expect(duplicate.offline.byCode).toEqual({ CANONICAL_NAME_CANDIDATE: 1 });
+    refused(duplicate.p, 'CANONICAL_NAME_CANDIDATE');
+    const explained = headRequest('First Example', { distinctFrom: [
+      { canonicalId: personId, reason: 'The appointment record distinguishes the two professionals by career history.' },
+    ] });
+    expect(explained.offline.passed).toBe(1);
+    expect(apply(explained.p).result.entitiesInserted).toBe(1);
+    expect(census().entities).toHaveLength(2);
+  });
+
+  it('refuses a stale identity decision and reuses an existing parliamentary identity', () => {
+    seedCensus({ entities: [{ id: personId, name: 'First Example', type: 'person', aliases: [],
+      authorityKeys: [sha256('parliament member')] }], anchors: [], revisions: [] });
+    const stale = headRequest('Another Person', { badSnapshot: true });
+    expect(stale.offline.refused).toBe(1);
+    refused(stale.p, 'M2_PERSON_DECISION_MISMATCH');
+    const existing = headRequest('First Example', { existing: true });
+    expect(existing.offline.passed).toBe(1);
+    expect(apply(existing.p).result.entitiesInserted).toBe(0);
+    expect(db("select canonical_id from entity_m2_fact_versions where kind='institution_head'")).toBe(personId);
+  });
 
   it('binds a reviewed head to an existing person and refuses a mismatched institution', () => {
     seedPerson();

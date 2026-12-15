@@ -56,6 +56,9 @@ export function m2ClaimHash(row: M2Row) {
 export const commissionPersonAuthorityKey = (bodyKey: string, name: string) =>
   publicationValueHash(['m2-commission-person', bodyKey, normalizeEntityName(name)]);
 
+export const institutionHeadAuthorityKey = (bodyKey: string, name: string) =>
+  publicationValueHash(['m2-institution-head', bodyKey, normalizeEntityName(name)]);
+
 type CommissionRole = Extract<M2Row, { kind: 'commission_office_holder' | 'commission_participant' }>;
 type Anchor = NonNullable<Extract<M2Row, { kind: 'matter_candidate' }>['data']['anchor']>;
 function anchorKey(anchor: Anchor) {
@@ -166,6 +169,40 @@ function rosterIdentity(row: Extract<M2Row, { kind: 'roster_link' }>, entry: Row
     alternateName: row.data.rosterName, type: 'person', allowNew: true });
 }
 
+function headNameCandidates(canonical: Canonical, name: string) {
+  const normalized = normalizeEntityName(name);
+  const candidates = new Set<string>();
+  for (const [alias, matches] of canonical.byName) {
+    if (alias !== normalized && !m2PersonNameCandidate(name, alias)) continue;
+    for (const { entity } of matches) if (entity.type === 'person') candidates.add(entity.id);
+  }
+  return candidates;
+}
+
+function headIdentity(row: Extract<M2Row, { kind: 'institution_head' }>, canonical: Canonical,
+  codes: Set<Refusal>, person: FounderReceipt['personIdentity']) {
+  const { identity, personName: name, bodyKey } = row.data;
+  if (identity.canonicalId) return canonicalIdentity(canonical, codes, { ...identity, name, type: 'person' });
+  const key = institutionHeadAuthorityKey(bodyKey, name);
+  if (person?.kind !== 'new_person' || identity.authorityKey !== key) {
+    codes.add('FOUNDER_REVIEW_MISMATCH');
+    return null;
+  }
+  const proposed = proposeCanonicalId(key);
+  const normalized = normalizeEntityName(name);
+  if (!normalized || canonical.keys.has(key) || canonical.ids.has(proposed)
+    || canonical.byName.get(normalized)?.some(match => match.entity.type !== 'person')) {
+    codes.add('CANONICAL_CONFLICT');
+    return null;
+  }
+  const candidates = headNameCandidates(canonical, name);
+  for (const distinction of person.distinctFrom ?? []) {
+    if (!candidates.delete(distinction.canonicalId)) codes.add('FOUNDER_REVIEW_MISMATCH');
+  }
+  if (candidates.size) codes.add('CANONICAL_NAME_CANDIDATE');
+  return codes.size ? null : proposed;
+}
+
 function identityRow(row: M2Row, entry: RowResult, canonical: Canonical | null, reuse: IdentityReuse, day: string, decision: FounderReceipt | undefined) {
   const { codes } = entry;
   if (row.kind === 'review_only' || row.kind === 'roster_gap' || row.kind === 'roster_departure'
@@ -176,7 +213,7 @@ function identityRow(row: M2Row, entry: RowResult, canonical: Canonical | null, 
     case 'roster_link':
       return rosterIdentity(row, entry, canonical, reuse, day);
     case 'institution_head':
-      return canonicalIdentity(canonical, codes, { ...row.data.identity, name: row.data.personName, type: 'person' });
+      return headIdentity(row, canonical, codes, decision?.personIdentity);
     case 'office_fact':
       if (usesAdmittedRoster(row, canonical)) return null;
       return canonicalIdentity(canonical, codes, { ...row.data.identity, name: row.data.personName, type: 'person' });
@@ -326,6 +363,23 @@ function historicalCaptureChecks(row: M2Row, entry: RowResult, captures: Capture
   }
 }
 
+function matchesPersonReceipt(row: M2Row, decision: FounderReceipt, claimSha256: string,
+  reviewedOn: string, day: string, snapshotSha256: string | null) {
+  const person = decision.personIdentity;
+  if (!person) return true;
+  if (row.kind !== 'office_fact' && row.kind !== 'institution_head'
+    && row.kind !== 'commission_office_holder' && row.kind !== 'commission_participant') return false;
+  if (row.kind === 'office_fact' && person.kind !== 'existing_person') return false;
+  if (row.kind === 'institution_head' && person.kind === 'roster_member') return false;
+  if (person.distinctFrom && (row.kind !== 'institution_head' || person.kind !== 'new_person')) return false;
+  if (row.kind !== 'office_fact' && person.reviewedOn !== reviewedOn) return false;
+  const { canonicalId, authorityKey } = person.identity;
+  const validIdentity = person.kind === 'existing_person' ? !!canonicalId && !authorityKey : !canonicalId && !!authorityKey;
+  return validIdentity && person.claimSha256 === claimSha256 && person.canonicalSnapshotSha256 === snapshotSha256
+    && person.reviewedOn <= day && publicationValueHash(person.identity) === publicationValueHash(row.data.identity)
+    && decision.decisionSha256 === publicationValueHash({ claimSha256, reviewedOn, personIdentity: person });
+}
+
 function reviewChecks(row: M2Row, entry: RowResult, day: string, decisions: Decisions, snapshotSha256: string | null) {
   const { source, founderReview } = row;
   const { codes, claimSha256 } = entry;
@@ -334,23 +388,10 @@ function reviewChecks(row: M2Row, entry: RowResult, day: string, decisions: Deci
     return;
   }
   const decision = decisions.get(founderReview.decisionSha256);
-  if (!decision || (row.kind === 'institution_head' && decision.batch) || decision.claimSha256 !== claimSha256 || decision.reviewedOn !== founderReview.reviewedOn
+  if (!decision || (row.kind === 'institution_head' && decision.batch) || decision.claimSha256 !== claimSha256
+    || decision.reviewedOn !== founderReview.reviewedOn
+    || !matchesPersonReceipt(row, decision, claimSha256, founderReview.reviewedOn, day, snapshotSha256)
     || ((decision.cabinetIdentity || decision.cabinetLabel) && row.kind !== 'cabinet_entry')) codes.add('FOUNDER_REVIEW_MISMATCH');
-  const person = decision?.personIdentity;
-  if (person) {
-    const isRole = row.kind === 'commission_office_holder' || row.kind === 'commission_participant';
-    const isOffice = row.kind === 'office_fact';
-    const { canonicalId, authorityKey } = person.identity;
-    const identity = isRole || isOffice ? row.data.identity : null;
-    if (!identity || (isOffice && person.kind !== 'existing_person')
-      || person.claimSha256 !== claimSha256 || person.canonicalSnapshotSha256 !== snapshotSha256
-      || person.reviewedOn > day || (isRole && person.reviewedOn !== founderReview.reviewedOn)
-      || publicationValueHash(person.identity) !== publicationValueHash(identity)
-      || (person.kind === 'existing_person' ? !canonicalId || !!authorityKey : !!canonicalId || !authorityKey)
-      || decision?.decisionSha256 !== publicationValueHash({ claimSha256, reviewedOn: founderReview.reviewedOn, personIdentity: person })) {
-      codes.add('FOUNDER_REVIEW_MISMATCH');
-    }
-  }
   if (founderReview.reviewedOn > day || (source.capturedAt && founderReview.reviewedOn < sastDay(Date.parse(source.capturedAt)))) {
     codes.add('FOUNDER_REVIEW_DATE_INVALID');
   }

@@ -9,6 +9,8 @@ import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { loadPublishedRegistry } from '../azure/scheduler/src/discovery/worker';
 import { buildRegistry, type RegistryInput } from '../lib/entities/discovery-v2/registry';
+import { proposeCanonicalId } from '../lib/entities/publication-package';
+import { institutionHeadAuthorityKey } from '../lib/entities/m2-publication-validator';
 import { m2Digest, m2RowSchema, type M2CabinetRow } from '../lib/entities/m2-publication-contract';
 
 const snapshot = z.object({
@@ -104,7 +106,9 @@ export function projectRegistry(value: unknown) {
     if (row.kind !== 'institution_head') return [];
     const { bodyKey, identity, ...term } = row.data;
     const body = INSTITUTION_BODIES.find(b => b.id === bodyKey);
-    if (!body || body.headTitle !== term.headTitle || !id || identity.canonicalId !== id) {
+    const key = institutionHeadAuthorityKey(bodyKey, term.personName);
+    const expected = identity.canonicalId ?? (identity.authorityKey === key ? proposeCanonicalId(key) : null);
+    if (!body || body.headTitle !== term.headTitle || !id || expected !== id) {
       throw new Error('M3_INVALID_HEAD');
     }
     const entry = { ...term, body: bodyKey, bodyName: body.officialName };

@@ -60,7 +60,10 @@ export const m2RowSchema = z.discriminatedUnion('kind', [
   }) }),
   z.strictObject({ ...common, kind: z.literal('institution_head'), data: z.strictObject({
     bodyKey: z.enum(['ipid', 'siu', 'npa', 'public-protector', 'agsa', 'iec', 'saps']),
-    headTitle: label, identity: z.strictObject({ canonicalId: m2CanonicalId, authorityKey: z.null() }),
+    headTitle: label, identity: z.union([
+      z.strictObject({ canonicalId: m2CanonicalId, authorityKey: z.null() }),
+      z.strictObject({ canonicalId: z.null(), authorityKey: m2Digest }),
+    ]),
     personName: label, status: z.enum(['substantive', 'acting']), ...term, verifiedOn: day, reviewUntil: day,
   }) }),
   z.strictObject({ ...common, kind: z.literal('office_fact'), data: z.strictObject({
@@ -132,6 +135,8 @@ export const m2PersonIdentityDecision = z.strictObject({
   kind: z.enum(['new_person', 'existing_person', 'roster_member']),
   sourceClaimSha256: m2Digest, claimSha256: m2Digest, canonicalSnapshotSha256: m2Digest,
   reviewedBy: z.literal('founder'), reviewedOn: day, identity,
+  // Only for new institution heads. Every census candidate needs an individual explanation.
+  distinctFrom: z.array(z.strictObject({ canonicalId: m2CanonicalId, reason: label })).min(1).max(50).optional(),
 });
 export type M2PersonIdentityDecision = z.infer<typeof m2PersonIdentityDecision>;
 

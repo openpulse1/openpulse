@@ -307,14 +307,31 @@ court case number. The builder creates no identity, matter or production row.
 Migration `20261215180000_m2_institution_heads.sql` follows both M2 and M3. It
 keeps the existing publication RPC, request envelope, advisory lock, RLS and
 receipt retry semantics. The claim kind is `institution_head`. Its data contains
-`bodyKey`, `headTitle`, `personName`, `identity` (existing canonical person UUID
-and null authority key), `status` (`acting` or `substantive`), nullable
+`bodyKey`, `headTitle`, `personName`, `identity`, `status` (`acting` or `substantive`), nullable
 `effectiveDate` and `departureDate`, `verifiedOn` and `reviewUntil`.
 
 The body is a stable connector key. Commission UUIDs have a separate namespace.
-The person must have a unique matching name or alias in the census. Missing or
-ambiguous identities require prior adjudication. No name inference creates a
-person. The common source must have an HTTPS URL on the matching institution
+An existing head uses the canonical person UUID and a null authority key.
+Require a unique matching name or alias. Existing direct reviews remain valid.
+An explicit `existing_person` receipt must match that identity.
+
+A new head uses a null canonical ID and an authority key derived by hashing
+the canonical array of `m2-institution-head`, body key and normalized person
+name. Require a founder `personIdentity` decision of kind `new_person` bound to
+the identity, source claim digest, final claim digest, census digest and review
+day. Hash the decision as for Commission participants. The publisher derives
+the permanent UUID from that key and records the key in the new person's
+metadata in the publication transaction. A later claim reuses the UUID.
+
+For exact names, aliases and near-name candidates, include `distinctFrom`
+inside that decision. Supply one object with `canonicalId` and a nonblank
+`reason` for each matching census person (up to 50). Omit the field when
+there are no candidates. The founder must verify the stated distinguishing
+facts. An explanation cannot release a reserved UUID, an owned authority
+key or an exact collision with another entity type. This exception is confined
+to new institution heads.
+
+The common source must have an HTTPS URL on the matching institution
 host, a locator identifying the passage, archived digest and capture time less
 than 168 hours old. Require an unrevoked `official_record` receipt and an individual
 founder decision covering this claim, reviewed on the verification day. A reviewer
