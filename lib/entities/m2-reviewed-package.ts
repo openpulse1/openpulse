@@ -123,7 +123,7 @@ export function buildReviewedM2(inputs: ReviewedInputs) {
     return {
       ...fact, personKey, supportingDocument: supportingDocument
         ? { url: supportingDocument.url, publicationDate: supportingDocument.publicationDate,
-            originalSha256: supportingDocument.originalSha256, physicalPage: supportingDocument.physicalPage }
+            originalSha256: supportingDocument.originalSha256, locator: supportingDocument.locator }
         : null,
     };
   });

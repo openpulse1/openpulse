@@ -127,11 +127,17 @@ function isJuniorRoleSuffix(text: string, offset: number, office: string) {
   return !office.startsWith('deputy-') && /\b(?:deputy|vice)[\s-]+$/u.test(text.slice(Math.max(0, offset - 24), offset));
 }
 
-/**
- * Finds phrases that name an office without a person ("the Police Minister") and resolves each to
- * the holder on the record date. The longest phrase wins where phrases overlap, so "deputy
- * minister of police" is never read as "minister of police".
- */
+function titledPerson(registry: Registry, personId: string, office: string, date: string): Resolution {
+  const person = registry.people.find(candidate => candidate.id === personId);
+  // A title identifies even a suspended minister. It cannot extend a verified term.
+  if (person?.offices?.some(term => term.office === office && holdsOn(term, date))) {
+    return { level: 'resolved', personId, reasons: ['OFFICE_TITLES_NAMED_PERSON'] };
+  }
+  return { level: 'ambiguous', candidates: [personId], reasons: ['NAMED_PERSON_OFFICE_CONFLICT'] };
+}
+
+/** Longest office phrase wins. Only an immediately following resolved name
+ * overrides the normal choice of the person exercising the office. */
 export function resolveOfficePhrases(registry: Registry, record: RecordContext): OfficeMention[] {
   const text = record.text.toLowerCase();
   const hits: { start: number; end: number; office: string }[] = [];
@@ -152,7 +158,22 @@ export function resolveOfficePhrases(registry: Registry, record: RecordContext):
     if (kept.some(other => hit.start < other.end && hit.end > other.start)) continue;
     kept.push(hit);
   }
-  return kept.map(hit => ({ ...hit, resolution: officeHolder(registry, hit.office, record.date) }));
+  return resolveTitles(kept, registry, record);
+}
+
+function resolveTitles(kept: Omit<OfficeMention, 'resolution'>[], registry: Registry, record: RecordContext): OfficeMention[] {
+  if (!kept.length) return [];
+  const found = extractMentions(record.text);
+  const names = new Map(found.filter(m => m.kind === 'person').map(m => [m.start, m]));
+  return kept.map(hit => {
+    const gap = record.text.slice(hit.end).match(/^\s+/u)?.[0];
+    const name = gap && names.get(hit.end + gap.length);
+    const named = name ? resolveMention(name, record, registry, found) : null;
+    const resolution = named?.level === 'resolved'
+      ? titledPerson(registry, named.personId, hit.office, record.date)
+      : officeHolder(registry, hit.office, record.date);
+    return { ...hit, resolution };
+  });
 }
 
 export function resolveMention(mention: ExtractedMention, record: RecordContext, registry: Registry,

@@ -17,14 +17,8 @@ import { sha256 } from '../lib/official-documents/catalogues';
 import { CAPTURE_DELAY_MS, CAPTURE_USER_AGENT } from './capture-institutions';
 import { robotsAllowsCapture } from './lib/institution-robots';
 
-export const parliamentStatement = {
-  url: 'https://www.parliament.gov.za/news/ad-hoc-committee-receives-legal-input-following-minister-mchunus-response-findings',
-  publisher: 'Parliament of the Republic of South Africa',
-  title: 'Ad Hoc Committee Receives Legal Input Following Minister Mchunu’s Response on Findings',
-  documentDate: '2026-12-09',
-  passage: 'The Minister is currently suspended and on special leave.',
-  locator: 'Parliament news statement of 9 December 2026, paragraph 2',
-} as const;
+import { parliamentStatement } from '../lib/entities/connectors/police-office';
+export { parliamentStatement };
 
 /** Visible text of an HTML page with whitespace collapsed, for the passage check. */
 export function visibleText(html: string) {

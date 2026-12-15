@@ -179,8 +179,10 @@ describe('founder-verified current Police office (C3–C5)', () => {
     expect(fact).toMatchObject({
       personName: C4.resolve, parliamentAuthorityId: '5861', effectiveDate: null, departureDate: null,
       supportingDocument: {
-        publisher: 'Madlanga Commission', publicationDate: '2025-12-01', physicalPage: 1,
-        passage: expect.stringContaining('on a leave of absence'),
+        publisher: 'Parliament of the Republic of South Africa', publicationDate: '2026-12-09',
+        url: 'https://www.parliament.gov.za/news/ad-hoc-committee-receives-legal-input-following-minister-mchunus-response-findings',
+        locator: 'Parliament news statement of 9 December 2026, paragraph 2',
+        passage: 'The Minister is currently suspended and on special leave.',
       },
     });
     const officeWithStatus = `${fact?.office}, ${fact?.status}`;

@@ -6,7 +6,7 @@ import {
 import { m2ClaimHash, validateM2Publication } from '../lib/entities/m2-publication-validator';
 import { publicationValueHash } from '../lib/entities/publication-package';
 import { stableJson } from '../lib/entities/discovery';
-import { ipidReport, type PoliceCapture } from './capture-m2-police-facts';
+import { historicalLeaveAdvisory, ipidReport, type PoliceCapture } from './capture-m2-police-facts';
 
 export const policeParent = {
   admissionSha256: '62d18ab4a702a35e56801816268bfd91a8edcb6759e238b793b72288f62d47b4',
@@ -30,8 +30,8 @@ function approvedCapture(row: OfficeRow, capture: PoliceCapture) {
       throw new Error('M2_POLICE_IPID_SOURCE_MISMATCH');
     }
   } else {
-    const source = POLICE_OFFICE_REVIEW.facts.find(fact => fact.status === 'suspended')?.supportingDocument;
-    if (!source || ![new URL(source.url).origin, new URL(ipidReport.url).origin].includes(new URL(capture.url).origin)
+    const source = historicalLeaveAdvisory;
+    if (![new URL(source.url).origin, new URL(ipidReport.url).origin].includes(new URL(capture.url).origin)
       || capture.documentDate !== source.publicationDate || capture.sha256 !== source.originalSha256
       || capture.locator !== 'Media advisory, PDF page ' + source.physicalPage) {
       throw new Error('M2_POLICE_SUSPENSION_SOURCE_MISMATCH');

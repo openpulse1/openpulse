@@ -50,6 +50,33 @@ describe('discovery v2 registry from admitted records', () => {
     ]);
   });
 
+  it.each([
+    ['Minister of Police Senzo Mchunu remains on leave', 'mp:k-mchunu'],
+    ['Acting Minister of Police Firoz Cachalia spoke', 'cabinet:firoz-cachalia'],
+    ['Police Minister Senzo Mchunu spoke', 'mp:k-mchunu'],
+  ])('binds a title to the named person in %s', (text, personId) => {
+    const record = { text, date: '2026-12-15' };
+    const person = resolveRecord(record, registry).find(r => r.mention.kind === 'person');
+    expect(person?.resolution).toMatchObject({ level: 'resolved', personId });
+    expect(resolveOfficePhrases(registry, record)[0].resolution).toMatchObject({ level: 'resolved', personId });
+  });
+
+  it('keeps a mismatched title ambiguous instead of assigning another holder', () => {
+    const text = 'Police Minister Enoch Godongwana spoke.';
+    expect(resolveOfficePhrases(registry, { text, date: DATE })[0].resolution)
+      .toMatchObject({ level: 'ambiguous', candidates: ['mp:k-godongwana'] });
+  });
+
+  it('does not extend a named term before verification', () => {
+    const text = 'Minister of Police Senzo Mchunu spoke.';
+    expect(resolveOfficePhrases(registry, { text, date: '2026-11-24' })[0].resolution.level).toBe('ambiguous');
+  });
+
+  it.each(['Police Minister', 'The Police Minister met Senzo Mchunu.'])('uses the acting holder for %s', text => {
+    expect(resolveOfficePhrases(registry, { text, date: DATE })[0].resolution)
+      .toMatchObject({ level: 'resolved', personId: 'cabinet:firoz-cachalia' });
+  });
+
   it('keeps one Cachalia, with the founder-verified acting term replacing the directory term', () => {
     const cachalia = registry.people.filter(p => p.name === 'Firoz Cachalia');
     expect(cachalia).toHaveLength(1);

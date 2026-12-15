@@ -1,9 +1,16 @@
 import { z } from 'zod';
 import { parliamentNameKey } from './parliament-roster';
 
-/** A current-status review. The commission passage establishes the earlier leave
- * description. The founder verified both statuses on 25 November and re-verified them,
- * unchanged, on 8 December 2026; the review falls due 30 days after the latest check. */
+export const parliamentStatement = {
+  url: 'https://www.parliament.gov.za/news/ad-hoc-committee-receives-legal-input-following-minister-mchunus-response-findings',
+  publisher: 'Parliament of the Republic of South Africa',
+  title: 'Ad Hoc Committee Receives Legal Input Following Minister Mchunu’s Response on Findings',
+  documentDate: '2026-12-09',
+  passage: 'The Minister is currently suspended and on special leave.',
+  locator: 'Parliament news statement of 9 December 2026, paragraph 2',
+} as const;
+
+/** The later statement supports suspension without changing the founder's review window. */
 export const POLICE_OFFICE_REVIEW = {
   kind: 'founder_verified',
   reviewedBy: 'founder',
@@ -19,13 +26,13 @@ export const POLICE_OFFICE_REVIEW = {
       effectiveDate: null,
       departureDate: null,
       supportingDocument: {
-        publisher: 'Madlanga Commission',
-        title: 'Madlanga-Commission_Media-Advisory_Mchunu-Testimony',
-        publicationDate: '2025-12-01',
-        url: 'https://criminaljusticecommission.org.za/media',
-        originalSha256: '9aa3b9d802ddd61e715032104e2e909e35871e2a8c823750f23c0040e2ae50a1',
-        physicalPage: 1,
-        passage: 'Mr Senzo Mchunu, the Minister of Police who is\non a leave of absence',
+        publisher: parliamentStatement.publisher,
+        title: parliamentStatement.title,
+        publicationDate: parliamentStatement.documentDate,
+        url: parliamentStatement.url,
+        originalSha256: 'ca228d49b314b2613a9df6aa980e4b7e309bd1a81578420ba651ad3ddc0397fb',
+        locator: parliamentStatement.locator,
+        passage: parliamentStatement.passage,
       },
     },
     {

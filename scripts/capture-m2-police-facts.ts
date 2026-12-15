@@ -4,7 +4,6 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
-import { POLICE_OFFICE_REVIEW } from '../lib/entities/connectors/police-office';
 import { m2Digest, m2SourceUrl, m2Timestamp } from '../lib/entities/m2-publication-contract';
 import { safeRemoteFetch } from '../lib/http/safe-remote-fetch';
 import { MAX_REMOTE_DOCUMENT_BYTES } from '../lib/knowledge/limits';
@@ -18,6 +17,16 @@ export const ipidReport = {
   sha256: 'f1b0e9f70c3c22a9d9aebf503abd005ada569502f804f7c7e34080315d77d994',
   locator: 'Foreword by the Minister, PDF page 8',
   documentDate: '2025-09-23',
+} as const;
+// Historical PDF replay only. This advisory describes leave and cannot establish suspension.
+export const historicalLeaveAdvisory = {
+  publisher: 'Madlanga Commission',
+  title: 'Madlanga-Commission_Media-Advisory_Mchunu-Testimony',
+  publicationDate: '2025-12-01',
+  url: 'https://criminaljusticecommission.org.za/media',
+  originalSha256: '9aa3b9d802ddd61e715032104e2e909e35871e2a8c823750f23c0040e2ae50a1',
+  physicalPage: 1,
+  passage: 'Mr Senzo Mchunu, the Minister of Police who is\non a leave of absence',
 } as const;
 const commissionLedgerSha256 = 'd75356074cf9f89e1ea30be2d5497e3c10872182aee956178303cd64df1afd38';
 export const policeFactKey = z.enum(['acting', 'suspended']);
@@ -37,8 +46,8 @@ export const policeCaptureSchema = targetSchema.extend({
 export type PoliceCapture = z.infer<typeof policeCaptureSchema>;
 
 function suspensionReport(ledger: z.infer<typeof fileRef>, directDownload?: string) {
-  const document = POLICE_OFFICE_REVIEW.facts.find(fact => fact.status === 'suspended')?.supportingDocument;
-  if (!document || ledger.sha256 !== commissionLedgerSha256) throw new Error('M2_POLICE_SOURCE_LEDGER_INVALID');
+  const document = historicalLeaveAdvisory;
+  if (ledger.sha256 !== commissionLedgerSha256) throw new Error('M2_POLICE_SOURCE_LEDGER_INVALID');
   const portal = new URL(document.url);
   const references = new Set<string>();
   for (const line of readPinnedM2File(ledger).trim().split('\n')) {
