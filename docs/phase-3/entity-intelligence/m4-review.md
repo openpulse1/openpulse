@@ -1,0 +1,59 @@
+# Private founder review and corrections
+
+This workflow is local and file based. Keep all inputs, keys, receipts and rendered sheets outside the repository. Use an owner-only directory. The command refuses existing output paths and writes mode 0600. Exclude personal numbers upstream. A rejected export or a missing hash is a hold. Never put credentials in a receipt or telemetry file.
+
+## Queue and evidence
+
+Install the M4 migration after M2, its institution extension and M3. New saved jobs record resolved person dependencies per occurrence. A mention key combines job, one-based compact entry and zero-based occurrence. Ambiguous, unresolved and new person spans enter review. Parked jobs carry their record pointer and error. Run `select public.m4_index_after(0)` as service role for older terminal jobs, passing the returned cursor until unchanged. Complete this catch-up before reviewing a correction. Replays deduplicate by content.
+
+For M2, re-run admission against its original canonical evidence and timestamp. The envelope has `packageSha256` and `payload`. Load each resulting item through the parameterized service query `select public.m4_enqueue(value) from jsonb_array_elements($1::jsonb)`. Use the same function for an identity concern or sampled worker result. Supply `origin` (identity or sample), `pointer`, `reason` and `candidates` (person UUID array). For a correction include the disputed root in candidates. Keep independent evidence for sampled judgments. A queue decision cannot waive a missing M2 capture or publish a fact.
+
+In one repeatable-read, read-only snapshot export the single JSON cell from each applicable file under `scripts/sql/`. Use `m4-export-review.sql` for open items and `m3-export-sources.sql` for matching source text. An empty source set can be omitted. `m4-export-plan.sql` needs `SET LOCAL m4.person` set to the disputed UUID. Passage offsets count UTF-16 units with an exclusive end. Without a source, consult the original pointer. Resolve drift before deciding.
+
+```sh
+review=node_modules/.bin/tsx
+"$review" scripts/m4-review.ts held holds.json package.json evidence.json "$CHECKED_AT"
+"$review" scripts/m4-review.ts sheet review.md queue.json sources.json
+"$review" scripts/m4-review.ts sign signed.json decision.json founder-private.pem
+"$review" scripts/m4-review.ts verify approval.sql signed.json trusted-founder-public.pem
+"$review" scripts/m4-review.ts weekly weekly.md week.json runs.json
+```
+
+## Signing and recording
+
+Only the founder signs. The founder holds an Ed25519 private PEM with owner-only permissions. Independently provision and authenticate the trusted public key. Never accept a replacement key bundled with a decision. Start from the following shape, substituting the item digest, actual time, evidence and prior receipt from the sheet.
+
+```json
+{
+  "version": "m4-founder-v1",
+  "reviewer": "founder",
+  "item": "<queue digest>",
+  "previous": null,
+  "reviewedAt": "2026-12-15T14:00:00+02:00",
+  "action": "defer",
+  "note": "The two titles conflict",
+  "evidence": "Held register page 4 and testimony page 8",
+  "accuracy": "unscored",
+  "person": null,
+  "targets": [],
+  "changes": []
+}
+```
+
+Defer leaves the item open. The next receipt must reference the deferral. Reject closes it. Accepting a mention requires an active person. Mark worker judgments correct or wrong only after checking the actual passage. Leave other judgments unscored.
+
+The CLI signs the stable JSON decision and verifies it offline. An independent owner verifies the exact envelope, checks the evidence and pins the resulting SHA-256 using the generated approval file. The service cannot pin approvals. Submit that same signed envelope as a bound JSON parameter to `select public.m4_decide($1::jsonb)` at read committed. Save the returned digest. Exact replay is safe. Changing a field requires fresh approval. A stale plan requires fresh exports and review.
+
+## Correcting an identity
+
+Set `person` to the disputed root. Split takes two distinct targets, merge takes one existing target and retract takes none. Each target has an `id`. Adding `name` to a split target creates that person inside the transaction. Resolve possible matches first. Fill in every plan row with a target UUID in `to` or explicit null to withdraw and a passage-specific `evidence` explanation. Never automatically transfer all records. Both split targets must receive evidence. Derived products must be invalidated.
+
+The transaction locks the queue row, then the entities table and the dependency graph. It repeats the cycle-safe walk and refuses missing, extra or duplicated rows and plans over 10,000 records. A conflict rolls back the entire decision. New direct dependencies on retired people fail. The original binding, compact evidence and publication versions stay immutable. Read `entity_m4_effective_owners` for active assignments, `entity_m4_changes` for history and `entity_m4_current` for correction outcomes. An original evidence connection receives a retraction marker. Derived products stay queued for rebuilding. Inspect pending briefs for correction notices.
+
+Before activation, reconcile historical dependency coverage, switch downstream readers to corrected assignments and rebuild any affected registry. Old raw records still identify the original person. Keep the worker paused during a correction and until projection is verified.
+
+## Weekly evidence
+
+Set `SET LOCAL m4.week` to the first SAST date and export `m4-export-week.sql`. Use a completed seven-day period. From a read-only scheduler_run export retain only `at` (ISO timestamp), `route` (entityDiscoveryWorker) and `tokenDaysLeft` (integer or null) per run in a JSON array. Supply an empty array for absent telemetry. The report uses the latest observation inside the window. Queue exits count closed items. Deferrals remain open. Accuracy is conditional on explicitly scored reviews. Storage uses M3 charged compact bytes per SAST day and excludes review overhead.
+
+For independent acceptance, freeze source passages and expected owners before the run. Have a separate reviewer compare every reachable record against the resulting assignments, withdrawals and pending rebuilds, reconcile weekly totals against original exports and sign off on unresolved cases. Synthetic fixtures alone cannot close the milestone.
