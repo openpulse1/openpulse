@@ -44,13 +44,19 @@ to the public site. The older backend scan and its observation tables are separa
 
 ## Published registry
 
-A future M2 publisher inserts the read projection in
+Install M2 before the candidate M3 migration, regardless of filename order.
+After publishing, run `tsx scripts/project-m3-registry.ts plan <M2-receipt-hash>`
+with the approved database connection in the environment. The corresponding
+`apply` command runs as `service_role` and inserts the read projection in
 `entity_discovery_v2_registry` only after successful canonical publication.
 The row contains the publication revision hash, publish time, inclusive Police
 review-until day, shared `buildRegistry` input, and canonical person IDs. The
 input uses the production register path in `score-discovery-golden.ts` for
 admitted Parliament links, cleared Cabinet offices, verified Police facts and
-accepted institution heads. Use the source dates on the published records.
+accepted institution heads. The current M2 schema has no institution-head
+claim, so that list stays empty. Golden-only names and Commission roles cannot
+supply it. An unverified Police minister is excluded by canonical ID across
+the directory and roster. The writer uses the source dates on the published records.
 Profile gaps, label holds and fixture identities stay out. The Police facts
 govern that portfolio and the registry bounds the term to the verified window.
 Other undated terms apply from the source verification day. The worker compacts
@@ -63,10 +69,21 @@ The canonical ID map must cover the builder's generated IDs exactly
 authority key. Multiple builder IDs can join only if the published projection
 binds them to the same canonical UUID. The projection writer must reject any
 derived key shared by different canonical people. An absent or invalid
-registry stops the tick before it claims work. The M2 contract at this base
-is offline and publication of this projection remains a prerequisite. Enabling the worker
-requires an approved migration rehearsal and application, a publisher that
-supplies this projection, and the scoped credential. An existing corpus
+registry stops the tick before it claims work.
+
+The writer takes the latest M2 receipt hash and creation time, reads the
+current heads and checks the same snapshot under the M2 publication lock
+during insert. An identical replay leaves the row untouched. Conflicting IDs,
+stale receipts and dates that cannot fit the single-window format fail closed.
+The script runs the same registry builder and loader as discovery, avoiding
+a second implementation of key generation in SQL.
+
+Enabling the worker requires an approved migration rehearsal and application,
+a published projection and the scoped credential. The monitoring template's
+`discoveryWorkerEnabled` parameter defaults to false. When enabled, its two
+rules check every five minutes for failures or no run in the last 30 minutes.
+
+An existing corpus
 backfill, later edits to an already processed article, or reprocessing under a
 new version would require a separate plan.
 

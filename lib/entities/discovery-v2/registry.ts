@@ -64,7 +64,10 @@ function addReviewedTerms(
   }
 }
 
-export function buildRegistry(input: RegistryInput): Registry {
+type RegisterEntry = RegistryInput['members' | 'cabinet' | 'police' | 'heads'][number];
+
+// Report each source binding before the draft map coalesces duplicate IDs.
+export function buildRegistry(input: RegistryInput, bind?: (entry: RegisterEntry, key: string) => void): Registry {
   if (input.reviewedTerms) assertReviewedOfficeTerms(input.reviewedTerms);
   const people = new Map<string, Draft>();
   const offices = new Map<string, Set<string>>();
@@ -83,6 +86,7 @@ export function buildRegistry(input: RegistryInput): Registry {
 
   for (const member of input.members) {
     const draft = person(`mp:${member.authorityKey}`, member.officialName);
+    bind?.(member, draft.id);
     if (member.rosterName !== member.officialName) draft.aliases.add(member.rosterName);
     const party = PARTY_KEYS[member.party];
     if (party) draft.context.add(party);
@@ -93,6 +97,7 @@ export function buildRegistry(input: RegistryInput): Registry {
     if (!entry.office) continue;
     const memberId = entry.personKey ? `mp:${entry.personKey}` : null;
     const draft = memberId && people.has(memberId) ? people.get(memberId)! : person(`cabinet:${slug(entry.name)}`, entry.name);
+    bind?.(entry, draft.id);
     if (draft.name !== entry.name) draft.aliases.add(entry.name);
     const term = (office: string): OfficeTerm => ({ office, status: 'substantive', from: input.cabinetCapturedOn, to: null });
     if (entry.office === 'president' || entry.office === 'deputy_president') {
@@ -125,6 +130,7 @@ export function buildRegistry(input: RegistryInput): Registry {
     const sameOffice = input.cabinet.some(entry => entry.name === fact.personName && entry.office === 'minister' && entry.portfolio?.toLowerCase() === 'police');
     const cabinetId = sameOffice ? `cabinet:${slug(fact.personName)}` : null;
     const draft = (memberId && people.get(memberId)) || (cabinetId && people.get(cabinetId)) || person(`office:${slug(fact.personName)}`, fact.personName);
+    bind?.(fact, draft.id);
     addOffice('minister-of-police', ['minister of police', 'police minister']);
     draft.offices.push({ office: 'minister-of-police', status: fact.status, from: input.policeVerifiedOn, to: null });
     draft.context.add('police minister');
@@ -134,6 +140,7 @@ export function buildRegistry(input: RegistryInput): Registry {
   for (const head of input.heads) {
     if (head.effectiveDate || head.departureDate) throw new OfficeTermError('INVALID_OFFICE_TERM_REVIEW');
     const draft = person(`head:${head.body}:${slug(head.personName)}`, head.personName);
+    bind?.(head, draft.id);
     const key = `head-of-${head.body}`;
     const bodyName = lower(head.bodyName);
     const title = lower(head.headTitle);

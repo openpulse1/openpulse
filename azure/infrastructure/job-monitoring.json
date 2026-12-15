@@ -76,6 +76,10 @@
     "officialDocumentsActivatedAt": {
       "type": "string",
       "defaultValue": "1970-01-01T00:00:00Z"
+    },
+    "discoveryWorkerEnabled": {
+      "type": "bool",
+      "defaultValue": false
     }
   },
   "resources": [
@@ -957,6 +961,78 @@
           ]
         },
         "description": "Missing weekly brief completion, evaluated on Monday after the Sunday 21:00 UTC schedule. Other days cannot trigger this rule."
+      }
+    },
+    {
+      "type": "Microsoft.Insights/scheduledQueryRules",
+      "apiVersion": "2023-12-01",
+      "name": "alert-entity-discovery-worker-failure",
+      "location": "[parameters('location')]",
+      "properties": {
+        "displayName": "alert-entity-discovery-worker-failure",
+        "enabled": "[parameters('discoveryWorkerEnabled')]",
+        "severity": 1,
+        "evaluationFrequency": "PT5M",
+        "windowSize": "PT30M",
+        "scopes": [
+          "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]"
+        ],
+        "autoMitigate": true,
+        "actions": {
+          "actionGroups": [
+            "[resourceId('Microsoft.Insights/actionGroups', parameters('actionGroup'))]"
+          ]
+        },
+        "criteria": {
+          "allOf": [
+            {
+              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.event) == \"scheduler_run\" and tostring(d.route) == \"entityDiscoveryWorker\"\n| where tostring(d.outcome) == \"failed\"",
+              "timeAggregation": "Count",
+              "operator": "GreaterThan",
+              "threshold": 0,
+              "failingPeriods": {
+                "numberOfEvaluationPeriods": 1,
+                "minFailingPeriodsToAlert": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/scheduledQueryRules",
+      "apiVersion": "2023-12-01",
+      "name": "alert-entity-discovery-worker-heartbeat",
+      "location": "[parameters('location')]",
+      "properties": {
+        "displayName": "alert-entity-discovery-worker-heartbeat",
+        "enabled": "[parameters('discoveryWorkerEnabled')]",
+        "severity": 1,
+        "evaluationFrequency": "PT5M",
+        "windowSize": "PT30M",
+        "scopes": [
+          "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]"
+        ],
+        "autoMitigate": true,
+        "actions": {
+          "actionGroups": [
+            "[resourceId('Microsoft.Insights/actionGroups', parameters('actionGroup'))]"
+          ]
+        },
+        "criteria": {
+          "allOf": [
+            {
+              "query": "AppTraces\n| where Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.event) == \"scheduler_run\" and tostring(d.route) == \"entityDiscoveryWorker\"\n| where tostring(d.outcome) in (\"healthy\", \"healthy_no_items\", \"warning\", \"failed\")",
+              "timeAggregation": "Count",
+              "operator": "LessThan",
+              "threshold": 1,
+              "failingPeriods": {
+                "numberOfEvaluationPeriods": 1,
+                "minFailingPeriodsToAlert": 1
+              }
+            }
+          ]
+        }
       }
     }
   ]
