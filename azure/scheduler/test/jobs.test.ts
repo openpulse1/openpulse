@@ -73,3 +73,19 @@ test('official directory refresh is scheduled daily with explicit health outcome
   });
   assert.equal(result.outcome, 'success');
 });
+
+test('knowledge timers require explicit activation and carry numeric sync diagnostics', async () => {
+  for (const flag of ['false', '1', undefined]) assert.deepEqual(enabledJobs({ KNOWLEDGE_INDEX_ENABLED: flag }), []);
+  const jobs = enabledJobs({ KNOWLEDGE_INDEX_ENABLED: 'true' });
+  assert.deepEqual(jobs.map(j => [j.name, j.schedule, j.route]), [
+    ['knowledgeIndexSync', '0 */15 * * * *', '/api/cron/knowledge-index?mode=sync'],
+    ['knowledgeIndexReconcile', '0 40 0 * * *', '/api/cron/knowledge-index?mode=reconcile'],
+  ]);
+  const metrics = { lag_seconds: 7, diff_count: 2, diff_age_seconds: 86401, batches: 3 };
+  const result = await invokeRoute({ baseUrl: 'https://example.test', cronSecret: 'fixture',
+    invocationId: 'test', route: jobs[0]!.route, requireHealth: true,
+    fetchImpl: async () => Response.json({ health: 'healthy', ...metrics }),
+  });
+  assert.equal(result.outcome, 'success');
+  assert.deepEqual(result.aggregates, metrics);
+});

@@ -1,0 +1,147 @@
+{
+  "name": "kc-v1",
+  "fields": [
+    {
+      "name": "id",
+      "type": "Edm.String",
+      "key": true,
+      "filterable": true,
+      "sortable": true
+    },
+    {
+      "name": "title",
+      "type": "Edm.String",
+      "searchable": true,
+      "analyzer": "en.microsoft"
+    },
+    {
+      "name": "document_type",
+      "type": "Edm.String",
+      "filterable": true,
+      "facetable": true
+    },
+    {
+      "name": "content",
+      "type": "Edm.String",
+      "searchable": true,
+      "analyzer": "en.microsoft"
+    },
+    {
+      "name": "embedding",
+      "type": "Collection(Edm.Single)",
+      "searchable": true,
+      "dimensions": 1536,
+      "vectorSearchProfile": "hnsw-cosine",
+      "retrievable": false,
+      "stored": false
+    },
+    {
+      "name": "parent_document_id",
+      "type": "Edm.String",
+      "searchable": false,
+      "filterable": true
+    },
+    {
+      "name": "canonical_source_id",
+      "type": "Edm.String",
+      "searchable": false,
+      "filterable": true
+    },
+    {
+      "name": "chunk_index",
+      "type": "Edm.Int32",
+      "searchable": false,
+      "filterable": false
+    },
+    {
+      "name": "source_title",
+      "type": "Edm.String",
+      "searchable": true,
+      "filterable": false
+    },
+    {
+      "name": "institution",
+      "type": "Edm.String",
+      "searchable": true,
+      "filterable": false
+    },
+    {
+      "name": "published_at",
+      "type": "Edm.DateTimeOffset",
+      "searchable": false,
+      "filterable": true,
+      "sortable": true
+    },
+    {
+      "name": "source_url",
+      "type": "Edm.String",
+      "searchable": false,
+      "filterable": false
+    },
+    {
+      "name": "source_author",
+      "type": "Edm.String",
+      "searchable": false,
+      "filterable": false
+    },
+    {
+      "name": "page_start",
+      "type": "Edm.Int32",
+      "searchable": false,
+      "filterable": false
+    },
+    {
+      "name": "page_end",
+      "type": "Edm.Int32",
+      "searchable": false,
+      "filterable": false
+    },
+    {
+      "name": "source_provenance",
+      "type": "Edm.String",
+      "searchable": false,
+      "filterable": false
+    },
+    {
+      "name": "classification_status",
+      "type": "Edm.String",
+      "searchable": false,
+      "filterable": true
+    }
+  ],
+  "vectorSearch": {
+    "algorithms": [
+      {
+        "name": "hnsw",
+        "kind": "hnsw",
+        "hnswParameters": {
+          "metric": "cosine"
+        }
+      }
+    ],
+    "profiles": [
+      {
+        "name": "hnsw-cosine",
+        "algorithm": "hnsw"
+      }
+    ]
+  },
+  "semantic": {
+    "configurations": [
+      {
+        "name": "default",
+        "prioritizedFields": {
+          "titleField": {
+            "fieldName": "title"
+          },
+          "prioritizedContentFields": [
+            {
+              "fieldName": "content"
+            }
+          ]
+        }
+      }
+    ],
+    "defaultConfiguration": "default"
+  }
+}

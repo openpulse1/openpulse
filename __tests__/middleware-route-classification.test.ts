@@ -85,6 +85,7 @@ const EXPECTED: Record<string, RouteClass> = {
   '/api/briefs/generate-all': 'self-guarded',
   '/api/classify/keyword': 'self-guarded',
   '/api/cron/daily-snapshots': 'self-guarded',
+  '/api/cron/knowledge-index': 'self-guarded',
   '/api/cron/entity-discovery': 'self-guarded',
   '/api/cron/entity-discovery/scan': 'self-guarded',
   '/api/entities/[id]/cooccurrences': 'self-guarded',
@@ -141,7 +142,7 @@ const SOURCES: Record<string, string> = Object.fromEntries(
 
 describe('API route enumeration', () => {
   it('finds all required route files plus declared optional routes', () => {
-    expect(ROUTES).toHaveLength(58+OPTIONAL_CLERK_ROUTES.filter(route=>ROUTES.includes(route)).length);
+    expect(ROUTES).toHaveLength(59+OPTIONAL_CLERK_ROUTES.filter(route=>ROUTES.includes(route)).length);
   });
 
   it('has an expected classification for every route file, and no stale entries', () => {
@@ -171,7 +172,7 @@ describe('self-guarded class is derived from the route sources, not asserted', (
     const guardsItself = ROUTES.filter((t) => SOURCES[t].includes('verifyCronSecret'));
     const declaredSelfGuarded = ROUTES.filter((t) => EXPECTED[t] === 'self-guarded');
     expect(guardsItself.sort()).toEqual(declaredSelfGuarded.sort());
-    expect(declaredSelfGuarded).toHaveLength(33);
+    expect(declaredSelfGuarded).toHaveLength(34);
   });
 
   it('never marks a route self-guarded that has no self-authentication', () => {
@@ -233,6 +234,7 @@ describe('unknown routes under every formerly broad namespace require Clerk', ()
     '/api/access-requests/child',
     '/api/dashboard/status/child',
     '/api/cron/anything-new',
+    '/api/cron/knowledge-index/child',
     '/api/cron/entity-discovery/unknown-child',
     '/api/cron/entity-discovery/scan/child',
     '/api/cron/entity-discovery-extra',
@@ -560,8 +562,8 @@ describe('self-guarded routes import and invoke verifyCronSecret', () => {
     return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
   }
 
-  it('covers all 33 self-guarded routes', () => {
-    expect(SELF_GUARDED).toHaveLength(33);
+  it('covers all 34 self-guarded routes', () => {
+    expect(SELF_GUARDED).toHaveLength(34);
   });
 
   it.each(SELF_GUARDED)('%s imports verifyCronSecret from the canonical module', (template) => {

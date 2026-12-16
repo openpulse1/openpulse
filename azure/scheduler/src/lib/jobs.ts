@@ -17,6 +17,8 @@ export const JOBS = [
   { name: 'entityDocumentsTimer', setting: 'ENTITY_DISCOVERY_TIMER_ENABLED', schedule: '20 */2 * * * *', route: '/api/cron/entity-discovery/scan?source=knowledge_chunks' },
   { name: 'entityParliamentTimer', setting: 'ENTITY_DISCOVERY_TIMER_ENABLED', schedule: '40 */2 * * * *', route: '/api/cron/entity-discovery/scan?source=pmg_content' },
   { name: 'entityDirectoryTimer', setting: 'ENTITY_DISCOVERY_TIMER_ENABLED', schedule: '0 10 2 * * *', route: '/api/cron/entity-discovery' },
+  { name: 'knowledgeIndexSync', setting: 'KNOWLEDGE_INDEX_ENABLED', schedule: '0 */15 * * * *', route: '/api/cron/knowledge-index?mode=sync' },
+  { name: 'knowledgeIndexReconcile', setting: 'KNOWLEDGE_INDEX_ENABLED', schedule: '0 40 0 * * *', route: '/api/cron/knowledge-index?mode=reconcile' },
 ] as const;
 
 export function enabledJobs(env: Record<string, string | undefined>) {

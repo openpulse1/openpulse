@@ -173,6 +173,7 @@ interface SkipBody {
  *  strictly allowlisted: anything else — a URL, a feed name, an article title,
  *  a nested object, a response body — must never reach telemetry. */
 export const TELEMETRY_AGGREGATE_FIELDS = [
+  'lag_seconds', 'diff_count', 'diff_age_seconds', 'batches', 'missing', 'orphans', 'upserts', 'deletes',
   'feeds_configured', 'feeds_eligible', 'feeds_attempted', 'feeds_succeeded',
   'feeds_errored', 'feeds_blocked', 'feeds_unattempted', 'feeds_cooldown_started',
   'fetched', 'excluded_by_age', 'excluded_by_feed_cap', 'excluded_by_run_cap',

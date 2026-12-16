@@ -77,6 +77,10 @@
       "type": "string",
       "defaultValue": "1970-01-01T00:00:00Z"
     },
+    "knowledgeIndexEnabled": {
+      "type": "bool",
+      "defaultValue": false
+    },
     "discoveryWorkerEnabled": {
       "type": "bool",
       "defaultValue": false
@@ -1070,6 +1074,43 @@
           ]
         },
         "description": "Rotate the discovery worker credential when 14 days or fewer remain."
+      }
+    },
+    {
+      "type": "Microsoft.Insights/scheduledQueryRules",
+      "apiVersion": "2023-12-01",
+      "name": "alert-knowledge-index-health",
+      "location": "[parameters('location')]",
+      "properties": {
+        "displayName": "alert-knowledge-index-health",
+        "enabled": "[parameters('knowledgeIndexEnabled')]",
+        "severity": 1,
+        "evaluationFrequency": "PT15M",
+        "windowSize": "PT6H",
+        "scopes": [
+          "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]"
+        ],
+        "autoMitigate": true,
+        "actions": {
+          "actionGroups": [
+            "[resourceId('Microsoft.Insights/actionGroups', parameters('actionGroup'))]"
+          ]
+        },
+        "criteria": {
+          "allOf": [
+            {
+              "query": "AppTraces\n| where TimeGenerated > ago(2h) and Message has \"scheduler_run\"\n| extend d = parse_json(Message)\n| where tostring(d.event) == \"scheduler_run\" and tostring(d.route) == \"/api/cron/knowledge-index?mode=sync\" and tostring(d.outcome) == \"success\"\n| extend diff = tolong(d.aggregates.diff_count), ageSeconds = tolong(d.aggregates.diff_age_seconds)\n| summarize successes=count(), arg_max(TimeGenerated, diff, ageSeconds)\n| where successes == 0 or (diff > 0 and ageSeconds >= 86400)",
+              "timeAggregation": "Count",
+              "operator": "GreaterThan",
+              "threshold": 0,
+              "failingPeriods": {
+                "numberOfEvaluationPeriods": 1,
+                "minFailingPeriodsToAlert": 1
+              }
+            }
+          ]
+        },
+        "description": "No successful knowledge sync in two hours or a reconciliation gap outstanding for at least 24 hours."
       }
     }
   ]

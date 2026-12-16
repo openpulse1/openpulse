@@ -98,6 +98,7 @@ const SELF_GUARDED_API_ROUTES: readonly RegExp[] = [
   anchored('/api/briefs/:clientId/:filename'),
   anchored('/api/classify/keyword'),
   anchored('/api/cron/daily-snapshots'),
+  anchored('/api/cron/knowledge-index'),
   anchored('/api/cron/entity-discovery'),
   anchored('/api/cron/entity-discovery/scan'),
   anchored('/api/entities/compare'),
