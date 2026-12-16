@@ -275,7 +275,7 @@ describe('case 2 — relevant evidence beyond the newest 50 unrelated articles',
 });
 
 describe('case 3 — budget pressure', () => {
-  it('keeps six question chunks and the article passage floor under soft pressure', async () => {
+  it('keeps six question chunks and every article passage while the ceiling has room', async () => {
     const big = 'x'.repeat(2400);
     h.chunks = Array.from({ length: 10 }, (_, i) => ({
       ev: `KB-${i}`, source: 'ANC 2024 Election Manifesto', content: big,
@@ -286,22 +286,22 @@ describe('case 3 — budget pressure', () => {
     const { context, prompt } = await run(corpus, 'Summarise ANC coalition reporting');
 
     const all = targets.map((t) => t.ev);
-    const r = report('3. budget pressure', all.slice(0, 3), all, context, prompt,
-      { assembly: 'six question passages retained; five article identifiers withheld from reporting' },
+    const r = report('3. budget pressure', all, all, context, prompt,
+      { assembly: 'six question passages retained; every article passage kept under the ceiling' },
       [`estimated tokens ~${estimateTokens(prompt)} against the 5000 target`,
        `articles in prompt: ${evsIn(prompt, all).length} of ${all.length} retrieved`]);
 
     expect(r.retrieved).toHaveLength(8);
 
-    // All eight records remain. Only the three with passages expose their
-    // titles and URLs, so the other five cannot support a claim.
-    expect(currentArticlesBlock(prompt).match(/^- title:/gm) ?? []).toHaveLength(3);
-    expect(withoutPassageBlock(prompt).match(/^- title: withheld/gm) ?? []).toHaveLength(5);
-    expect(prompt).toMatch(/excerpts_rendered=3/);
+    // Retained question evidence is paid for by the hard ceiling, so it does
+    // not cost article passages the ceiling still has room for.
+    expect(currentArticlesBlock(prompt).match(/^- title:/gm) ?? []).toHaveLength(8);
+    expect(withoutPassageBlock(prompt)).toContain('None — every retrieved article below carries a passage.');
+    expect(prompt).toMatch(/excerpts_rendered=8/);
     expect(prompt).toMatch(/articles_removed_for_budget=0/);
     expect(prompt).not.toMatch(/articles were removed from CURRENT ARTICLES entirely/);
     const reportable = reportablePassages(prompt);
-    expect(reportable).toHaveLength(3);
+    expect(reportable).toHaveLength(8);
     for (const item of reportable) {
       expect(item.passage).toBe('Body text.');
       expect(item.title).toMatch(/^Coalition report \d$/);

@@ -1379,15 +1379,26 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
     }
   }
 
+  // Retained question evidence is paid for by the hard ceiling, not the soft
+  // target. The article trims below measure the soft target on everything
+  // else, so keeping six passages never strips article excerpts the ceiling
+  // still has room for.
+  const questionEvidenceTokens = generalQuery
+    ? mergedChunks.slice(0, questionCount)
+      .reduce((n, c) => n + estimateTokens(`${c.document_name}\n${c.chunk_text}`), 0)
+    : 0;
+  const overArticleBudget = (p: string): boolean =>
+    estimateTokens(p) - questionEvidenceTokens > SYSTEM_PROMPT_TOKEN_TARGET || overFinalBudget(p);
+
   // SECOND trim sheds the context this step ADDED, not evidence items. Excerpts
   // are supplementary; an article line carries the source, date and URL a claim
   // must cite. Dropping excerpts costs detail, dropping articles costs
   // evidence, so excerpts go first and the prompt says so.
   let excerptsDroppedForBudget = false;
   let softTargetConceded = false;
-  if (overBudget(prompt)) {
+  if (overArticleBudget(prompt)) {
     const shed = shedExcerptsToFit(
-      excerptStates, [...articlesList, ...historicalArticles], assemble, overBudget,
+      excerptStates, [...articlesList, ...historicalArticles], assemble, overArticleBudget,
       false, MIN_RENDERED_PASSAGES);
     softTargetConceded = softTargetConceded || shed.floored;
     if (shed.changed) {
@@ -1403,7 +1414,7 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
   // would make the floor self-defeating: refuse to shed a passage, then delete
   // the article the passage was on. From here only the HARD ceiling still
   // commands a trim. The overrun is stated in the budget note.
-  const budgetForArticleTrim = softTargetConceded ? overFinalBudget : overBudget;
+  const budgetForArticleTrim = softTargetConceded ? overFinalBudget : overArticleBudget;
 
   // THIRD trim: remove articles, ONE AT A TIME, lowest evidence role first.
   // This DOES remove evidence, and the count is reported in DATA LIMITATIONS
