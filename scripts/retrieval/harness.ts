@@ -154,6 +154,27 @@ async function search(set: SetFile, vectors: Record<string, number[]>, index: st
 }
 
 
+// Measure the same hybrid leg as the application, before its editorial
+// priorities. A provider failure must never become a Postgres benchmark.
+async function adapterHits(set: SetFile, vectors: Record<string, number[]>) {
+  const { queryKnowledgeIndex } = await import('../../lib/knowledge/index-query');
+  const { AzureCliCredential } = await import('@azure/identity');
+  const credential = new AzureCliCredential();
+  const rows: Hit[] = [];
+  let access: { token: string; expiresOnTimestamp: number } | undefined;
+  for (const q of set.questions) {
+    if (!access || access.expiresOnTimestamp < Date.now() + 60_000) {
+      access = await credential.getToken('https://search.azure.com/.default');
+    }
+    const token = access.token;
+    const docs = await queryKnowledgeIndex(q.question, vectors[key(q)], 10, null, async () => token);
+    for (const doc of docs) {
+      rows.push({ id: q.id, title: doc.source_title ?? '', content: doc.content, score: doc.rrf_score });
+    }
+  }
+  return rows;
+}
+
 const count = z.int().nonnegative();
 const stats = z.object({ n: count, hits5: count, hits10: count, rightDoc10: count, reciprocalUnits: count,
   hit5: z.number().nullable(), mrr: z.number().nullable() }).refine(s =>
@@ -174,19 +195,21 @@ export function score(questions: Question[], modes: Record<string, Hit[]>) {
 }
 
 export async function run(set: SetFile, index?: string, pg = postgres, root = join(homedir(), 'openpulse-evidence'),
-  keywordPath?: string) {
+  keywordPath?: string, retrieval: 'postgres' | 'index' = 'postgres') {
+  if (retrieval === 'index' && (index !== undefined || keywordPath !== undefined)) throw Error('USAGE');
   if (!set.sealed) throw Error('UNSEALED');
   const { vectors } = cacheFor(set, false);
   const cacheHash = seal(vectors);
   const started = new Date().toISOString();
   const given = keywordPath === undefined ? undefined : loadKeywords(set, keywordPath);
-  const modes: Record<string, Hit[]> = { hybrid: pg(query(set, vectors, given?.keywords)) };
+  const modes: Record<string, Hit[]> = { hybrid: retrieval === 'index'
+    ? await adapterHits(set, vectors) : pg(query(set, vectors, given?.keywords)) };
   if (index !== undefined) modes.search = await search(set, vectors, index);
   const { tsv, report, ...metrics } = score(set.questions, modes);
   const data = { ...metrics, sha256: set.sha256, fileHash: set.fileHash, started, cacheHash, model,
-    ruleHash: hash(readFileSync(join(here, 'r0_relevance.py'), 'utf8')), keywords: given?.hash ?? 'fallback', searchIndex: index ?? null };
+    ruleHash: hash(readFileSync(join(here, 'r0_relevance.py'), 'utf8')), keywords: given?.hash ?? 'fallback', retrieval, searchIndex: retrieval === 'index' ? 'knowledge' : index ?? null };
   summary.parse(data);
-  const files = { 'run.tsv': tsv, 'report.md': report, 'summary.json': JSON.stringify(data, null, 2) + '\n' };
+  const files = { 'run.tsv': tsv, 'report.md': retrieval === 'index' ? 'Retrieval: knowledge alias (hybrid)\n\n' + report : report, 'summary.json': JSON.stringify(data, null, 2) + '\n' };
   const folder = join(root, `harness-${set.name}-${started.replace(/[-:.]/gu, '')}`);
   mkdirSync(root, { recursive: true, mode: 0o700 });
   mkdirSync(folder, { mode: 0o700 });
@@ -219,7 +242,9 @@ export function compare(current: unknown, baseline: unknown) {
 
 async function main() {
   const { values, positionals: [action, path, other, ...rest] } = parseArgs({ allowPositionals: true,
-    options: { 'yes-paid': { type: 'boolean' }, 'search-index': { type: 'string' }, keywords: { type: 'string' } } });
+    options: { retrieval: { type: 'string' }, 'yes-paid': { type: 'boolean' }, 'search-index': { type: 'string' }, keywords: { type: 'string' } } });
+  const retrieval = values.retrieval ?? 'postgres';
+  if ((retrieval !== 'postgres' && retrieval !== 'index') || (values.retrieval !== undefined && action !== 'run')) throw Error('USAGE');
   if (!path || rest.length || (action === 'compare') !== Boolean(other) ||
     (values['yes-paid'] && action !== 'embed') || ((values['search-index'] !== undefined || values.keywords !== undefined) && action !== 'run')) throw Error('USAGE');
   if (action === 'compare') {
@@ -237,7 +262,7 @@ async function main() {
       run: 'Cached vectors only, fallback keywords unless --keywords gives a frozen file, read-only Postgres hybrid top 10, optional --search-index hybrid. Separate no_answer diagnostics. Private evidence and checksums.' }));
   } else if (action === 'embed') {
     console.log(JSON.stringify({ embedded: await embed(set, !!values['yes-paid']) }));
-  } else if (action === 'run') console.log(await run(set, values['search-index'], undefined, undefined, values.keywords));
+  } else if (action === 'run') console.log(await run(set, values['search-index'], undefined, undefined, values.keywords, retrieval));
   else throw Error('USAGE');
 }
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

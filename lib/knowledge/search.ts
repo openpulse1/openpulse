@@ -4,6 +4,8 @@ import { embedText } from './embed';
 import { extractKeywords } from './extract-keywords';
 import { isKnowledgeDocumentType, type KnowledgeDocumentType } from './document-types';
 import { PMG_ATTRIBUTION } from '@/lib/ingestion/pmg';
+import { IndexFailure, queryKnowledgeIndex } from './index-query';
+import { UUID } from './index-search';
 import { hydrateCitations } from './hydrate-citations';
 import type { CitationMetadata } from './provenance';
 
@@ -1585,23 +1587,11 @@ interface VectorLeg {
   keywords: string;
 }
 
-async function searchByVector(
-  query: string,
-  limit: number,
-  terms: string[],
-  preExtractedKeywords: string | undefined,
-  documentTypes: KnowledgeDocumentType[] | null,
-  matcher?: Map<string, number[]>
-): Promise<VectorLeg> {
-  // match_knowledge_chunks runs a vector leg and an FTS leg fused with RRF.
-  // The FTS leg needs pre-extracted keywords — raw questions return no FTS hits.
-  // Callers that already extracted keywords pass them in to avoid a duplicate
-  // Groq call; extraction runs here only when none were supplied.
-  const [queryEmbedding, queryKeywords] = await Promise.all([
-    embedText(query),
-    preExtractedKeywords !== undefined ? Promise.resolve(preExtractedKeywords) : extractKeywords(query),
-  ]);
+type RetrievalMode = 'postgres' | 'index' | 'shadow';
+type HybridRows = { rows: MatchRow[]; failed: boolean };
 
+async function postgresHybrid(queryEmbedding: number[], queryKeywords: string, limit: number,
+  documentTypes: KnowledgeDocumentType[] | null): Promise<HybridRows> {
   // A class filter cannot be applied to the unfiltered RPC's output: its legs
   // are cut at 2 x match_count over ALL classes first, so a large class would
   // leave a small one nothing to keep. The filtered function ranks within the
@@ -1625,10 +1615,75 @@ async function searchByVector(
       documentTypes ? '[knowledge/search] filtered RPC error:' : '[knowledge/search] RPC error:',
       error.message
     );
-    return { results: [], filteredRpcFailed: documentTypes !== null, keywords: queryKeywords };
+    return { rows: [], failed: true };
   }
 
-  const results = ((data ?? []) as MatchRow[])
+  return { rows: data ?? [], failed: false };
+}
+
+async function measuredIndex(read: () => Promise<MatchRow[]>) {
+  const start = performance.now();
+  try {
+    const rows = await read();
+    return { rows, ms: Math.round(performance.now() - start), fallback: rows.length ? null : 'empty' };
+  } catch (error) {
+    return { rows: [], ms: Math.round(performance.now() - start),
+      fallback: error instanceof IndexFailure ? error.reason : 'bad_response' };
+  }
+}
+
+// Compare the two hybrid rankings before shared priority and lexical assembly.
+// Never let the shadow call delay or replace the authoritative result.
+async function hybridRows(mode: RetrievalMode, postgres: () => Promise<HybridRows>,
+  index: () => Promise<MatchRow[]>): Promise<HybridRows> {
+  if (mode === 'postgres') return postgres();
+  const pending = measuredIndex(index);
+  if (mode === 'index') {
+    const result = await pending;
+    if (!result.fallback) return { rows: result.rows, failed: false };
+    console.warn('[knowledge/search] index fallback', { reason: result.fallback, index_ms: result.ms });
+    return postgres();
+  }
+
+  const start = performance.now();
+  let pg: HybridRows | undefined;
+  try {
+    pg = await postgres();
+    return pg;
+  } finally {
+    const postgres_ms = Math.round(performance.now() - start);
+    const ids = (rows: MatchRow[]) => rows.slice(0, 10).flatMap(r => r.id && UUID.test(r.id) ? [r.id] : []);
+    const postgres_ids = ids(pg?.rows ?? []);
+    pending.then(result => console.log('[knowledge/search] shadow', {
+      postgres_ids, index_ids: ids(result.rows), postgres_ms, index_ms: result.ms,
+      fallback: result.fallback, postgres_failed: pg?.failed ?? true,
+    }));
+  }
+}
+
+async function searchByVector(
+  mode: RetrievalMode,
+  query: string,
+  limit: number,
+  terms: string[],
+  preExtractedKeywords: string | undefined,
+  documentTypes: KnowledgeDocumentType[] | null,
+  matcher?: Map<string, number[]>
+): Promise<VectorLeg> {
+  // match_knowledge_chunks runs a vector leg and an FTS leg fused with RRF.
+  // The FTS leg needs pre-extracted keywords — raw questions return no FTS hits.
+  // Callers that already extracted keywords pass them in to avoid a duplicate
+  // Groq call; extraction runs here only when none were supplied.
+  const [queryEmbedding, queryKeywords] = await Promise.all([
+    embedText(query),
+    preExtractedKeywords !== undefined ? Promise.resolve(preExtractedKeywords) : extractKeywords(query),
+  ]);
+
+  const postgres = () => postgresHybrid(queryEmbedding, queryKeywords, limit, documentTypes);
+  const { rows, failed } = await hybridRows(mode, postgres, () =>
+    queryKnowledgeIndex(query, queryEmbedding, limit, documentTypes));
+
+  const results = rows
     .map((row, index) => {
       const rrfScore = Number(row.rrf_score ?? 0);
       const vectorRank = typeof row.vector_rank === 'number' ? row.vector_rank : index;
@@ -1638,7 +1693,7 @@ async function searchByVector(
       ranked.matched_by = row.matched_by ?? undefined;
       return ranked;
     });
-  return { results, filteredRpcFailed: false, keywords: queryKeywords };
+  return { results, filteredRpcFailed: failed && documentTypes !== null, keywords: queryKeywords };
 }
 
 /**
@@ -1664,7 +1719,20 @@ function guardDocumentTypes(
   return { kept, dropped };
 }
 
-export async function searchKnowledgeBaseHybrid(
+export function searchKnowledgeBaseHybrid(query: string, limit = DEFAULT_KNOWLEDGE_LIMIT,
+  preExtractedKeywords?: string, options?: KnowledgeSearchOptions): Promise<KnowledgeSearchResponse> {
+  const mode = process.env.KNOWLEDGE_RETRIEVAL;
+  return searchHybrid(mode === 'index' || mode === 'shadow' ? mode : 'postgres',
+    query, limit, preExtractedKeywords, options);
+}
+
+export function searchKnowledgeIndex(query: string, limit = DEFAULT_KNOWLEDGE_LIMIT,
+  preExtractedKeywords?: string, options?: KnowledgeSearchOptions): Promise<KnowledgeSearchResponse> {
+  return searchHybrid('index', query, limit, preExtractedKeywords, options);
+}
+
+async function searchHybrid(
+  mode: RetrievalMode,
   query: string,
   limit = DEFAULT_KNOWLEDGE_LIMIT,
   preExtractedKeywords?: string,
@@ -1708,7 +1776,7 @@ export async function searchKnowledgeBaseHybrid(
 
   try {
     vectorAttempted = true;
-    const vectorLeg = await searchByVector(trimmedQuery, effectiveLimit, terms, preExtractedKeywords, documentTypes, matcher);
+    const vectorLeg = await searchByVector(mode, trimmedQuery, effectiveLimit, terms, preExtractedKeywords, documentTypes, matcher);
     rankedResults.push(...vectorLeg.results);
     vectorFilterUnavailable = vectorLeg.filteredRpcFailed;
     retrievalKeywords = vectorLeg.keywords;

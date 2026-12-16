@@ -28,3 +28,9 @@ Each run creates a private `$HOME/openpulse-evidence/harness-<set>-<UTC>/` direc
 Compare requires matching seals, vectors, rule, modes and class sizes. It checks unrounded Hit@5 and MRR@10 for each mode. A loss greater than one question overall or at least two within a class exits 1. Success exits 0 and invalid inputs or execution errors exit 2. This measures retrieval only. Answer acceptance remains a separate check.
 
 Run the disposable integration test with `HARNESS_DB_TEST=isolated-local node_modules/.bin/vitest run __tests__/retrieval-harness.test.ts`. It requires the local `pgvector/pgvector:pg17` image and disables networking.
+
+## B3 hybrid adapter
+
+With read approval, an authenticated Azure CLI session with Search data read access and the sealed embedding cache, run `h run "$setfile" --retrieval index`. This measures the application's hybrid leg against the `knowledge` alias using the full question and the cached vector. The runner excludes application priority and lexical assembly, just as the Postgres benchmark scores its RPC directly. It refuses provider errors instead of scoring a Postgres fallback. Do not combine it with `--search-index` or `--keywords`. The summary records the retrieval backend, and the common hybrid column allows comparison to the corresponding Postgres run without a keyword file.
+
+The backend uses its system identity. With KNOWLEDGE_RETRIEVAL unset or unrecognised it uses Postgres. In shadow mode it serves Postgres and logs the two hybrid ID lists (up to ten per leg) and latencies before priority assembly. In index mode a failed, invalid or empty Search response falls back to the same Postgres RPC with the same vector and class restrictions. The Search deadline is 1,500 ms including backend token acquisition. The existing table-based title, keyword, Chapter 9 and manifesto searches still run when applicable. Set KNOWLEDGE_RETRIEVAL=postgres to roll back.

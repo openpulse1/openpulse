@@ -35,14 +35,7 @@ export async function hydrateCitations<T extends RetrievedChunk>(client: Supabas
     // A concurrently replaced document cannot acquire the new version's pages.
     if (!row || row.content !== result.content || row.source_title !== result.source
       || row.document_type !== result.source_type || row.chunk_index !== result.chunk_index) return [];
-    const p = row.source_provenance == null ? null : chunkProvenanceSchema.parse(row.source_provenance);
-    if (p && (p.chunk_sha256 !== createHash('sha256').update(result.content).digest('hex')
-      || row.page_start !== p.page_start || row.page_end !== p.page_end
-      || row.source_url !== p.source_url || row.source_author !== p.source_author
-      || (typeof row.published_at === 'string' ? row.published_at.slice(0, 10) : null) !== p.publication_date)) {
-      throw new Error('KNOWLEDGE_CITATION_CONTENT_MISMATCH');
-    }
-    if (!p && (row.page_start != null || row.page_end != null)) throw new Error('KNOWLEDGE_CITATION_UNBOUND_PAGES');
+    const p = validateCitationBinding(row, result.content);
     const metadata: CitationMetadata = {
       source_url: typeof row.source_url === 'string' ? row.source_url : null,
       source_author: typeof row.source_author === 'string' ? row.source_author : null,
@@ -55,4 +48,18 @@ export async function hydrateCitations<T extends RetrievedChunk>(client: Supabas
     });
     return [{ ...result, ...metadata, section: citationSection(metadata, result.section) }];
   });
+}
+
+/** Validate a complete Search hit before accepting its rank, and again at
+ * the shared rendering boundary for results from every retrieval path. */
+export function validateCitationBinding(row: Record<string, unknown>, content: string) {
+  const p = row.source_provenance == null ? null : chunkProvenanceSchema.parse(row.source_provenance);
+  if (p && (p.chunk_sha256 !== createHash('sha256').update(content).digest('hex')
+    || row.page_start !== p.page_start || row.page_end !== p.page_end
+    || row.source_url !== p.source_url || row.source_author !== p.source_author
+    || (typeof row.published_at === 'string' ? row.published_at.slice(0, 10) : null) !== p.publication_date)) {
+    throw new Error('KNOWLEDGE_CITATION_CONTENT_MISMATCH');
+  }
+  if (!p && (row.page_start != null || row.page_end != null)) throw new Error('KNOWLEDGE_CITATION_UNBOUND_PAGES');
+  return p;
 }

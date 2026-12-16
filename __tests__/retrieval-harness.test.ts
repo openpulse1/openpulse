@@ -156,3 +156,34 @@ it('uses frozen keywords only when they cover the exact set, and records their h
   expect(without.keywords).toBe('fallback');
   expect(() => compare(withKw, without)).toThrow('INCOMPATIBLE');
 });
+
+it('scores the alias through the adapter with cached vectors and a recorded source, never the RPC', async () => {
+  const [record] = JSON.parse(readFileSync('__tests__/fixtures/source-date/live-chunks.json', 'utf8'));
+  const set = loadSet(fixture({ frozen: true, questions: [{ ...sample,
+    document: record.source_title, answer: 'President Zuma dismissed Minister Nene' }] }));
+  await embed(set, true, async () => vec);
+  const pg = vi.fn(() => { throw Error('unexpected RPC'); });
+  const response = { ...record, title: record.source_title, classification_status: 'accepted',
+    source_provenance: JSON.stringify(record.source_provenance), '@search.score': 0.03 };
+  const send = vi.fn(async (_url: string, init: RequestInit) => {
+    expect(JSON.parse(String(init.body))).toMatchObject({ search: sample.question, top: 10,
+      vectorQueries: [{ vector: vec, fields: 'embedding', k: 50 }] });
+    return Response.json({ value: [response] });
+  });
+  vi.stubGlobal('fetch', send);
+  vi.doMock('@azure/identity', () => ({ AzureCliCredential: class {
+    async getToken() { return { token: 'fixture', expiresOnTimestamp: Date.now() + 100000 }; }
+  } }));
+  try {
+    const folder = await run(set, undefined, pg, temp(), undefined, 'index');
+    const result = JSON.parse(readFileSync(join(folder, 'summary.json'), 'utf8'));
+    expect(result).toMatchObject({ retrieval: 'index', searchIndex: 'knowledge' });
+    expect(result.modes.hybrid.ALL.hits5).toBe(1);
+    expect(send.mock.calls[0][0]).toContain('/indexes/knowledge/');
+    send.mockResolvedValueOnce(Response.json({}, { status: 403 }));
+    await expect(run(set, undefined, pg, temp(), undefined, 'index')).rejects.toThrow('INDEX_AUTH');
+    expect(pg).not.toHaveBeenCalled();
+  } finally {
+    vi.doUnmock('@azure/identity');
+  }
+});
