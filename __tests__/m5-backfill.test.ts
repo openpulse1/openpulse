@@ -96,3 +96,13 @@ it('requires 385 scored links and a one-sided 95% lower bound of at least 97%', 
   groups[0].selected[4].accuracy = 'wrong';
   expect(precision(groups).status).toBe('FAIL');
 });
+
+it('charges only known, text-free database holds and advances over a full page', () => {
+  const held = Array.from({ length: 256 }, (_, i) => ({ ...row('', String(i).padStart(3, '0')),
+    text: null, hold: 'blank' as const }));
+  const page = batch(held, registry, []);
+  expect(page).toMatchObject({ after: '255', bytes: 256 * 768, stopped: false });
+  expect(page.records.every(r => !r.spans.length && !('digest' in r))).toBe(true);
+  expect(() => batch([{ ...held[0], hold: 'unknown' as never }], registry, [])).toThrow('UNKNOWN_HOLD');
+  expect(() => batch([row('')], registry, [])).toThrow('UNCLASSIFIED_SOURCE');
+});

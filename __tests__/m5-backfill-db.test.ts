@@ -2,9 +2,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { recordSql } from '../scripts/m4-founder';
 import { reviewSheet, signDecision, verifyDecision } from '../scripts/m4-review';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execute, sweep } from '../scripts/m5-backfill';
+import { inventory } from '../scripts/m5-inventory';
 import { hash } from '../lib/entities/m5-backfill';
 
 const container = 'm5-local-' + randomUUID();
@@ -46,8 +47,9 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
     apply('supabase/migrations/20261210110000_m2_entity_publication.sql');
     db(`create role authenticator; create role openpulse_discovery_worker nologin noinherit;
       create function openpulse_data_api_guard() returns void language sql as 'select null::void';
+      alter table articles alter column created_at set default '2025-01-01';
       create table official_document_versions(source_key text,native_id text,raw_sha256 text,metadata_sha256 text,
-        download_reference text,parser_version text,extraction_status text,pages jsonb,metadata jsonb);`);
+        download_reference text,parser_version text,extraction_status text,pages jsonb,metadata jsonb,collected_at timestamptz default '2025-01-01');`);
     apply(m3);
 
     apply('supabase/migrations/20261215180000_m2_institution_heads.sql');
@@ -79,7 +81,7 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
         '{"publication_date":"2024-05-01"}' from generate_series(1,64) i;`);
     const sizes = (): Record<string, number> => JSON.parse(sql(`select json_object_agg(relname,pg_total_relation_size(oid))
       from pg_class where relnamespace='public'::regnamespace and relname in
-      ('entity_m5_records','entity_m5_cursor','entity_m5_candidates','entity_dependencies','entity_m4_queue')`));
+      ('entity_m5_freezes','entity_m5_records','entity_m5_cursor','entity_m5_candidates','entity_dependencies','entity_m4_queue')`));
     const before = sizes();
     let replay = '';
     const client = { exportJson: (q: string) => JSON.parse(sql('begin read only; ' + q + '; commit;')),
@@ -90,7 +92,7 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
     expect(complete).toBe(true);
     expect(scanned).toBe(128);
     expect(skipped).toBe(density ? 0 : 128);
-    expect(charged).toBe(20480 + (density ? 128 * (1152 + density * 4096) : 0));
+    expect(charged).toBe(98304 + 4 + 64 * 192 + (density ? 128 * (1152 + density * 4096) : 0));
     expect(sql("select entity_publication_internal.m5_used('-infinity')")).toBe(String(charged));
     const after = sizes();
     const delta = Object.fromEntries(Object.keys(after).map(k => [k, after[k] - before[k]]));
@@ -104,6 +106,7 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
     expect(sql(replay)).toBe('0');
     expect(sql('select scanned from entity_m5_cursor')).toBe('128');
     expect(execute(client, seed, 'stage', plan.run)).toMatchObject({ complete: true, written: 0 });
+    const stageReplay = replay;
     if (density) {
       const sampled = execute(client, seed, 'sample', plan.run);
       const end = sizes();
@@ -111,12 +114,126 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
       process.stdout.write('M5_SAMPLE ' + JSON.stringify({ density, bytes, count: sampled.written, each: bytes / sampled.written }) + '\n');
     }
     sql("update articles set title='Edited report' where id=(select id from articles limit 1)");
-    expect(() => sql(replay)).toThrow(/M5_FREEZE_CHANGED|DRIFT|M5_INCOMPLETE/);
-    expect(() => sql(`select m5_frame('${plan.run}')`)).toThrow(/M5_INCOMPLETE/);
+    expect(sql(stageReplay)).toBe('0');
+    if (density) expect(() => sql(replay)).toThrow(/M5_INCOMPLETE_OR_STALE/);
+    expect(execute(client, seed, 'sample', plan.run)).toMatchObject({ held: { changed: 1 }, status: 'RECHECK_REQUIRED' });
+  });
+
+  it('freezes arrivals, holds individual sources, measures cost and rechecks owners', { timeout: 180000 }, () => {
+    db('create database mixed template postgres');
+    const sql = (q: string) => db(q, 'mixed');
+    const person = randomUUID(), key = hash('member'), name = 'Test Person', day = '2024-01-01';
+    const input = { members: [{ authorityKey: key, officialName: name, rosterName: name, party: 'ANC' }],
+      cabinet: [{ name, office: 'minister', portfolio: 'Police', personKey: key }],
+      police: [{ personName: name, office: 'Police', status: 'substantive', personKey: key,
+        effectiveDate: null, departureDate: null }], heads: [],
+      cabinetCapturedOn: day, policeVerifiedOn: day, headsVerifiedOn: day };
+    sql(`insert into entities(id,name,slug,type) values ('${person}','Test Person','test-person','person');
+      insert into entity_discovery_v2_registry values ('${hash('original')}','2024-01-01','2026-12-31',
+        ${literal(input)},${literal({ ['mp:' + key]: person })});
+      insert into articles(id,title,platform,published_at)
+      select (lpad(to_hex(i),8,'0')||'-abcd-abcd-abcd-aaaaaaaaaaaa')::uuid,
+        case when i<=256 or i=257 or i=512 then '  ' when i=384 then repeat('x',65537)
+        when i=385 then repeat('0',13) when i in (258,515) then 'Minister of Police Test Person spoke.'
+        else 'Local report.' end,'rss','2025-03-01' from generate_series(1,515) i;`);
+    let replay = '';
+    const client = { exportJson: (q: string) => JSON.parse(sql('begin read only; ' + q + '; commit;')),
+      write: (q: string) => { replay = q; return sql(q); } };
+    const summary = () => sql(`select jsonb_object_agg(relname,n_tup_ins+n_tup_upd+n_tup_del)
+      from pg_stat_user_tables`);
+    const before = summary();
+    const dir = mkdtempSync('.m5-inventory-');
+    const checkpoint = dir + '/progress';
+    let calls = 0;
+    const interrupt = { exportJson: (q: string) => {
+      if (++calls === 3) throw Error('INTERRUPTED');
+      return client.exportJson(q);
+    } };
+    expect(() => inventory(interrupt, checkpoint)).toThrow('INTERRUPTED');
+    expect(JSON.parse(readFileSync(checkpoint, 'utf8')).data.scanned).toBe(128);
+    const report = inventory(client, checkpoint);
+    expect(report).toEqual(inventory(client));
+    rmSync(dir, { recursive: true });
+    expect(report).toMatchObject({ scanned: 515, held: { blank: 258, digits: 1, oversized: 1 },
+      spansPerRecord: { p50: 0, p95: 0, max: 1 }, projectedDays: 1 });
+    expect(summary()).toBe(before);
+    const seed = hash('mixed');
+    const plan = execute(client, seed, 'stage');
+    sql(`insert into articles(title,platform,published_at,created_at) values ('Late','rss','2026-12-14','2026-12-14 22:00:00+00');
+      insert into official_document_versions values ('x','late','a','b','local','v1','ready_for_review',
+        '[{"text":"Late page"}]','{"publication_date":"2024-05-01"}','2026-12-14 22:00:00+00');`);
+    expect(execute(client, seed, 'stage').run).toBe(plan.run);
+    const size = () => Number(sql("select pg_total_relation_size('entity_m5_held')+pg_total_relation_size('entity_m5_daily')"));
+    const baseline = size();
+    expect(execute(client, seed, 'stage', plan.run)).toMatchObject({ written: 256, held: { blank: 256 } });
+    const delta = size() - baseline;
+    process.stdout.write('M5_HELD ' + JSON.stringify({ delta, perRecord: delta / 256 }) + '\n');
+    expect(delta).toBeLessThanOrEqual(768 * 256);
+    expect(sql(replay)).toBe('0');
+    sql(`insert into entity_discovery_v2_registry select '${hash('next')}','2025-01-01',police_review_until,input,canonical_ids
+      from entity_discovery_v2_registry;
+      update articles set title='Edited' where id::text like '00000201-%';
+      delete from articles where id::text like '00000202-%';`);
+    const corrupt = (field: string, replacement: string) => ({ ...client, write: (q: string) => {
+      const bad = q.replace(/decode\('([a-f0-9]+)'/u, (_, encoded) => {
+        const value = JSON.parse(Buffer.from(encoded, 'hex').toString());
+        value.records[field === 'hold' ? 0 : 1][field] = replacement;
+        return "decode('" + Buffer.from(JSON.stringify(value)).toString('hex') + "'";
+      });
+      return sql(bad);
+    } });
+    expect(() => execute(corrupt('hold', 'unexpected'), seed, 'stage', plan.run)).toThrow('M5_SOURCE_DRIFT');
+    expect(() => execute(corrupt('digest', hash('wrong')), seed, 'stage', plan.run)).toThrow('M5_SOURCE_DRIFT');
+    expect(execute(client, seed, 'stage', plan.run)).toMatchObject({ written: 256,
+      held: { blank: 258, oversized: 1, digits: 1 } });
+    expect(execute(client, seed, 'stage', plan.run)).toMatchObject({ written: 3, held: { changed: 1, deleted: 1 } });
+    expect(sql('select distinct revision from entity_m5_records')).toBe(hash('original'));
+    expect(sql('select count(*) from entity_m5_candidates')).toBe('2');
+    sql(`update entities set active=false where id='${person}'`);
+    expect(execute(client, seed, 'sample', plan.run)).toMatchObject({ written: 2, status: 'RECHECK_REQUIRED' });
+    expect(sql("select count(*) from entity_m4_queue where item->>'reason'='M5_RETIRED_TARGET'")).toBe('2');
+    expect(execute(client, seed, 'sample', plan.run)).toMatchObject({ population: 0, written: 0,
+      held: { blank: 258, digits: 1, oversized: 1, changed: 1, deleted: 1 } });
+
+    // M3 still saves and parks normally while M5 has charges.
+    const token = randomUUID();
+    const result = db(`update entity_discovery_v2_queue set lease_token='${token}',lease_until=now()+interval '1 hour'
+      where job_id in (select job_id from entity_discovery_v2_queue order by job_id limit 2);
+      select m3_discovery_finish('${token}','${hash('next')}',jsonb_agg(
+        case when seq=1 then jsonb_build_object('jobId',job_id,'error','source_invalid')
+        else jsonb_build_object('jobId',job_id,'payload',jsonb_build_object(
+          'v',1,'source',source,'recordId',record_id,'sourceSha256','${hash('fixture')}',
+          'extraction','entity-extraction-v2.3+entity-resolver-v2.0','entries','[]'::jsonb,'dropped','{}'::jsonb)) end))
+      from (select *,row_number() over(order by job_id) seq from entity_discovery_v2_queue
+        where lease_token='${token}') jobs`, 'mixed');
+    expect(JSON.parse(result)).toEqual({ saved: 1, parked: 1, budgetReached: false });
+  });
+
+  it('bounds roster construction and recheck at inventory scale', { timeout: 180000 }, () => {
+    db('create database roster template postgres');
+    const sql = (q: string) => db("set statement_timeout='60s'; " + q, 'roster');
+    sql(`insert into entity_discovery_v2_registry values ('${hash('scale')}','2024-01-01','2026-12-31','{}','{}');
+      insert into articles(title,platform,published_at)
+        select 'Local report','rss','2024-01-01' from generate_series(1,134474);
+      insert into official_document_versions
+        select 'x',i::text,'a','b','local','v1','ready_for_review','[{"text":"Report"}]',
+          '{"publication_date":"2025-01-01"}','2025-01-01' from generate_series(1,3801) i;`);
+    const size = () => Number(sql("select pg_total_relation_size('entity_m5_freezes')"));
+    const before = size();
+    const start = Date.now();
+    sql(`insert into entity_m5_freezes select f.seed,f.run,f.snapshot_hash,f.revision,f.anchors,
+      f.articles,f.docs,f.days,f.stamps,f.charge,now() from entity_publication_internal.m5_snapshot('${hash('scale')}') f`);
+    const bytes = size() - before;
+    const reserved = Number(sql('select charge from entity_m5_freezes'));
+    expect(bytes).toBeLessThan(reserved);
+    expect(reserved).toBeLessThan(6291456);
+    expect(sql(`select count(*) from entity_m5_freezes f cross join lateral
+      entity_publication_internal.m5_lookup(f,1,cardinality(f.days)) s where drift is null`)).toBe('138275');
+    process.stdout.write('M5_ROSTER ' + JSON.stringify({ bytes, reserved, elapsedMs: Date.now() - start }) + '\n');
   });
 
   it('uses only the service interface and stages people, matters and M4 items once', () => {
-    expect(() => db("set role anon; select m5_page('x')")).toThrow(/permission denied/);
+    expect(() => db("set role anon; select m5_page('x','x')")).toThrow(/permission denied/);
     expect(() => db("set role authenticated; select m5_sample('x','[]')")).toThrow(/permission denied/);
     expect(() => db('set role service_role; select * from entity_m5_records')).toThrow(/permission denied/);
     const person = randomUUID(), article = randomUUID(), matter = randomUUID();
@@ -188,6 +305,6 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
       ->>'budgetReached' from entity_discovery_v2_queue where lease_token='${token}'`)).toBe('true');
     expect(db("select count(*) from entity_discovery_v2_queue where state='pending' and available_at>now()")).toBe('1');
     db(`update articles set title='Changed' where id='${article}'`);
-    expect(() => execute(client, seed, 'stage', plan.run)).toThrow('FREEZE_CHANGED');
+    expect(execute(client, seed, 'stage', plan.run)).toMatchObject({ complete: true });
   });
 });

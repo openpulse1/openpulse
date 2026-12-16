@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { loadPublishedRegistry } from '../azure/scheduler/src/discovery/worker';
 import { batch, hash, precision, sample, version, type Anchor, type Link, type Source } from '../lib/entities/m5-backfill';
+import { inventory } from './m5-inventory';
 import { psqlDb } from './lib/m4-psql';
 import type { Db } from './m4-founder';
 
@@ -19,7 +20,8 @@ function validateInputs(seed: string, budget: number) {
 export function execute(db: Db, seed: string, phase: 'stage' | 'sample', approved?: string, budget = 1048576, expectedBatch?: string) {
   validateInputs(seed, budget);
   const read = (query: string) => db.exportJson("set local role service_role; set local statement_timeout='90s'; select " + query);
-  const freeze = read('to_jsonb(public.m5_freeze())');
+  const context = read(`public.m5_start('${seed}')`) as { published: unknown; anchors: Anchor[]; freeze: string; overhead: number };
+  const { freeze } = context;
   if (typeof freeze !== 'string' || !/^[a-f0-9]{64}$/u.test(freeze)) throw Error('MISSING_FREEZE');
   const run = hash([freeze, version, seed].join(':'));
   if (approved !== undefined && approved !== run) throw Error('FREEZE_CHANGED');
@@ -27,13 +29,20 @@ export function execute(db: Db, seed: string, phase: 'stage' | 'sample', approve
     if (expectedBatch && expectedBatch !== hash(query)) throw Error('BATCH_CHANGED');
     const count = db.write(`begin isolation level read committed; set local role service_role;
       set local statement_timeout='90s'; set local lock_timeout='5s';
-      ${phase === 'sample' ? `do $$ begin if public.m5_freeze() is distinct from '${freeze}' then raise exception 'DRIFT'; end if; end $$;` : ''}
       select ${query}; commit;`);
     if (!/^\d+$/u.test(count)) throw Error('WRITE_REFUSED');
     return Number(count);
   };
   const base = { run, freeze, version, seed, phase, dryRun: !approved, budget };
+  const heldCounts = () => read(`public.m5_held_counts('${run}')`) as Record<string, number>;
   if (phase === 'sample') {
+    const pending = read(`public.m5_pending('${run}')`) as unknown[];
+    if (pending.length) {
+      const query = `public.m5_recheck('${run}',${json(pending)})`;
+      const cost = pending.length * (typeof pending[0] === 'string' ? 4096 : 768);
+      const written = approved && cost <= budget ? write(query) : 0;
+      return { ...base, batchHash: hash(query), written, held: heldCounts(), status: 'RECHECK_REQUIRED', planned: pending.length };
+    }
     const frame = read(`public.m5_frame('${run}')`) as (Link & { queued: boolean })[];
     const groups = sample(frame, seed);
     const selected = new Set(groups.flatMap(g => g.selected.map(s => s.id)));
@@ -42,25 +51,26 @@ export function execute(db: Db, seed: string, phase: 'stage' | 'sample', approve
     const ids = remaining.slice(0, Math.min(128, Math.floor(budget / 1792)));
     const query = `public.m5_sample('${run}',${json(ids)})`;
     const written = approved && ids.length ? write(query) : 0;
-    return { ...base, ...precision(groups), sampleHash: hash([...selected].sort().join(',')),
+    return { ...base, held: heldCounts(), ...precision(groups), sampleHash: hash([...selected].sort().join(',')),
       batchHash: hash(query), planned: ids.length, written, pendingQueue: remaining.length - written };
   }
-  const context = read('public.m5_context()') as { published: unknown; anchors: Anchor[] };
   const { registry, revision } = loadPublishedRegistry(context.published);
-  const page = read(`public.m5_page('${run}')`) as { after: string; remaining: number; rows: Source[] };
-  const overhead = page.after ? 0 : 20480;
-  const available = Math.min(budget, page.remaining);
-  const result = batch(page.rows, registry, context.anchors, page.after, Math.max(0, available - overhead));
-  const records = available < overhead ? [] : result.records;
+  const page = read(`public.m5_page('${run}','${seed}')`) as { after: string; remaining: number; rows: Source[] };
+  const overhead = context.overhead;
+  const available = Math.min(budget, page.remaining - overhead);
+  const result = batch(page.rows, registry, context.anchors, page.after, Math.max(0, available));
+  const records = available < 0 || budget < Math.min(overhead, 1048576) ? [] : result.records;
   const after = records.at(-1)?.key ?? page.after;
   const bytes = records.length ? result.bytes + overhead : 0;
   const skipped = records.length ? result.skipped : 0;
   const stopped = records.length < page.rows.length;
-  const payload = { run, freeze, version, revision, after: page.after, records };
+  const payload = { run, seed, freeze, version, revision, after: page.after, records };
   const query = `public.m5_stage(${json(payload)})`;
   const written = approved && records.length ? write(query) : 0;
   const spans = records.flatMap(r => r.spans);
-  return { ...base, batchHash: hash(query), cursor: page.after, proposedCursor: after, planned: records.length, written,
+  const held = heldCounts();
+  if (!approved) for (const rec of records) if (rec.hold) held[rec.hold] = (held[rec.hold] ?? 0) + 1;
+  return { ...base, held, batchHash: hash(query), cursor: page.after, proposedCursor: after, planned: records.length, written,
     bytes, skipped, stopped, complete: !page.rows.length, candidates: spans.filter(s => s.target).length,
     review: spans.filter(s => !s.target).length };
 }
@@ -72,10 +82,12 @@ export function sweep(db: Db, seed: string, run: string, firstBatch: string) {
   const start = day();
   let bytes = 0, scanned = 0, skipped = 0, batches = 0;
   let complete = false;
+  let held = {};
   while (batches < 128 && bytes < 6291456 && day() === start) {
     const page = execute(db, seed, 'stage', run, Math.min(1048576, 6291456 - bytes),
       batches === 0 ? firstBatch : undefined);
     if (!('complete' in page)) throw Error('STAGE_REQUIRED');
+    held = page.held;
     complete = page.complete;
     if (!page.written) break;
     scanned += page.written;
@@ -83,11 +95,18 @@ export function sweep(db: Db, seed: string, run: string, firstBatch: string) {
     skipped += page.skipped;
     batches++;
   }
-  return { run, seed, version, scanned, skipped, bytes, batches, complete };
+  return { run, seed, version, scanned, skipped, bytes, batches, complete, held };
 }
 
 async function main() {
   const [phase, seed, output, mode = 'plan', run, ...extra] = process.argv.slice(2);
+  if (phase === 'inventory') {
+    if (process.argv.length !== 4 || !seed || !process.env.PGDATABASE || !process.env.PGHOST) throw Error('ARGUMENTS');
+    const report = inventory(psqlDb(), seed);
+    console.log(JSON.stringify(report));
+    if (report.projectedDays > 21) process.exitCode = 2;
+    return;
+  }
   if (!output || !process.env.PGDATABASE || !process.env.PGHOST || extra.length ||
       (phase !== 'stage' && phase !== 'sample') || !['plan', 'apply', 'apply-sweep'].includes(mode) || (mode === 'apply-sweep' && phase !== 'stage') ||
       (mode === 'plan' ? !!run : !run)) throw Error('ARGUMENTS');

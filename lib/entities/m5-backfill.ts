@@ -3,9 +3,14 @@ import { questionAnchorProblem } from './matters';
 import { EXTRACTION_VERSION } from './discovery-v2/extract';
 import { GENERIC_CONTEXT, RESOLVER_VERSION, resolveOfficePhrases, resolveRecord, type Registry } from './discovery-v2/resolve';
 
-export const version = ['m5-v2', EXTRACTION_VERSION, RESOLVER_VERSION].join('/');
+export const version = ['m5-v3', EXTRACTION_VERSION, RESOLVER_VERSION].join('/');
 export const hash = (s: string) => createHash('sha256').update(s).digest('hex');
-export type Source = { key: string; day: string; text: string };
+export const reasons = ['blank', 'oversized', 'digits', 'changed', 'deleted'] as const;
+export type Hold = typeof reasons[number];
+type Clear = { key: string; day: string; text: string; hold?: null };
+export type Source = Clear | { key: string; day: string; text: null; hold: Hold };
+export const heldBytes = 768;
+export function charge(count: number) { return count ? 1152 + 4096 * count : 0; }
 export type Anchor = { id: string; authority: string; jurisdiction: string; kind: string; reference: string; anchor: string };
 type Span = { start: number; end: number; reason: string; candidates: readonly string[];
   kind: 'person' | 'matter'; target?: string; anchor?: string };
@@ -27,7 +32,7 @@ function confirmation(text: string, start: number, end: number, person: Registry
   return person.context.some(c => c && !GENERIC_CONTEXT.has(c) && bounded(nearby, c)) ? 'LOCAL_CONTEXT' : null;
 }
 
-function people(source: Source, registry: Registry) {
+function people(source: Clear, registry: Registry) {
   const spans: Span[] = [];
   const record = { text: source.text, date: source.day };
   const offices = resolveOfficePhrases(registry, record);
@@ -97,21 +102,30 @@ export function possibleMatch(registry: Registry, anchors: Anchor[]) {
   return (text: string) => words(text).some(token => tokens.has(token));
 }
 
-export function batch(rows: Source[], registry: Registry, anchors: Anchor[], after = '', budget = 1048576) {
-  if (!Number.isSafeInteger(budget) || budget < 0 || budget > 1048576) throw Error('INVALID_BUDGET');
+export function batch(rows: Source[], registry: Registry, anchors: Anchor[], after = '', budget = 1048576, measureOnly = false) {
+  if (!Number.isSafeInteger(budget) || budget < 0 || (!measureOnly && budget > 1048576)) throw Error('INVALID_BUDGET');
   const records = [];
   const possible = possibleMatch(registry, anchors);
   let skipped = 0;
   let bytes = 0;
   for (const row of rows.slice(0, 256)) {
-    if (row.key <= after || !row.text?.trim() || Buffer.byteLength(row.text) > 65536 ||
-        /(?:\d[ .-]?){13}/u.test(row.text)) throw Error('SOURCE_HOLD');
+    if (row.key <= after) throw Error('SOURCE_ORDER');
+    if (row.hold != null) {
+      if (!reasons.includes(row.hold) || row.text != null) throw Error('UNKNOWN_HOLD');
+      if (bytes + heldBytes > budget) break;
+      bytes += heldBytes;
+      records.push({ key: row.key, day: row.day, hold: row.hold, spans: [] as Span[] });
+      after = row.key;
+      continue;
+    }
+    if (!row.text?.trim() || Buffer.byteLength(row.text) > 65536 ||
+        /(?:\d[ .-]*){12}\d/u.test(row.text)) throw Error('UNCLASSIFIED_SOURCE');
     const extract = possible(row.text);
     const spans = extract ? [...people(row, registry), ...matters(row.text, anchors)] : [];
-    const charge = spans.length ? 1152 + 4096 * spans.length : 0;
-    if (bytes + charge > budget) break;
+    const cost = charge(spans.length);
+    if (bytes + cost > budget) break;
     if (!extract) skipped++;
-    bytes += charge;
+    bytes += cost;
     records.push({ key: row.key, day: row.day, digest: hash(row.text), spans });
     after = row.key;
   }

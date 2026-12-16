@@ -9,10 +9,34 @@ publication_date and the M3 version digest plus one-based ordinal). Include
 2024-01-01 through 2026-12-14 inclusive, before the 15 December worker launch.
 Exclude social posts, undated records, PMG, knowledge chunks and old observations.
 Reconcile exclusions, duplicates and the launch-day boundary independently.
-The [M3 estimate](m3-function-worker.md) cites 920 articles in four days and
-allows 200 pages/day. Those are planning inputs only. No historical inventory
-has been read. Freeze the ordered eligible source keys, dates and text hashes,
-registry revision, active anchors and code version before writing. Stop on drift.
+The exclusive arrival cutoff is **2026-12-14T22:00:00Z**, midnight at the
+start of 15 December SAST. Apply it to articles.created_at and the immutable
+official_document_versions.collected_at receipt (non-null, default now()).
+A missing timestamp cannot qualify. The supplied 17 December count before
+the cutoff is 134,474 articles and 3,801 pages. One known late article
+reduces that to at most 138,274 if nothing else changes. Check late document
+receipts separately. The supplied privacy screen found 10 articles and 469
+pages matching the digit rule plus four blank pages. Do not assume every
+one of those 483 is in the final roster.
+
+On first approved stage, pin the seed, code version, immutable registry
+revision, active matter anchors and ordered roster in one transaction.
+Registry publication continues normally. A fresh plan with the same seed
+uses the saved projection and anchors. Before the first commit a changed
+plan needs a fresh approval. Never reuse a seed for a different run.
+UUIDs and official page keys, dates and PostgreSQL row versions (xmin) are
+packed into arrays. This includes zero-span records without one table row
+per record. Any update, even a metadata edit, conservatively invalidates the
+old row. This is a short-lived same-database snapshot. Do not resume after
+a restore, transaction ID wraparound or table rewrite without reconciliation.
+A submitted clear record still needs a matching SHA-256 of the current text.
+
+PostgreSQL assigns blank, oversized (over 64 KiB), digits, changed or deleted.
+The page RPC returns null text for holds. The private hold ledger contains the
+run-scoped pointer, publication day and reason only. Unknown codes, mismatched
+submissions and forged digests fail the transaction. Re-plan a page if its
+source changes between reading and committing. Stage and sample report
+cumulative holds by reason. A stage plan includes proposed holds.
 
 ## Candidates and review
 
@@ -30,7 +54,12 @@ ambiguous names and unresolved people to M4, without creating identities.
 Require all four M1 anchor components together for a matter. Never infer a
 matter from participants. Keep only source pointers, digests, UTF-16 spans,
 version and decision codes with dependency edges. Keep historical assignments
-private. Stop for M4 corrections and re-freeze after re-evaluation.
+private. Before each sample, check frozen versions and active target types.
+Quarantine drifted source pointers even if processed earlier. Retain prior
+private audit rows but exclude held pointers from evidence export, sample
+selection and scoring. Send retired or merged owners to M4 as ambiguous
+without following a successor automatically. M4 merges deactivate the old
+owner. Reconcile any previous review receipts against the new frame.
 
 ## Precision gate
 
@@ -64,25 +93,36 @@ The gate measures precision of proposed links only. Check coverage separately.
 The isolated PostgreSQL 17 test clones the migrated empty database for each
 density. Each clone stages 64 RSS articles and 64 official pages through the
 runner. Half the nonempty records use a dated confirmed title, half require
-review. The table shows pg_total_relation_size growth across the run cursor,
+review. The table shows pg_total_relation_size growth across the freeze, run cursor,
 records, candidates, dependencies and M4 queue, including indexes and TOAST.
 Source data is loaded before the baseline. Figures are bytes from the
-16 December calibration run (measured.log). Page allocation and index splits
+17 December R3 calibration (db.log). Page allocation and index splits
 can vary between runs.
 
 | Spans per record | Total delta | Per record | Per span including overhead |
 |---:|---:|---:|---:|
-| 0 | 16,384 | 128 | — |
-| 1 | 548,864 | 4,288 | 4,288 |
-| 3 | 1,097,728 | 8,576 | 2,858.67 |
-| 10 | 2,965,504 | 23,168 | 2,316.80 |
+| 0 | 57,344 | 448 | — |
+| 1 | 589,824 | 4,608 | 4,608.00 |
+| 3 | 1,130,496 | 8,832 | 2,944.00 |
+| 10 | 3,022,848 | 23,616 | 2,361.60 |
 
-The zero case allocates a single cursor and no record rows. Budget 20,480
-once for the measured 16,384. Each nonempty record used 896 bytes in the
-records relation. Removing that and the fixed cursor gives a maximum of
-3,264 marginal bytes per span. Add 25% and round up to multiples of 128,
-charging 1,152 per nonempty record and 4,096 per span. Sample enqueue grew
-the same relations by 1,024–1,280 bytes per ticket. Reserve 1,792 each.
+I also measured a synthetic roster of 134,474 articles and 3,801 pages with
+no matter anchors. It grew the freeze relation by 2,580,480 bytes against
+5,009,636 reserved. The local freeze and version recheck took 1.85 seconds in the final run and 2.84 seconds in the prior run
+under the 60-second statement limit. This excludes extraction. The first
+implementation exceeded the timeout. I aligned keys, dates and versions in
+one array scan and omitted source bodies during the recheck. The smaller
+515-record inventory proof includes interrupted resume, matching output
+from a fresh scan and unchanged database write counters.
+
+The empty-link case allocates a cursor and a packed freeze. Reserve 98,304
+bytes for fixed allocations, 32 per article, 160 per page and twice the anchor
+JSON byte count. Include the freeze in day one's 6 MiB. A full page of 256
+held articles grew the hold and daily ledger relations by 131,072 bytes
+including indexes (512 each). Charge 768 per hold, a 50% margin. There is no
+per-record timestamp or text in the hold ledger. Aggregate charges by SAST day.
+Charge 1,152 per nonempty record and 4,096 per span, including ambiguous M4
+work. Reserve 1,792 per sample ticket and 4,096 for each retirement review.
 These are conservative charges for this mix, not hard physical byte limits.
 Measure real mix, index growth, bloat and signed review overhead on rehearsal.
 WAL, source storage and future decision receipts are outside this calculation.
@@ -98,27 +138,36 @@ against the installed M3 before applying. Later live batches defer when the
 combined charge would exceed 8 MiB. Monitor deferred jobs and pause staging
 if live lag grows. No live traffic measurement informed this reservation.
 
-Storage-limited days below assume 6 MiB available each day. Include the
-cursor and 390 sample tickets. Reserve one whole nonempty record per day
-for batch rounding. For population N, nonempty fraction f and k spans per
-nonempty record, c = 1,152 + 4,096k. Days = ceil((Nfc + 719,360) /
-(6,291,456 − c)). Zero-span records need no recurring charge.
+## Read-only inventory before approval
 
-| Eligible | 3% at 1 span | 3% at 3 spans | 3% at 10 spans | 10% at 3 spans | Maximum nonempty share at 3 spans for 21 days |
-|---:|---:|---:|---:|---:|---:|
-| 100,000 | 3 | 7 | 21 | 22 | 9.755% |
-| 200,000 | 6 | 13 | 41 | 43 | 4.8775% |
-| 300,000 | 8 | 20 | 61 | 65 | 3.2516% |
+After separate read approval, use a private operator directory, umask 077,
+the checked-out migration and a reader with access to sources, active anchors,
+entities, the anchor key function and the published M3 registry. The inventory
+reads the source projection and reason expression from the migration file.
+It needs no M5 installation and sends no DDL or DML. Use the approved libpq
+target and run the following command with a dedicated checkpoint path.
 
-Three percent is a sensitivity case, not an observed hit rate. For 300,000
-records the 21-day envelope holds at most 9,755 three-span records. At full
-three-span density the same populations need 215, 429 and 643 days for
-storage alone. The sampler also refuses frames above 150,000 links.
-Before approval measure the nonempty fraction and span distribution on a
-representative dry run, live headroom and full inventory scan time. Allow for
-at least 14,286 scanned records/day at 300,000. The projections exclude
-review time, drift holds, operator delays and any extra live charge.
-Do not claim the deadline on the basis of the sensitivity case alone.
+```sh
+node_modules/.bin/tsx scripts/m5-backfill.ts inventory "$CHECKPOINT"
+```
+
+The first read builds an ordered in-memory key list and a version fingerprint.
+Read 128 keys at a time under repeatable-read, read-only transactions with a
+60-second statement timeout. No transaction is held during extraction.
+Repeat the command with the same checkpoint after an interruption. The local
+checkpoint stores counts, a histogram, charge and hashes only. A changed
+registry, anchor set, source version or migration invalidates the measurement.
+Use a new checkpoint in that case. This does not change an existing staged run.
+The closing fingerprint must agree before a report is issued.
+
+Output contains scanned count, holds by reason, nonempty fraction, nearest-rank
+p50, p95 and maximum spans per scanned record (holds count as zero), projected
+bytes and days. Include the freeze, all staging charges and 390 sample tickets.
+Divide by 6,291,456 and round up. Exit 2 above 21 days, 1 on error. This is a
+storage lower bound. It excludes review time, partial batches, subsequent drift,
+retirements, excess live usage and operator delays. Check the largest record
+against the 1 MiB batch allowance. No deadline claim until the actual inventory
+and live headroom have been measured.
 
 ## Operator protocol
 
@@ -150,24 +199,21 @@ node_modules/.bin/tsx scripts/m5-backfill.ts sample "$SEED" "$OUT" apply "$RUN"
 
 4. Obtain explicit approvals for staging and sample enqueue separately. Apply
    presents the batch and requires typed yes. Each invocation processes at most
-   256 records (1 MiB charged) or 128 sample tickets by default. For a
+   256 records (1 MiB plus the one-time freeze) or 128 sample tickets by default. For a
    separately approved bounded sweep use apply-sweep in place of apply on
    stage. One typed yes covers at most 128 batches, 32,768 records and
    6 MiB. The sweep checks the SAST day before starting each batch.
    Each batch independently commits links, dependencies and review tickets
    with the run cursor, scanned count, snapshot hash and last batch hash.
-   The snapshot covers zero-span sources too. Sampling requires matching
-   inventory hash, count and final source pointer.
-   Re-plan after an interruption, including any lost output receipt. Stop if the
-   run changes. Repeat staging until a fresh plan says complete. A zero-sized
-   budget stop on a nonempty page needs investigation. Do not skip the row.
-   An invalid, oversized (over 64 KiB), blank or privacy-held record stops the
-   batch. Check the source directly under independent approval.
-5. The freeze reads the full eligible inventory and the sample checks complete
-   source coverage. Statements time out at 90 seconds. The sampler refuses
-   frames above 150,000 linked occurrences instead of truncating them. Benchmark
-   both limits before rollout. Keep one writer and pause corrections and registry
-   publication during a run. A changed freeze or retired target requires review.
+   Re-plan after interruption using the original seed. Repeat until complete.
+   A budget stop never skips a record. A freeze too large for the remaining
+   allowance needs fresh headroom before the first page can commit.
+5. Before scoring, verify complete coverage. A sample plan reporting
+   RECHECK_REQUIRED proposes a separate batch of up to 128 holds or M4
+   reviews. Inspect and approve that batch independently and re-plan until
+   none remain. Statements time out at 90 seconds. Keep a single M5 writer.
+   The sampler refuses frames above 150,000 proposed links. A changed selection
+   with previously queued links outside the new sample needs reconciliation.
 6. Repeat sampling until pendingQueue is zero. For the M4 file workflow export
    `scripts/sql/m4-export-review.sql` and `scripts/sql/m5-review-sources.sql` in
    the same approved read-only repeatable-read snapshot with a reader allowed
