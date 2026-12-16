@@ -2,7 +2,8 @@
 """Prepare a private official-document release inventory from a read-only snapshot on stdin.
 
 Sources: the Madlanga commission media (default) and Government Gazette notices, which also
-need the reviewed tier file from scripts/gazette-tiers.ts (only political and policy admitted)."""
+need the reviewed tier file from scripts/gazette-tiers.ts (political and policy admitted by
+default; a reviewed release can admit the other tiers with --admit-tier)."""
 import argparse
 import csv
 from datetime import date
@@ -24,6 +25,7 @@ PERCENT_OCTET = re.compile(r"%[0-9A-F]{2}")
 GAZETTE_NUMBER = re.compile(r"G \d{4,6}\Z")
 GAZETTE_TIERS_VERSION = "gazette_tiers_v1"
 GAZETTE_ADMITTED = ("political", "policy")
+GAZETTE_OPTIONAL = ("routine", "unclassified")
 PROFILES = {
     SOURCE_KEY: {"prefix": "MADLANGA-MEDIA-", "publisher": PUBLISHER, "domain": "commissions", "index": SOURCE_URL,
                  "notes": "Official record of the commission's published material.",
@@ -31,7 +33,7 @@ PROFILES = {
     GAZETTE_KEY: {"prefix": "GOVZA-NOTICE-", "publisher": "Government Gazette", "domain": "government_direction",
                   "index": GAZETTE_INDEX,
                   "notes": "Official Government Gazette notice; admitted by its reviewed relevance tier.",
-                  "coverage": "Latest ready Government Gazette notices in the political and policy tiers with verified archived originals. Routine, unclassified, duplicate and pending notices excluded."},
+                  "coverage": "Latest ready Government Gazette notices with verified archived originals. Duplicate and pending notices excluded."},
 }
 RECORD_VERSION = "document_record_chunks_v1"
 OCR_VERSION = "azure-di-prebuilt-read-2024-11-30-v1"
@@ -63,6 +65,9 @@ LABELLED_NUMBER = re.compile(
 )
 PATTERNS = (("email", EMAIL), ("id_number", ID_NUMBER), ("labelled_number", LABELLED_NUMBER), ("phone", PHONE))
 INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u2060\ufeff"))
+# Python counts these control characters as spaces and the release loader does not.
+# Store a plain space so both sides count the same words.
+INVISIBLE.update(dict.fromkeys(map(ord, "\x1c\x1d\x1e\x1f\x85"), " "))
 # Some commission PDFs map the "ti" ligature glyph to the digit 9 in their text
 # layer ("Poli9cal", "Corrup9on"). Repair only on review, inside words, and never
 # inside tokens made only of hex digits (hashes, identifiers).
@@ -282,7 +287,7 @@ def load_tiers(tiers_path, tiers_sha, snapshot_bytes, items):
 
 
 def prepare(snapshot, register, output, hold_originals=(), omit_pages=(), repair_ligatures=(), replace=(),
-            source=SOURCE_KEY, snapshot_bytes=None, tiers_path=None, tiers_sha=None):
+            source=SOURCE_KEY, snapshot_bytes=None, tiers_path=None, tiers_sha=None, admit_tiers=()):
     output = output.resolve()
     require(snapshot["read_only"] == "on", "READ_ONLY_SNAPSHOT_REQUIRED")
     require(source in PROFILES, "DOCUMENT_SOURCE_SCOPE")
@@ -292,6 +297,8 @@ def prepare(snapshot, register, output, hold_originals=(), omit_pages=(), repair
     gazette = source == GAZETTE_KEY
     native = GAZETTE_NATIVE_ID if gazette else UUID
     require(gazette == bool(tiers_path) == bool(tiers_sha), "TIERS_REQUIRED_FOR_GAZETTE_ONLY")
+    require(set(admit_tiers) <= set(GAZETTE_OPTIONAL) and (gazette or not admit_tiers), "ADMITTED_TIER_INVALID")
+    admitted = (*GAZETTE_ADMITTED, *sorted(set(admit_tiers)))
     tiers = load_tiers(tiers_path, tiers_sha, snapshot_bytes, items) if gazette else {}
     originals_seen = set()
     with register.open(encoding="utf-8", newline="") as stream:
@@ -300,7 +307,7 @@ def prepare(snapshot, register, output, hold_originals=(), omit_pages=(), repair
     for item in items:
         reason = item["extraction_status"] or "no_stored_version"
         if reason == "ready_for_review":
-            if gazette and tiers[item["native_id"]] not in GAZETTE_ADMITTED:
+            if gazette and tiers[item["native_id"]] not in admitted:
                 reason = "gazette_" + tiers[item["native_id"]]
             elif gazette and item["raw_sha256"] in originals_seen:
                 reason = "duplicate_original"
@@ -355,7 +362,7 @@ def prepare(snapshot, register, output, hold_originals=(), omit_pages=(), repair
         "existing_batches": [], "new_batches": [{"manifest": {
             "path": str(manifest), "sha256": hash_bytes(manifest.read_bytes())}, "sources": sources}],
         "source_identity_count": len(sources), "total_chunks": sum(r["chunks"] for r in receipt),
-        "coverage_limits": PROFILES[source]["coverage"] + " Contact and identity-number patterns redacted.",
+        "coverage_limits": PROFILES[source]["coverage"] + (f" Admitted tiers: {', '.join(admitted)}." if gazette else "") + " Contact and identity-number patterns redacted.",
     })
     write_json(output / "snapshot-audit.json", {
         "snapshot_at": snapshot["snapshot_at"], "read_only": snapshot["read_only"], "versions": snapshot["versions"],
@@ -374,11 +381,14 @@ def main():
     cli.add_argument("--source", choices=sorted(PROFILES), default=SOURCE_KEY)
     cli.add_argument("--tiers", type=Path, help="gazette tier file from scripts/gazette-tiers.ts")
     cli.add_argument("--tiers-sha256")
+    cli.add_argument("--admit-tier", action="append", default=[], choices=GAZETTE_OPTIONAL,
+                     help="also admit this gazette tier after a reviewed decision")
     args = cli.parse_args()
     try:
         raw = sys.stdin.buffer.read()
         prepare(json.loads(raw), args.register, args.output, args.hold_original, args.omit_page,
-                args.repair_ligature, args.replace, args.source, raw, args.tiers, args.tiers_sha256)
+                args.repair_ligature, args.replace, args.source, raw, args.tiers, args.tiers_sha256,
+                args.admit_tier)
     except (ValueError, OSError, KeyError, TypeError):
         # Input contains private document text. Exception details must stay out of logs.
         print("OFFICIAL_CHUNK_PREPARATION_FAILED", file=sys.stderr)

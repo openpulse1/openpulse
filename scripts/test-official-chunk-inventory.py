@@ -90,6 +90,30 @@ class OfficialInventoryTest(unittest.TestCase):
                              {("gazette_notice", "Government Gazette", "https://www.gov.za/documents/notices/fi")})
             self.assertEqual(rows[0]["source_id"], "GOVZA-NOTICE-FIXTURE-NOTICE-0")
 
+    def test_gazette_admits_optional_tiers_only_on_request(self):
+        notices = [("Electoral Act: Notice", "political"), ("Customs and Excise Act: Schedule", "routine"),
+                   ("Superior Courts Act: Court order", "unclassified")]
+        for admit, prepared, reasons in (
+            (("routine",), 2, ["gazette_unclassified"]),
+            (("unclassified", "routine"), 3, []),
+        ):
+            with tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / "batch" / "frozen"
+                snapshot, raw, tiers_path, tiers_sha = gazette_fixture(output, notices)
+                inventory.prepare(snapshot, register, output, source="govza-notices", snapshot_bytes=raw,
+                                  tiers_path=tiers_path, tiers_sha=tiers_sha, admit_tiers=admit)
+                audit = json.loads((output / "snapshot-audit.json").read_text())
+                self.assertEqual(len(audit["prepared"]), prepared)
+                self.assertEqual([e["reason"] for e in audit["excluded"]], reasons)
+                limits = json.loads((output / "inventory.json").read_text())["coverage_limits"]
+                self.assertIn("Admitted tiers: political, policy, " + ", ".join(sorted(admit)), limits)
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "batch" / "frozen"
+            snapshot, raw, tiers_path, tiers_sha = gazette_fixture(output, notices)
+            with self.assertRaisesRegex(ValueError, "ADMITTED_TIER_INVALID"):
+                inventory.prepare(snapshot, register, output, source="govza-notices", snapshot_bytes=raw,
+                                  tiers_path=tiers_path, tiers_sha=tiers_sha, admit_tiers=("estates",))
+
     def test_gazette_refuses_unbound_or_drifted_tiers_and_titles(self):
         cases = {
             "TIERS_REQUIRED_FOR_GAZETTE_ONLY": lambda s, r, p, h: dict(tiers_path=None, tiers_sha=None),
@@ -246,6 +270,10 @@ class OfficialInventoryTest(unittest.TestCase):
                     inventory.prepare(source, register, output, **kwargs)
         unrepaired, _ = inventory.repair_ti_ligature("Poli9cal ff9bed 2024")
         self.assertEqual(unrepaired, "Political ff9bed 2024")
+
+    def test_control_separators_become_plain_spaces(self):
+        clean, _ = inventory.sanitize("Schedule\x1fNo. 1\x85applies\x1cnow")
+        self.assertEqual(clean, "Schedule No. 1 applies now")
 
     def test_char_ceiling(self):
         words = ["a" * 2000, "b" * 2000, "c"]
