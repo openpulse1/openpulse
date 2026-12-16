@@ -275,19 +275,7 @@ describe('case 2 — relevant evidence beyond the newest 50 unrelated articles',
 });
 
 describe('case 3 — budget pressure', () => {
-  it('PAID: background yields first, so every article and passage survives', async () => {
-    // This recorded a debt: ten large knowledge chunks pushed the request over
-    // the soft target, five of eight articles were removed and every excerpt
-    // was shed, and the prompt still finished over target.
-    //
-    // The cause was not the trim order — that was already background-first — it
-    // was that the trim did not work. The section carrying knowledge chunks and
-    // parliamentary records was built into a string BEFORE the trims ran, so
-    // capping those lists changed the diagnostics and nothing else: the prompt
-    // kept rendering every chunk while knowledge_chunk_count reported zero, and
-    // article evidence was shed to pay for background that had supposedly been
-    // dropped. Rendering that section lazily, and letting background keep
-    // yielding until the request fits, pays the debt.
+  it('keeps six question chunks and the article passage floor under soft pressure', async () => {
     const big = 'x'.repeat(2400);
     h.chunks = Array.from({ length: 10 }, (_, i) => ({
       ev: `KB-${i}`, source: 'ANC 2024 Election Manifesto', content: big,
@@ -298,35 +286,22 @@ describe('case 3 — budget pressure', () => {
     const { context, prompt } = await run(corpus, 'Summarise ANC coalition reporting');
 
     const all = targets.map((t) => t.ev);
-    const r = report('3. budget pressure', all, all, context, prompt,
-      { assembly: 'background shed to fit; article evidence untouched' },
+    const r = report('3. budget pressure', all.slice(0, 3), all, context, prompt,
+      { assembly: 'six question passages retained; five article identifiers withheld from reporting' },
       [`estimated tokens ~${estimateTokens(prompt)} against the 5000 target`,
        `articles in prompt: ${evsIn(prompt, all).length} of ${all.length} retrieved`]);
 
     expect(r.retrieved).toHaveLength(8);
 
-    // Every article survives, in CURRENT ARTICLES, none re-entering as "older
-    // context" and none silently absent.
-    const inCurrent = all.filter((ev) => r.sections[ev]!.includes('CURRENT ARTICLES'));
-    const inHistorical = all.filter((ev) => r.sections[ev]!.includes('RELEVANT HISTORICAL ARTICLES'));
-    expect(inCurrent).toHaveLength(8);
-    expect(inHistorical).toHaveLength(0);
-    expect(all.filter((ev) => r.sections[ev]![0] === '(absent)')).toHaveLength(0);
-    expect(currentArticlesBlock(prompt).match(/^- title:/gm) ?? []).toHaveLength(8);
-
-    // …with their passages, not just their citation lines.
-    expect(prompt).toMatch(/excerpts_rendered=8/);
+    // All eight records remain. Only the three with passages expose their
+    // titles and URLs, so the other five cannot support a claim.
+    expect(currentArticlesBlock(prompt).match(/^- title:/gm) ?? []).toHaveLength(3);
+    expect(withoutPassageBlock(prompt).match(/^- title: withheld/gm) ?? []).toHaveLength(5);
+    expect(prompt).toMatch(/excerpts_rendered=3/);
     expect(prompt).toMatch(/articles_removed_for_budget=0/);
     expect(prompt).not.toMatch(/articles were removed from CURRENT ARTICLES entirely/);
-
-    // And what "with their passages" MEANS, asserted on the text rather than on
-    // the counter that reports it. Each of the eight carries the stored body,
-    // attached to the title, source, date and URL a claim drawn from it would
-    // have to cite. A counter reading eight while the section holds identifiers
-    // is precisely the failure this fixture exists to catch, so the counter is
-    // not the evidence here.
     const reportable = reportablePassages(prompt);
-    expect(reportable).toHaveLength(8);
+    expect(reportable).toHaveLength(3);
     for (const item of reportable) {
       expect(item.passage).toBe('Body text.');
       expect(item.title).toMatch(/^Coalition report \d$/);
@@ -334,19 +309,12 @@ describe('case 3 — budget pressure', () => {
       expect(item.url).toMatch(/\/a\/EV-03\d$/);
       expect(item.date).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     }
-    // Every retrieved article is reportable, so nothing sits in the
-    // identifiers-only block.
-    expect(withoutPassageBlock(prompt)).toContain('None — every retrieved article below carries a passage.');
-
-    // Background paid instead, and the count now describes what was actually
-    // removed from the prompt rather than from a list nobody read.
-    expect(prompt).toMatch(/supporting_removed_for_budget=10/);
-    expect(prompt).toMatch(/knowledge_chunk_count=0/);
-    expect(prompt).not.toContain(big);
-
-    // And the request finishes UNDER the soft target, so no overrun is claimed.
-    expect(r.estimatedTokens).toBeLessThanOrEqual(5000);
-    expect(prompt).not.toMatch(/over its 5000-token target/);
+    expect(prompt).toMatch(/supporting_removed_for_budget=4/);
+    expect(prompt).toMatch(/knowledge_chunk_count=6/);
+    expect(prompt.match(/x{1000,}/g)).toHaveLength(6);
+    expect(r.estimatedTokens).toBeGreaterThan(5000);
+    expect(r.estimatedTokens).toBeLessThanOrEqual(14_000);
+    expect(prompt).toMatch(/over its 5000-token target/);
 
     expect(prompt).toMatch(/current_articles_rendered=8/);
     expect(prompt).toMatch(/historical_articles_rendered=0/);

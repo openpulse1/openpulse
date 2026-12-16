@@ -181,15 +181,24 @@ describe('the hard ceiling outranks the reportable floor', () => {
   };
 
   it('holds the floor while the ceiling still has room', async () => {
-    // ~8,500 estimated tokens of conversation. The soft target is long gone and
-    // said to be gone; the ceiling is not in question, so nothing is paid for
+    // ~6,500 tokens of conversation plus six retained chunks. The soft target is exceeded
+    // and reported. The ceiling is not in question, so nothing is paid for
     // the target that has already been conceded.
-    const extraChars = 34_000;
+    const extraChars = 26_000;
     const prompt = await build(extraChars);
     expect(estimate(prompt, extraChars)).toBeLessThanOrEqual(FINAL_INPUT_TOKEN_BUDGET);
     expect(sourced(prompt).length).toBeGreaterThanOrEqual(3);
     expect(prompt).toMatch(/articles_removed_for_budget=0/);
     expect(prompt).toMatch(/over its 5000-token target/);
+  });
+
+  it('counts retained question evidence against the original 8,500-token conversation', async () => {
+    const extraChars = 34_000;
+    const prompt = await build(extraChars);
+    expect(estimate(prompt, extraChars)).toBeLessThanOrEqual(FINAL_INPUT_TOKEN_BUDGET);
+    expect(prompt).toMatch(/knowledge_chunk_count=[1-5];/);
+    expect(sourced(prompt)).toHaveLength(0);
+    expect(prompt).toContain('Article excerpts were removed');
   });
 
   it('yields the floor when the ceiling demands it, and says what went', async () => {

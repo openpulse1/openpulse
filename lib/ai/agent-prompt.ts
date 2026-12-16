@@ -106,8 +106,7 @@ const MAX_DOCUMENT_NAME_CHARS = 200;
 const boundDocumentName = (name: string): string =>
   name.length > MAX_DOCUMENT_NAME_CHARS ? `${name.slice(0, MAX_DOCUMENT_NAME_CHARS)}…` : name;
 
-/** Unmatched knowledge and parliamentary background yield before article
- * evidence. Query-matched knowledge has a separate bounded allowance. */
+const QUESTION_KNOWLEDGE_CAP = 6;
 const SUPPORTING_KNOWLEDGE_CAP = 3;
 const SUPPORTING_PMG_CAP = 2;
 /** Question-matched articles protected from the article trim. Bounded, so
@@ -835,7 +834,7 @@ function renderProxyCandidate(
 
 export function buildSystemPrompt(
   context: AgentContext,
-  knowledgeChunks: Array<{ document_name: string; chunk_text: string; source_type?: string; section?: string; question_relevant?: boolean; preserve_whole_source_rows?: boolean }>,
+  knowledgeChunks: Array<NonNullable<AgentContext['knowledge_chunks']>[number] & { retrieval_rank?: number }>,
   requestType: 'query' | 'morning_brief' | 'weekly_summary',
   /** Characters of memory, conversation history and question the caller will
    *  send alongside this prompt. Lets the trim ladder target the FINAL
@@ -908,10 +907,17 @@ export function buildSystemPrompt(
       ? Math.min(18, Math.max(6, manifestoSourceCount * 3))
       : 6
     : 10;
-  let mergedChunks = [
-    ...knowledgeChunks,
-    ...(context.knowledge_chunks ?? []),
-  ].slice(0, knowledgeChunkLimit);
+  const retrieved: typeof knowledgeChunks = [...knowledgeChunks, ...(context.knowledge_chunks ?? [])];
+  const generalQuery = requestType === 'query' && !context.is_document_grounded_query;
+  // The hybrid search already returns ranked results. Only an explicit tie
+  // permits lexical overlap to change that order. Never sort the caller's list.
+  const ranked = generalQuery
+    ? retrieved.map((chunk, i) => ({ chunk, rank: chunk.retrieval_rank ?? i + 1 }))
+      .sort((a, b) => a.rank - b.rank || Number(!!b.chunk.question_relevant) - Number(!!a.chunk.question_relevant))
+      .map(({ chunk }) => chunk)
+    : retrieved;
+  let mergedChunks = ranked.slice(0, knowledgeChunkLimit);
+  const questionCount = generalQuery ? Math.min(mergedChunks.length, QUESTION_KNOWLEDGE_CAP) : 0;
   const hasKnowledgeBaseEvidence = mergedChunks.length > 0;
 
   if (requestType === 'query' && context.is_document_grounded_query && hasKnowledgeBaseEvidence) {
@@ -1349,34 +1355,29 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
   const overBudget = (p: string): boolean =>
     estimateTokens(p) > SYSTEM_PROMPT_TOKEN_TARGET || overFinalBudget(p);
 
-  // FIRST trim: supporting material. Unmatched background yields to evidence
-  // from either domain. Document-grounded questions returned above.
-  // Query-matched knowledge can answer a general question too. Protect up
-  // to two excerpts from the knowledge trim, alongside article evidence. This
-  // lexical signal is not an assertion that any claim is established.
-  const protectedKnowledge = new Set(requestType === 'query'
-    ? mergedChunks.filter((c) => c.question_relevant).slice(0, 2) : []);
+  // FIRST trim: question evidence is a prefix, even when the lexical
+  // matcher missed every passage. Briefs retain their existing background caps.
   const beforeSupporting = mergedChunks.length + pmgRecords.length;
-  if (overBudget(prompt) && !context.is_document_grounded_query) {
-    const background = mergedChunks.filter((c) => !protectedKnowledge.has(c));
-    const keptBackground = new Set(background.slice(0, SUPPORTING_KNOWLEDGE_CAP));
-    mergedChunks = mergedChunks.filter((c) => protectedKnowledge.has(c) || keptBackground.has(c));
-    pmgRecords = pmgRecords.slice(0, SUPPORTING_PMG_CAP);
+  const refreshSupporting = () => {
+    supportingRemovedForBudget = beforeSupporting - mergedChunks.length - pmgRecords.length;
     prompt = assemble();
-    while (overBudget(prompt)) {
-      const lastBackground = mergedChunks.findLastIndex((c) => !protectedKnowledge.has(c));
-      if (lastBackground >= 0) mergedChunks.splice(lastBackground, 1);
-      else if (pmgRecords.length > 0) pmgRecords = pmgRecords.slice(0, -1);
-      else break;
-      prompt = assemble();
+  };
+  if (overBudget(prompt) && !context.is_document_grounded_query) {
+    if (!generalQuery) {
+      mergedChunks = mergedChunks.slice(0, SUPPORTING_KNOWLEDGE_CAP);
+      pmgRecords = pmgRecords.slice(0, SUPPORTING_PMG_CAP);
+      refreshSupporting();
     }
-    // The hard ceiling can still cost matched knowledge, in retrieval order.
-    while (overFinalBudget(prompt) && mergedChunks.length > 0) {
-      mergedChunks = mergedChunks.slice(0, -1);
-      prompt = assemble();
+    while (overBudget(prompt) && mergedChunks.length > questionCount) {
+      mergedChunks.pop();
+      refreshSupporting();
+    }
+    const pmgFloor = generalQuery ? SUPPORTING_PMG_CAP : 0;
+    while (overBudget(prompt) && pmgRecords.length > pmgFloor) {
+      pmgRecords = pmgRecords.slice(0, -1);
+      refreshSupporting();
     }
   }
-  supportingRemovedForBudget = beforeSupporting - (mergedChunks.length + pmgRecords.length);
 
   // SECOND trim sheds the context this step ADDED, not evidence items. Excerpts
   // are supplementary; an article line carries the source, date and URL a claim
@@ -1495,57 +1496,60 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
   // included — because a request sitting just under the target before the
   // diagnostics were rendered is over it afterwards, and was previously
   // reported as within budget.
-  const beforeNoteTokens = estimateTokens(prompt);
-  const budgetNotes: string[] = [];
-  // A trim that was rolled back leaves the flag set and nothing missing. The
-  // note describes the request that is actually being sent, so it is settled
-  // against the final states, not against what an abandoned attempt did.
-  if (accounting.excerptsOmittedForBudget === 0) excerptsDroppedForBudget = false;
-  if (excerptsDroppedForBudget) {
-    budgetNotes.push(
-      `Article excerpts were removed from the evidence above to fit the request budget. ` +
-      `Where an excerpt is missing, the line says whether text was omitted for budget or never stored. ` +
-      `Article titles, sources, dates and URLs are unchanged FOR THE ARTICLES STILL LISTED.`
-    );
-  }
-  if (supportingRemovedForBudget > 0) {
-    budgetNotes.push(
-      `${supportingRemovedForBudget} supporting knowledge or parliamentary record${supportingRemovedForBudget === 1 ? '' : 's'} ` +
-      `${supportingRemovedForBudget === 1 ? 'was' : 'were'} removed to fit the request budget. ` +
-      `Removed material cannot support claims in this answer.`
-    );
-  }
-  if (accounting.articlesRemovedForBudget > 0) {
-    const n = accounting.articlesRemovedForBudget;
-    budgetNotes.push(
-      `${n} article${n === 1 ? '' : 's'} ${n === 1 ? 'was' : 'were'} removed from CURRENT ARTICLES entirely ` +
-      `to fit the request budget. Those articles and their sources are absent from this request; ` +
-      `the evidence here is incomplete.`
-    );
-  }
-  const overTargetNote = (measuredAt: number): string =>
-    `This request is over its ${SYSTEM_PROMPT_TOKEN_TARGET}-token target at ~${measuredAt} estimated tokens ` +
-    `measured before this note was appended; the returned prompt is larger still. ` +
-    `The caps were applied and the overrun is permitted, not hidden.`;
+  const appendBudgetNotes = () => {
+    const beforeNoteTokens = estimateTokens(prompt);
+    const budgetNotes: string[] = [];
+    // A trim that was rolled back leaves the flag set and nothing missing. The
+    // note describes the request that is actually being sent, so it is settled
+    // against the final states, not against what an abandoned attempt did.
+    if (accounting.excerptsOmittedForBudget === 0) excerptsDroppedForBudget = false;
+    if (excerptsDroppedForBudget) {
+      budgetNotes.push(
+        `Article excerpts were removed from the evidence above to fit the request budget. ` +
+        `Where an excerpt is missing, the line says whether text was omitted for budget or never stored. ` +
+        `Article titles, sources, dates and URLs are unchanged FOR THE ARTICLES STILL LISTED.`
+      );
+    }
+    if (supportingRemovedForBudget > 0) {
+      budgetNotes.push(
+        `${supportingRemovedForBudget} supporting knowledge or parliamentary record${supportingRemovedForBudget === 1 ? '' : 's'} ` +
+        `${supportingRemovedForBudget === 1 ? 'was' : 'were'} removed to fit the request budget. ` +
+        `Removed material cannot support claims in this answer.`
+      );
+    }
+    if (accounting.articlesRemovedForBudget > 0) {
+      const n = accounting.articlesRemovedForBudget;
+      budgetNotes.push(
+        `${n} article${n === 1 ? '' : 's'} ${n === 1 ? 'was' : 'were'} removed from CURRENT ARTICLES entirely ` +
+        `to fit the request budget. Those articles and their sources are absent from this request; ` +
+        `the evidence here is incomplete.`
+      );
+    }
+    const overTargetNote = (measuredAt: number): string =>
+      `This request is over its ${SYSTEM_PROMPT_TOKEN_TARGET}-token target at ~${measuredAt} estimated tokens ` +
+      `measured before this note was appended; the returned prompt is larger still. ` +
+      `The caps were applied and the overrun is permitted, not hidden.`;
 
-  let reportedOverTarget = false;
-  if (beforeNoteTokens > SYSTEM_PROMPT_TOKEN_TARGET) {
-    budgetNotes.push(overTargetNote(beforeNoteTokens));
-    reportedOverTarget = true;
-  }
-  if (budgetNotes.length > 0) {
-    budgetNote = `\n\nBUDGET NOTE: ${budgetNotes.join(' ')}`;
-    prompt = assemble();
-  }
+    let reportedOverTarget = false;
+    if (beforeNoteTokens > SYSTEM_PROMPT_TOKEN_TARGET) {
+      budgetNotes.push(overTargetNote(beforeNoteTokens));
+      reportedOverTarget = true;
+    }
+    if (budgetNotes.length > 0) {
+      budgetNote = `\n\nBUDGET NOTE: ${budgetNotes.join(' ')}`;
+      prompt = assemble();
+    }
 
-  // A prompt that only crossed the target once its own budget note was added
-  // must still say so. One extra pass settles it: the note can only make the
-  // prompt larger, so the statement stays true.
-  if (!reportedOverTarget && estimateTokens(prompt) > SYSTEM_PROMPT_TOKEN_TARGET) {
-    budgetNotes.push(overTargetNote(estimateTokens(prompt)));
-    budgetNote = `\n\nBUDGET NOTE: ${budgetNotes.join(' ')}`;
-    prompt = assemble();
-  }
+    // A prompt that only crossed the target once its own budget note was added
+    // must still say so. One extra pass settles it: the note can only make the
+    // prompt larger, so the statement stays true.
+    if (!reportedOverTarget && estimateTokens(prompt) > SYSTEM_PROMPT_TOKEN_TARGET) {
+      budgetNotes.push(overTargetNote(estimateTokens(prompt)));
+      budgetNote = `\n\nBUDGET NOTE: ${budgetNotes.join(' ')}`;
+      prompt = assemble();
+    }
+  };
+  appendBudgetNotes();
 
   // The notes above are themselves text in the request, and the hard ceiling
   // applies to the string actually returned — not to the one measured before
@@ -1559,6 +1563,18 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
       excerptStates, [...articlesList, ...historicalArticles], assemble, overFinalBudget, true);
     if (shed.changed) prompt = shed.prompt;
   }
+
+  // Only the complete request can displace question evidence. Exhaust
+  // parliamentary background first, then remove one lowest rank per pass.
+  // Recount and rebuild the notes too: they can themselves cross the ceiling.
+  while (generalQuery && overFinalBudget(prompt) && (pmgRecords.length || mergedChunks.length)) {
+    if (pmgRecords.length) pmgRecords = pmgRecords.slice(0, -1);
+    else mergedChunks.pop();
+    budgetNote = '';
+    refreshSupporting();
+    appendBudgetNotes();
+  }
+  const questionKept = Math.min(questionCount, mergedChunks.length);
 
   // Measured on the string actually returned, diagnostics and budget note
   // included. This is the BASE CONTEXT only; the complete provider-request
@@ -1584,6 +1600,9 @@ Only do this when the user explicitly shares a memorable fact. Do not fabricate 
       isDocumentGroundedQuery: Boolean(context.is_document_grounded_query),
       hasKnowledgeBaseEvidence,
       knowledge_chunk_count: mergedChunks.length,
+      question_chunks_kept: questionKept,
+      question_chunks_dropped: questionCount - questionKept,
+      question_chunk_drop_reason: questionKept < questionCount ? 'hard_ceiling' : null,
       system_prompt_estimated_tokens: systemPromptEstimatedTokens,
       current_articles_rendered: accounting.currentArticles,
       articles_removed_for_budget: accounting.articlesRemovedForBudget,

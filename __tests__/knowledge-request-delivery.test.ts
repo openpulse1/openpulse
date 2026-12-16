@@ -162,11 +162,12 @@ it('two named manifestos use 850-character excerpts and keep each party position
   for(const position of positions)expect(system).toContain(position);
 });
 
-it('unrelated knowledge remains expendable before article passages',async()=>{
+it('retains ranked passages without lexical overlap alongside the answering news article',async()=>{
   database(Array.from({length:10},(_,i)=>row('Unrelated historical background. '.repeat(90),'Old encyclopedia',i)));
   const {system}=await ask('What are the transport updates?');
   expect(system).toContain('Transport officials announced revised commuter timetables.');
-  expect(system).not.toContain('Unrelated historical background.');
+  expect(system).toContain('Unrelated historical background.');
+  expect(system).toContain('knowledge_chunk_count=6');
 });
 
 it('matched knowledge still yields at the hard ceiling',async()=>{
@@ -209,9 +210,11 @@ it('continues ordinary budget trimming when incidental knowledge matches a gener
   const {system: withoutKnowledge} = await ask(question, true);
   database(rows, rows, news);
   const {system} = await ask(question, true);
-  // Compare the entire returned system string, including diagnostics. Some
-  // retained background may add cost; it must not bypass normal article trims.
-  expect(Math.ceil(system.length / 4)).toBeLessThanOrEqual(Math.ceil(withoutKnowledge.length / 4) + 650);
+  // The six ranked excerpts can now exceed the old two-excerpt allowance.
+  // Check the cost outside that section and the actual surviving news text.
+  const outsideKnowledge = (text: string) => text.replace(/\nKNOWLEDGE BASE:\n[\s\S]*?\nPARLIAMENTARY RECORD \(PMG\):/, '');
+  expect(system).toContain('knowledge_chunk_count=6');
+  expect(outsideKnowledge(system).length).toBeLessThanOrEqual(outsideKnowledge(withoutKnowledge).length + 100);
   expect(system).toContain('Eskom announced stage 4 load shedding');
   expect(system).toContain('excerpt: omitted for budget');
 });
