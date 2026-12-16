@@ -3,7 +3,7 @@ import { questionAnchorProblem } from './matters';
 import { EXTRACTION_VERSION } from './discovery-v2/extract';
 import { GENERIC_CONTEXT, RESOLVER_VERSION, resolveOfficePhrases, resolveRecord, type Registry } from './discovery-v2/resolve';
 
-export const version = ['m5-v1', EXTRACTION_VERSION, RESOLVER_VERSION].join('/');
+export const version = ['m5-v2', EXTRACTION_VERSION, RESOLVER_VERSION].join('/');
 export const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 export type Source = { key: string; day: string; text: string };
 export type Anchor = { id: string; authority: string; jurisdiction: string; kind: string; reference: string; anchor: string };
@@ -49,12 +49,17 @@ function people(source: Source, registry: Registry) {
   return spans;
 }
 
+function referenceTokens(a: Anchor) {
+  if (questionAnchorProblem(a.kind, a.reference)) return [];
+  const tokens = a.reference.split(/[\s/.-]+/u).filter(Boolean);
+  return tokens.every(t => /^[\p{L}\p{N}]+$/u.test(t)) ? tokens : [];
+}
+
 function matters(text: string, anchors: Anchor[]) {
   const hits = new Map<string, Span>();
   for (const a of anchors) {
-    if (questionAnchorProblem(a.kind, a.reference)) continue;
-    const tokens = a.reference.split(/[\s/.-]+/u).filter(Boolean);
-    if (!tokens.length || !tokens.every(t => /^[\p{L}\p{N}]+$/u.test(t))) continue;
+    const tokens = referenceTokens(a);
+    if (!tokens.length) continue;
     const pattern = new RegExp('(?<![\\p{L}\\p{N}/-])' + tokens.join('[\\s/.-]+') + '(?![\\p{L}\\p{N}/-])', 'giu');
     for (const hit of text.matchAll(pattern)) {
       const start = hit.index, end = start + hit[0].length;
@@ -72,21 +77,45 @@ function matters(text: string, anchors: Anchor[]) {
   return [...hits.values()];
 }
 
+// A hit only permits extraction. Never infer a link from a token.
+const words = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+  .match(/[\p{L}\p{N}]+/gu) ?? [];
+export function possibleMatch(registry: Registry, anchors: Anchor[]) {
+  const tokens = new Set<string>();
+  function add(label: string) {
+    const last = words(label).at(-1);
+    if (last) tokens.add(last);
+  }
+  for (const p of registry.people) {
+    for (const label of [p.name, ...p.aliases ?? []]) {
+      add(label);
+      add(label.replace(/['‘’][^'‘’\s]+(?: [^'‘’\s]+)?['‘’]/gu, ' '));
+    }
+  }
+  for (const office of registry.offices) office.phrases.forEach(add);
+  for (const anchor of anchors) add(anchor.reference);
+  return (text: string) => words(text).some(token => tokens.has(token));
+}
+
 export function batch(rows: Source[], registry: Registry, anchors: Anchor[], after = '', budget = 1048576) {
   if (!Number.isSafeInteger(budget) || budget < 0 || budget > 1048576) throw Error('INVALID_BUDGET');
   const records = [];
+  const possible = possibleMatch(registry, anchors);
+  let skipped = 0;
   let bytes = 0;
-  for (const row of rows.slice(0, 16)) {
+  for (const row of rows.slice(0, 256)) {
     if (row.key <= after || !row.text?.trim() || Buffer.byteLength(row.text) > 65536 ||
         /(?:\d[ .-]?){13}/u.test(row.text)) throw Error('SOURCE_HOLD');
-    const spans = [...people(row, registry), ...matters(row.text, anchors)];
-    const charge = 1024 + 4096 * spans.length;
+    const extract = possible(row.text);
+    const spans = extract ? [...people(row, registry), ...matters(row.text, anchors)] : [];
+    const charge = spans.length ? 1152 + 4096 * spans.length : 0;
     if (bytes + charge > budget) break;
+    if (!extract) skipped++;
     bytes += charge;
     records.push({ key: row.key, day: row.day, digest: hash(row.text), spans });
     after = row.key;
   }
-  return { records, after, bytes, stopped: records.length < rows.length };
+  return { records, after, bytes, skipped, stopped: records.length < rows.length };
 }
 
 export type Link = { id: string; stratum: string; accuracy?: string | null };
@@ -116,12 +145,24 @@ export function precision(groups: ReturnType<typeof sample>) {
   const base = { population, sampled, strata };
   if (!sampled || strata.some(s => s.correct + s.wrong !== s.sampled))
     return { ...base, precision: null, interval95: null, status: 'INCOMPLETE' };
-  const perfect = strata.every(s => !s.wrong);
-  const estimate = perfect ? 1 : strata.reduce((v, s) => v + s.size / population * s.correct / s.sampled, 0);
-  const variance = strata.reduce((v, s) => s.size === s.sampled ? v : v + (s.size / population) ** 2 / s.sampled, 0);
-  let width = Math.sqrt(Math.log(80) * variance / 2);
-  if (perfect && variance) width = Math.log(40) / 385;
-  const lower = Math.max(0, estimate - width);
-  return { ...base, precision: estimate, interval95: [lower, Math.min(1, estimate + width)],
-    status: lower >= .99 ? 'PRECISION_MET' : 'FAIL' };
+  const estimate = strata.reduce((v, s) => v + s.size / population * s.correct / s.sampled, 0);
+  const observed = strata.every(s => !s.wrong) ? 1 : Math.min(1, estimate);
+  // Weighted without-replacement Chernoff bound. See the plan for the proof.
+  const effective = Math.min(...strata.map(s => s.sampled * population / s.size));
+  const lower = population === sampled ? observed : lower95(observed, effective);
+  const interval95 = [lower, population === sampled ? observed : 1];
+  if (sampled < 385) return { ...base, precision: observed, interval95, status: 'INCOMPLETE' };
+  return { ...base, precision: observed, interval95, status: lower >= .97 ? 'PRECISION_MET' : 'FAIL' };
+}
+
+function lower95(observed: number, effective: number) {
+  let lower = 0, upper = observed;
+  for (let i = 0; i < 64 && observed > 0; i++) {
+    const p = (lower + upper) / 2;
+    const kl = observed * Math.log(observed / p)
+      + (observed === 1 ? 0 : (1 - observed) * Math.log((1 - observed) / (1 - p)));
+    if (effective * kl >= Math.log(20)) lower = p;
+    else upper = p;
+  }
+  return lower;
 }

@@ -11,9 +11,13 @@ function json(value: unknown) {
   const data = Buffer.from(JSON.stringify(value)).toString('hex');
   return "convert_from(decode('" + data + "','hex'),'UTF8')::jsonb";
 }
-export function execute(db: Db, seed: string, phase: 'stage' | 'sample', approved?: string, budget = 1048576, expectedBatch?: string) {
+function validateInputs(seed: string, budget: number) {
   if (!/^[a-f0-9]{64}$/u.test(seed) || !Number.isSafeInteger(budget) || budget < 0 || budget > 1048576)
     throw Error('INVALID_PARAMETERS');
+}
+
+export function execute(db: Db, seed: string, phase: 'stage' | 'sample', approved?: string, budget = 1048576, expectedBatch?: string) {
+  validateInputs(seed, budget);
   const read = (query: string) => db.exportJson("set local role service_role; set local statement_timeout='90s'; select " + query);
   const freeze = read('to_jsonb(public.m5_freeze())');
   if (typeof freeze !== 'string' || !/^[a-f0-9]{64}$/u.test(freeze)) throw Error('MISSING_FREEZE');
@@ -23,7 +27,7 @@ export function execute(db: Db, seed: string, phase: 'stage' | 'sample', approve
     if (expectedBatch && expectedBatch !== hash(query)) throw Error('BATCH_CHANGED');
     const count = db.write(`begin isolation level read committed; set local role service_role;
       set local statement_timeout='90s'; set local lock_timeout='5s';
-      do $$ begin if public.m5_freeze() is distinct from '${freeze}' then raise exception 'DRIFT'; end if; end $$;
+      ${phase === 'sample' ? `do $$ begin if public.m5_freeze() is distinct from '${freeze}' then raise exception 'DRIFT'; end if; end $$;` : ''}
       select ${query}; commit;`);
     if (!/^\d+$/u.test(count)) throw Error('WRITE_REFUSED');
     return Number(count);
@@ -35,7 +39,7 @@ export function execute(db: Db, seed: string, phase: 'stage' | 'sample', approve
     const selected = new Set(groups.flatMap(g => g.selected.map(s => s.id)));
     if (frame.some(l => l.queued && !selected.has(l.id))) throw Error('SAMPLE_DRIFT');
     const remaining = frame.filter(l => selected.has(l.id) && !l.queued).map(l => l.id).sort();
-    const ids = remaining.slice(0, Math.min(128, Math.floor(budget / 4096)));
+    const ids = remaining.slice(0, Math.min(128, Math.floor(budget / 1792)));
     const query = `public.m5_sample('${run}',${json(ids)})`;
     const written = approved && ids.length ? write(query) : 0;
     return { ...base, ...precision(groups), sampleHash: hash([...selected].sort().join(',')),
@@ -43,35 +47,65 @@ export function execute(db: Db, seed: string, phase: 'stage' | 'sample', approve
   }
   const context = read('public.m5_context()') as { published: unknown; anchors: Anchor[] };
   const { registry, revision } = loadPublishedRegistry(context.published);
-  const page = read(`public.m5_page('${run}')`) as { after: string; rows: Source[] };
-  const { records, after, bytes, stopped } = batch(page.rows, registry, context.anchors, page.after, budget);
-  const payload = { run, version, revision, after: page.after, records };
+  const page = read(`public.m5_page('${run}')`) as { after: string; remaining: number; rows: Source[] };
+  const overhead = page.after ? 0 : 20480;
+  const available = Math.min(budget, page.remaining);
+  const result = batch(page.rows, registry, context.anchors, page.after, Math.max(0, available - overhead));
+  const records = available < overhead ? [] : result.records;
+  const after = records.at(-1)?.key ?? page.after;
+  const bytes = records.length ? result.bytes + overhead : 0;
+  const skipped = records.length ? result.skipped : 0;
+  const stopped = records.length < page.rows.length;
+  const payload = { run, freeze, version, revision, after: page.after, records };
   const query = `public.m5_stage(${json(payload)})`;
   const written = approved && records.length ? write(query) : 0;
   const spans = records.flatMap(r => r.spans);
   return { ...base, batchHash: hash(query), cursor: page.after, proposedCursor: after, planned: records.length, written,
-    bytes, stopped, complete: !page.rows.length, candidates: spans.filter(s => s.target).length,
+    bytes, skipped, stopped, complete: !page.rows.length, candidates: spans.filter(s => s.target).length,
     review: spans.filter(s => !s.target).length };
+}
+
+// Optional bounded sweep. Each page commits independently and revalidates the
+// original run hash. Never keep running into a second day's allowance.
+export function sweep(db: Db, seed: string, run: string, firstBatch: string) {
+  const day = () => new Date(Date.now() + 7200000).toISOString().slice(0, 10);
+  const start = day();
+  let bytes = 0, scanned = 0, skipped = 0, batches = 0;
+  let complete = false;
+  while (batches < 128 && bytes < 6291456 && day() === start) {
+    const page = execute(db, seed, 'stage', run, Math.min(1048576, 6291456 - bytes),
+      batches === 0 ? firstBatch : undefined);
+    if (!('complete' in page)) throw Error('STAGE_REQUIRED');
+    complete = page.complete;
+    if (!page.written) break;
+    scanned += page.written;
+    bytes += page.bytes;
+    skipped += page.skipped;
+    batches++;
+  }
+  return { run, seed, version, scanned, skipped, bytes, batches, complete };
 }
 
 async function main() {
   const [phase, seed, output, mode = 'plan', run, ...extra] = process.argv.slice(2);
   if (!output || !process.env.PGDATABASE || !process.env.PGHOST || extra.length ||
-      (phase !== 'stage' && phase !== 'sample') || !['plan', 'apply'].includes(mode) ||
-      (mode === 'apply' ? !run : !!run)) throw Error('ARGUMENTS');
+      (phase !== 'stage' && phase !== 'sample') || !['plan', 'apply', 'apply-sweep'].includes(mode) || (mode === 'apply-sweep' && phase !== 'stage') ||
+      (mode === 'plan' ? !!run : !run)) throw Error('ARGUMENTS');
   const db = psqlDb();
   const plan = execute(db, seed, phase);
-  let result = plan;
-  if (mode === 'apply') {
+  let result: typeof plan | ReturnType<typeof sweep> = plan;
+  if (mode !== 'plan') {
     if (plan.run !== run || !process.stdin.isTTY) throw Error('HOLD');
     console.log(JSON.stringify(plan));
     const io = createInterface({ input: process.stdin, output: process.stdout });
     try {
-      if (await io.question('Apply this private batch? Type yes: ') !== 'yes') throw Error('HOLD');
+      const scope = mode === 'apply-sweep' ? 'up to 128 private batches, 6 MiB total' : 'this private batch';
+      if (await io.question('Apply ' + scope + '? Type yes: ') !== 'yes') throw Error('HOLD');
     } finally { io.close(); }
   }
   const fd = openSync(output, 'wx', 0o600);
   try {
+    if (mode === 'apply-sweep') result = sweep(db, seed, run, plan.batchHash);
     if (mode === 'apply') result = execute(db, seed, phase, run, 1048576, plan.batchHash);
     writeFileSync(fd, JSON.stringify(result, null, 2) + '\n');
   } finally {

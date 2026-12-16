@@ -16,6 +16,14 @@ registry revision, active anchors and code version before writing. Stop on drift
 
 ## Candidates and review
 
+Build a set of normalized terminal tokens from accepted names, aliases,
+office phrases and matter references. Keep surname-only and possessive hits.
+A hit only admits the record to extraction. A miss advances the run cursor
+without storing a source row or creating review work. This deliberately
+excludes discovery of wholly unknown names in records with no potential
+registered reference. Every person-positive surface in the frozen discovery
+checks must survive even when tested against just its expected owner.
+
 Run unchanged M3 extraction and resolution against the published projection.
 Only stage an active canonical person with corroboration. Send weaker matches,
 ambiguous names and unresolved people to M4, without creating identities.
@@ -24,47 +32,93 @@ matter from participants. Keep only source pointers, digests, UTF-16 spans,
 version and decision codes with dependency edges. Keep historical assignments
 private. Stop for M4 corrections and re-freeze after re-evaluation.
 
-## Proposed precision gate
+## Precision gate
 
-Require at least 99% precision with a 95% confidence lower bound of 99%,
-matching the M3 resolved-link target because one false attribution can spread
-to many answers. Any wrong allegation or golden false merge blocks exit.
-Precommit a random seed independently before seeing judgments. Within each
-source × publication year, rank distinct occurrence links by seeded SHA-256.
-Draw without replacement ceil(385 × stratum size / population), capped at
-the stratum size. Six possible strata give 385–390 links or a census for
-smaller populations. Review all selected occurrences independently against
-frozen evidence through M4. Missing or unscored decisions block acceptance.
+Require at least 385 independently scored occurrences and a one-sided 95%
+lower confidence bound of at least 97%. A wrong allegation link or any
+golden false merge vetoes exit regardless of the numeric score. Check these
+vetoes separately against the reviewed passages and golden evidence. Missing
+judgments, empty populations and even a perfect census below 385 are incomplete.
 
-Use population weights for stratified precision. With zero observed errors,
-the probability of missing E wrong links is at most exp(-385 E / N) by
-multiplying the without-replacement miss probabilities. Inverting at 0.025
-gives a conservative two-sided 95% interval of [99.04%, 100%] for a perfect
-sample. For other outcomes use a conservative weighted Hoeffding interval
-with half-width sqrt(log(80) × sum(weight² / sample size) / 2), omitting
-census strata from variance. Each tail uses 0.0125 for this fallback bound
-and we reserve 0.025 for the perfect-sample rule. A census has exact precision.
-This evaluates proposed links only. Separately check recall, missing dates,
-queue coverage, golden cases and correction propagation before signing off.
+Freeze a random seed before review. Rank by seeded SHA-256 within each source
+and publication year. Draw without replacement ceil(385 × N_h / N), capped
+at N_h. Six possible strata give 385–390 selections for a sufficient frame.
+Estimate precision by weighting each stratum mean by w_h = N_h / N.
+For a census report the exact value. Otherwise set m = min(n_h / w_h).
+Invert m × KL(observed || p) = ln(20) below the observed proportion, using
+binary relative entropy and zero as the lower bound if none are correct.
 
-## Storage
+This conservative Chernoff bound permits different stratum sizes. For an
+upper-tail test, sampling without replacement has no larger exponential
+moment than independent draws within a stratum. Each draw has weight
+w_h/n_h ≤ 1/m. Convexity of the log moment in that weight bounds its
+contribution by m × w_h/n_h times the log moment at 1/m. Concavity in the
+stratum success rate then bounds the pooled moment by that for m equal
+Bernoulli draws at population precision. Optimizing gives exp(-m × KL).
+At m=385, a perfect sample has lower bound 99.22%. For a single large
+stratum, four errors in 385 meet the statistical gate and five fail.
+The gate measures precision of proposed links only. Check coverage separately.
 
-Reserve 4 KiB per occurrence for the compact row, graph and review overhead,
-plus 1 KiB per source. At 16 sources and three occurrences each this is
-208 KiB per batch, 2.54% of M3's 8 MiB daily alarm. At the planning rate of
-430 records/day this would be 5.46 MiB/day before live traffic. Limit M5 to
-1 MiB per invocation and per SAST day, checking remaining M3 headroom before
-each write. M3 can still consume its own allowance later. Measure real table,
-index and review growth separately on rehearsal and pause for insufficient
-headroom. No automatic publication, source deletion or retention change.
+## Local storage calibration
 
-At that density the conservative daily cap admits at most 78 records before
-sampling, less if M3 leaves insufficient space. Each sample ticket reserves
-another 4 KiB, so 385–390 tickets need 1.50–1.53 MiB across at least two
-days. These charges are planning estimates, not disk measurements. The live
-worker does not include M5 bytes in its own counter. Measure the eligible count,
-size distribution and time to recompute the freeze before choosing a production
-schedule. This pilot cap cannot keep up with the illustrative 430/day rate.
+The isolated PostgreSQL 17 test clones the migrated empty database for each
+density. Each clone stages 64 RSS articles and 64 official pages through the
+runner. Half the nonempty records use a dated confirmed title, half require
+review. The table shows pg_total_relation_size growth across the run cursor,
+records, candidates, dependencies and M4 queue, including indexes and TOAST.
+Source data is loaded before the baseline. Figures are bytes from the
+16 December calibration run (measured.log). Page allocation and index splits
+can vary between runs.
+
+| Spans per record | Total delta | Per record | Per span including overhead |
+|---:|---:|---:|---:|
+| 0 | 16,384 | 128 | — |
+| 1 | 548,864 | 4,288 | 4,288 |
+| 3 | 1,097,728 | 8,576 | 2,858.67 |
+| 10 | 2,965,504 | 23,168 | 2,316.80 |
+
+The zero case allocates a single cursor and no record rows. Budget 20,480
+once for the measured 16,384. Each nonempty record used 896 bytes in the
+records relation. Removing that and the fixed cursor gives a maximum of
+3,264 marginal bytes per span. Add 25% and round up to multiples of 128,
+charging 1,152 per nonempty record and 4,096 per span. Sample enqueue grew
+the same relations by 1,024–1,280 bytes per ticket. Reserve 1,792 each.
+These are conservative charges for this mix, not hard physical byte limits.
+Measure real mix, index growth, bloat and signed review overhead on rehearsal.
+WAL, source storage and future decision receipts are outside this calculation.
+
+## Throughput and headroom
+
+M5 can use at most 6 MiB per SAST day, leaving at least 2 MiB for M3
+when staging runs first. The shared 8 MiB limit counts live M3 payload
+charges and M5 charges. Live usage above 2 MiB reduces available staging.
+The M5 migration replaces m3_discovery_finish with the existing body plus
+the M5 charge lookup under the same advisory lock. Review that definition
+against the installed M3 before applying. Later live batches defer when the
+combined charge would exceed 8 MiB. Monitor deferred jobs and pause staging
+if live lag grows. No live traffic measurement informed this reservation.
+
+Storage-limited days below assume 6 MiB available each day. Include the
+cursor and 390 sample tickets. Reserve one whole nonempty record per day
+for batch rounding. For population N, nonempty fraction f and k spans per
+nonempty record, c = 1,152 + 4,096k. Days = ceil((Nfc + 719,360) /
+(6,291,456 − c)). Zero-span records need no recurring charge.
+
+| Eligible | 3% at 1 span | 3% at 3 spans | 3% at 10 spans | 10% at 3 spans | Maximum nonempty share at 3 spans for 21 days |
+|---:|---:|---:|---:|---:|---:|
+| 100,000 | 3 | 7 | 21 | 22 | 9.755% |
+| 200,000 | 6 | 13 | 41 | 43 | 4.8775% |
+| 300,000 | 8 | 20 | 61 | 65 | 3.2516% |
+
+Three percent is a sensitivity case, not an observed hit rate. For 300,000
+records the 21-day envelope holds at most 9,755 three-span records. At full
+three-span density the same populations need 215, 429 and 643 days for
+storage alone. The sampler also refuses frames above 150,000 links.
+Before approval measure the nonempty fraction and span distribution on a
+representative dry run, live headroom and full inventory scan time. Allow for
+at least 14,286 scanned records/day at 300,000. The projections exclude
+review time, drift holds, operator delays and any extra live charge.
+Do not claim the deadline on the basis of the sensitivity case alone.
 
 ## Operator protocol
 
@@ -96,8 +150,14 @@ node_modules/.bin/tsx scripts/m5-backfill.ts sample "$SEED" "$OUT" apply "$RUN"
 
 4. Obtain explicit approvals for staging and sample enqueue separately. Apply
    presents the batch and requires typed yes. Each invocation processes at most
-   16 records or 128 sample tickets. The largest committed source pointer is
-   the cursor. Source rows, dependencies, tickets and cursor commit together.
+   256 records (1 MiB charged) or 128 sample tickets by default. For a
+   separately approved bounded sweep use apply-sweep in place of apply on
+   stage. One typed yes covers at most 128 batches, 32,768 records and
+   6 MiB. The sweep checks the SAST day before starting each batch.
+   Each batch independently commits links, dependencies and review tickets
+   with the run cursor, scanned count, snapshot hash and last batch hash.
+   The snapshot covers zero-span sources too. Sampling requires matching
+   inventory hash, count and final source pointer.
    Re-plan after an interruption, including any lost output receipt. Stop if the
    run changes. Repeat staging until a fresh plan says complete. A zero-sized
    budget stop on a nonempty page needs investigation. Do not skip the row.

@@ -1,17 +1,18 @@
 import { expect, it } from 'vitest';
-import { batch, precision, sample, type Anchor } from '../lib/entities/m5-backfill';
+import golden from '../docs/phase-3/entity-intelligence/golden-set/discovery-checks-v1.json';
+import { batch, possibleMatch, precision, sample, type Anchor } from '../lib/entities/m5-backfill';
 
 const moya = { id: 'moya', name: 'Nasiphi Moya', aliases: ['Nasiphi Moya'], context: ['tshwane'] };
 const registry = { people: [moya], offices: [] };
 const row = (text: string, key = 'articles/a') => ({ text, key, day: '2025-04-12' });
 const source = row('Nasiphi Moya spoke in Tshwane.');
 it('resumes on whole records, stops within budget and reproduces candidates', () => {
-  const rows = Array.from({ length: 20 }, (_, i) => row(source.text, 'articles/' + String(i).padStart(2, '0')));
-  const first = batch(rows, registry, [], '', 5120);
+  const rows = Array.from({ length: 260 }, (_, i) => row(source.text, 'articles/' + String(i).padStart(3, '0')));
+  const first = batch(rows, registry, [], '', 5248);
   expect(first.records).toHaveLength(1);
   expect(first.stopped).toBe(true);
-  expect(batch(rows, registry, [], '', 5120)).toEqual(first);
-  expect(batch(rows.slice(1), registry, [], first.after).records).toHaveLength(16);
+  expect(batch(rows, registry, [], '', 5248)).toEqual(first);
+  expect(batch(rows.slice(1), registry, [], first.after).records).toHaveLength(199);
   expect(batch(rows, registry, [], '', 512).after).toBe('');
   expect(() => batch(rows, registry, [], first.after)).toThrow();
 });
@@ -20,7 +21,7 @@ it('keeps Nasiphi Moya one identity and sends missing facts and new people for r
   const [one, two, three] = batch([source, row('Nasiphi Moya spoke.', 'b'), row('Unknown Person spoke.', 'c')], registry, []).records;
   expect(one.spans.map(s => s.target)).toEqual(['moya']);
   expect(two.spans[0].target).toBeUndefined();
-  expect(three.spans[0].target).toBeUndefined();
+  expect(three.spans).toEqual([]);
   expect(registry.people).toEqual([moya]);
 });
 it('never auto-accepts ambiguous names or labels protected witnesses', () => {
@@ -46,12 +47,12 @@ it('reproduces proportionate samples and blocks incomplete scores', () => {
   const groups = sample(links, 'frozen');
   expect(groups).toEqual(sample([...links].reverse(), 'frozen'));
   expect(groups.map(g => g.selected.length)).toEqual([1, 385]);
-  expect(precision(groups).interval95?.[0]).toBeCloseTo(.99042, 4);
+  expect(precision(groups).interval95?.[0]).toBeCloseTo(.05 ** (1 / (385000 / 999)), 6);
   expect(precision(sample([], 's')).status).toBe('INCOMPLETE');
   groups[1].selected[0].accuracy = null;
   expect(precision(groups).status).toBe('INCOMPLETE');
   groups[1].selected[0].accuracy = 'wrong';
-  expect(precision(groups).status).toBe('FAIL');
+  expect(precision(groups).status).toBe('PRECISION_MET');
   expect(() => sample([links[0], links[0]], 's')).toThrow();
 });
 
@@ -65,4 +66,33 @@ it('requires dated titles and never extends a term through a keyword', () => {
   const [before, during] = batch([old, recent], dated, []).records;
   expect(before.spans[0].target).toBeUndefined();
   expect(during.spans[0].target).toBe('moya');
+});
+
+it('retains every golden person positive even with only that identity registered', () => {
+  const positives = golden.checks.filter(c => 'person' in c.expect);
+  expect(positives.length).toBeGreaterThan(0);
+  for (const { surface, expect: expected } of positives) {
+    const person = { id: 'fixture', name: String(expected.person), context: [] };
+    expect(possibleMatch({ people: [person], offices: [] }, [])(surface), surface).toBe(true);
+  }
+});
+
+it('skips unrelated records but retains aliases, possessives, accents and references', () => {
+  const people = [{ ...moya, aliases: ['Renée Dlamini', 'Khumalo'] }];
+  const anchor = { id: 'a', authority: 'court', jurisdiction: 'gauteng', kind: 'case', reference: 'REF-7', anchor: 'one' };
+  const check = possibleMatch({ people, offices: [] }, [anchor]);
+  for (const text of ['Móya’s speech', 'Renee Dlamini', 'Khumalo', 'court gauteng case REF/7']) expect(check(text)).toBe(true);
+  const result = batch([row('Unknown Person spoke.')], registry, []);
+  expect(result).toMatchObject({ skipped: 1, bytes: 0, after: 'articles/a' });
+  expect(result.records[0].spans).toEqual([]);
+});
+
+it('requires 385 scored links and a one-sided 95% lower bound of at least 97%', () => {
+  const links = Array.from({ length: 770 }, (_, i) => ({ id: String(i), stratum: 'rss/2025', accuracy: 'correct' }));
+  expect(precision(sample(links.slice(0, 384), 'seed')).status).toBe('INCOMPLETE');
+  const groups = sample(links, 'seed');
+  for (const item of groups[0].selected.slice(0, 4)) item.accuracy = 'wrong';
+  expect(precision(groups).status).toBe('PRECISION_MET');
+  groups[0].selected[4].accuracy = 'wrong';
+  expect(precision(groups).status).toBe('FAIL');
 });
