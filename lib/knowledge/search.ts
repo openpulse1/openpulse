@@ -5,6 +5,7 @@ import { extractKeywords } from './extract-keywords';
 import { isKnowledgeDocumentType, type KnowledgeDocumentType } from './document-types';
 import { PMG_ATTRIBUTION } from '@/lib/ingestion/pmg';
 import { IndexFailure, queryKnowledgeIndex } from './index-query';
+import { rerank } from './rerank';
 import { UUID } from './index-search';
 import { hydrateCitations } from './hydrate-citations';
 import type { CitationMetadata } from './provenance';
@@ -1679,14 +1680,32 @@ async function searchByVector(
     preExtractedKeywords !== undefined ? Promise.resolve(preExtractedKeywords) : extractKeywords(query),
   ]);
 
-  const postgres = () => postgresHybrid(queryEmbedding, queryKeywords, limit, documentTypes);
+  const flag = process.env.KNOWLEDGE_RERANK;
+  const method = process.env.KNOWLEDGE_RERANK_MODE === 'pair50' ? 'pairwise' : 'batch';
+  // Shadow keeps the original RPC limit. Its internal candidate set depends
+  // on match_count, so widening it could change the served order.
+  const shortlist = method === 'batch' ? 20 : 50;
+  const pool = flag === 'on' ? Math.max(limit, shortlist) : limit;
+  const postgres = () => postgresHybrid(queryEmbedding, queryKeywords, pool, documentTypes);
   const { rows, failed } = await hybridRows(mode, postgres, () =>
-    queryKnowledgeIndex(query, queryEmbedding, limit, documentTypes));
-
-  const results = rows
+    queryKnowledgeIndex(query, queryEmbedding, pool, documentTypes));
+  // A widened pool must never reach the caller unreranked.
+  let selected = rows.slice(0, limit);
+  let preserveHybridOrder = false;
+  if ((flag === 'on' || flag === 'shadow') && rows.length &&
+      !rows.some(row => documentTypes && !documentTypes.includes(row.document_type as KnowledgeDocumentType))) {
+    const pending = rerank(query, rows, { mode: method, shadow: flag === 'shadow' });
+    if (flag === 'on') {
+      const result = await pending;
+      // A failed rerank must preserve the fused input order as well.
+      preserveHybridOrder = true;
+      selected = result.rows.slice(0, limit);
+    }
+  }
+  const results = selected
     .map((row, index) => {
       const rrfScore = Number(row.rrf_score ?? 0);
-      const vectorRank = typeof row.vector_rank === 'number' ? row.vector_rank : index;
+      const vectorRank = !preserveHybridOrder && typeof row.vector_rank === 'number' ? row.vector_rank : index;
       const ranked = toRankedResult(row, 'vector', rrfScore, terms, vectorRank, [], matcher);
       ranked.rpcOrder = index;
       ranked.rrf_score = rrfScore;

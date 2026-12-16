@@ -34,3 +34,22 @@ Run the disposable integration test with `HARNESS_DB_TEST=isolated-local node_mo
 With read approval, an authenticated Azure CLI session with Search data read access and the sealed embedding cache, run `h run "$setfile" --retrieval index`. This measures the application's hybrid leg against the `knowledge` alias using the full question and the cached vector. The runner excludes application priority and lexical assembly, just as the Postgres benchmark scores its RPC directly. It refuses provider errors instead of scoring a Postgres fallback. Do not combine it with `--search-index` or `--keywords`. The summary records the retrieval backend, and the common hybrid column allows comparison to the corresponding Postgres run without a keyword file.
 
 The backend uses its system identity. With KNOWLEDGE_RETRIEVAL unset or unrecognised it uses Postgres. In shadow mode it serves Postgres and logs the two hybrid ID lists (up to ten per leg) and latencies before priority assembly. In index mode a failed, invalid or empty Search response falls back to the same Postgres RPC with the same vector and class restrictions. The Search deadline is 1,500 ms including backend token acquisition. The existing table-based title, keyword, Chapter 9 and manifesto searches still run when applicable. Set KNOWLEDGE_RETRIEVAL=postgres to roll back.
+
+## B4 Decision measurements
+
+Use the sealed question file beside its matching embedding cache. With separate approval for each Search read and paid run, use the commands below once per set. The first two commands print estimates and refuse before retrieval when the paid switch is absent.
+
+```sh
+h run "$setfile" --retrieval index --rerank batch20 --floor 0
+h run "$setfile" --retrieval index --rerank pair50 --floor 0
+h run "$setfile" --retrieval index --rerank batch20 --floor 0 --allow-paid
+h run "$setfile" --retrieval index --rerank pair50 --floor 0 --allow-paid
+```
+
+The harness uses the signed-in CLI identity for Search and Decision. The backend uses its managed identity. Both use the Cognitive Services audience for Decision. Only if key authentication is required, supply KNOWLEDGE_DECISION_API_KEY through a secret reference. A configured key overrides Entra for Decision only. Never put a credential on the command line.
+
+The estimate uses the December observations rounded to 800 tokens per batch passage or 850 per pair at USD 0.042 per million input tokens. The per-run budget is 8 million input tokens. Each dispatch reserves the UTF-8 request size plus 512 tokens for overhead. Confirmed usage replaces the reservation and uncertain attempts consume the full reservation. This is a client-side limit. Verify actual billed usage separately. A failed question stops the benchmark. Inspect the log before authorizing another run.
+
+The harness scores up to ten retained chunks. The summary records per-question scores, IDs, usage and counts including no-answer questions. The original hybrid score stays attached to each retained chunk. Use the rerank probabilities in the summary for floor analysis. A changed floor on a new live run incurs new charges.
+
+KNOWLEDGE_RERANK defaults to off. Shadow uses only the original pool to preserve the served order and latency. On widens the candidate pool to 20 by default or 50 with KNOWLEDGE_RERANK_MODE=pair50. Both modes leave priority assembly and document restrictions in place. No production floor or document cap is selected yet. Before activation, confirm both sets reach Hit@5 of 0.93 and MRR of 0.80 or higher with no class regression. Choose any floor separately using answer reviews and no-answer cases.

@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { decisionScope, rerank, TokenBudget } from '../../lib/knowledge/rerank';
 import { z } from 'zod';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -95,7 +96,7 @@ export async function embed(set: SetFile, paid: boolean, provider = async (s: st
   } finally { unlinkSync(lock); }
 }
 
-const hit = z.object({ id: label, title: z.string(), content: z.string(), score: z.number() });
+const hit = z.object({ id: label, chunk: z.string().optional(), title: z.string(), content: z.string(), score: z.number() });
 type Hit = z.infer<typeof hit>;
 function postgres(sql: string): Hit[] {
   return JSON.parse(subprocess('psql', ['-XqAtw', '-v', 'ON_ERROR_STOP=1'], sql));
@@ -116,7 +117,7 @@ export function loadKeywords(set: SetFile, path: string) {
   return { keywords: data.keywords, hash: hash(raw) };
 }
 
-function query(set: SetFile, vectors: Record<string, number[]>, keywords?: Record<string, string>) {
+function query(set: SetFile, vectors: Record<string, number[]>, keywords?: Record<string, string>, pool = 10) {
   const input = set.questions.map(q => ({ id: q.id, emb: vectors[key(q)],
     kw: keywords ? keywords[q.id] : fallbackKeywords(q) }));
   // Only hex enters the SQL text, via stdin. No psql interpolation or credentials in argv.
@@ -127,8 +128,8 @@ function query(set: SetFile, vectors: Record<string, number[]>, keywords?: Recor
         'hex'),'UTF8')::jsonb) x
     )
     select coalesce(json_agg(json_build_object('id',x->>'id','title',r.source_title,'content',r.content,
-      'score',r.rrf_score) order by x->>'id',r.ordinality),'[]')
-    from questions cross join lateral public.match_knowledge_chunks((x->>'emb')::vector,x->>'kw',10)
+      'score',r.rrf_score${pool === 10 ? '' : ",'chunk',r.id"}) order by x->>'id',r.ordinality),'[]')
+    from questions cross join lateral public.match_knowledge_chunks((x->>'emb')::vector,x->>'kw',${pool})
       with ordinality r;
     rollback;`;
 }
@@ -156,7 +157,7 @@ async function search(set: SetFile, vectors: Record<string, number[]>, index: st
 
 // Measure the same hybrid leg as the application, before its editorial
 // priorities. A provider failure must never become a Postgres benchmark.
-async function adapterHits(set: SetFile, vectors: Record<string, number[]>) {
+async function adapterHits(set: SetFile, vectors: Record<string, number[]>, pool: number) {
   const { queryKnowledgeIndex } = await import('../../lib/knowledge/index-query');
   const { AzureCliCredential } = await import('@azure/identity');
   const credential = new AzureCliCredential();
@@ -167,9 +168,9 @@ async function adapterHits(set: SetFile, vectors: Record<string, number[]>) {
       access = await credential.getToken('https://search.azure.com/.default');
     }
     const token = access.token;
-    const docs = await queryKnowledgeIndex(q.question, vectors[key(q)], 10, null, async () => token);
+    const docs = await queryKnowledgeIndex(q.question, vectors[key(q)], pool, null, async () => token);
     for (const doc of docs) {
-      rows.push({ id: q.id, title: doc.source_title ?? '', content: doc.content, score: doc.rrf_score });
+      rows.push({ id: q.id, chunk: doc.id, title: doc.source_title ?? '', content: doc.content, score: doc.rrf_score });
     }
   }
   return rows;
@@ -194,8 +195,60 @@ export function score(questions: Question[], modes: Record<string, Hit[]>) {
   return results.extend({ tsv: z.string(), report: z.string() }).parse(JSON.parse(data));
 }
 
+const rerankMode = z.enum(['off', 'batch20', 'pair50']);
+type Measurement = { mode: z.infer<typeof rerankMode>; floor: number; allowPaid: boolean };
+const cap = 8_000_000;
+function planMeasurement(count: number, options: Measurement) {
+  const { mode, floor, allowPaid } = options;
+  rerankMode.parse(mode);
+  z.number().min(0).max(1).parse(floor);
+  if (mode === 'off') {
+    if (floor || allowPaid) throw Error('USAGE');
+    return 10;
+  }
+  // Rounded up from 10 Dec batch-v1 and AI Search noul-v2 usage.
+  const pool = mode === 'batch20' ? 20 : 50;
+  const estimatedTokens = count * pool * (pool === 20 ? 800 : 850);
+  console.log(JSON.stringify({ mode, floor, estimatedTokens, estimatedUSD: estimatedTokens * 0.042 / 1e6,
+    tokenCap: cap, capUSD: 0.336 }));
+  if (!allowPaid) throw Error('ALLOW_PAID_REQUIRED');
+  if (estimatedTokens > cap) throw Error('TOKEN_CAP');
+  return pool;
+}
+
+async function measure(set: SetFile, hits: Hit[], options: Measurement) {
+  const { AzureCliCredential } = await import('@azure/identity');
+  const credential = new AzureCliCredential();
+  let access: { token: string; expiresOnTimestamp: number } | undefined;
+  async function token(signal: AbortSignal) {
+    if (!access || access.expiresOnTimestamp < Date.now() + 60_000) {
+      access = await credential.getToken(decisionScope, { abortSignal: signal });
+    }
+    return access.token;
+  }
+  const budget = new TokenBudget(cap);
+  const ranked: Hit[] = [];
+  const questions = [];
+  for (const q of set.questions) {
+    const candidates = hits.filter(h => h.id === q.id).map(h => ({ ...h, id: h.chunk }));
+    const result = await rerank(q.question, candidates, {
+      mode: options.mode === 'batch20' ? 'batch' : 'pairwise', floor: options.floor, token, budget,
+    });
+    // Never publish a mixed baseline/reranked score or spend past an uncertain failure.
+    if (result.log.fallback) throw Error('RERANK_' + result.log.fallback.toUpperCase());
+    const kept = result.rows.slice(0, 10);
+    ranked.push(...kept.map(row => ({ ...row, id: q.id })));
+    questions.push({ id: q.id, kept: kept.length, ...result.log });
+  }
+  return { ranked, details: { mode: options.mode, floor: options.floor, questions,
+    inputTokens: questions.reduce((n, q) => n + q.tokens, 0), chargedAgainstCap: budget.used } };
+}
+
 export async function run(set: SetFile, index?: string, pg = postgres, root = join(homedir(), 'openpulse-evidence'),
-  keywordPath?: string, retrieval: 'postgres' | 'index' = 'postgres') {
+  keywordPath?: string, retrieval: 'postgres' | 'index' = 'postgres',
+  measurement: Measurement = { mode: 'off', floor: 0, allowPaid: false }) {
+  if (index !== undefined && measurement.mode !== 'off') throw Error('USAGE');
+  const pool = planMeasurement(set.questions.length, measurement);
   if (retrieval === 'index' && (index !== undefined || keywordPath !== undefined)) throw Error('USAGE');
   if (!set.sealed) throw Error('UNSEALED');
   const { vectors } = cacheFor(set, false);
@@ -203,13 +256,19 @@ export async function run(set: SetFile, index?: string, pg = postgres, root = jo
   const started = new Date().toISOString();
   const given = keywordPath === undefined ? undefined : loadKeywords(set, keywordPath);
   const modes: Record<string, Hit[]> = { hybrid: retrieval === 'index'
-    ? await adapterHits(set, vectors) : pg(query(set, vectors, given?.keywords)) };
+    ? await adapterHits(set, vectors, pool) : pg(query(set, vectors, given?.keywords, pool)) };
+  const measured = measurement.mode === 'off' ? undefined : await measure(set, modes.hybrid, measurement);
+  if (measured) modes.hybrid = measured.ranked;
   if (index !== undefined) modes.search = await search(set, vectors, index);
   const { tsv, report, ...metrics } = score(set.questions, modes);
-  const data = { ...metrics, sha256: set.sha256, fileHash: set.fileHash, started, cacheHash, model,
+  const data = { ...metrics, rerank: measured?.details, sha256: set.sha256, fileHash: set.fileHash, started, cacheHash, model,
     ruleHash: hash(readFileSync(join(here, 'r0_relevance.py'), 'utf8')), keywords: given?.hash ?? 'fallback', retrieval, searchIndex: retrieval === 'index' ? 'knowledge' : index ?? null };
   summary.parse(data);
-  const files = { 'run.tsv': tsv, 'report.md': retrieval === 'index' ? 'Retrieval: knowledge alias (hybrid)\n\n' + report : report, 'summary.json': JSON.stringify(data, null, 2) + '\n' };
+  const header = retrieval === 'index' ? 'Retrieval: knowledge alias (hybrid)\n\n' : '';
+  const counts = measured ? '\n## ' + measurement.mode + ' with floor ' + measurement.floor +
+    '\n\n| Question | Chunks kept |\n|---|---:|\n' +
+    measured.details.questions.map(q => '| ' + q.id + ' | ' + q.kept + ' |\n').join('') : '';
+  const files = { 'run.tsv': tsv, 'report.md': header + report + counts, 'summary.json': JSON.stringify(data, null, 2) + '\n' };
   const folder = join(root, `harness-${set.name}-${started.replace(/[-:.]/gu, '')}`);
   mkdirSync(root, { recursive: true, mode: 0o700 });
   mkdirSync(folder, { mode: 0o700 });
@@ -240,9 +299,17 @@ export function compare(current: unknown, baseline: unknown) {
   return failures;
 }
 
+function measurementArgs(action: string, values: { rerank?: string; floor?: string; 'allow-paid'?: boolean }) {
+  if ((values.rerank !== undefined || values.floor !== undefined || values['allow-paid']) && action !== 'run') throw Error('USAGE');
+  const mode = rerankMode.parse(values.rerank ?? 'off');
+  if (values.floor !== undefined && (!values.floor.trim() || mode === 'off')) throw Error('USAGE');
+  return { mode, floor: Number(values.floor ?? 0), allowPaid: !!values['allow-paid'] };
+}
+
 async function main() {
   const { values, positionals: [action, path, other, ...rest] } = parseArgs({ allowPositionals: true,
-    options: { retrieval: { type: 'string' }, 'yes-paid': { type: 'boolean' }, 'search-index': { type: 'string' }, keywords: { type: 'string' } } });
+    options: { rerank: { type: 'string' }, floor: { type: 'string' }, 'allow-paid': { type: 'boolean' }, retrieval: { type: 'string' }, 'yes-paid': { type: 'boolean' }, 'search-index': { type: 'string' }, keywords: { type: 'string' } } });
+  const measurement = measurementArgs(action, values);
   const retrieval = values.retrieval ?? 'postgres';
   if ((retrieval !== 'postgres' && retrieval !== 'index') || (values.retrieval !== undefined && action !== 'run')) throw Error('USAGE');
   if (!path || rest.length || (action === 'compare') !== Boolean(other) ||
@@ -262,7 +329,7 @@ async function main() {
       run: 'Cached vectors only, fallback keywords unless --keywords gives a frozen file, read-only Postgres hybrid top 10, optional --search-index hybrid. Separate no_answer diagnostics. Private evidence and checksums.' }));
   } else if (action === 'embed') {
     console.log(JSON.stringify({ embedded: await embed(set, !!values['yes-paid']) }));
-  } else if (action === 'run') console.log(await run(set, values['search-index'], undefined, undefined, values.keywords, retrieval));
+  } else if (action === 'run') console.log(await run(set, values['search-index'], undefined, undefined, values.keywords, retrieval, measurement));
   else throw Error('USAGE');
 }
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

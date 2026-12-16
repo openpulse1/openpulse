@@ -7,7 +7,7 @@ const endpoint = 'https://srch-openpulse-prod.search.windows.net/indexes/knowled
 const scope = 'https://search.azure.com/.default';
 export const INDEX_TIMEOUT_MS = 1500;
 const hit = z.object({
-  id: z.string().regex(UUID), title: z.string().nullable(), source_title: z.string().nullable(),
+  id: z.string().regex(UUID), parent_document_id: z.string().nullish(), title: z.string().nullable(), source_title: z.string().nullable(),
   content: z.string().regex(/\S/), document_type: z.enum(KNOWLEDGE_DOCUMENT_TYPES),
   classification_status: z.enum(['accepted', 'review']), chunk_index: z.int().nonnegative(),
   source_url: z.string().nullable(), source_author: z.string().nullable(),

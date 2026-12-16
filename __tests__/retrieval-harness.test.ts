@@ -182,6 +182,16 @@ it('scores the alias through the adapter with cached vectors and a recorded sour
     expect(send.mock.calls[0][0]).toContain('/indexes/knowledge/');
     send.mockResolvedValueOnce(Response.json({}, { status: 403 }));
     await expect(run(set, undefined, pg, temp(), undefined, 'index')).rejects.toThrow('INDEX_AUTH');
+    const measurement = { mode: 'batch20', floor: 0.1, allowPaid: false } as const;
+    await expect(run(set, undefined, pg, temp(), undefined, 'index', measurement)).rejects.toThrow('ALLOW_PAID_REQUIRED');
+    expect(send).toHaveBeenCalledTimes(2);
+    send.mockResolvedValueOnce(Response.json({ value: [response] }))
+      .mockResolvedValueOnce(Response.json({ answers: { p01: { noul: 0.8 } }, usage: { input_tokens: 125 } }));
+    const paid = await run(set, undefined, pg, temp(), undefined, 'index', { ...measurement, allowPaid: true });
+    const measured = JSON.parse(readFileSync(join(paid, 'summary.json'), 'utf8'));
+    expect(measured.rerank).toMatchObject({ inputTokens: 125, questions: [{ kept: 1, probabilities: [0.8] }] });
+    expect(measured.modes.hybrid.ALL.hits5).toBe(1);
+    expect(JSON.parse(String(send.mock.calls[2][1].body)).top).toBe(20);
     expect(pg).not.toHaveBeenCalled();
   } finally {
     vi.doUnmock('@azure/identity');

@@ -183,3 +183,44 @@ it('logs a fixed reason when the managed identity fails without disclosing its e
     reason: 'auth', index_ms: expect.any(Number),
   });
 });
+
+it.each(['postgres', 'index'])('reranks %s within the type restriction and original output limit', async mode => {
+  vi.stubEnv('KNOWLEDGE_RETRIEVAL', mode);
+  vi.stubEnv('KNOWLEDGE_RERANK', 'on');
+  const docs = [doc(1), doc(2)].map((d, i) => ({ ...d, vector_rank: i + 1 }));
+  h.rpc.mockResolvedValue({ data: docs, error: null });
+  if (mode === 'index') h.send.mockResolvedValueOnce(Response.json({ value: docs }));
+  h.send.mockResolvedValueOnce(Response.json({ answers: { p01: { noul: 0.2 }, p02: { noul: 0.9 } },
+    usage: { input_tokens: 55 } }));
+  expect((await ask()).results.map(r => r.id)).toEqual([id(2)]);
+  if (mode === 'index') expect(body()).toMatchObject({ top: 20, filter: expect.stringContaining('report') });
+  else expect(h.rpc.mock.calls[0][1]).toMatchObject({ match_count: 20, filter_document_types: ['report'] });
+});
+it.each([undefined, 'off', 'typo'])('makes no Decision request with flag %s', async mode => {
+  vi.stubEnv('KNOWLEDGE_RERANK', mode);
+  await ask();
+  expect(h.send).toHaveBeenCalledTimes(1);
+});
+it('serves the original limit and order without waiting for shadow scores', async () => {
+  vi.stubEnv('KNOWLEDGE_RERANK', 'shadow');
+  vi.stubEnv('KNOWLEDGE_DECISION_API_KEY', 'private-key');
+  const deferred = Promise.withResolvers<Response>();
+  h.send.mockResolvedValueOnce(Response.json({ value: [doc(1), doc(2)] })).mockReturnValueOnce(deferred.promise);
+  const answer = await searchKnowledgeBaseHybrid('Transport updates', 2, 'transport');
+  expect(answer.results.map(r => r.id)).toEqual([id(1), id(2)]);
+  expect(body().top).toBe(2);
+  deferred.resolve(Response.json({ answers: { p01: { noul: 0 }, p02: { noul: 1 } }, usage: { input_tokens: 5 } }));
+  await vi.waitFor(() => expect(console.log).toHaveBeenCalledWith('[knowledge/rerank]', expect.objectContaining({
+    shadow: true, input_ids: [id(1), id(2)], output_ids: [id(2), id(1)],
+  })));
+});
+
+it('retains fused Postgres order after Decision fails even if vector ranks disagree', async () => {
+  vi.stubEnv('KNOWLEDGE_RETRIEVAL', 'postgres');
+  vi.stubEnv('KNOWLEDGE_RERANK', 'on');
+  h.rpc.mockResolvedValue({ data: [{ ...doc(1), vector_rank: 2 }, { ...doc(2), vector_rank: 1 }], error: null });
+  h.send.mockResolvedValueOnce(new Response(null, { status: 403 }));
+  const answer = await searchKnowledgeBaseHybrid('Transport updates', 2, 'transport');
+  expect(answer.results.map(r => r.id)).toEqual([id(1), id(2)]);
+  expect(console.log).toHaveBeenCalledWith('[knowledge/rerank]', expect.objectContaining({ fallback: 'auth' }));
+});
