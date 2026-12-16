@@ -181,3 +181,20 @@ it('runs an authenticated rebuild with a mocked data API and Search, without adv
   expect(await response.json()).toMatchObject({ health: 'healthy', batches: 1, upserts: 1, next_after: null });
   expect(send.mock.calls.filter(([url]) => String(url).includes('checkpoint_knowledge_index'))).toHaveLength(1);
 });
+
+it('states every attribute that would turn a whole field value into one term', () => {
+  // Azure enables filter, sort and facet on unstated attributes; a value over
+  // 32,766 bytes then fails upload (1,080 provenance records did on 16 Dec).
+  const allowed: Record<string, string[]> = {
+    id: ['filterable', 'sortable'], document_type: ['filterable'], parent_document_id: ['filterable'],
+    canonical_source_id: ['filterable'], published_at: ['filterable', 'sortable'], classification_status: ['filterable'],
+  };
+  for (const field of schema.fields.filter(f => f.type !== 'Collection(Edm.Single)')) {
+    const on = (['filterable', 'sortable', 'facetable'] as const).filter(k => {
+      const value = (field as Record<string, unknown>)[k];
+      expect(typeof value, field.name + '.' + k).toBe('boolean');
+      return value === true;
+    });
+    expect(on, field.name).toEqual(allowed[field.name] ?? []);
+  }
+});

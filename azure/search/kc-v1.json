@@ -6,25 +6,33 @@
       "type": "Edm.String",
       "key": true,
       "filterable": true,
-      "sortable": true
+      "sortable": true,
+      "facetable": false
     },
     {
       "name": "title",
       "type": "Edm.String",
       "searchable": true,
-      "analyzer": "en.microsoft"
+      "analyzer": "en.microsoft",
+      "filterable": false,
+      "sortable": false,
+      "facetable": false
     },
     {
       "name": "document_type",
       "type": "Edm.String",
       "filterable": true,
-      "facetable": true
+      "facetable": false,
+      "sortable": false
     },
     {
       "name": "content",
       "type": "Edm.String",
       "searchable": true,
-      "analyzer": "en.microsoft"
+      "analyzer": "en.microsoft",
+      "filterable": false,
+      "sortable": false,
+      "facetable": false
     },
     {
       "name": "embedding",
@@ -39,74 +47,97 @@
       "name": "parent_document_id",
       "type": "Edm.String",
       "searchable": false,
-      "filterable": true
+      "filterable": true,
+      "sortable": false,
+      "facetable": false
     },
     {
       "name": "canonical_source_id",
       "type": "Edm.String",
       "searchable": false,
-      "filterable": true
+      "filterable": true,
+      "sortable": false,
+      "facetable": false
     },
     {
       "name": "chunk_index",
       "type": "Edm.Int32",
       "searchable": false,
-      "filterable": false
+      "filterable": false,
+      "sortable": false,
+      "facetable": false
     },
     {
       "name": "source_title",
       "type": "Edm.String",
       "searchable": true,
-      "filterable": false
+      "filterable": false,
+      "sortable": false,
+      "facetable": false
     },
     {
       "name": "institution",
       "type": "Edm.String",
       "searchable": true,
-      "filterable": false
+      "filterable": false,
+      "sortable": false,
+      "facetable": false
     },
     {
       "name": "published_at",
       "type": "Edm.DateTimeOffset",
       "searchable": false,
       "filterable": true,
-      "sortable": true
+      "sortable": true,
+      "facetable": false
     },
     {
       "name": "source_url",
       "type": "Edm.String",
       "searchable": false,
-      "filterable": false
+      "filterable": false,
+      "sortable": false,
+      "facetable": false
     },
     {
       "name": "source_author",
       "type": "Edm.String",
       "searchable": false,
-      "filterable": false
+      "filterable": false,
+      "sortable": false,
+      "facetable": false
     },
     {
       "name": "page_start",
       "type": "Edm.Int32",
       "searchable": false,
-      "filterable": false
+      "filterable": false,
+      "sortable": false,
+      "facetable": false
     },
     {
       "name": "page_end",
       "type": "Edm.Int32",
       "searchable": false,
-      "filterable": false
+      "filterable": false,
+      "sortable": false,
+      "facetable": false
     },
     {
       "name": "source_provenance",
       "type": "Edm.String",
       "searchable": false,
-      "filterable": false
+      "filterable": false,
+      "sortable": false,
+      "facetable": false
     },
     {
       "name": "classification_status",
       "type": "Edm.String",
       "searchable": false,
-      "filterable": true
+      "filterable": true,
+      "sortable": false,
+      "facetable": false
     }
   ],
   "vectorSearch": {

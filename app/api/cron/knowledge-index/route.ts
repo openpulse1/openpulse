@@ -47,7 +47,10 @@ export async function POST(request: NextRequest) {
     } finally {
       await db.checkpoint(null, null, true);
     }
-  } catch {
+  } catch (error) {
+    // Error codes only (INDEX_PARTIAL, JOB_DEADLINE, ...); never request data.
+    const reason = error instanceof Error ? error.message.slice(0, 80) : 'unknown';
+    console.error(JSON.stringify({ event: 'knowledge_index_failed', mode, index, reason }));
     return NextResponse.json({ error: 'INDEX_RUN_FAILED' }, { status: 503 });
   }
 }
