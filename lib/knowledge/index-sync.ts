@@ -107,5 +107,6 @@ export async function runIndex(db: IndexStore, search: SearchWriter, state: Stat
   const [pending] = await db.changes(cursor, 1);
   stats.lag_seconds = age(pending?.at ?? null);
   const incomplete = next || (mode === 'sync' && pending) || (mode === 'reconcile' && stats.diff_count);
-  return { ...stats, health: incomplete ? 'warning' : 'healthy', next_after: next };
+  const pruned = mode === 'reconcile' && !incomplete && timeLeft() ? await db.prune() : 0;
+  return { ...stats, pruned, health: incomplete ? 'warning' : 'healthy', next_after: next };
 }

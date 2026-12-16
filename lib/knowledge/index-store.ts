@@ -24,6 +24,11 @@ export function indexStore(db: Database, index: string, owner: string) {
       });
       if (error) throw new Error('INDEX_CHECKPOINT');
     },
+    async prune(): Promise<number> {
+      const { data, error } = await db.rpc('prune_knowledge_index_changes', {});
+      if (error || !Number.isSafeInteger(data) || data < 0 || data > 1000) throw new Error('INDEX_PRUNE');
+      return data;
+    },
     async changes(cursor: number, size: number): Promise<Change[]> {
       const { data, error } = await db.from('knowledge_index_changes').select('seq,chunk_id,op,at')
         .gt('seq', cursor).order('seq').limit(size);

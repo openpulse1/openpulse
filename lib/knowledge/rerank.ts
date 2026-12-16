@@ -160,6 +160,6 @@ export async function rerank<T extends Passage>(question: string, input: T[], op
   const ids = (items: T[]) => items.map(r => r.id).filter(id => id && UUID.test(id));
   const log = { ...usage, mode: options.mode, shadow: !!options.shadow, input_ids: ids(rows),
     output_ids: ids(output), probabilities: scores, latency_ms: Math.round(performance.now() - start), fallback };
-  console.log('[knowledge/rerank]', log);
+  console.log('[knowledge/rerank]', JSON.stringify(log));
   return { rows: output, log };
 }

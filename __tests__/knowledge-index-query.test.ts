@@ -156,7 +156,8 @@ it.each([200, 403])('answers from Postgres without waiting for shadow and logs o
   const docs = rows.map((r, i) => ({ ...r, id: id(i) }));
   response.resolve(Response.json({ value: docs }, { status }));
   await vi.waitFor(() => expect(console.log).toHaveBeenCalledTimes(1));
-  expect(console.log).toHaveBeenCalledWith('[knowledge/search] shadow', {
+  expect(console.log).toHaveBeenCalledWith('[knowledge/search] shadow', expect.any(String));
+  expect(JSON.parse(vi.mocked(console.log).mock.calls[0][1])).toEqual({
     postgres_ids: rows.slice(0, 10).map(r => r.id), index_ids: status === 200 ? docs.slice(0, 10).map(r => r.id) : [],
     postgres_ms: expect.any(Number), index_ms: expect.any(Number), fallback: status === 200 ? null : 'auth', postgres_failed: false,
   });
@@ -210,10 +211,14 @@ it('serves the original limit and order without waiting for shadow scores', asyn
   expect(answer.results.map(r => r.id)).toEqual([id(1), id(2)]);
   expect(body().top).toBe(2);
   deferred.resolve(Response.json({ answers: { p01: { noul: 0 }, p02: { noul: 1 } }, usage: { input_tokens: 5 } }));
-  await vi.waitFor(() => expect(console.log).toHaveBeenCalledWith('[knowledge/rerank]', expect.objectContaining({
+  await vi.waitFor(() => expect(rerankLog()).toMatchObject({
     shadow: true, input_ids: [id(1), id(2)], output_ids: [id(2), id(1)],
-  })));
+  }));
 });
+
+function rerankLog() {
+  return JSON.parse(vi.mocked(console.log).mock.calls.find(([tag]) => tag === '[knowledge/rerank]')?.[1] ?? '{}');
+}
 
 it('retains fused Postgres order after Decision fails even if vector ranks disagree', async () => {
   vi.stubEnv('KNOWLEDGE_RETRIEVAL', 'postgres');
@@ -222,5 +227,5 @@ it('retains fused Postgres order after Decision fails even if vector ranks disag
   h.send.mockResolvedValueOnce(new Response(null, { status: 403 }));
   const answer = await searchKnowledgeBaseHybrid('Transport updates', 2, 'transport');
   expect(answer.results.map(r => r.id)).toEqual([id(1), id(2)]);
-  expect(console.log).toHaveBeenCalledWith('[knowledge/rerank]', expect.objectContaining({ fallback: 'auth' }));
+  expect(rerankLog()).toMatchObject({ fallback: 'auth' });
 });

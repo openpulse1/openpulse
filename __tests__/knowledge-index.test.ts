@@ -23,6 +23,7 @@ function fixture() {
   }));
   const rows = [row(1), row(2)];
   const db: IndexStore = {
+    prune: vi.fn(async () => 4),
     claim: async () => state,
     checkpoint: vi.fn(async (seq: number | null) => { if (seq !== null) state.cursor = seq; }),
     page: vi.fn(async (after: string | null) => rows.filter(r => !after || r.id > after).slice(0, 1)),
@@ -67,6 +68,13 @@ it.each([401, 207, 200])('does not checkpoint failed or incomplete documents (HT
   expect(db.checkpoint).not.toHaveBeenCalled();
 });
 
+it('skips retention on a persistent gap', async () => {
+  const { db, state, search } = fixture();
+  search.write = async () => 1;
+  expect((await runIndex(db, search, state, 'reconcile', deadline())).health).toBe('warning');
+  expect(db.prune).not.toHaveBeenCalled();
+});
+
 it('repairs equal-size sets with a missing row and an orphan, then verifies the difference', async () => {
   const { db, state, ids, search } = fixture();
   expect(await runIndex(db, search, state, 'reconcile', deadline())).toMatchObject({
@@ -75,6 +83,7 @@ it('repairs equal-size sets with a missing row and an orphan, then verifies the 
   expect([...ids]).toEqual([id(1), id(2)]);
   expect(db.checkpoint).toHaveBeenCalledWith(null, 2);
   expect(db.checkpoint).toHaveBeenLastCalledWith(null, 0);
+  expect(db.prune).toHaveBeenCalledOnce();
   expect(db.page).toHaveBeenCalledWith(id(1), true);
   expect(state.cursor).toBe(0);
 });

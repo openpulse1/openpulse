@@ -1655,10 +1655,10 @@ async function hybridRows(mode: RetrievalMode, postgres: () => Promise<HybridRow
     const postgres_ms = Math.round(performance.now() - start);
     const ids = (rows: MatchRow[]) => rows.slice(0, 10).flatMap(r => r.id && UUID.test(r.id) ? [r.id] : []);
     const postgres_ids = ids(pg?.rows ?? []);
-    pending.then(result => console.log('[knowledge/search] shadow', {
+    pending.then(result => console.log('[knowledge/search] shadow', JSON.stringify({
       postgres_ids, index_ids: ids(result.rows), postgres_ms, index_ms: result.ms,
       fallback: result.fallback, postgres_failed: pg?.failed ?? true,
-    }));
+    })));
   }
 }
 
