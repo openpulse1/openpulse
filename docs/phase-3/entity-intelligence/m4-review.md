@@ -1,5 +1,32 @@
 # Private founder review and corrections
 
+## Everyday review (founder)
+
+Most decisions need no files. Once, create the signing key:
+
+```sh
+scripts/m4-founder.sh init
+```
+
+It writes `~/.openpulse/m4/founder-private.pem` (owner-only) and its public key. Then, for each sitting:
+
+```sh
+az login            # if not already signed in
+scripts/m4-founder.sh review
+```
+
+The command shows each open item in plain words with the passage and numbered candidates. Type a
+number to confirm that person, `r` if none is right, `d` to decide later, `s` to skip or `q` to stop.
+For automatic matches it also asks whether the match was right. Give a one-line reason and type
+`yes`. It then signs the decision, verifies the signature against the public key, pins it and runs
+`public.m4_decide` in one read-committed transaction, and keeps the signed receipt under
+`~/.openpulse/m4/receipts/` (owner-only). Nothing is recorded without the typed `yes`.
+
+Corrections that move records between people (split, merge, retract) stay on the file protocol
+below. The chief engineer prepares the plan and the founder approves it.
+
+## File protocol (corrections and audits)
+
 This workflow is local and file based. Keep all inputs, keys, receipts and rendered sheets outside the repository. Use an owner-only directory. The command refuses existing output paths and writes mode 0600. Exclude personal numbers upstream. A rejected export or a missing hash is a hold. Never put credentials in a receipt or telemetry file.
 
 ## Queue and evidence

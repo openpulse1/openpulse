@@ -8,6 +8,10 @@ import { normalizeEntityName } from '@/lib/ai/entity-name-matcher';
 import { parseParliamentMembers } from '@/lib/entities/connectors/parliament';
 import { preparePublication, publicationHash, PUBLICATION_FILES, serializePublication } from '@/lib/entities/publication-package';
 import { reviewSheet, signDecision, verifyDecision, weeklyReport } from '../scripts/m4-review';
+import { review as guidedReview, recordSql } from '../scripts/m4-founder';
+import { statement } from '../scripts/lib/m4-psql';
+import { mkdtempSync, readdirSync as listDir } from 'node:fs';
+import { tmpdir } from 'node:os';
 
 const container = 'm4-local-' + randomUUID();
 const docker = ['--host', 'unix:///var/run/docker.sock'];
@@ -231,5 +235,45 @@ describe.skipIf(process.env.M4_REVIEW_DB_TEST !== 'isolated-local')('M4 isolated
     expect(owner()).toBe('');
     expect(() => db(`insert into entity_dependencies(dependent_kind,dependent_id,depends_on_kind,depends_on_id)
       values('mention','late','entity','${two}')`)).toThrow('M4_RETIRED_PERSON');
+  });
+
+  it('records guided founder choices through the same signed, pinned path', async () => {
+    const person = randomUUID();
+    db(`insert into entities(id,name,slug,type) values ('${person}','Guided Example','guided-example','person')`);
+    const enqueue = (pointer: string) => service(`select m4_enqueue(${literal({ origin: 'ambiguous', pointer,
+      reason: 'guided', candidates: [person], mention: pointer })})`);
+    const mine = [enqueue('guided/accept#0-6'), enqueue('guided/defer#0-6')];
+    const local = {
+      exportJson: (sql: string) => {
+        const out = db('begin isolation level repeatable read read only;\n' + statement(sql) + '\ncommit;');
+        const value = JSON.parse(out.split('\n').filter(Boolean).at(-1) ?? 'null');
+        return Array.isArray(value) && value[0]?.item ? value.filter((r: { id: string }) => mine.includes(r.id)) : value;
+      },
+      write: (sql: string) => db(sql).split('\n').filter(Boolean).at(-1) ?? '',
+    };
+    const answers = ['1', 'y', 'Name and office match the passage', 'yes', 'd', 'Need the hearing transcript', 'yes'];
+    const said: string[] = [];
+    const io = { ask: async () => answers.shift() ?? 'q', say: (...l: string[]) => { said.push(...l); } };
+    const receipts = mkdtempSync(join(tmpdir(), 'm4-guided-'));
+    const count = await guidedReview(local, io, { privateKey, publicKey },
+      { queue: read('review'), sources: "select '[]'::jsonb" }, receipts);
+    expect(count).toBe(2);
+    expect(answers).toEqual([]);
+    expect(said.some(l => l.includes('Guided Example'))).toBe(true);
+    expect(service(`select depends_on_id from entity_dependencies where dependent_kind='mention'
+      and dependent_id='guided/accept#0-6'`)).toBe(person);
+    expect(db(`select count(*) from entity_m4_queue where id='${mine[0]}' and closed_at is not null`)).toBe('1');
+    expect(db(`select count(*) from entity_m4_queue where id='${mine[1]}' and closed_at is null
+      and last_receipt is not null`)).toBe('1');
+    expect(db(`select action||':'||(envelope->'decision'->>'accuracy') from entity_m4_decisions d
+      join entity_m4_queue q on q.id=d.item_id where q.id='${mine[0]}'`)).toBe('accept:correct');
+    const files = listDir(receipts);
+    expect(files).toHaveLength(2);
+    // The recorded envelope replays to the same digest and nothing else changes.
+    const signed = JSON.parse(readFileSync(join(receipts, files[0]), 'utf8'));
+    const digest = files[0].replace('.json', '');
+    expect(db(recordSql(signed, digest)).split('\n').filter(Boolean).at(-1)).toBe(digest);
+    // A forged envelope is never pinned: its signature fails before any SQL is built.
+    expect(() => verifyDecision({ ...signed, decision: { ...signed.decision, note: 'changed' } }, publicKey)).toThrow();
   });
 });
