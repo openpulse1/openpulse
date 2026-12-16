@@ -79,6 +79,7 @@ export const DOCUMENT_TYPE_MAP: Record<string, string> = {
   budget: 'budget',
   speech: 'speech',
   press_release: 'press_release',
+  hearing_transcript: 'hearing_transcript',
   ruling: 'ruling',
   policy_document: 'policy_document',
   // Reviewed mappings for classes with no direct production equivalent.

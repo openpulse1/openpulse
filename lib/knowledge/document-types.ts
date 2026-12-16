@@ -18,6 +18,7 @@ export const KNOWLEDGE_DOCUMENT_TYPES = [
   'research_document',
   'legislation',
   'municipal_notice',
+  'hearing_transcript',
 ] as const;
 
 export type KnowledgeDocumentType = (typeof KNOWLEDGE_DOCUMENT_TYPES)[number];

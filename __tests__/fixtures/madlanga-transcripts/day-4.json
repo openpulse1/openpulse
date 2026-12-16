@@ -1,0 +1,19 @@
+{
+  "day": 4,
+  "url": "https://criminaljusticecommission.org.za/hearings/2025/09/22",
+  "sha256": "13bcb635e871a19da2fe437a9cf202b4c371d35647d527698b56dffe40fddf2e",
+  "pages": 177,
+  "words": 39705,
+  "restricted_cues": 2,
+  "headers": {
+    "Date": "Wed, 16 Dec 2026 19:05:35 GMT",
+    "Content-Type": "application/pdf",
+    "Content-Length": "812772",
+    "ETag": "\"34e2cf61de667a8ff5f7c30797f82283\"",
+    "Last-Modified": "Sat, 18 Jul 2026 09:13:08 GMT",
+    "Server": "cloudflare",
+    "x-robots-tag": "none"
+  },
+  "physical_page": 2,
+  "layout": "     CHAIRPERSON:       [utterance removed]\n     ADV MOTAU SC:       [utterance removed]\n     CHAIRPERSON:       [utterance removed]\n     LT GEN MASEMOLA:       [utterance removed]\n10   CHAIRPERSON:       [utterance removed]"
+}

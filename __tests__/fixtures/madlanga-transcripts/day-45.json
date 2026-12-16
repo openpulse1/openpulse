@@ -1,0 +1,19 @@
+{
+  "day": 45,
+  "url": "https://criminaljusticecommission.org.za/hearings/2025/12/05",
+  "sha256": "30a9aae1ff20160eea0ce4b23371f13e3674f5f3149bbcb57bc996152da37da2",
+  "pages": 402,
+  "words": 89573,
+  "restricted_cues": 10,
+  "headers": {
+    "Date": "Wed, 16 Dec 2026 19:05:37 GMT",
+    "Content-Type": "application/pdf",
+    "Content-Length": "1700687",
+    "ETag": "\"49a1022ab36fa19884fa747cb0211c31\"",
+    "Last-Modified": "Sun, 19 Jul 2026 11:11:16 GMT",
+    "Server": "cloudflare",
+    "x-robots-tag": "none"
+  },
+  "physical_page": 2,
+  "layout": "     CHAIRPERSON:       [utterance removed]\n     MINISTER MCHUNU:       [utterance removed]\n     CHAIRPERSON:       [utterance removed]\n     MINISTER MCHUNU:       [utterance removed]\n     CHAIRPERSON:       [utterance removed]"
+}
