@@ -45,11 +45,20 @@ describe.skipIf(process.env.M6_DB_TEST !== 'isolated-local')('M6 read', { timeou
         download_reference text,parser_version text,extraction_status text,pages jsonb,metadata jsonb,collected_at timestamptz default '2025-01-01');`);
     apply(m3);
     for (const file of readdirSync('supabase/migrations').sort().filter(f =>
-      /_(m2_institution_heads|m4_review|m5_backfill|article_length_tier|m6_entity_read)\.sql$/.test(f))) {
+      /_(m2_institution_heads|m4_review|m5_backfill|article_length_tier|m6_entity_read|m6_research_queue)\.sql$/.test(f))) {
       apply('supabase/migrations/' + file);
     }
   }, 120000);
   afterAll(() => command('rm','-f',container), 30000);
+
+  it('isolates pending research and deduplicates retries per client', () => {
+    const write = "insert into entity_research_jobs(scope_digest,request_digest,request) values(repeat('a',64),repeat('b',64),'{}') on conflict(scope_digest,request_digest) do nothing;";
+    for (const role of ['anon','authenticated','openpulse_discovery_worker']) {
+      expect(() => db('set role '+role+'; '+write)).toThrow(/permission denied/);
+      expect(() => db('set role '+role+'; select * from entity_research_jobs')).toThrow(/permission denied/);
+    }
+    expect(db('set role service_role; '+write+write+"select count(*) from entity_research_jobs where state='queued'")).toBe('1');
+  });
 
   it('uses the index, bounds reads and follows moved occurrences', () => {
     const a = randomUUID(), b = randomUUID();

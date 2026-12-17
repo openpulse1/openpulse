@@ -548,7 +548,7 @@ export async function POST(request: NextRequest) {
 
     const selected = effectiveRequestType === 'query' && !pinnedArticleId && entityMode === 'on'
       ? await entityFirst(entityMode, db, messageText,
-        [...priorTurns].reverse().find(turn => turn.role === 'assistant')?.content ?? '', context)
+        [...priorTurns].reverse().find(turn => turn.role === 'assistant')?.content ?? '', context, clientId)
       : null;
     if (selected?.scoped && selected.reply) {
       await persistExchange(db, messageText, selected.reply, true);
@@ -619,7 +619,7 @@ export async function POST(request: NextRequest) {
     // Shadow starts only once the actual provider inputs are fixed.
     if (effectiveRequestType === 'query' && !pinnedArticleId && entityMode === 'shadow') {
       void entityFirst('shadow', db, messageText,
-        [...priorTurns].reverse().find(turn => turn.role === 'assistant')?.content ?? '', context);
+        [...priorTurns].reverse().find(turn => turn.role === 'assistant')?.content ?? '', context, clientId);
     }
     const finalEstimatedTokens = estimateTokens(systemPrompt) + estimateTokens(userMessageText);
     console.log('[agent/chat] prompt diagnostics', {

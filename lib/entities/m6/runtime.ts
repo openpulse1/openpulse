@@ -1,3 +1,4 @@
+import { queueResearch } from './research';
 import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentContext } from '@/types';
@@ -115,7 +116,7 @@ export function assemble(r: Resolution, pool: Passage[]) {
 }
 
 export async function entityFirst(setting: Mode, db: SupabaseClient|null, question: string,
-  previous: string, context: AgentContext) {
+  previous: string, context: AgentContext, scope = '') {
   if (setting === 'off') return null;
   const signal = AbortSignal.timeout(1800);
   try {
@@ -136,7 +137,9 @@ export async function entityFirst(setting: Mode, db: SupabaseClient|null, questi
     const pool = await read(db,r,context,signal);
     const output = assemble(r,pool);
     const s = output.selection;
-    console.info('[entity-first]', { mode:setting,ids:s.ids,kind:s.kind,subjects:r.subjects.length,
+    const queued = setting === 'on' && await queueResearch(db, process.env.ENTITY_RESEARCH_ENABLED === 'true',
+      scope,question,r,s,signal);
+    console.info('[entity-first]', { mode:setting,queued,ids:s.ids,kind:s.kind,subjects:r.subjects.length,
       candidates:r.ambiguous.length,read:pool.length,delivered:s.delivered.length,outcome:s.outcome,gaps:s.missing });
     return setting === 'on' ? output : null;
   } catch {
