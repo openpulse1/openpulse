@@ -9,10 +9,13 @@ type Rejection = { records: number; publishers: number };
 export type Rejections = Record<string, Rejection>;
 const privateNumber = /(?:\p{Nd}[\s.\-]*){12}\p{Nd}/u;
 
-function eligible(entry: EncodedEntry) {
-  const [name, kind, level] = entry;
-  return kind === 0 && [1, 2, 3].includes(level) && !!normalize(name) && !privateNumber.test(name);
+function reviewable(entry: EncodedEntry) {
+  return entry[1] === 0 && [1, 2, 3].includes(entry[2]);
 }
+
+// SQL skips ASCII private numbers. Other Unicode digits or separators may
+// pass its locale-specific check. Never send a digest for either form.
+const asciiPrivate = /(?:\d[ \t\n\r\f\v.-]*){12}\d/u;
 
 export function lookupKeys(value: string) {
   const name = normalize(value);
@@ -29,10 +32,16 @@ export function admission(job: Pick<Job, 'id' | 'entries'>, registry: Registry) 
   const unmatched: Record<string, string[]> = {};
   const choices: Record<string, Choice> = {};
   job.entries.forEach((entry, i) => {
-    if (!eligible(entry)) return;
+    if (!reviewable(entry)) return;
     const [surface, , level, ref] = entry;
+    if (asciiPrivate.test(surface)) return;
+    const key = normalize(surface);
+    if (!key || privateNumber.test(surface)) {
+      unmatched[i + 1] = [];
+      return;
+    }
     const ids = candidates(registry, surface, level === 1 && ref ? ref.split('|') : []);
-    if (ids.length) choices[i + 1] = { key: groupKey(normalize(surface), ids), ids };
+    if (ids.length) choices[i + 1] = { key: groupKey(key, ids), ids };
     else unmatched[i + 1] = lookupKeys(surface);
   });
   return { id: job.id, choices, unmatched };
@@ -46,7 +55,8 @@ export function shortlist(jobs: Job[], registry: Registry, rejected: Rejections 
     if (job.unsafe || !job.publisher?.trim() || privateNumber.test(job.pointer + ' ' + job.publisher)) continue;
     for (const entry of job.entries) {
       const [name, , level, , , spans] = entry;
-      if (level !== 3 || !eligible(entry) || candidates(registry, name).length) continue;
+      if (level !== 3 || !reviewable(entry) || !normalize(name) || privateNumber.test(name)
+        || candidates(registry, name).length) continue;
       const key = fingerprint(normalize(name));
       const item: Evidence = evidence.get(key) ?? { name, records: new Set(), publishers: new Set(), examples: [] };
       if (item.records.has(job.pointer)) continue;

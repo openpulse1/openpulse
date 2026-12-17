@@ -207,8 +207,12 @@ begin
         if a is null then
           if expiry>now() then
             keys:=request_job->'unmatched'->idx::text;
-            if coalesce(jsonb_array_length(keys),0) not between 1 and 2 or exists(
-              select from jsonb_array_elements_text(keys) k where k is null or k !~ '^[a-f0-9]{64}$')
+            if jsonb_typeof(keys) is distinct from 'array' then raise exception 'M4_LOOKUP_KEYS'; end if;
+            -- Explicitly unindexable. Preserve any earlier miss in this job.
+            if jsonb_array_length(keys)=0 then continue; end if;
+            if jsonb_array_length(keys)>2 or exists(
+              select from jsonb_array_elements(keys) k
+              where jsonb_typeof(k)<>'string' or k#>>'{}' !~ '^[a-f0-9]{64}$')
               then raise exception 'M4_LOOKUP_KEYS'; end if;
             insert into public.entity_m4_unmatched select decode(k,'hex'),q.job_id
               from jsonb_array_elements_text(keys) k on conflict do nothing;
@@ -230,7 +234,9 @@ begin
   'NO_DISTINGUISHING_CONTEXT', 'OFFICE_HOLDER_ON_DATE', 'OFFICE_SHARED_ON_DATE', 'NO_OFFICE_HOLDER_ON_DATE',
   'PROTECTED_WITNESS_LABEL', 'PERSON', 'ORGANISATION', 'PLACE', 'EVENT', 'PROTECTED_WITNESS', 'PHOTO_CREDIT',
   'COMMON_WORD', 'SUBSTANTIVE', 'ACTING', 'SUSPENDED', 'OFFICE_TITLES_NAMED_PERSON', 'NAMED_PERSON_OFFICE_CONFLICT'])[1+(e->4->>0)::int],'UNSPECIFIED');
-        perform entity_publication_internal.m4_group(a->>'key',code,ids,examples,n/2,false,e->>0);
+        -- Keep the full grouping digest. Bound only the display label inside the 16 KiB ticket.
+        perform entity_publication_internal.m4_group(a->>'key',code,ids,examples,n/2,false,
+          case when octet_length((e->0)::text)>8192 then left(e->>0,512)||'…' else e->>0 end);
         done:=array_append(done,idx);
       end loop;
     end if;

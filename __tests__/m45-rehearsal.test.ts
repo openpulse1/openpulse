@@ -16,6 +16,8 @@ describe('offline rehearsal boundaries', () => {
       expect(row).toContain('then null else false end');
     }
     expect(rows[1]).toContain('expires_at=excluded.expires_at');
+    expect(rows[1]).toContain('if jsonb_array_length(keys)=0 then continue; end if;');
+    expect(rows[1]).toContain('else public.m4_admit(batch) end');
     expect(rows[2]).toContain('openpulse_m5_backfill');
   });
 

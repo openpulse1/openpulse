@@ -67,6 +67,7 @@ describe.skipIf(process.env.M4_REVIEW_DB_TEST !== 'isolated-local')('M4 isolated
 
     apply('supabase/migrations/20261215180000_m2_institution_heads.sql');
     db('create database admission template postgres');
+    db('create database lookup template postgres');
     for (let i = 0; i < 2; i++) apply('supabase/migrations/20261215200000_m4_review.sql');
   }, 180_000);
   afterAll(() => command('rm', '-f', container), 30_000);
@@ -229,6 +230,71 @@ describe.skipIf(process.env.M4_REVIEW_DB_TEST !== 'isolated-local')('M4 isolated
       and (not relrowsecurity or has_table_privilege('anon',oid,'select,insert,update,delete')
       or has_table_privilege('authenticated',oid,'select,insert,update,delete'))`)).toBe('0');
   }, 180000);
+
+  it('upgrades the complete old body and admits the quoted seventh entry manually and on the timer', () => {
+    const sql = (q: string) => db(q, 'lookup');
+    const migration = readFileSync('supabase/migrations/20261215200000_m4_review.sql','utf8');
+    const probe = execFileSync('/bin/bash',['scripts/entities/rehearsal-migrate.sh','probes'],{encoding:'utf8'})
+      .split('\n')[1].split('|').slice(1).join('|');
+    const state = () => sql("select coalesce(("+probe+")::text,'partial')");
+    const old = migration.replace('if jsonb_array_length(keys)=0 then continue; end if;',
+      "if coalesce(jsonb_array_length(keys),0) not between 1 and 2 then raise exception 'M4_LOOKUP_KEYS'; end if;");
+    sql(old);
+    expect(state()).toBe('false');
+    expect(sql("begin; revoke execute on function m4_admit(jsonb,boolean) from openpulse_m4_admission; select coalesce(("+
+      probe+")::text,'partial'); rollback;")).toBe('partial');
+    const active = randomUUID(), key = hash(81), name = 'Fixture Initialword';
+    const input = { members: [{ authorityKey:key, officialName:name, rosterName:name, party:'ANC' }],
+      cabinet: [{ name, office:'minister', portfolio:'Police', personKey:key }],
+      police: [{ personName:name, office:'Police', status:'substantive', personKey:key,
+        effectiveDate:null, departureDate:null }], heads:[],
+      cabinetCapturedOn:'2024-01-01', policeVerifiedOn:'2024-01-01', headsVerifiedOn:'2024-01-01' };
+    sql("insert into entities(id,name,slug,type) values ('"+active+"','Fixture','lookup','person');"+
+      "insert into entity_discovery_v2_registry values ('"+receipt+"','2024-01-01','2027-01-01',"+
+      literal(input)+','+literal({['mp:'+key]:active})+');');
+    const reader = { exportJson:(q:string) => JSON.parse(sql('begin read only; '+q+'; commit;')) };
+    const timer = (q:string) => sql('set role openpulse_m4_admission; '+q);
+    const pending = () => scheduledBatch(JSON.parse(timer('select m4_admit(null::jsonb,true)')));
+    const applyTimer = (p:unknown) => JSON.parse(timer('select m4_admit('+literal(p)+',true)'));
+    const seed = (jobs:unknown[][]) => sql("insert into articles(title,platform,published_at) select 'Test','rss',now() from generate_series(1,"+
+      jobs.length+"); insert into entity_discovery_v2_mentions(job_id,registry_revision,extraction_version,resolver_version,payload,payload_bytes) "+
+      "select job_id,'"+receipt+"','fixture','fixture',jsonb_build_object('entries',e,'sourceSha256','"+hash(8)+"'),1024 "+
+      "from (select job_id,row_number() over(order by job_id) i from entity_discovery_v2_queue where state='pending') q "+
+      "join jsonb_array_elements("+literal(jobs)+") with ordinality entries(e,i) using(i); "+
+      "update entity_discovery_v2_queue set state='saved' where state='pending';");
+    const entry = (surface:string) => [surface,0,2,null,[7],[0,4]];
+    const quoted = entry("'distributors'");
+    const batch = Array.from({length:100},(_,i)=>Array.from({length:i<56?11:10},(_,j)=>
+      i===93 && j===6 ? quoted : entry('Unknown'+j)));
+    seed(batch);
+    const payload = pending();
+    expect(payload.jobs[93]).toMatchObject({id:'94',unmatched:{7:[]}});
+    expect(()=>applyTimer(payload)).toThrow(/M4_LOOKUP_KEYS/);
+    sql(migration);
+    expect(state()).toBe('true');
+    sql(migration);
+    expect(state()).toBe('true');
+    for (const invalid of [undefined,null,{},[null],['bad'],[hash(1),hash(2),hash(3)]]) {
+      const bad = structuredClone(payload);
+      Object.assign(bad.jobs[93].unmatched,{7:invalid});
+      expect(()=>sql('set role service_role; select m4_admit('+literal(bad)+')')).toThrow(/M4_LOOKUP_KEYS/);
+      expect(()=>applyTimer(bad)).toThrow(/M4_LOOKUP_KEYS/);
+    }
+    expect(sql('select count(*) from entity_m4_seen')).toBe('0');
+    expect(sql(admissionPlan(readAdmission(reader,'admit')).sql)).toBe('100');
+    expect(sql("select unmatched,(select count(*) from entity_m4_unmatched where job=94) from entity_m4_seen where job=94")).toBe('t|9');
+    seed(batch);
+    expect(applyTimer(pending()).jobs).toBe(100);
+    expect(sql('select count(*) from entity_m4_unmatched')).toBe('2110');
+    seed([[quoted,entry(''),entry('  '),entry('‘two words’'),entry('\u0301'),entry('０'.repeat(13))],
+      [entry('...'),entry("''"),entry('"quoted"'),entry('x'.repeat(20000))],
+      [['x'.repeat(20000),0,1,active,[1],[0,4]]]]);
+    expect(applyTimer(pending())).toEqual({jobs:3,groupsAdded:1,overflow:0});
+    expect(sql('select unmatched from entity_m4_seen where job=201')).toBe('f');
+    expect(sql('select count(*) from entity_m4_unmatched where job=201')).toBe('0');
+    expect(sql('select count(*) from entity_m4_unmatched where job=202')).toBe('4');
+    expect(applyTimer(pending()).jobs).toBe(0);
+  });
 
   it('targets two of 500 saved jobs and retries an atomic timer batch with no M3 writes', async () => {
     db('create database targeted template postgres');

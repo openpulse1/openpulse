@@ -62,6 +62,12 @@ started() {
 }
 # NULL means partial. A role alone is not a database-local installation marker.
 completion() { printf 'case when (%s) then true when (%s) then null else false end' "$1" "$2"; }
+# Only a complete installation with the known earlier key check is safe
+# to upgrade in place. Other partial states must still stop the run.
+m4_previous="($m4_complete) and $(def_has 'public.m4_admit(jsonb)' 'coalesce(jsonb_array_length(keys),0) not between 1 and 2')"
+m4_complete+=" and $(def_has 'public.m4_admit(jsonb)' 'if jsonb_array_length(keys)=0 then continue; end if;')
+  and $(def_has 'public.m4_admit(jsonb,boolean)' 'else public.m4_admit(batch) end')"
+m4_partial="($(started m4)) and not ($m4_previous)"
 MIGRATIONS=(
   "20261017010000_general_person_identity_evidence.sql|to_regprocedure('public.publish_person_identities(jsonb)') is not null"
   "20261105090000_entity_matters.sql|to_regclass('public.entity_matter_anchors') is not null"
@@ -81,7 +87,7 @@ MIGRATIONS=(
   "20261210110000_m2_entity_publication.sql|to_regclass('public.entity_m2_fact_heads') is not null and $(granted 'public.publish_entity_publication(jsonb)')"
   "20261209100000_m3_discovery_worker.sql|to_regclass('public.entity_discovery_v2_registry') is not null and to_regprocedure('entity_publication_internal.m3_projection_source(text)') is not null and to_regprocedure('public.m3_discovery_finish(uuid,text,jsonb)') is not null"
   "20261215180000_m2_institution_heads.sql|$(completion "$heads_complete" "$heads_started")"
-  "20261215200000_m4_review.sql|$(completion "$m4_complete" "$(started m4)")"
+  "20261215200000_m4_review.sql|$(completion "$m4_complete" "$m4_partial")"
   "20261216190000_m5_backfill.sql|$(completion "$m5_complete" "$(started m5)")"
 )
 # Offline inspection and tests. No authentication or database client is started.

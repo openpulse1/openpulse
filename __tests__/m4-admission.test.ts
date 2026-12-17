@@ -60,3 +60,30 @@ it('compares changed people including aliases and indexes only unmatched digest 
   expect(plan.unmatched[1]).toEqual(lookupKeys(record.entries[0][0]));
   expect(JSON.stringify(plan)).not.toContain(record.entries[0][0]);
 });
+
+it('acknowledges empty normalization without choices, hashes or shortlist leads', () => {
+  for (const name of ["'distributors'", '‘two words’', '', ' \t\n', '\u0301', "'word' ‘two more’"]) {
+    for (const level of [1,2,3]) {
+      const input = job(94,name);
+      input.entries[0][2] = level;
+      input.entries[0][3] = level === 1 ? 'a' : null;
+      expect(admission(input,registry)).toEqual({ id:'94', choices:{}, unmatched:{1:[]} });
+    }
+    expect(shortlist([job(1,name),job(2,name),job(3,name)],registry)).toEqual([]);
+  }
+});
+
+it('preserves nonempty punctuation and long keys while keeping private data out', () => {
+  const names = ['...', "''", '"quoted"', 'x'.repeat(20000), 'A ‘word’ B'];
+  const input = job(1);
+  input.entries = names.map(name => [name,0,2,null,[7],[0,4]]);
+  input.entries.push(['ignored',1,2,null,[],[0,1]],['resolved',0,0,'a',[],[0,1]],
+    ['0'.repeat(13),0,2,null,[],[0,1]],['０'.repeat(13),0,2,null,[],[0,1]]);
+  const plan = admission(input,registry);
+  expect(Object.keys(plan.unmatched)).toEqual(['1','2','3','4','5','9']);
+  expect(plan.unmatched[9]).toEqual([]);
+  names.forEach((name,i) => {
+    expect(plan.unmatched[i+1]).toEqual(lookupKeys(name));
+    expect(plan.unmatched[i+1]).toHaveLength(i === 4 ? 2 : 1);
+  });
+});
