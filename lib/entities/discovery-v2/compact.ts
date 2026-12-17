@@ -30,11 +30,14 @@ export type CompactEntry = Readonly<{
   spans: readonly (readonly [number, number])[];
 }>;
 
+export type ArticleLengthTier = 'headline' | 'medium' | 'full';
+
 export type CompactRecord = Readonly<{
   source: CompactSource;
   recordId: string;
   sourceDate: string;
   sourceSha256: string;
+  lengthTier?: ArticleLengthTier;
   extraction: string;
   entries: readonly CompactEntry[];
   /** Mentions found but not retained, by kind. */
@@ -118,11 +121,13 @@ export const REASON_CODES: readonly string[] = ['NAME_OR_ALIAS_EXACT', 'NAME_SHA
   'SINGLE_TOKEN_NOT_A_KNOWN_SURNAME', 'CONTEXT_DISTINGUISHES', 'CONTEXT_CONFIRMS', 'CONTEXT_TIED',
   'NO_DISTINGUISHING_CONTEXT', 'OFFICE_HOLDER_ON_DATE', 'OFFICE_SHARED_ON_DATE', 'NO_OFFICE_HOLDER_ON_DATE',
   'PROTECTED_WITNESS_LABEL', 'PERSON', 'ORGANISATION', 'PLACE', 'EVENT', 'PROTECTED_WITNESS', 'PHOTO_CREDIT',
-  'COMMON_WORD', 'SUBSTANTIVE', 'ACTING', 'SUSPENDED', 'OFFICE_TITLES_NAMED_PERSON', 'NAMED_PERSON_OFFICE_CONFLICT'];
+  'COMMON_WORD', 'SUBSTANTIVE', 'ACTING', 'SUSPENDED', 'OFFICE_TITLES_NAMED_PERSON', 'NAMED_PERSON_OFFICE_CONFLICT',
+  'HEADLINE_WEAK_EVIDENCE'];
 
 /** [surface, kind, level, ref, reasons, flatSpans] */
 export type EncodedEntry = [string, number, number, string | null, number[], number[]];
 export type EncodedRecord = Readonly<{
+  lengthTier?: ArticleLengthTier;
   v: number; source: CompactSource; recordId: string; sourceDate: string; sourceSha256: string; extraction: string;
   entries: EncodedEntry[]; dropped: Readonly<Partial<Record<SurfaceKind, number>>>;
 }>;
@@ -140,6 +145,7 @@ function valueOf<T>(table: readonly T[], code: number, error: string) {
 export function encodeCompactRecord(record: CompactRecord): EncodedRecord {
   return {
     v: ENCODING_VERSION, source: record.source, recordId: record.recordId, sourceDate: record.sourceDate,
+    ...(record.lengthTier ? { lengthTier: record.lengthTier } : {}),
     sourceSha256: record.sourceSha256, extraction: record.extraction, dropped: record.dropped,
     entries: record.entries.map(entry => [
       entry.surface,
@@ -156,6 +162,7 @@ export function decodeCompactRecord(encoded: EncodedRecord): CompactRecord {
   if (encoded.v !== ENCODING_VERSION) throw new Error('COMPACT_UNKNOWN_ENCODING');
   return {
     source: encoded.source, recordId: encoded.recordId, sourceDate: encoded.sourceDate,
+    ...(encoded.lengthTier ? { lengthTier: encoded.lengthTier } : {}),
     sourceSha256: encoded.sourceSha256, extraction: encoded.extraction, dropped: encoded.dropped,
     entries: encoded.entries.map(([surface, kind, level, ref, reasons, flat]) => {
       if (flat.length % 2) throw new Error('COMPACT_SPANS_INVALID');

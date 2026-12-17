@@ -6,6 +6,7 @@ import { EXTRACTION_VERSION } from '../../../../lib/entities/discovery-v2/extrac
 import { RESOLVER_VERSION, resolveRecord, type Registry } from '../../../../lib/entities/discovery-v2/resolve';
 
 export const DISCOVERY_BATCH_SIZE = 16;
+const TIER_VERSION = 'entity-extraction-v2.4';
 const MAX_BATCHES = 4;
 const MAX_RECORD_BYTES = 64 * 1024;
 const MAX_COMPACT_BYTES = 96 * 1024;
@@ -72,7 +73,8 @@ const workItem = z.strictObject({
   recordId: z.string().min(1).max(160), sourceDate: isoDay.nullable(),
   text: z.string().nullable(), error: z.enum(['source_missing', 'source_too_large', 'source_invalid']).nullable(),
 });
-type WorkItem = z.infer<typeof workItem>;
+const tierItem = workItem.extend({ lengthTier: z.enum(['headline', 'medium', 'full']).nullable() });
+type WorkItem = z.infer<typeof workItem> & { lengthTier?: z.infer<typeof tierItem>['lengthTier'] };
 export type DiscoveryResult = { jobId: string; payload: EncodedRecord } |
   { jobId: string; error: NonNullable<WorkItem['error']> | 'processing_failed' | 'compact_too_large' };
 
@@ -92,8 +94,17 @@ function processItem(item: WorkItem, registry: Registry): DiscoveryResult {
   try {
     // Undated sources cannot regress into a currently verified office term.
     const date = item.sourceDate ?? '0001-01-01';
-    const payload = encodeCompactRecord(compactRecord({ source, recordId, sourceDate: date,
-      recordText: text, mentions: resolveRecord({ text, date }, registry) }));
+    const mentions = resolveRecord({ text, date }, registry);
+    const weak = item.lengthTier === 'headline';
+    const compact = compactRecord({ source, recordId, sourceDate: date, recordText: text,
+      mentions: mentions.map(({ mention, resolution }) => ({
+        mention, resolution: weak && resolution.level === 'resolved'
+          ? { level: 'unresolved' as const, reasons: [...resolution.reasons, 'HEADLINE_WEAK_EVIDENCE'] }
+          : resolution,
+      })) });
+    const payload = encodeCompactRecord(item.lengthTier
+      ? { ...compact, lengthTier: item.lengthTier, extraction: TIER_VERSION + '+' + RESOLVER_VERSION }
+      : compact);
     if (Buffer.byteLength(JSON.stringify(payload)) > MAX_COMPACT_BYTES) return { jobId, error: 'compact_too_large' };
     return { jobId, payload };
   } catch {
@@ -101,11 +112,15 @@ function processItem(item: WorkItem, registry: Registry): DiscoveryResult {
   }
 }
 
-function prepareBatch(items: z.infer<typeof leasedBatch>, registry: Registry, timeLeft: () => number) {
+function prepareBatch(items: z.infer<typeof leasedBatch>, registry: Registry, timeLeft: () => number, tier: boolean) {
   const results: DiscoveryResult[] = [];
   for (const item of items) {
     if (timeLeft() <= 9_000) break;
-    const parsed = workItem.safeParse(item);
+    const parsed = (tier ? tierItem : workItem).safeParse(item);
+    if (tier && parsed.success && ('lengthTier' in parsed.data)
+        && (parsed.data.source === 'articles') !== (parsed.data.lengthTier !== null)) {
+      throw new Error('DISCOVERY_INVALID_TIER');
+    }
     results.push(parsed.success ? processItem(parsed.data, registry) : { jobId: item.jobId, error: 'source_invalid' });
   }
   return results;
@@ -125,14 +140,14 @@ function countReceipt(value: unknown, results: DiscoveryResult[]) {
 type RunCounts = { batches: number; claimed: number; saved: number; parked: number; mentions: number };
 
 async function runBatch(store: DiscoveryStore, published: ReturnType<typeof loadPublishedRegistry>,
-  timeLeft: () => number, signal: AbortSignal, counts: RunCounts) {
+  timeLeft: () => number, signal: AbortSignal, counts: RunCounts, tier: boolean) {
   if (timeLeft() <= 12_000) return 'deadline';
   const token = randomUUID();
   const items = leasedBatch.parse(await store.claim(token, DISCOVERY_BATCH_SIZE, signal));
   if (items.length === 0) return 'drained';
   counts.claimed += items.length;
 
-  const results = prepareBatch(items, published.registry, timeLeft);
+  const results = prepareBatch(items, published.registry, timeLeft, tier);
   if (results.length === 0) return 'deadline';
   const finished = countReceipt(await store.finish(token, published.revision, results, signal), results);
   if (!finished) return 'storage_budget';
@@ -165,7 +180,7 @@ function daysUntilExpiry(token: string | undefined, now: number): number | null 
 }
 
 export async function runEntityDiscovery(options: {
-  enabled: boolean; createStore: () => DiscoveryStore; now?: () => number; token?: string;
+  enabled: boolean; lengthTierEnabled?: boolean; createStore: () => DiscoveryStore; now?: () => number; token?: string;
 }) {
   const now = options.now ?? Date.now;
   const start = now();
@@ -174,7 +189,7 @@ export async function runEntityDiscovery(options: {
   const counts: RunCounts = { batches: 0, claimed: 0, saved: 0, parked: 0, mentions: 0 };
   const summary = (outcome: 'disabled' | 'healthy' | 'healthy_no_items' | 'warning' | 'failed', reason?: string) => ({
     event: 'scheduler_run', route: 'entityDiscoveryWorker', tokenDaysLeft, outcome, ...(reason ? { reason } : {}),
-    durationMs: now() - start, extractionVersion: EXTRACTION_VERSION, resolverVersion: RESOLVER_VERSION, ...counts,
+    durationMs: now() - start, extractionVersion: options.lengthTierEnabled ? TIER_VERSION : EXTRACTION_VERSION, resolverVersion: RESOLVER_VERSION, ...counts,
   });
   if (!options.enabled) return summary('disabled');
   const signal = AbortSignal.timeout(RUN_LIMIT_MS);
@@ -182,7 +197,7 @@ export async function runEntityDiscovery(options: {
     const store = options.createStore();
     const published = loadPublishedRegistry(await store.readRegistry(signal));
     for (let batch = 0; batch < MAX_BATCHES; batch++) {
-      const state = await runBatch(store, published, timeLeft, signal, counts);
+      const state = await runBatch(store, published, timeLeft, signal, counts, options.lengthTierEnabled === true);
       if (state === 'drained') break;
       if (state !== 'progress') return summary('warning', state);
     }

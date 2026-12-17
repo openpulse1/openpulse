@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID, createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadPublishedRegistry, runEntityDiscovery, type DiscoveryStore } from '../azure/scheduler/src/discovery/worker';
 import { institutionHeadAuthorityKey } from '../lib/entities/m2-publication-validator';
@@ -236,4 +236,57 @@ describe.skipIf(process.env.M3_DISCOVERY_DB_TEST !== 'isolated-local')('M3 isola
     expect(db(`select lease_token is null and available_at=date_trunc('day',now(),'Africa/Johannesburg')+interval '24 hours'
       from entity_discovery_v2_queue where state='pending'`)).toBe('t');
   }, 30_000);
+
+  it('measures articles once, resumes partial batches and archives tiered evidence on PG17', async () => {
+    expect(db('show server_version_num')).toMatch(/^17/);
+    db("insert into articles(title,content) select 'batch', repeat('word ',80) from generate_series(1,4001)");
+    const migration = readFileSync('supabase/migrations/20261217220000_article_length_tier.sql', 'utf8');
+    db(migration);
+    db(migration);
+    db('truncate entity_discovery_v2_queue, entity_discovery_v2_mentions');
+    expect(db(`insert into articles(title,content) select 'boundary',repeat('<b>x</b>',n)
+      from unnest(array[null,59,60,699,700]) n returning content_words,length_tier`))
+      .toBe('0|headline\n59|headline\n60|medium\n699|medium\n700|full');
+    expect(db("update articles set content=E'<p>a</p>\\tb\\nc' where content_words=700 returning content_words,length_tier"))
+      .toBe('3|headline');
+    expect(db("update articles set title='other' where title='batch' and id=(select id from articles where title='batch' limit 1) returning length_tier is null"))
+      .toBe('t');
+    expect(db('select count(*) from entity_discovery_v2_queue')).toBe('5');
+    // Route the real script exclusively to the networkless container's socket.
+    const dir = mkdtempSync(process.cwd() + '/node_modules/.article-tier-');
+    writeFileSync(dir + '/psql', '#!/bin/sh\nexec /usr/bin/docker --host unix:///var/run/docker.sock exec -i ' +
+      container + ' psql -U postgres "$@"\n', { mode: 0o700 });
+    function backfill(args: string[], input = '', status = 0) {
+      const run = spawnSync('/bin/bash', ['scripts/backfill-article-length.sh', ...args], {
+        env: { NODE_ENV: 'test', PATH: dir + ':/usr/bin:/bin', PGSERVICE: 'isolated' }, encoding: 'utf8', input });
+      expect(run.status).toBe(status);
+      return run.stdout;
+    }
+    const pending = Number(db('select count(*) from articles where length_tier is null'));
+    expect(backfill(['plan'])).toContain('pending=' + pending);
+    backfill(['apply'], 'no\n', 2);
+    expect(Number(db('select count(*) from articles where length_tier is null'))).toBe(pending);
+    const first = backfill(['apply', '1'], 'yes\n');
+    expect(first).toContain('rows=2000 batches=1');
+    const resumed = backfill(['apply'], 'yes\n');
+    expect(resumed).toContain('rows=' + (pending - 2000) + ' batches=2');
+    process.stdout.write('TIER_BENCH ' + [first, resumed].map(v => v.trim().split('\n').at(-1)).join(' ') + '\n');
+    expect(backfill(['apply'], 'yes\n')).toContain('rows=0 batches=0');
+    expect(db("select count(*) from articles where title='batch' and length_tier='medium'")).toBe('4000');
+    expect(db('select count(*) from entity_discovery_v2_queue')).toBe('5');
+    db('truncate entity_discovery_v2_queue, entity_discovery_v2_mentions');
+    writeRegistry(db, receipt, true);
+    db(article);
+    const tierStore: DiscoveryStore = { ...store,
+      claim: async (token, limit) => rpc(`claim_tier('${token}',${limit})`),
+      finish: async (token, revision, results) => rpc(`finish_tier('${token}','${revision}',${literal(results)})`),
+    };
+    expect(await runEntityDiscovery({ enabled: true, lengthTierEnabled: true, createStore: () => tierStore }))
+      .toMatchObject({ saved: 1, parked: 0 });
+    expect(db(`select extraction_version,payload->>'lengthTier',
+      not exists(select from jsonb_array_elements(payload->'entries') e where e->>2='0')
+      from entity_discovery_v2_mentions`)).toBe('entity-extraction-v2.4|headline|t');
+    db(article);
+    expect(await run()).toMatchObject({ saved: 1, parked: 0 });
+  }, 90_000);
 });

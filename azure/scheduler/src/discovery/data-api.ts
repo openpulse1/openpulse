@@ -27,6 +27,7 @@ export function discoveryDataApi(env: Readonly<Record<string, string | undefined
   const token = env.DISCOVERY_DATA_API_TOKEN;
   if (!url || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash
     || !['/', '/rest/v1', '/rest/v1/'].includes(url.pathname) || !token) throw new Error('DISCOVERY_API_CONFIG');
+  const tier = env.ENTITY_LENGTH_TIER_ENABLED === 'true';
   const base = url.href.replace(/\/$/u, '');
   async function rpc(name: string, body: object, signal: AbortSignal) {
     const response = await request(`${base}/rpc/${name}`, {
@@ -38,7 +39,7 @@ export function discoveryDataApi(env: Readonly<Record<string, string | undefined
   }
   return {
     readRegistry: signal => rpc('m3_discovery_registry', {}, signal),
-    claim: (token, limit, signal) => rpc('m3_discovery_claim', { p_token: token, p_limit: limit }, signal),
-    finish: (token, revision, results, signal) => rpc('m3_discovery_finish', { p_token: token, p_revision: revision, p_results: results }, signal),
+    claim: (token, limit, signal) => rpc(tier ? 'm3_discovery_claim_tier' : 'm3_discovery_claim', { p_token: token, p_limit: limit }, signal),
+    finish: (token, revision, results, signal) => rpc(tier ? 'm3_discovery_finish_tier' : 'm3_discovery_finish', { p_token: token, p_revision: revision, p_results: results }, signal),
   };
 }

@@ -72,6 +72,24 @@ describe('Function App discovery worker', () => {
   });
 
 
+  it('keeps weak evidence without linking and preserves stronger records and the default', async () => {
+    for (const tier of [undefined, 'headline', 'medium', 'full'] as const) {
+      const { store, done } = fixture([tier ? { ...record(1), lengthTier: tier } : record(1)]);
+      const result = await runEntityDiscovery({ enabled: true, lengthTierEnabled: !!tier, createStore: () => store });
+      const saved = done.get('1');
+      if (!saved || !('payload' in saved)) throw new Error('missing evidence');
+      const row = decodeCompactRecord(saved.payload);
+      expect(row.lengthTier).toBe(tier);
+      expect(result.extractionVersion).toBe(tier ? 'entity-extraction-v2.4' : EXTRACTION_VERSION);
+      expect(row.extraction).toBe(result.extractionVersion + '+' + RESOLVER_VERSION);
+      if (tier === 'headline') {
+        expect(row.entries.every(entry => entry.level !== 'resolved')).toBe(true);
+        expect(row.entries[0]).toMatchObject({ level: 'unresolved', ref: null,
+          reasons: expect.arrayContaining(['HEADLINE_WEAK_EVIDENCE']) });
+      } else expect(row.entries[0].ref).toBe(canonicalId);
+    }
+  });
+
   it('reads bounded batches from both sources and replays committed records as a no-op', async () => {
     const { store, done } = fixture(Array.from({ length: 19 }, (_, ix) =>
       record(ix + 1, ix % 2 ? 'articles' : 'official_document_versions')));

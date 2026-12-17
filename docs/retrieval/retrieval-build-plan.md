@@ -196,3 +196,7 @@ and R6 (structured election tables and routing) continue on the new stack, each 
 - The Bedrock rerank-only IAM user and its Key Vault key were used for the Cohere comparison.
   If B4 confirms Decision, decide whether to keep them.
 - The Postgres firewall rule names the workstation IP of the day. That's normal, and not part of this work.
+
+### Article length weighting
+
+When article retrieval is tuned, retain headline feeds for awareness and test a lower ranking weight for headline evidence (under 60 content words) against medium (60–699) and full (700 or more) articles at comparable relevance and freshness. Treat an unmeasured tier as unknown. Prefer corroborated reporting for factual answers and never use length alone to establish authority. Compare recall, source diversity and citation quality by tier on the frozen evaluation set before enabling a weight.
