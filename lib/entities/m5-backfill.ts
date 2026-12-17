@@ -114,7 +114,7 @@ export const groupBytes = 4096;
 export const linkBytes = 3584;
 
 export function batch(rows: Source[], registry: Registry, anchors: Anchor[], after = '', budget = 1048576,
-  measureOnly = false, existing: string[] = [], open = 0, inactive: string[] = []) {
+  measureOnly = false, existing: string[] = [], open = 0, inactive: string[] = [], ranked?: ReadonlySet<string>) {
   if (!Number.isSafeInteger(budget) || budget < 0 || (!measureOnly && budget > 1048576)) throw Error('INVALID_BUDGET');
   const records = [];
   const possible = possibleMatch(registry, anchors);
@@ -137,7 +137,7 @@ export function batch(rows: Source[], registry: Registry, anchors: Anchor[], aft
     const ignored: Counts = {};
     const spans = people(row, extract ? registry : { people: [], offices: [] }, ignored, retired);
     if (extract) spans.push(...matters(row.text, anchors));
-    const fresh = [...new Set(spans.flatMap(s => s.group && !known.has(s.group) ? [s.group] : []))];
+    const fresh = [...new Set(spans.flatMap(s => s.group && (!ranked || ranked.has(s.group)) && !known.has(s.group) ? [s.group] : []))];
     const admitted = fresh.slice(0, Math.max(0, reviewCap - open - groups));
     const cost = charge(spans.filter(s => s.target).length) + admitted.length * groupBytes;
     if (bytes + cost > budget) break;

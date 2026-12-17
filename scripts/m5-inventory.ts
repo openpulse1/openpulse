@@ -26,11 +26,20 @@ export function drawKeys(keys: string[], draw?: Draw) {
 }
 
 export function inventoryExit(report: { projectedDays: number; links: Counts; projectedGroups: number }) {
-  return report.projectedDays > 21 || report.projectedGroups > reviewCap ||
+  return report.projectedDays > 21 ||
     Object.values(report.links).reduce((sum, n) => sum + n, 0) < 385 ? 2 : 0;
 }
 
-export function inventory(db: Pick<Db, 'exportJson'>, checkpoint?: string, draw?: Draw) {
+export type Ranking = [string, number][];
+export function rankGroups(counts: Counts, existing: string[] = [], open = 0): Ranking {
+  const known = new Set(existing);
+  return Object.entries(counts).filter(([key]) => !known.has(key))
+    .sort(([a, x], [b, y]) => y - x || (a < b ? -1 : a > b ? 1 : 0))
+    .slice(0, Math.max(0, reviewCap - open));
+}
+
+export function inventory(db: Pick<Db, 'exportJson'>, checkpoint?: string, draw?: Draw,
+  onFullInventory?: (counts: Counts) => void) {
   const deadline = draw ? Date.now() + 300000 : Infinity;
   const read = (body: string) => db.exportJson("set local statement_timeout='60s'; set local lock_timeout='3s'; " + body);
   // A compact in-memory roster avoids OFFSET and repeated corpus text scans.
@@ -49,7 +58,7 @@ export function inventory(db: Pick<Db, 'exportJson'>, checkpoint?: string, draw?
   const pin = hash(JSON.stringify([version, migration, draw, initial]));
   const state = { pin, scanned: 0, held: Object.fromEntries(reasons.map(r => [r, 0])),
     links: {} as Counts, ignored: {} as Counts, choices: {} as Counts, groupedReview: {} as Counts,
-    seen: {} as Record<string, boolean>, histogram: {} as Record<number, number>, bytes: 0 };
+    seen: {} as Counts, histogram: {} as Record<number, number>, bytes: 0 };
   if (checkpoint && existsSync(checkpoint)) {
     const { data, checksum } = JSON.parse(readFileSync(checkpoint, 'utf8'));
     if (data.pin !== pin || checksum !== hash(JSON.stringify(data))) throw Error('STALE_CHECKPOINT');
@@ -80,9 +89,9 @@ export function inventory(db: Pick<Db, 'exportJson'>, checkpoint?: string, draw?
         } else if (span.group) {
           addCount(state.choices, span.reason);
           if (!state.seen[span.group]) {
-            state.seen[span.group] = true;
             addCount(state.groupedReview, span.reason);
           }
+          addCount(state.seen, span.group);
         }
       }
       for (const [code, n] of Object.entries(row.ignored ?? {})) addCount(state.ignored, code, n);
@@ -110,8 +119,10 @@ export function inventory(db: Pick<Db, 'exportJson'>, checkpoint?: string, draw?
   if (Date.now() > deadline) throw Error('INVENTORY_TIMEOUT');
   const scale = scanned ? initial.keys.length / scanned : 1;
   const projectedGroups = Math.ceil(Object.keys(state.seen).length * scale);
-  const projectedCharge = fixed + Math.ceil(bytes * scale) + groupBytes * Math.min(projectedGroups, reviewCap);
-  return { scanned, held, links: state.links, groupedReview: state.groupedReview, choices: state.choices,
+  const projectedCharge = fixed + Math.ceil(bytes * scale) + (groupBytes + 128) * Math.min(projectedGroups, reviewCap);
+  if (!draw) onFullInventory?.(state.seen);
+  const warnings = projectedGroups > reviewCap ? { groupsOverCap: projectedGroups - reviewCap } : {};
+  return { warnings, scanned, held, links: state.links, groupedReview: state.groupedReview, choices: state.choices,
     ignored: state.ignored, projectedGroups, nonemptyShare: scanned ? 1 - (histogram[0] ?? 0) / scanned : 0,
     spansPerRecord: { p50: percentile(.5), p95: percentile(.95), max: percentile(1) },
     projectedCharge, projectedDays: Math.ceil(projectedCharge / 6291456) };

@@ -1,4 +1,4 @@
-import { drawKeys, inventoryExit } from '../scripts/m5-inventory';
+import { drawKeys, inventoryExit, rankGroups } from '../scripts/m5-inventory';
 import { expect, it } from 'vitest';
 import golden from '../docs/phase-3/entity-intelligence/golden-set/discovery-checks-v1.json';
 import { batch, possibleMatch, precision, sample, type Anchor } from '../lib/entities/m5-backfill';
@@ -147,13 +147,23 @@ it('blocks adjacent titles held by a different owner', () => {
   expect(span.group).toHaveLength(64);
 });
 
-it('flags a weak reason and gates size, duration and group demand independently', () => {
+it('ranks late frequent groups first and breaks ties by digest regardless of input order', () => {
+  const counts = { b: 1, a: 1, c: 10 };
+  const expected = [['c', 10], ['a', 1]];
+  expect(rankGroups(counts, [], 148)).toEqual(expected);
+  expect(rankGroups({ c: 10, a: 1, b: 1 }, [], 148)).toEqual(expected);
+  expect(rankGroups(counts, ['c'], 149)).toEqual([['a', 1]]);
+  expect(rankGroups(counts, [], 150)).toEqual([]);
+});
+
+it('flags a weak reason and gates only size and duration', () => {
   const links = Array.from({ length: 400 }, (_, i) => ({ id: String(i), stratum: 'rss/2025/' + (i < 200 ? 'A' : 'B'),
     accuracy: i < 30 ? 'wrong' : 'correct' }));
   expect(precision(sample(links, 'seed')).flaggedReasons).toEqual(['A']);
   const good = { projectedDays: 21, links: { A: 385 }, projectedGroups: 150 };
   expect(inventoryExit(good)).toBe(0);
-  for (const change of [{ projectedDays: 22 }, { links: { A: 384 } }, { projectedGroups: 151 }])
+  expect(inventoryExit({ projectedDays: 8, links: { A: 10386 }, projectedGroups: 334 })).toBe(0);
+  for (const change of [{ projectedDays: 22 }, { links: { A: 384 } }])
     expect(inventoryExit({ ...good, ...change })).toBe(2);
   const ids = links.map(l => l.id);
   const draw = { n: 30, seed: 'a'.repeat(64) };

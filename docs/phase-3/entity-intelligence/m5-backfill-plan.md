@@ -224,9 +224,39 @@ Scale variable costs by roster size divided by scanned count. Linear scaling
 of distinct groups is conservative when choices recur. Reserve the entire
 freeze, up to 150 group admissions and 420 precision tickets. Divide by
 6,291,456 and round days up. Exit 2 for over 21 days, fewer than 385 observed
-links or over 150 projected groups. Exit 1 means failure. A draw cannot certify
+links. Excess group demand appears in `warnings.groupsOverCap` and does
+not change the exit status. Exit 1 means failure. A draw cannot certify
 the final inventory. Review time, partial batches, extra live usage and later
 source or target changes can lengthen the schedule.
+
+## Ranking historical choices
+
+The supplied 17 December 2026 full inventory covered 138,225 records,
+10,386 links and 334 distinct choices over eight projected days. With
+150 historical places available, that implies a warning for 184 groups.
+These figures predate the ranking change. The inventory warning assumes
+an empty queue. Existing shared groups need no new ticket, and live work
+can reduce the available room.
+
+Use a fresh, private full inventory checkpoint with this revision. Optionally
+export `M5_INVENTORY_CHECKPOINT` with its path before staging to avoid
+rescanning the corpus during planning and approval. Without a checkpoint
+each unfrozen stage computes the full inventory. A sample checkpoint or
+a mismatched registry, roster, source version or migration fails validation.
+The inventory stores occurrence counts keyed by group digest only for ranking.
+The counts-only report omits even those digests.
+
+Rank new choices by descending occurrence count across all pages, breaking
+ties by ascending hexadecimal digest. Skip groups already known to M4.
+Take only the remaining historical allowance within the shared limit.
+The first successful batch freezes the ordered digest/count pairs with
+the roster. Reserve 128 bytes per pair, at most 19,200 bytes of additional
+storage. Later batches read the stored ranking. A changed ranking is refused.
+A frequent choice on the final page retains priority over earlier singletons.
+The shared cap still applies at admission if live demand grows mid-run.
+Existing groups can accumulate examples. Other excluded occurrences increment
+review and overflow totals by reason, with no ticket or link. A freed slot
+does not promote an excluded group on replay.
 
 ## Operator protocol
 

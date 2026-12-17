@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { loadPublishedRegistry } from '../azure/scheduler/src/discovery/worker';
 import { batch, hash, precision, sample, version, type Anchor, type Link, type Source } from '../lib/entities/m5-backfill';
-import { inventory, inventoryExit } from './m5-inventory';
+import { inventory, inventoryExit, rankGroups, type Ranking } from './m5-inventory';
 import { psqlDb } from './lib/m4-psql';
 import type { Db } from './m4-founder';
 
@@ -20,7 +20,7 @@ function validateInputs(seed: string, budget: number) {
 export function execute(db: Db, seed: string, phase: 'stage' | 'sample', approved?: string, budget = 1048576, expectedBatch?: string, excluded: string[] = []) {
   validateInputs(seed, budget);
   const read = (query: string) => db.exportJson("set local role service_role; set local statement_timeout='90s'; select " + query);
-  const context = read(`public.m5_start('${seed}')`) as { published: unknown; anchors: Anchor[]; freeze: string; overhead: number };
+  const context = read(`public.m5_start('${seed}')`) as { published: unknown; anchors: Anchor[]; freeze: string; overhead: number; ranking: Ranking | null };
   const { freeze } = context;
   if (typeof freeze !== 'string' || !/^[a-f0-9]{64}$/u.test(freeze)) throw Error('MISSING_FREEZE');
   const run = hash([freeze, version, seed].join(':'));
@@ -57,15 +57,25 @@ export function execute(db: Db, seed: string, phase: 'stage' | 'sample', approve
   }
   const { registry, revision } = loadPublishedRegistry(context.published);
   const page = read(`public.m5_page('${run}','${seed}')`) as { after: string; remaining: number; groups: string[]; open: number; inactive: string[]; rows: Source[] };
-  const overhead = context.overhead;
+  // A completed full checkpoint can be reused only if its roster, registry,
+  // anchors, active IDs and migration still match. Never use a sample draw.
+  let ranking = context.ranking;
+  if (ranking === null) {
+    inventory(db, process.env.M5_INVENTORY_CHECKPOINT, undefined, counts => {
+      ranking = rankGroups(counts, page.groups, page.open);
+    });
+  }
+  if (!ranking) throw Error('RANKING_REQUIRED');
+  const ranked = new Set(ranking.map(([digest]) => digest));
+  const overhead = context.overhead + (context.ranking === null ? ranking.length * 128 : 0);
   const available = Math.min(budget, page.remaining - overhead);
-  const result = batch(page.rows, registry, context.anchors, page.after, Math.max(0, available), false, page.groups, page.open, page.inactive);
+  const result = batch(page.rows, registry, context.anchors, page.after, Math.max(0, available), false, page.groups, page.open, page.inactive, ranked);
   const records = available < 0 || budget < Math.min(overhead, 1048576) ? [] : result.records;
   const after = records.at(-1)?.key ?? page.after;
   const bytes = records.length ? result.bytes + overhead : 0;
   const skipped = records.length ? result.skipped : 0;
   const stopped = records.length < page.rows.length;
-  const payload = { run, seed, freeze, version, revision, after: page.after, records: records.map(rec => ({
+  const payload = { run, seed, freeze, version, revision, ranking, after: page.after, records: records.map(rec => ({
     ...rec, spans: rec.spans.filter(s => s.target || s.group),
   })) };
   const query = `public.m5_stage(${json(payload)})`;

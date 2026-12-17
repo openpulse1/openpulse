@@ -63,7 +63,8 @@ create table if not exists public.entity_m5_freezes (
   seed text primary key check(seed ~ '^[a-f0-9]{64}$'), run text unique not null,
   snapshot_hash text not null, revision text not null references public.entity_discovery_v2_registry(revision),
   anchors jsonb not null, articles uuid[] not null, docs text[] not null, days date[] not null,
-  stamps xid[] not null, charge bigint not null, saved_at timestamptz default clock_timestamp()
+  stamps xid[] not null, charge bigint not null, saved_at timestamptz default clock_timestamp(),
+  ranking jsonb not null default '[]'
 );
 create table if not exists public.entity_m5_held (
   run text references public.entity_m5_freezes(run), pointer text collate "C", day date not null,
@@ -100,7 +101,7 @@ create or replace function public.m5_start(k text) returns jsonb
 language plpgsql stable security definer set search_path='' as $$
 declare f public.entity_m5_freezes:=entity_publication_internal.m5_snapshot(k);
 begin
-  return jsonb_build_object('freeze',f.snapshot_hash,'anchors',f.anchors,'overhead',
+  return jsonb_build_object('ranking',f.ranking,'freeze',f.snapshot_hash,'anchors',f.anchors,'overhead',
     case when f.saved_at is null then f.charge else 0 end,'published',
     (select jsonb_build_object('revision',revision,'input',input,'canonicalIds',canonical_ids,
        'policeReviewUntil',to_char(police_review_until,'YYYY-MM-DD'))
@@ -323,10 +324,21 @@ begin
     or octet_length(p::text)>1048576 then raise exception 'M5_INVALID_BATCH'; end if;
   if p->>'freeze' is distinct from f.snapshot_hash or r is distinct from f.run then raise exception 'M5_FREEZE_CHANGED'; end if;
   if f.saved_at is null then
-    overhead:=f.charge;
+    -- Only ordered digest/count pairs belong in the immutable run roster.
+    f.ranking:=p->'ranking';
+    if jsonb_typeof(f.ranking) is distinct from 'array' or jsonb_array_length(f.ranking)>150
+      or exists(select from jsonb_array_elements(f.ranking) z where jsonb_array_length(z)<>2
+        or jsonb_typeof(z->0)<>'string' or z->>0 !~ '^[a-f0-9]{64}$'
+        or jsonb_typeof(z->1)<>'number' or z->>1 !~ '^[1-9][0-9]{0,9}$')
+      or (select count(distinct z->>0) from jsonb_array_elements(f.ranking) z)<>jsonb_array_length(f.ranking)
+      or f.ranking is distinct from (select coalesce(jsonb_agg(z order by (z->>1)::bigint desc,
+        (z->>0) collate "C"),'[]') from jsonb_array_elements(f.ranking) z)
+      then raise exception 'M5_INVALID_RANKING'; end if;
+    overhead:=f.charge+128*jsonb_array_length(f.ranking);
     perform entity_publication_internal.m5_charge(overhead::int);
     insert into public.entity_m5_freezes values(f.seed,r,f.snapshot_hash,f.revision,f.anchors,f.articles,f.docs,
-      f.days,f.stamps,overhead,clock_timestamp());
+      f.days,f.stamps,overhead,clock_timestamp(),f.ranking);
+  elsif f.ranking is distinct from p->'ranking' then raise exception 'M5_RANKING_DRIFT';
   end if;
   page:=public.m5_page(r,f.seed);
   if page->>'after' is distinct from p->>'after' then
@@ -339,7 +351,8 @@ begin
   select count(*) into held from jsonb_array_elements(p->'records') x where x ? 'hold';
   select least(150-entity_publication_internal.m5_open(),count(distinct z->>'group')) into fresh
     from jsonb_array_elements(p->'records') x cross join lateral jsonb_array_elements(x->'spans') z
-    where z ? 'group' and not exists(select from public.entity_m4_groups where fingerprint=z->>'group');
+    where z ? 'group' and exists(select from jsonb_array_elements(f.ranking) v where v->>0=z->>'group')
+      and not exists(select from public.entity_m4_groups where fingerprint=z->>'group');
   cost:=cost+held*768+fresh*4096;
   if cost>1048576 then raise exception 'M5_BATCH_LIMIT'; end if;
   -- The freeze insert is already visible to m5_remaining in this transaction.
@@ -414,7 +427,13 @@ begin
     cross join lateral jsonb_array_elements(x->'spans') with ordinality u(z,b)
     where z ? 'group' group by 1,2,3 order by min(a),min(b),1
   loop
-    perform entity_publication_internal.m5_group(tally.g,tally.code,tally.ids,tally.examples,tally.n,tally.label);
+    if exists(select from jsonb_array_elements(f.ranking) v where v->>0=tally.g)
+      or exists(select from public.entity_m4_groups where fingerprint=tally.g) then
+      perform entity_publication_internal.m5_group(tally.g,tally.code,tally.ids,tally.examples,tally.n,tally.label);
+    else
+      perform entity_publication_internal.m5_count('review',tally.code,tally.n);
+      perform entity_publication_internal.m5_count('overflow',tally.code,tally.n);
+    end if;
   end loop;
   insert into public.entity_m5_cursor as cur(run,snapshot_hash,pointer,scanned,last_batch)
     values(r,p->>'freeze',ptr,i,entity_publication_internal.hash_json(p))

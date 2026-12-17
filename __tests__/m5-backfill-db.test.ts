@@ -281,7 +281,8 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
       cabinetCapturedOn: '2024-01-01', policeVerifiedOn: '2024-01-01', headsVerifiedOn: '2024-01-01' };
     const unknowns = Array.from({ length: 100 }, (_, i) => Array.from({ length: 100 },
       (_, j) => 'Unregistered' + suffix(i * 100 + j) + ' Otherword spoke.').join(' '));
-    const choices = [...Array<string>(9).fill('Fixtureaaa spoke.'), ...members.map((_, i) => 'Fixture' + suffix(i) + ' spoke.')];
+    const choices = [...members.slice(1).map((_, i) => 'Fixture' + suffix(i + 1) + ' spoke.'),
+      ...Array<string>(56).fill('local report'), ...Array<string>(10).fill('Fixtureaaa spoke.')];
     const rows = [...unknowns, ...Array<string>(156).fill('local report'), ...choices];
     sql(`insert into entities(id,name,slug,type) select value,key,key,'person' from
       jsonb_each_text(${literal(ids)}) t(key,v) cross join lateral (select v::uuid as value) a;
@@ -301,7 +302,18 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
     const size = () => Number(sql(`select sum(pg_total_relation_size(oid)) from pg_class where relname in
       ('entity_m4_groups','entity_m4_queue','entity_m5_totals')`));
     const baseline = size();
-    expect(execute(client, seed, 'stage', plan.run).written).toBe(210);
+    const frozen = sql('select ranking from entity_m5_freezes');
+    const ranked: [string, number][] = JSON.parse(frozen);
+    expect(ranked).toHaveLength(150);
+    expect(ranked[0][1]).toBe(10);
+    const ties = ranked.slice(1).map(([key]) => key);
+    expect(ties).toEqual([...ties].sort());
+    expect(execute(client, seed, 'stage', plan.run).written).toBe(256);
+    expect(sql('select count(*) from entity_m4_groups')).toBe('149');
+    expect(sql(replay)).toBe('0');
+    expect(execute(client, seed, 'stage', plan.run).written).toBe(10);
+    expect(sql('select ranking from entity_m5_freezes')).toBe(frozen);
+    expect(sql('select fingerprint from entity_m4_groups where occurrences=10')).toBe(ranked[0][0]);
     expect(sql(replay)).toBe('0');
     expect(sql('select count(*) from entity_m5_records')).toBe('0');
     expect(sql('select count(*) from entity_m5_candidates')).toBe('0');
@@ -323,7 +335,7 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
     expect(sql("select sum(occurrences) from entity_m4_overflow")).toBe('1');
     expect(sql('select entity_publication_internal.m4_room(false)')).toBe('0');
     const report = inventory(client);
-    expect(report).toMatchObject({ projectedGroups: 201, ignored: { FULL_NAME_NOT_KNOWN: 10000 },
+    expect(report).toMatchObject({ warnings: { groupsOverCap: 51 }, projectedGroups: 201, ignored: { FULL_NAME_NOT_KNOWN: 10000 },
       groupedReview: { 'SURNAME_ONLY/NO_DISTINGUISHING_CONTEXT': 201 } });
   });
 
