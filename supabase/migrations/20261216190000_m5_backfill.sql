@@ -31,19 +31,28 @@ alter table public.entity_m5_candidates enable row level security;
 alter table public.entity_m5_records enable row level security;
 revoke all on public.entity_m5_candidates,public.entity_m5_records from public,anon,authenticated,service_role;
 
+-- Preserve the xid column for staged freezes. Inventory instead tracks the
+-- UTC source day, article title boundary and text. A null page still gets
+-- a distinct stamp so string_agg never drops it from the checkpoint.
 create or replace view entity_publication_internal.m5_sources as
-select pointer collate "C" as pointer,day,body,article,stamp,encode(sha256(convert_to(body,'UTF8')),'hex') as digest from (
+select pointer,day,body,article,stamp,digest,
+  (day - date '2000-01-01')::text||':'||coalesce(title_bytes::text,'-')||':'||coalesce(digest,'-') as inventory_stamp
+from (
+  select pointer collate "C" as pointer,day,body,article,stamp,title_bytes,
+    encode(sha256(convert_to(body,'UTF8')),'hex') as digest from (
   select 'articles/'||id as pointer,(published_at at time zone 'UTC')::date as day,
-    title||coalesce(E'\n\n'||content,'') as body,id as article,xmin as stamp from public.articles where platform='rss' and created_at<timestamptz '2026-12-14 22:00:00+00'
+    title||coalesce(E'\n\n'||content,'') as body,id as article,xmin as stamp,octet_length(title) as title_bytes
+    from public.articles where platform='rss' and created_at<timestamptz '2026-12-14 22:00:00+00'
   union all
   select 'official_document_versions/'||encode(sha256(convert_to(jsonb_build_array(source_key,native_id,
     raw_sha256,metadata_sha256,download_reference,parser_version)::text,'UTF8')),'hex')||':'||n,
     case when metadata->>'publication_date' ~ '^\d{4}-\d{2}-\d{2}$'
       and pg_input_is_valid(metadata->>'publication_date','date') then (metadata->>'publication_date')::date end,
-    case when jsonb_typeof(page->'text')='string' then page->>'text' end,null::uuid,v.xmin
+    case when jsonb_typeof(page->'text')='string' then page->>'text' end,null::uuid,v.xmin,null::int
   from public.official_document_versions v cross join lateral jsonb_array_elements(
     case when extraction_status='ready_for_review' then pages else '[]'::jsonb end) with ordinality p(page,n) where collected_at<timestamptz '2026-12-14 22:00:00+00'
-) s where day between date '2024-01-01' and date '2026-12-14';
+) s where day between date '2024-01-01' and date '2026-12-14'
+) measured;
 revoke all on entity_publication_internal.m5_sources from public,anon,authenticated,service_role;
 
 create or replace function public.m5_context() returns jsonb

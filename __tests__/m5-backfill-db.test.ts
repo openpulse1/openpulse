@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { recordSql } from '../scripts/m4-founder';
 import { reviewSheet, signDecision, verifyDecision } from '../scripts/m4-review';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
-import { readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execute, sweep } from '../scripts/m5-backfill';
 import { inventory } from '../scripts/m5-inventory';
@@ -63,6 +63,18 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
     for (const [i, [name, probe]] of probes.entries()) {
       const check = `select coalesce((${probe})::text,'partial');`;
       expect(db(check)).toBe('false');
+      if (name.endsWith('_m5_backfill.sql')) {
+        // Simulate the prior six-column projection before the in-place upgrade.
+        const migration = readFileSync('supabase/migrations/' + name,'utf8');
+        const start = migration.indexOf(',digest,\n  (day - date');
+        const end = migration.indexOf('\nfrom (',start);
+        expect(start).toBeGreaterThan(0);
+        db(migration.slice(0,start) + ',digest' + migration.slice(end));
+        expect(db(check)).toBe('false');
+        expect(db(`begin; ${partial[i]}; ${check} rollback;`)).toBe('partial');
+        db(migration);
+        expect(db(check)).toBe('true');
+      }
       apply('supabase/migrations/' + name);
       expect(db(check)).toBe('true');
       expect(db(`begin; ${partial[i]}; ${check} rollback;`)).toBe('partial');
@@ -246,6 +258,62 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
     expect(sql("select count(*) from entity_discovery_v2_queue where state in ('saved','parked')")).toBe('2');
   });
 
+  it('resumes past metadata writes but refuses changed inputs or a damaged checkpoint', () => {
+    db('create database pins template postgres');
+    const sql = (q: string) => db(q,'pins');
+    const key = hash('pin'), name = 'Fixture Member', day = '2024-01-01';
+    const input = { members:[{ authorityKey:key, officialName:name, rosterName:name, party:'ANC' }],
+      cabinet:[{ name, office:'minister', portfolio:'Police', personKey:key }],
+      police:[{ personName:name, office:'Police', status:'substantive', personKey:key,
+        effectiveDate:null, departureDate:null }], heads:[],
+      cabinetCapturedOn:day, policeVerifiedOn:day, headsVerifiedOn:day };
+    sql(readFileSync('supabase/migrations/20261217220000_article_length_tier.sql','utf8'));
+    sql(`alter table articles add column updated_at timestamptz;
+      insert into entity_discovery_v2_registry values ('${hash('pin-registry')}','2024-01-01','2026-12-31',
+        ${literal(input)},${literal({ ['mp:'+key]:randomUUID() })});
+      insert into articles(title,content,platform,published_at)
+        select 'Report','body','rss','2025-03-01' from generate_series(1,129);
+      insert into official_document_versions values ('x','page','a','b','local','v1','ready_for_review',
+        '[{"text":"Initial page"},{}]','{"publication_date":"2025-01-01"}','2025-01-01');`);
+    const client = { exportJson: (q: string) => JSON.parse(sql('begin read only; ' + q + '; commit;')) };
+    const dir = mkdtempSync('.m5-pin-');
+    const checkpoint = dir + '/progress';
+    const first = '(select id from articles order by id limit 1)';
+    try {
+      let calls = 0;
+      expect(() => inventory({exportJson: q => {
+        if (++calls === 3) throw Error('INTERRUPTED');
+        return client.exportJson(q);
+      }},checkpoint)).toThrow('INTERRUPTED');
+      expect(JSON.parse(readFileSync(checkpoint,'utf8')).data.scanned).toBe(128);
+      sql("update articles set length_tier='medium' where id="+first);
+      const remaining = inventory(client,checkpoint);
+      expect(remaining.scanned).toBe(131);
+      sql('update articles set updated_at=now()');
+      expect(inventory(client,checkpoint)).toEqual(remaining);
+      const good = readFileSync(checkpoint,'utf8');
+      writeFileSync(checkpoint,JSON.stringify({...JSON.parse(good),checksum:hash('corrupt')}));
+      expect(()=>inventory(client,checkpoint)).toThrow('STALE_CHECKPOINT');
+      writeFileSync(checkpoint,good);
+      for (const [edit,restore] of [
+        ["content='edited'","content='body'"],["title='Edited'","title='Report'"],
+        ["published_at='2025-04-01'","published_at='2025-03-01'"],
+        ["title=E'Report\\n\\nbody',content=null","title='Report',content='body'"],
+      ]) {
+        sql('update articles set '+edit+' where id='+first);
+        expect(()=>inventory(client,checkpoint)).toThrow('STALE_CHECKPOINT');
+        sql('update articles set '+restore+' where id='+first);
+        expect(inventory(client,checkpoint)).toEqual(remaining);
+      }
+      sql(`update official_document_versions set pages='[{"text":"Edited page"},{}]'`);
+      expect(()=>inventory(client,checkpoint)).toThrow('STALE_CHECKPOINT');
+      sql(`update official_document_versions set pages='[{"text":"Initial page"},{}]'`);
+      expect(inventory(client,checkpoint)).toEqual(remaining);
+      sql("insert into articles(title,platform,published_at) values ('Added','rss','2025-05-01')");
+      expect(()=>inventory(client,checkpoint)).toThrow('STALE_CHECKPOINT');
+    } finally { rmSync(dir,{recursive:true}); }
+  });
+
   it('bounds roster construction and recheck at inventory scale', { timeout: 420000 }, () => {
     db('create database roster template postgres');
     const sql = (q: string) => db("set statement_timeout='60s'; " + q, 'roster');
@@ -285,10 +353,26 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
         normalized_reference,source_identity,source_record_id,source_sha256)
         select id,'court','fixture','case','REF/7','REF-7','articles',(select id::text from articles where title='court fixture case REF/7'),
           '${hash('court fixture case REF/7')}' from entities where slug='synthetic';`);
+    // Exercise digest reads with short, medium and long synthetic article bodies.
+    sql(`update articles set content=repeat('local ',case when get_byte(uuid_send(id),0)<136 then 30
+      when get_byte(uuid_send(id),0)<241 then 300 else 800 end);
+      update official_document_versions set pages=jsonb_build_array(jsonb_build_object('text',repeat('page ',400)))`);
+    const timings: number[] = [];
     const started = Date.now();
-    const report = inventory({ exportJson: q => JSON.parse(sql('begin read only; ' + q + '; commit;')) },
+    const report = inventory({ exportJson: q => {
+      const t = Date.now();
+      const value = JSON.parse(sql('begin read only; ' + q + '; commit;'));
+      if (Array.isArray(value?.keys)) {
+        timings.push(Date.now()-t);
+        expect(value.keys).toHaveLength(138275);
+      }
+      return value;
+    } },
       undefined, { n: 4000, seed: hash('draw') });
     const elapsedMs = Date.now() - started;
+    expect(timings).toHaveLength(2);
+    expect(Math.max(...timings)).toBeLessThan(60000);
+    process.stdout.write('M5_HEADER_MS '+timings.join(' ')+'\n');
     expect(report.scanned).toBe(4000);
     expect(report.links.NAME_OR_ALIAS_EXACT).toBeGreaterThan(385);
     expect(elapsedMs).toBeLessThan(300000);

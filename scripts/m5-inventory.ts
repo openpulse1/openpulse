@@ -48,7 +48,7 @@ export function inventory(db: Pick<Db, 'exportJson'>, checkpoint?: string, draw?
       coalesce((select jsonb_agg(id order by id) from public.entities where type='person' and not active),'[]'),'anchorBytes',
       (select octet_length(((select * from ctx)->'anchors')::text)),
       'keys',coalesce(jsonb_agg(pointer order by pointer),'[]'),
-      'stamp',encode(sha256(convert_to(string_agg(day::text||':'||stamp::text,',' order by pointer),'UTF8')),'hex')) from src`) as {
+      'stamp',encode(sha256(convert_to(string_agg(inventory_stamp,',' order by pointer),'UTF8')),'hex')) from src`) as {
         context: { published: unknown; anchors: Anchor[] }; inactive: string[]; keys: string[]; stamp: string; anchorBytes: number };
   const initial = header();
   const { registry } = loadPublishedRegistry(initial.context.published);

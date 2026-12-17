@@ -68,6 +68,14 @@ m4_previous="($m4_complete) and $(def_has 'public.m4_admit(jsonb)' 'coalesce(jso
 m4_complete+=" and $(def_has 'public.m4_admit(jsonb)' 'if jsonb_array_length(keys)=0 then continue; end if;')
   and $(def_has 'public.m4_admit(jsonb,boolean)' 'else public.m4_admit(batch) end')"
 m4_partial="($(started m4)) and not ($m4_previous)"
+# The previous complete six-column source view can be extended in place.
+# Missing grants or a different shape still require investigation.
+m5_view="to_regclass('entity_publication_internal.m5_sources')"
+m5_columns="select array_agg(attname::text order by attnum) from pg_attribute where attrelid=$m5_view and attnum>0 and not attisdropped"
+m5_previous="($m5_complete) and ($m5_columns)=array['pointer','day','body','article','stamp','digest']"
+m5_complete+=" and ($m5_columns)=array['pointer','day','body','article','stamp','digest','inventory_stamp']
+  and pg_get_viewdef($m5_view) ~* 'coalesce[(](measured[.])?digest,'"
+m5_partial="($(started m5)) and not ($m5_previous)"
 MIGRATIONS=(
   "20261017010000_general_person_identity_evidence.sql|to_regprocedure('public.publish_person_identities(jsonb)') is not null"
   "20261105090000_entity_matters.sql|to_regclass('public.entity_matter_anchors') is not null"
@@ -88,7 +96,7 @@ MIGRATIONS=(
   "20261209100000_m3_discovery_worker.sql|to_regclass('public.entity_discovery_v2_registry') is not null and to_regprocedure('entity_publication_internal.m3_projection_source(text)') is not null and to_regprocedure('public.m3_discovery_finish(uuid,text,jsonb)') is not null"
   "20261215180000_m2_institution_heads.sql|$(completion "$heads_complete" "$heads_started")"
   "20261215200000_m4_review.sql|$(completion "$m4_complete" "$m4_partial")"
-  "20261216190000_m5_backfill.sql|$(completion "$m5_complete" "$(started m5)")"
+  "20261216190000_m5_backfill.sql|$(completion "$m5_complete" "$m5_partial")"
 )
 # Offline inspection and tests. No authentication or database client is started.
 if [[ $mode == probes ]]; then

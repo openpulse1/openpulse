@@ -19,6 +19,7 @@ describe('offline rehearsal boundaries', () => {
     expect(rows[1]).toContain('if jsonb_array_length(keys)=0 then continue; end if;');
     expect(rows[1]).toContain('else public.m4_admit(batch) end');
     expect(rows[2]).toContain('openpulse_m5_backfill');
+    expect(rows[2]).toContain('inventory_stamp');
   });
 
   it('never loads a production signing key and returns no key or receipt', async () => {

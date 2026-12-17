@@ -24,7 +24,7 @@ revision, active matter anchors and ordered roster in one transaction.
 Registry publication continues normally. A fresh plan with the same seed
 uses the saved projection and anchors. Before the first commit a changed
 plan needs a fresh approval. Never reuse a seed for a different run.
-UUIDs and official page keys, dates and PostgreSQL row versions (xmin) are
+For staged runs, UUIDs and official page keys, dates and PostgreSQL row versions (xmin) are
 packed into arrays. This includes zero-span records without one table row
 per record. Any update, even a metadata edit, conservatively invalidates the
 old row. This is a short-lived same-database snapshot. Do not resume after
@@ -201,12 +201,19 @@ node_modules/.bin/tsx scripts/m5-backfill.ts inventory "$CHECKPOINT"
 node_modules/.bin/tsx scripts/m5-backfill.ts inventory "$DRAW_CHECKPOINT" sample 4000 "$SEED"
 ```
 
-The first read builds an ordered in-memory key list and a version fingerprint.
+The first read builds an ordered in-memory key list and a content fingerprint.
+Each source contributes its day, title boundary where applicable and body SHA-256.
+The pin ignores row versions, length tiers, sentiment and update timestamps.
 Read 128 keys at a time under repeatable-read, read-only transactions with a
 60-second statement timeout. No transaction is held during extraction.
-Repeat the command with the same checkpoint after an interruption. The local
-checkpoint stores counts, a histogram, charge and hashes only. A changed
-registry, anchor set, source version or migration invalidates the measurement.
+If the Entra token in `PGPASSWORD` expires during a long scan (about an hour),
+obtain a fresh token for the same approved target and refresh `PGPASSWORD`
+without printing it. Rerun the same inventory command with the same checkpoint
+and, for a draw, the same sample size and seed. Resume starts after the last
+completed page. The local checkpoint stores counts, a histogram, charge and
+hashes only. A checksum failure, a different roster, day, title, content or
+page text, or a changed registry, anchor set, extraction version or migration
+invalidates the measurement. Earlier row-version checkpoints cannot be reused.
 Use a new checkpoint in that case. This does not change an existing staged run.
 The closing fingerprint must agree before a report is issued.
 
@@ -242,7 +249,7 @@ Use a fresh, private full inventory checkpoint with this revision. Optionally
 export `M5_INVENTORY_CHECKPOINT` with its path before staging to avoid
 rescanning the corpus during planning and approval. Without a checkpoint
 each unfrozen stage computes the full inventory. A sample checkpoint or
-a mismatched registry, roster, source version or migration fails validation.
+a mismatched registry, roster, source fingerprint or migration fails validation.
 The inventory stores occurrence counts keyed by group digest only for ranking.
 The counts-only report omits even those digests.
 
