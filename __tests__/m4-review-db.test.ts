@@ -10,7 +10,7 @@ import { parseParliamentMembers } from '@/lib/entities/connectors/parliament';
 import { preparePublication, publicationHash, PUBLICATION_FILES, serializePublication } from '@/lib/entities/publication-package';
 import { reviewSheet, signDecision, verifyDecision, weeklyReport } from '../scripts/m4-review';
 import { review as guidedReview, recordSql } from '../scripts/m4-founder';
-import { runAdmissionTransaction, scheduledBatch } from '../azure/scheduler/src/discovery/admission';
+import { runAdmissionTransaction, scheduledBatch } from '../azure/scheduler/src/discovery/admission-core';
 import { admissionPlan, founderDay, readAdmission } from '../scripts/m4-admission';
 import { workload, shortlist } from '../lib/entities/m4-admission';
 import { statement } from '../scripts/lib/m4-psql';
