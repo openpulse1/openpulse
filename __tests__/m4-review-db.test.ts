@@ -299,6 +299,31 @@ describe.skipIf(process.env.M4_REVIEW_DB_TEST !== 'isolated-local')('M4 isolated
     expect(apply(plan()).jobs).toBe(0);
     expect(sql('select count(*) from entity_m4_unmatched where job=1')).toBe('0');
     expect(sql('select count(*) from entity_discovery_v2_mentions')).toBe('1000');
+    for (const scheduled of [false, true]) {
+      const admitOnce = () => scheduled ? apply(plan()).jobs : Number(sql(admissionPlan(readAdmission(reader, 'admit')).sql));
+      const id = sql(`insert into articles(title,platform,published_at) values('Fixture','rss',now());
+        update entity_discovery_v2_queue set state='parked',error_code='source_invalid'
+        where state='pending' returning job_id;`);
+      expect(admitOnce()).toBe(1);
+      expect(sql(`select parked,expires_at is null from entity_m4_seen where job=${id}`)).toBe('t|t');
+      sql(`update entity_discovery_v2_queue set state='pending',error_code=null where job_id=${id};
+        insert into entity_discovery_v2_mentions(job_id,registry_revision,extraction_version,resolver_version,payload,payload_bytes)
+          values(${id},'${hash(83)}','fixture','fixture',jsonb_build_object('entries',
+            '[["Fixture",0,0,"${active}",[0],[0,4]],["Unlisted Token",0,2,null,[2],[4,7]]]'::jsonb,
+            'sourceSha256','${hash(85)}'),1024);
+        update entity_discovery_v2_queue set state='saved' where job_id=${id}`);
+      expect(admitOnce()).toBe(1);
+      expect(sql(`select parked,expires_at=m.saved_at+interval '180 days'
+        from entity_m4_seen join entity_discovery_v2_mentions m on job=m.job_id where job=${id}`)).toBe('f|t');
+      expect(sql(`select count(*) from entity_dependencies where dependent_kind='mention'
+        and dependent_id='${id}:1:0'`)).toBe('1');
+      expect(readAdmission(reader, 'admit').jobs).toHaveLength(0);
+      expect(apply(plan()).jobs).toBe(0);
+      expect(sql(`select count(*) from entity_m4_unmatched where job=${id}`)).toBe('2');
+      sql(`update entity_m4_seen set expires_at=now() where job=${id}`);
+      expect(apply(plan()).jobs).toBe(0);
+      expect(sql(`select count(*) from entity_m4_unmatched where job=${id}`)).toBe('0');
+    }
     expect(sql(`select count(*) from pg_class where relnamespace='public'::regnamespace
       and relkind in ('r','v') and has_table_privilege('openpulse_m4_admission',oid,'select,insert,update,delete')`)).toBe('0');
     expect(sql(`select count(*) from pg_proc where proname ~ '^m[345]_' and

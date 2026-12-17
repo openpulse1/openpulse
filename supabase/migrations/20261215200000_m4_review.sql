@@ -97,7 +97,7 @@ create table if not exists public.entity_m4_groups (
   examples jsonb not null check(jsonb_array_length(examples) between 1 and 5)
 );
 create table if not exists public.entity_m4_seen (
-  job bigint primary key, revision text not null, counted int[] not null, unmatched boolean not null, expires_at timestamptz
+  job bigint primary key, revision text not null, counted int[] not null, unmatched boolean not null, expires_at timestamptz, parked boolean not null
 );
 create index if not exists m4_unmatched_jobs on public.entity_m4_seen(revision,expires_at) where unmatched;
 create index if not exists m4_expiry on public.entity_m4_seen(expires_at) where unmatched;
@@ -176,7 +176,9 @@ begin
   for request_job in select value from jsonb_array_elements(p->'jobs') loop
     select * into strict q from public.entity_discovery_v2_queue where job_id=(request_job->>'id')::bigint and state in ('saved','parked');
     select * into old from public.entity_m4_seen where job=q.job_id;
-    if found and (old.revision=rev or not old.unmatched) then continue; end if;
+    -- A parked ticket has no payload. Its later save needs first-time dependency recording.
+    if old.parked and q.state='saved' then old:=null;
+    elsif old.job is not null and (old.revision=rev or not old.unmatched) then continue; end if;
     done:=coalesce(old.counted,'{}'); missed:=false; expiry:=null;
     if old.job is not null then delete from public.entity_m4_unmatched where job=q.job_id; end if;
     if q.state='parked' then
@@ -232,8 +234,9 @@ begin
         done:=array_append(done,idx);
       end loop;
     end if;
-    insert into public.entity_m4_seen values(q.job_id,rev,done,missed,expiry) on conflict(job) do update
-      set revision=excluded.revision,counted=excluded.counted,unmatched=excluded.unmatched;
+    insert into public.entity_m4_seen values(q.job_id,rev,done,missed,expiry,q.state='parked') on conflict(job) do update
+      set revision=excluded.revision,counted=excluded.counted,unmatched=excluded.unmatched,
+          expires_at=excluded.expires_at,parked=excluded.parked;
     total:=total+1;
   end loop;
   return total;
@@ -406,7 +409,8 @@ begin
     perform pg_advisory_xact_lock(37209,5);
   end if;
   select array(select job_id from public.entity_discovery_v2_queue q
-    where state in ('saved','parked') and not exists(select from public.entity_m4_seen s where s.job=q.job_id)
+    where state in ('saved','parked') and not exists(select from public.entity_m4_seen s where s.job=q.job_id
+      and not (s.parked and q.state='saved'))
     order by job_id limit 100) into pending;
   if batch is null then
     return jsonb_build_object('projection',public.m3_discovery_registry(),

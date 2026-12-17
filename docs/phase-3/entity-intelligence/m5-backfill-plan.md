@@ -264,12 +264,12 @@ does not promote an excluded group on replay.
    Separately approve rehearsal of
    `supabase/migrations/20261216190000_m5_backfill.sql` after M4. Use
    `psql -X -v ON_ERROR_STOP=1 -f` with that path. The file owns its transaction.
-   Confirm RLS, service-only function grants, denied direct writes, deduplication,
+   Confirm RLS, role-specific function grants, denied direct writes, deduplication,
    source holds, storage stops and graph reachability. Require separate approval
    for the same pinned migration on production.
 2. Use Node 22.16.0 and installed worktree dependencies. Use an approved
    operator connection via PGHOST, PGDATABASE and libpq credentials, with
-   permission to assume service_role. Check the target independently before
+   permission to assume service_role for reads and openpulse_m5_backfill for writes. Check the target independently before
    each session. Keep reports and review exports outside Git in a private
    directory with umask 077. Freeze the commit, scope, target, seed (64 lowercase
    hex characters), registry, active anchors and read-only inventory digest.
@@ -322,3 +322,75 @@ node_modules/.bin/tsx scripts/m5-backfill.ts sample "$SEED" "$OUT" apply "$RUN"
 Run the offline database proof with
 `M5_BACKFILL_DB_TEST=isolated-local node_modules/.bin/vitest run __tests__/m5-backfill-db.test.ts`.
 It uses the cached PostgreSQL 17 Alpine image with network disabled and tmpfs.
+
+## M4 and M5 rehearsal day
+
+Use a disposable, exclusive rehearsal copy with a verified rollback snapshot.
+Get separate approval for each database connection, write and cleanup. Keep
+all timers off for the rehearsal target. Use Node 22.16.0 with dependencies
+installed at the repository root and in `azure/scheduler`. Set `PGDATABASE`
+to `openpulse_rehearsal` and verify the approved host, TLS, operator and
+role memberships independently. Never use the production founder wrapper.
+Keep credentials out of command lines, evidence and logs. Use an owner-only
+evidence directory and record durations and aggregate counts only.
+
+In this list, `R` means `node_modules/.bin/tsx scripts/entities/m45-rehearsal.ts`.
+Use a fresh private seed of 64 lowercase hexadecimal characters for `$SEED`.
+The rehearsal operator must be able to assume `service_role`,
+`openpulse_m4_admission` and `openpulse_m5_backfill`. Role creation is
+cluster-wide even on a separate database. Stop if cluster changes have
+not been approved or the target is shared with other work.
+
+1. **Read-only — plan.** Run `bash scripts/entities/rehearsal-migrate.sh plan`.
+   Expect the exact rehearsal database, file hashes, baseline counts and a
+   true or false result per probe. Stop on a missing prerequisite, partial
+   installation, unknown target, inconsistent order or unexpected pending file.
+2. **Write — apply migrations.** After approval run
+   `bash scripts/entities/rehearsal-migrate.sh apply` and type yes. Expect
+   a successful completion probe after each pending file. The sequence after
+   M3 is the institution heads extension, M4 review and M5 backfill. Stop on
+   any error. Earlier files commit separately. Repeat plan and expect no
+   pending files. A repeat apply skips complete files and reruns checks only.
+3. **Write, rolled back — checks.** Inspect the checks automatically run by
+   apply. Expect both `M45 rehearsal checks passed` and
+   `all rehearsal checks passed`, successful process exit and final rollback.
+   Stop on unexpected grants, absent RLS, acceptance of scheduled false or
+   any failed assertion. Run `R measure` read-only and preserve baseline
+   bytes, groups, seen jobs and staged counts. Require an unused M5 seed.
+4. **Write, memory only — founder key init.** Run `R key`. Expect
+   `rehearsalOnly=true`, `selfTest=true` and `privateKeyExportable=false`.
+   A fresh non-exportable Ed25519 key signs only a fixed rehearsal challenge.
+   The self-test rejects the production domain. No private key, signature,
+   approval or receipt leaves the process. The key dies at exit and cannot
+   be loaded by production. Stop on any failed check or persistent key file.
+5. **Write — manual admission.** Twice, run `R manual plan` read-only,
+   expect 100, then `R manual apply` and type yes. Expect 100 jobs each
+   time and no duplicate dependencies. Stop if either count differs or
+   committed evidence is missing. Parked jobs saved later enter once more
+   to index the saved mentions and start their retention clock.
+6. **Write — scheduled path.** With the timer still off run
+   `R scheduled plan` read-only, then `R scheduled apply` once with yes.
+   Expect 1–100 jobs, new group and overflow counts from the restricted
+   admission overload. Stop on no pending work, stale batch, unexpected
+   access or any change to M3. Never enable a live trigger for this step.
+7. **Read-only inventory, then write — M5.** Run
+   `R inventory plan "$SEED"` and expect 500 scanned. Stop on failure or
+   an over-21-day projection. Exit 2 solely for fewer than 385 observed links
+   is expected on a small draw and cannot certify precision. With separate
+   staging approval run `R stage plan "$SEED"` read-only, then
+   `R stage apply "$SEED"` with yes. Expect exactly 100 articles on the
+   first page. Stop on an existing cursor, a document, source drift, overflow
+   of the byte budget or a different count. Full read-only inventory supplies
+   the frozen ranking, never the 500-record draw. A fresh private full
+   checkpoint may be reused via `M5_INVENTORY_CHECKPOINT`.
+8. **Read-only — measure.** Repeat `R measure`. Compare bytes and groups
+   with the baseline and collect each command's elapsed milliseconds, including
+   any confirmation delay. Expect 100 more staged records, at most 150 open
+   historical groups and at most 200 open groups total. Stop on unexplained
+   growth, missing evidence, duplicate tickets or a changed M3 payload.
+9. **Write — cleanup.** After separate approval and with all rehearsal
+   clients stopped, restore the exclusive rehearsal copy to its verified
+   pre-run snapshot. Never truncate shared tables or remove cluster roles.
+   Recheck baseline counts, migration plan and absence of the rehearsal run.
+   Stop on any unrelated change, missing rollback evidence or count mismatch.
+   Keep only protected aggregate evidence with checksums.

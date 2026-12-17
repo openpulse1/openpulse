@@ -534,7 +534,21 @@ revoke all on function entity_publication_internal.m5_open(),entity_publication_
   entity_publication_internal.m5_charge(integer) from public,anon,authenticated,service_role;
 revoke all on function public.m5_context(), public.m5_start(text), public.m5_page(text,text),public.m5_held_counts(text),
   public.m5_pending(text),public.m5_recheck(text,jsonb),public.m5_stage(jsonb),public.m5_frame(text),public.m5_sample(text,jsonb) from public,anon,authenticated;
+do $$
+begin
+  if not exists(select from pg_roles where rolname='openpulse_m5_backfill') then
+    create role openpulse_m5_backfill nologin noinherit;
+  end if;
+  if exists(select from pg_roles where rolname='openpulse_m5_backfill' and
+    (rolcanlogin or rolinherit or rolsuper or rolcreaterole or rolcreatedb or rolreplication or rolbypassrls))
+    then raise exception 'M5_ROLE'; end if;
+end $$;
+grant usage on schema public to openpulse_m5_backfill;
 grant execute on function public.m5_context(), public.m5_start(text), public.m5_page(text,text),public.m5_held_counts(text),
-  public.m5_pending(text),public.m5_recheck(text,jsonb),public.m5_stage(jsonb),public.m5_frame(text),public.m5_sample(text,jsonb) to service_role;
+  public.m5_pending(text), public.m5_frame(text) to service_role;
+revoke all on function public.m5_recheck(text,jsonb), public.m5_stage(jsonb), public.m5_sample(text,jsonb)
+  from service_role,openpulse_m4_admission,openpulse_discovery_worker;
+grant execute on function public.m5_recheck(text,jsonb), public.m5_stage(jsonb), public.m5_sample(text,jsonb)
+  to openpulse_m5_backfill;
 notify pgrst,'reload schema';
 commit;

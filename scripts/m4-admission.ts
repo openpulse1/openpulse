@@ -50,7 +50,8 @@ export function readAdmission(db: Pick<Db, 'exportJson'>, mode: Mode, monday = '
   const report = mode === 'weekly' || mode === 'workload';
   const bounds = report ? `and (coalesce(m.saved_at,q.enqueued_at) at time zone 'Africa/Johannesburg')::date
     between date '${weekDate(monday)}' and date '${monday}' + 6` : '';
-  let filter = mode === 'admit' ? 'and not exists(select from public.entity_m4_seen s where s.job=q.job_id)' : '';
+  let filter = mode === 'admit' ? `and not exists(select from public.entity_m4_seen s where s.job=q.job_id
+    and not (s.parked and q.state='saved'))` : '';
   if (mode === 'recheck') filter = targetedFilter(db);
   const rejections = mode === 'weekly' ? `(select jsonb_object_agg(fingerprint,jsonb_build_object(
     'records',records,'publishers',publishers)) from public.entity_m4_shortlist_rejections)` : 'null::jsonb';

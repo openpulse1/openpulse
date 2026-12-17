@@ -52,11 +52,42 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
         download_reference text,parser_version text,extraction_status text,pages jsonb,metadata jsonb,collected_at timestamptz default '2025-01-01');`);
     apply(m3);
 
-    apply('supabase/migrations/20261215180000_m2_institution_heads.sql');
-    for (let i = 0; i < 2; i++) apply('supabase/migrations/20261215200000_m4_review.sql');
-    for (let i = 0; i < 2; i++) apply('supabase/migrations/20261216190000_m5_backfill.sql');
+    const probes = execFileSync('/bin/bash', ['scripts/entities/rehearsal-migrate.sh', 'probes'], { encoding: 'utf8' })
+      .trim().split('\n').map(line => [line.slice(0, line.indexOf('|')), line.slice(line.indexOf('|') + 1)]);
+    expect(probes).toHaveLength(3);
+    const partial = [
+      'alter table entity_m2_fact_versions drop constraint entity_m2_fact_versions_kind_check',
+      'revoke execute on function public.m4_admit(jsonb,boolean) from openpulse_m4_admission',
+      'revoke execute on function public.m5_stage(jsonb) from openpulse_m5_backfill',
+    ];
+    for (const [i, [name, probe]] of probes.entries()) {
+      const check = `select coalesce((${probe})::text,'partial');`;
+      expect(db(check)).toBe('false');
+      apply('supabase/migrations/' + name);
+      expect(db(check)).toBe('true');
+      expect(db(`begin; ${partial[i]}; ${check} rollback;`)).toBe('partial');
+    }
+    // Repeat planning must find no pending files, even after later migrations.
+    for (const [, probe] of probes) expect(db(`select (${probe})::text`)).toBe('true');
   }, 180_000);
   afterAll(() => command('rm', '-f', container), 30_000);
+
+  it('rolls back rehearsal checks and rejects widened grants', () => {
+    const block = readFileSync('scripts/entities/rehearsal-checks.sql', 'utf8')
+      .split('-- BEGIN M45 checks.')[1].split('-- END M45 checks')[0];
+    const check = (grant = '') => db(`begin; set local openpulse.check_m45='on'; ${grant}
+      -- BEGIN M45 checks.${block}
+      rollback;`);
+    expect(check()).toBe('');
+    for (const grant of [
+      'grant select on entity_m5_records to authenticated;',
+      'grant update on entity_m4_seen to service_role;',
+      'grant execute on function m4_decide(jsonb) to openpulse_m4_admission;',
+      'grant execute on function m5_stage(jsonb) to service_role;',
+      'alter table entity_m4_groups disable row level security;',
+    ]) expect(() => check(grant)).toThrow('CHECK_FAIL');
+    expect(check()).toBe('');
+  });
 
   it.each([0, 1, 3, 10])('measures indexed storage at %i spans per record', { timeout: 180000 }, density => {
     const database = 'measure' + density;

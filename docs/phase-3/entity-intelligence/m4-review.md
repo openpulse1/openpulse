@@ -69,8 +69,13 @@ Older evidence can still undergo separately approved targeted rediscovery.
 In isolated PostgreSQL 17, 1,000 synthetic jobs with eight unmatched entries
 each produced 15,996 digest/job pairs after recheck. The lookup relation
 including both indexes grew by 3,096,576 bytes (2.95 MiB). This excludes
-the existing admission ledger. Measure actual density and review storage
-against the Phase 3.7 daily alarm before enablement. In a 500-job fixture
+the existing admission ledger. The supplied read-only production check on 17 December 2026 SAST measured
+8.55 review entries per article job (p90 19) at 413 jobs/day and 12.1 per
+document job (p90 20) at 30 jobs/day. At 180 and 365 days respectively,
+the retained population is about 85,290 jobs. Scaling by entry density
+against the eight-entry fixture gives approximately 280 MiB steady state.
+This estimate excludes bloat and the admission ledger. Check measured
+growth against the daily storage alarm before enabling admission. In a 500-job fixture
 only two job payloads were returned after one person was added.
 
 ### Scheduled recovery
@@ -138,3 +143,75 @@ Before activation, reconcile historical dependency coverage, switch downstream r
 Set `SET LOCAL m4.week` to the first SAST date and export `m4-export-week.sql`. Use a completed seven-day period. From a read-only scheduler_run export retain only `at` (ISO timestamp), `route` (entityDiscoveryWorker) and `tokenDaysLeft` (integer or null) per run in a JSON array. Supply an empty array for absent telemetry. The report uses the latest observation inside the window. Queue exits count closed items. Deferrals remain open. Accuracy is conditional on explicitly scored reviews. Storage uses M3 charged compact bytes per SAST day and excludes review overhead.
 
 For independent acceptance, freeze source passages and expected owners before the run. Have a separate reviewer compare every reachable record against the resulting assignments, withdrawals and pending rebuilds, reconcile weekly totals against original exports and sign off on unresolved cases. Synthetic fixtures alone cannot close the milestone.
+
+## M4 and M5 rehearsal day
+
+Use a disposable, exclusive rehearsal copy with a verified rollback snapshot.
+Get separate approval for each database connection, write and cleanup. Keep
+all timers off for the rehearsal target. Use Node 22.16.0 with dependencies
+installed at the repository root and in `azure/scheduler`. Set `PGDATABASE`
+to `openpulse_rehearsal` and verify the approved host, TLS, operator and
+role memberships independently. Never use the production founder wrapper.
+Keep credentials out of command lines, evidence and logs. Use an owner-only
+evidence directory and record durations and aggregate counts only.
+
+In this list, `R` means `node_modules/.bin/tsx scripts/entities/m45-rehearsal.ts`.
+Use a fresh private seed of 64 lowercase hexadecimal characters for `$SEED`.
+The rehearsal operator must be able to assume `service_role`,
+`openpulse_m4_admission` and `openpulse_m5_backfill`. Role creation is
+cluster-wide even on a separate database. Stop if cluster changes have
+not been approved or the target is shared with other work.
+
+1. **Read-only — plan.** Run `bash scripts/entities/rehearsal-migrate.sh plan`.
+   Expect the exact rehearsal database, file hashes, baseline counts and a
+   true or false result per probe. Stop on a missing prerequisite, partial
+   installation, unknown target, inconsistent order or unexpected pending file.
+2. **Write — apply migrations.** After approval run
+   `bash scripts/entities/rehearsal-migrate.sh apply` and type yes. Expect
+   a successful completion probe after each pending file. The sequence after
+   M3 is the institution heads extension, M4 review and M5 backfill. Stop on
+   any error. Earlier files commit separately. Repeat plan and expect no
+   pending files. A repeat apply skips complete files and reruns checks only.
+3. **Write, rolled back — checks.** Inspect the checks automatically run by
+   apply. Expect both `M45 rehearsal checks passed` and
+   `all rehearsal checks passed`, successful process exit and final rollback.
+   Stop on unexpected grants, absent RLS, acceptance of scheduled false or
+   any failed assertion. Run `R measure` read-only and preserve baseline
+   bytes, groups, seen jobs and staged counts. Require an unused M5 seed.
+4. **Write, memory only — founder key init.** Run `R key`. Expect
+   `rehearsalOnly=true`, `selfTest=true` and `privateKeyExportable=false`.
+   A fresh non-exportable Ed25519 key signs only a fixed rehearsal challenge.
+   The self-test rejects the production domain. No private key, signature,
+   approval or receipt leaves the process. The key dies at exit and cannot
+   be loaded by production. Stop on any failed check or persistent key file.
+5. **Write — manual admission.** Twice, run `R manual plan` read-only,
+   expect 100, then `R manual apply` and type yes. Expect 100 jobs each
+   time and no duplicate dependencies. Stop if either count differs or
+   committed evidence is missing. Parked jobs saved later enter once more
+   to index the saved mentions and start their retention clock.
+6. **Write — scheduled path.** With the timer still off run
+   `R scheduled plan` read-only, then `R scheduled apply` once with yes.
+   Expect 1–100 jobs, new group and overflow counts from the restricted
+   admission overload. Stop on no pending work, stale batch, unexpected
+   access or any change to M3. Never enable a live trigger for this step.
+7. **Read-only inventory, then write — M5.** Run
+   `R inventory plan "$SEED"` and expect 500 scanned. Stop on failure or
+   an over-21-day projection. Exit 2 solely for fewer than 385 observed links
+   is expected on a small draw and cannot certify precision. With separate
+   staging approval run `R stage plan "$SEED"` read-only, then
+   `R stage apply "$SEED"` with yes. Expect exactly 100 articles on the
+   first page. Stop on an existing cursor, a document, source drift, overflow
+   of the byte budget or a different count. Full read-only inventory supplies
+   the frozen ranking, never the 500-record draw. A fresh private full
+   checkpoint may be reused via `M5_INVENTORY_CHECKPOINT`.
+8. **Read-only — measure.** Repeat `R measure`. Compare bytes and groups
+   with the baseline and collect each command's elapsed milliseconds, including
+   any confirmation delay. Expect 100 more staged records, at most 150 open
+   historical groups and at most 200 open groups total. Stop on unexplained
+   growth, missing evidence, duplicate tickets or a changed M3 payload.
+9. **Write — cleanup.** After separate approval and with all rehearsal
+   clients stopped, restore the exclusive rehearsal copy to its verified
+   pre-run snapshot. Never truncate shared tables or remove cluster roles.
+   Recheck baseline counts, migration plan and absence of the rehearsal run.
+   Stop on any unrelated change, missing rollback evidence or count mismatch.
+   Keep only protected aggregate evidence with checksums.

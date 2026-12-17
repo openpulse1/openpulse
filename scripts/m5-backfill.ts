@@ -27,7 +27,7 @@ export function execute(db: Db, seed: string, phase: 'stage' | 'sample', approve
   if (approved !== undefined && approved !== run) throw Error('FREEZE_CHANGED');
   const write = (query: string) => {
     if (expectedBatch && expectedBatch !== hash(query)) throw Error('BATCH_CHANGED');
-    const count = db.write(`begin isolation level read committed; set local role service_role;
+    const count = db.write(`begin isolation level read committed; set local role openpulse_m5_backfill;
       set local statement_timeout='90s'; set local lock_timeout='5s';
       select ${query}; commit;`);
     if (!/^\d+$/u.test(count)) throw Error('WRITE_REFUSED');

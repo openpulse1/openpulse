@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Applies the milestone 1 migrations to openpulse_rehearsal ONLY, in order, skipping any
+# Applies the entity migrations to openpulse_rehearsal ONLY, in order, skipping any
 # already present, then runs scripts/entities/rehearsal-checks.sql (rolled back).
 # Production (database openpulse) is never connected to. Runnable by any authorised operator.
 #   bash scripts/entities/rehearsal-migrate.sh plan    read-only: what is applied, row counts
@@ -8,9 +8,9 @@ set -euo pipefail; set +x; umask 077
 mode=${1:?plan or apply}
 DB=openpulse_rehearsal
 HOST=pg-openpulse-primary-prod.postgres.database.azure.com
-ME=$(az account show --query user.name -o tsv)
+
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-OUT=$HOME/openpulse-evidence/entity-m1-rehearsal-migrate-$(date -u +%Y%m%dT%H%M%SZ)
+OUT=$HOME/openpulse-evidence/entity-m45-rehearsal-migrate-$(date -u +%Y%m%dT%H%M%SZ)
 IMG=postgres:17-alpine
 # Probe helpers. Each returns SQL that is true only when the named object is in its final
 # form, so a probe can prove a migration COMPLETED, not merely started.
@@ -20,6 +20,48 @@ def_has() { printf "coalesce(position('%s' in pg_get_functiondef(to_regprocedure
 granted() { printf "coalesce(has_function_privilege('service_role',to_regprocedure('%s'),'execute'),false)" "$1"; }
 # file|probe: any SQL boolean that is true once the migration is present. From 20261107100000 on,
 # each probe checks the last definition or grant its file makes.
+# The following three files have distinct absent and incomplete states. Never
+# replay a partial migration blindly. Roles may already exist cluster-wide.
+role_exec() {
+  printf "exists(select from pg_roles where rolname='%s' and has_function_privilege(oid,to_regprocedure('%s'),'execute'))" "$1" "$2"
+}
+heads_complete="exists(select from pg_constraint where conrelid=to_regclass('public.entity_m2_fact_versions') and conname='entity_m2_fact_versions_kind_check' and pg_get_constraintdef(oid) like '%institution_head%')
+  and $(def_has 'entity_publication_internal.m2_record_key(jsonb,text,uuid,text)' institution_head)
+  and $(def_has 'entity_publication_internal.publish_m2(jsonb)' institution_head)
+  and $(def_has 'entity_publication_internal.m3_projection_source(text)' institution_head)"
+heads_started="exists(select from pg_constraint where conrelid=to_regclass('public.entity_m2_fact_versions') and conname='entity_m2_fact_versions_kind_check' and pg_get_constraintdef(oid) like '%institution_head%')
+  or $(def_has 'entity_publication_internal.m2_record_key(jsonb,text,uuid,text)' institution_head)
+  or $(def_has 'entity_publication_internal.publish_m2(jsonb)' institution_head)
+  or $(def_has 'entity_publication_internal.m3_projection_source(text)' institution_head)"
+m4_complete="$(def_has 'public.m4_admit(jsonb)' 'expires_at=excluded.expires_at')
+  and $(def_has 'public.m4_admit(jsonb,boolean)' 's.parked')
+  and $(role_exec openpulse_m4_admission 'public.m4_admit(jsonb,boolean)')
+  and $(granted 'public.m4_decide(jsonb)') and $(granted 'public.m4_admit(jsonb)') and $(granted 'public.m4_enqueue(jsonb)')
+  and exists(select from pg_attribute where attrelid=to_regclass('public.entity_m4_seen') and attname='parked' and not attisdropped and attnotnull)
+  and to_regclass('public.entity_m4_effective_owners') is not null
+  and to_regclass('public.entity_m4_current') is not null
+  and exists(select from pg_class where oid=to_regclass('entity_publication_internal.m4_approvals') and relrowsecurity)"
+m5_complete="$(def_has 'public.m3_discovery_finish(uuid,text,jsonb)' 'm5_used')
+  and $(def_has 'public.m5_stage(jsonb)' 'M5_RANKING_DRIFT')
+  and to_regclass('entity_publication_internal.m5_sources') is not null
+  and exists(select from pg_attribute where attrelid=to_regclass('public.entity_m5_freezes') and attname='ranking' and not attisdropped)"
+for signature in 'm5_stage(jsonb)' 'm5_recheck(text,jsonb)' 'm5_sample(text,jsonb)'; do
+  m5_complete+=" and $(role_exec openpulse_m5_backfill "public.$signature") and not $(granted "public.$signature")"
+done
+for signature in 'm5_context()' 'm5_start(text)' 'm5_page(text,text)' 'm5_held_counts(text)' 'm5_pending(text)' 'm5_frame(text)'; do
+  m5_complete+=" and $(granted "public.$signature")"
+done
+for relation in queue decisions retired changes groups seen unmatched overflow shortlist_rejections; do
+  m4_complete+=" and exists(select from pg_class where oid=to_regclass('public.entity_m4_$relation') and relrowsecurity)"
+done
+for relation in cursor records candidates freezes held daily totals; do
+  m5_complete+=" and exists(select from pg_class where oid=to_regclass('public.entity_m5_$relation') and relrowsecurity)"
+done
+started() {
+  printf "exists(select from pg_class where relnamespace in (to_regnamespace('public'),to_regnamespace('entity_publication_internal')) and relname ~ '^(entity_)?%s_') or exists(select from pg_proc where pronamespace in (to_regnamespace('public'),to_regnamespace('entity_publication_internal')) and proname like '%s_%%')" "$1" "$1"
+}
+# NULL means partial. A role alone is not a database-local installation marker.
+completion() { printf 'case when (%s) then true when (%s) then null else false end' "$1" "$2"; }
 MIGRATIONS=(
   "20261017010000_general_person_identity_evidence.sql|to_regprocedure('public.publish_person_identities(jsonb)') is not null"
   "20261105090000_entity_matters.sql|to_regclass('public.entity_matter_anchors') is not null"
@@ -38,7 +80,17 @@ MIGRATIONS=(
   "20261209150000_tabular_chunk_provenance.sql|$(def_has 'public.valid_chunk_provenance(jsonb,integer,integer)' 'source_table_row_1_based') and $(granted 'public.valid_chunk_provenance(jsonb,integer,integer)')"
   "20261210110000_m2_entity_publication.sql|to_regclass('public.entity_m2_fact_heads') is not null and $(granted 'public.publish_entity_publication(jsonb)')"
   "20261209100000_m3_discovery_worker.sql|to_regclass('public.entity_discovery_v2_registry') is not null and to_regprocedure('entity_publication_internal.m3_projection_source(text)') is not null and to_regprocedure('public.m3_discovery_finish(uuid,text,jsonb)') is not null"
+  "20261215180000_m2_institution_heads.sql|$(completion "$heads_complete" "$heads_started")"
+  "20261215200000_m4_review.sql|$(completion "$m4_complete" "$(started m4)")"
+  "20261216190000_m5_backfill.sql|$(completion "$m5_complete" "$(started m5)")"
 )
+# Offline inspection and tests. No authentication or database client is started.
+if [[ $mode == probes ]]; then
+  for m in "${MIGRATIONS[@]: -3}"; do printf '%s|%s\n' "${m%%|*}" "$(tr '\n' ' ' <<<"${m#*|}")"; done
+  exit 0
+fi
+[[ $mode == plan || $mode == apply ]] || exit 2
+ME=$(az account show --query user.name -o tsv 2>/dev/null)
 say() { printf '\n== %s\n' "$*"; }
 token() {
   local t i
@@ -90,7 +142,11 @@ for m in "${MIGRATIONS[@]}"; do
   f=${m%%|*}; probe=${m#*|}
   state=$(pg -At -c "select ($probe)::text")
   echo "$f applied=$state sha256=$(sha256sum "$REPO/supabase/migrations/$f" | cut -c1-16)"
-  [ "$state" = true ] || pending+=("$f")
+  case $state in
+    true) ;;
+    false) pending+=("$f") ;;
+    *) echo "$f incomplete or inconclusive probe. Stop for review."; exit 1 ;;
+  esac
 done
 say "Counts before"; counts | tee "$OUT/counts-before.txt"
 [ "$mode" = plan ] && { echo "pending: ${pending[*]:-none}"; exit 0; }
@@ -101,9 +157,12 @@ read -r -p "Apply ${#pending[@]} migration(s) to $DB (not production) and run th
 probe_for() { local m; for m in "${MIGRATIONS[@]}"; do [ "${m%%|*}" = "$1" ] && { printf '%s' "${m#*|}"; return; }; done; return 1; }
 for f in "${pending[@]}"; do
   say "Apply $f"; token
+  state=$(pg -At -c "select ($(probe_for "$f"))::text")
+  [[ $state == true ]] && continue
+  [[ $state == false ]] || { echo "$f has changed. Stop for review."; exit 1; }
   # One transaction per file, stopping at the first error: a failed file leaves nothing behind.
   set +e; pg --single-transaction -f "/repo/supabase/migrations/$f" > "$OUT/apply-$f.log" 2>&1; status=$?; set -e
-  tail -3 "$OUT/apply-$f.log"
+
   [ "$status" = 0 ] || { echo "$f FAILED (psql exit $status); it was rolled back; evidence in $OUT"; exit 1; }
   state=$(pg -At -c "select ($(probe_for "$f"))::text")
   [ "$state" = true ] || { echo "$f ran but its completion probe is $state; stopping"; exit 1; }
@@ -114,9 +173,13 @@ say "Checks (rolled back)"; token
 # psql's own status counts: a connection drop after the success notice must still fail the run.
 # check_target=rehearsal lets the checks tolerate identity proofs that aged past 7 days on this
 # unrefreshed snapshot, and nothing else. production-migrate.sh never sets it.
-set +e; pg -c "set openpulse.check_target = 'rehearsal'" -f /repo/scripts/entities/rehearsal-checks.sql > "$OUT/checks.log" 2>&1; checks_status=$?; set -e
-grep -E "NOTICE|ERROR|CHECK_FAIL" "$OUT/checks.log" || true
+set +e; pg -c "set openpulse.check_target = 'rehearsal'; set openpulse.check_m45 = 'on'" -f /repo/scripts/entities/rehearsal-checks.sql > "$OUT/checks.log" 2>&1; checks_status=$?; set -e
+
 [ "$checks_status" = 0 ] || { echo "rehearsal checks FAILED (psql exit $checks_status); evidence in $OUT"; (cd "$OUT" && sha256sum ./* > SHA256SUMS); exit 1; }
 (cd "$OUT" && sha256sum ./* > SHA256SUMS)
-grep -q "all rehearsal checks passed" "$OUT/checks.log" && echo "rehearsal migrations ok: evidence in $OUT" \
-  || { echo "checks did not pass: see $OUT/checks.log"; exit 1; }
+if grep -q 'M45 rehearsal checks passed' "$OUT/checks.log" && grep -q 'all rehearsal checks passed' "$OUT/checks.log"; then
+  echo "rehearsal migrations ok: evidence in $OUT"
+else
+  echo "checks did not pass: see $OUT/checks.log"
+  exit 1
+fi

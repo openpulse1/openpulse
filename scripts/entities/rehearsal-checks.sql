@@ -4,6 +4,74 @@
 begin;
 set local statement_timeout = '300s';
 
+-- BEGIN M45 checks. Keep earlier milestone checks usable on pre-M4 snapshots.
+do $$
+declare
+  obj record; actor text; allowed boolean; fn record;
+  timer oid; writer oid; writes oid[]; tables_seen int:=0;
+begin
+  if current_database()<>'openpulse_rehearsal' and
+    current_setting('openpulse.check_m45',true) is distinct from 'on' then return; end if;
+  timer:='public.m4_admit(jsonb,boolean)'::regprocedure;
+  writer:='openpulse_m5_backfill'::regrole;
+  writes:=array['public.m5_stage(jsonb)'::regprocedure::oid,'public.m5_recheck(text,jsonb)'::regprocedure::oid,
+    'public.m5_sample(text,jsonb)'::regprocedure::oid];
+  if exists(select from pg_roles where rolname in ('openpulse_m4_admission','openpulse_m5_backfill')
+    and (rolcanlogin or rolinherit or rolsuper or rolcreaterole or rolcreatedb or rolreplication or rolbypassrls))
+    then raise exception 'CHECK_FAIL M45 role attributes'; end if;
+  for obj in
+    select c.oid,c.relname,c.relkind,c.relrowsecurity,n.nspname from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where (n.nspname='public' and c.relname ~ '^entity_m[45]_'
+      or n.nspname='entity_publication_internal' and c.relname ~ '^m[45]_') and c.relkind in ('r','p','v','m')
+  loop
+    if obj.relkind in ('r','p') then
+      tables_seen:=tables_seen+1;
+      if not obj.relrowsecurity then raise exception 'CHECK_FAIL M45 RLS %',obj.relname; end if;
+    end if;
+    foreach actor in array array['anon','authenticated','service_role','openpulse_m4_admission',
+        'openpulse_m5_backfill','openpulse_discovery_worker'] loop
+      allowed:=actor='service_role' and obj.nspname='public' and obj.relname=any(array[
+        'entity_m4_queue','entity_m4_decisions','entity_m4_retired','entity_m4_changes','entity_m4_groups',
+        'entity_m4_seen','entity_m4_unmatched','entity_m4_overflow','entity_m4_shortlist_rejections',
+        'entity_m4_current','entity_m4_effective_owners']);
+      if has_table_privilege(actor,obj.oid,'select') is distinct from allowed
+        or has_table_privilege(actor,obj.oid,'insert,update,delete,truncate,references,trigger,maintain')
+        or has_any_column_privilege(actor,obj.oid,'insert,update,references')
+        or (not allowed and has_any_column_privilege(actor,obj.oid,'select'))
+        then raise exception 'CHECK_FAIL M45 relation grant % %',actor,obj.relname; end if;
+    end loop;
+  end loop;
+  if tables_seen<>17 then raise exception 'CHECK_FAIL M45 table count %',tables_seen; end if;
+  for fn in
+    select p.oid,p.proname,p.proacl,p.proowner,n.nspname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where n.nspname in ('public','entity_publication_internal') and p.proname ~ '^m[45]_'
+  loop
+    foreach actor in array array['anon','authenticated','service_role','openpulse_m4_admission',
+        'openpulse_m5_backfill','openpulse_discovery_worker'] loop
+      allowed:=case when fn.oid=timer then actor='openpulse_m4_admission'
+        when fn.oid=any(writes) then actor='openpulse_m5_backfill'
+        else fn.nspname='public' and actor='service_role' end;
+      if has_function_privilege(actor,fn.oid,'execute') is distinct from allowed
+        then raise exception 'CHECK_FAIL M45 function grant % %',actor,fn.proname; end if;
+    end loop;
+    if fn.oid=any(writes) and exists(select from aclexplode(coalesce(fn.proacl,acldefault('f',fn.proowner))) a
+        where a.grantee not in (fn.proowner,writer) or a.grantee=writer and a.is_grantable)
+      then raise exception 'CHECK_FAIL M5 unexpected executor'; end if;
+  end loop;
+  if exists(select from pg_proc p where p.proname ~ '^m3_' and p.pronamespace in
+      ('public'::regnamespace,'entity_publication_internal'::regnamespace)
+      and has_function_privilege('openpulse_m4_admission',p.oid,'execute'))
+    then raise exception 'CHECK_FAIL M4 discovery access'; end if;
+  begin
+    perform public.m4_admit(null::jsonb,false);
+    raise exception 'CHECK_FAIL M4 scheduled false accepted';
+  exception when raise_exception then
+    if sqlerrm<>'M4_TIMER_ONLY' then raise; end if;
+  end;
+  raise notice 'M45 rehearsal checks passed';
+end $$;
+-- END M45 checks
+
 -- Milestone 2 catalogs. Only the owner can pin evidence and append revocations.
 -- The service role publishes through the RPC and can read committed versions.
 do $$
