@@ -81,7 +81,7 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
         '{"publication_date":"2024-05-01"}' from generate_series(1,64) i;`);
     const sizes = (): Record<string, number> => JSON.parse(sql(`select json_object_agg(relname,pg_total_relation_size(oid))
       from pg_class where relnamespace='public'::regnamespace and relname in
-      ('entity_m5_freezes','entity_m5_records','entity_m5_cursor','entity_m5_candidates','entity_dependencies','entity_m4_queue')`));
+      ('entity_m5_groups','entity_m5_totals','entity_m5_freezes','entity_m5_records','entity_m5_cursor','entity_m5_candidates','entity_dependencies','entity_m4_queue')`));
     const before = sizes();
     let replay = '';
     const client = { exportJson: (q: string) => JSON.parse(sql('begin read only; ' + q + '; commit;')),
@@ -92,7 +92,7 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
     expect(complete).toBe(true);
     expect(scanned).toBe(128);
     expect(skipped).toBe(density ? 0 : 128);
-    expect(charged).toBe(98304 + 4 + 64 * 192 + (density ? 128 * (1152 + density * 4096) : 0));
+    expect(charged).toBe(98304 + 4 + 64 * 192 + (density ? 128 * (1152 + density * 3584) : 0));
     expect(sql("select entity_publication_internal.m5_used('-infinity')")).toBe(String(charged));
     const after = sizes();
     const delta = Object.fromEntries(Object.keys(after).map(k => [k, after[k] - before[k]]));
@@ -102,7 +102,7 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
     expect(total).toBeLessThanOrEqual(charged);
     expect(sql('select count(*) from entity_m5_records')).toBe(density ? '128' : '0');
     expect(sql('select count(*) from entity_m5_candidates')).toBe(String(128 * density));
-    expect(sql('select count(*) from entity_m4_queue')).toBe(String(64 * density));
+    expect(sql('select count(*) from entity_m4_queue')).toBe('0');
     expect(sql(replay)).toBe('0');
     expect(sql('select scanned from entity_m5_cursor')).toBe('128');
     expect(execute(client, seed, 'stage', plan.run)).toMatchObject({ complete: true, written: 0 });
@@ -189,9 +189,11 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
     expect(execute(client, seed, 'stage', plan.run)).toMatchObject({ written: 3, held: { changed: 1, deleted: 1 } });
     expect(sql('select distinct revision from entity_m5_records')).toBe(hash('original'));
     expect(sql('select count(*) from entity_m5_candidates')).toBe('2');
+    expect(execute(client, seed, 'sample', undefined, 1048576, undefined, ['NAME_OR_ALIAS_EXACT']))
+      .toMatchObject({ population: 0, written: 0 });
     sql(`update entities set active=false where id='${person}'`);
     expect(execute(client, seed, 'sample', plan.run)).toMatchObject({ written: 2, status: 'RECHECK_REQUIRED' });
-    expect(sql("select count(*) from entity_m4_queue where item->>'reason'='M5_RETIRED_TARGET'")).toBe('2');
+    expect(sql("select count(*) from entity_m4_queue where item->>'reason'='M5_RETIRED_TARGET'")).toBe('1');
     expect(execute(client, seed, 'sample', plan.run)).toMatchObject({ population: 0, written: 0,
       held: { blank: 258, digits: 1, oversized: 1, changed: 1, deleted: 1 } });
 
@@ -203,18 +205,23 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
         case when seq=1 then jsonb_build_object('jobId',job_id,'error','source_invalid')
         else jsonb_build_object('jobId',job_id,'payload',jsonb_build_object(
           'v',1,'source',source,'recordId',record_id,'sourceSha256','${hash('fixture')}',
-          'extraction','entity-extraction-v2.3+entity-resolver-v2.0','entries','[]'::jsonb,'dropped','{}'::jsonb)) end))
+          'extraction','entity-extraction-v2.3+entity-resolver-v2.0','entries','[["fixture",0,2,"",[],[0,1,2,3,4,5]],["fixture",0,3,"",[],[6,7,8,9]],["fixture",0,1,"",[],[10,11]]]'::jsonb,
+          'dropped','{}'::jsonb)) end))
       from (select *,row_number() over(order by job_id) seq from entity_discovery_v2_queue
         where lease_token='${token}') jobs`, 'mixed');
     expect(JSON.parse(result)).toEqual({ saved: 1, parked: 1, budgetReached: false });
+    const live = sql(`select item->>'reason',count(*) from entity_m4_queue where item ? 'revision' group by 1 order by 1`);
+    expect(live).toBe('Ambiguous|1\nNew candidate|2\nUnresolved|3');
+    process.stdout.write('M4_LIVE occurrences=6 entries=3 queue=6\n');
   });
 
-  it('bounds roster construction and recheck at inventory scale', { timeout: 180000 }, () => {
+  it('bounds roster construction and recheck at inventory scale', { timeout: 420000 }, () => {
     db('create database roster template postgres');
     const sql = (q: string) => db("set statement_timeout='60s'; " + q, 'roster');
     sql(`insert into entity_discovery_v2_registry values ('${hash('scale')}','2024-01-01','2026-12-31','{}','{}');
       insert into articles(title,platform,published_at)
-        select 'Local report','rss','2024-01-01' from generate_series(1,134474);
+        select case when i=1 then 'court fixture case REF/7' when i%5<3 then 'Alphatest Fixtureaa spoke. Fixtureaa spoke. Otherword spoke. Unknownword Otherword spoke.'
+          else 'local report' end,'rss','2024-01-01' from generate_series(1,134474) i;
       insert into official_document_versions
         select 'x',i::text,'a','b','local','v1','ready_for_review','[{"text":"Report"}]',
           '{"publication_date":"2025-01-01"}','2025-01-01' from generate_series(1,3801) i;`);
@@ -230,6 +237,84 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
     expect(sql(`select count(*) from entity_m5_freezes f cross join lateral
       entity_publication_internal.m5_lookup(f,1,cardinality(f.days)) s where drift is null`)).toBe('138275');
     process.stdout.write('M5_ROSTER ' + JSON.stringify({ bytes, reserved, elapsedMs: Date.now() - start }) + '\n');
+    const members = Array.from({ length: 441 }, (_, i) => {
+      const label = 'Alphatest Fixture' + String.fromCharCode(97 + Math.floor(i / 26), 97 + i % 26);
+      return { authorityKey: hash('bench' + i), officialName: label, rosterName: label, party: 'ANC' };
+    });
+    const ids = Object.fromEntries(members.map(m => ['mp:' + m.authorityKey, randomUUID()]));
+    const input = { members, cabinet: members.slice(0, 66).map((m, i) => ({
+      name: m.officialName, office: 'minister', portfolio: i ? 'Portfolio ' + i : 'Police', personKey: m.authorityKey })),
+      police: [{ personName: members[0].officialName, office: 'Police', status: 'substantive',
+        personKey: members[0].authorityKey, effectiveDate: null, departureDate: null }], heads: [],
+      cabinetCapturedOn: '2024-01-01', policeVerifiedOn: '2024-01-01', headsVerifiedOn: '2024-01-01' };
+    sql(`insert into entity_discovery_v2_registry values ('${hash('bench')}','2025-01-01','2026-12-31',
+        ${literal(input)},${literal(ids)});
+      insert into entities(id,name,slug,type) values ('${randomUUID()}','Synthetic inquiry','synthetic','matter');
+      insert into entity_matter_anchors(entity_id,issuing_authority,jurisdiction,record_type,reference,
+        normalized_reference,source_identity,source_record_id,source_sha256)
+        select id,'court','fixture','case','REF/7','REF-7','articles',(select id::text from articles where title='court fixture case REF/7'),
+          '${hash('court fixture case REF/7')}' from entities where slug='synthetic';`);
+    const started = Date.now();
+    const report = inventory({ exportJson: q => JSON.parse(sql('begin read only; ' + q + '; commit;')) },
+      undefined, { n: 4000, seed: hash('draw') });
+    const elapsedMs = Date.now() - started;
+    expect(report.scanned).toBe(4000);
+    expect(report.links.NAME_OR_ALIAS_EXACT).toBeGreaterThan(385);
+    expect(elapsedMs).toBeLessThan(300000);
+    process.stdout.write('M5_DRAW ' + JSON.stringify({ elapsedMs, ...report }) + '\n');
+
+  });
+
+  it('counts ten thousand unknowns, bounds real choices and replays safely', { timeout: 180000 }, () => {
+    db('create database choices template postgres');
+    const sql = (q: string) => db(q, 'choices');
+    const suffix = (n: number) => String.fromCharCode(97 + Math.floor(n / 676), 97 + Math.floor(n / 26) % 26, 97 + n % 26);
+    const members = Array.from({ length: 201 }, (_, i) => {
+      const label = 'Alphatest Fixture' + suffix(i);
+      return { authorityKey: hash('key' + i), officialName: label, rosterName: label, party: 'ANC' };
+    });
+    const ids = Object.fromEntries(members.map(m => ['mp:' + m.authorityKey, randomUUID()]));
+    const { officialName: name, authorityKey: personKey } = members[0];
+    const input = { members, cabinet: [{ name, office: 'minister', portfolio: 'Police', personKey }],
+      police: [{ personName: name, office: 'Police', status: 'substantive', personKey,
+        effectiveDate: null, departureDate: null }], heads: [],
+      cabinetCapturedOn: '2024-01-01', policeVerifiedOn: '2024-01-01', headsVerifiedOn: '2024-01-01' };
+    const unknowns = Array.from({ length: 100 }, (_, i) => Array.from({ length: 100 },
+      (_, j) => 'Unregistered' + suffix(i * 100 + j) + ' Otherword spoke.').join(' '));
+    const choices = [...Array<string>(9).fill('Fixtureaaa spoke.'), ...members.map((_, i) => 'Fixture' + suffix(i) + ' spoke.')];
+    const rows = [...unknowns, ...Array<string>(156).fill('local report'), ...choices];
+    sql(`insert into entities(id,name,slug,type) select value,key,key,'person' from
+      jsonb_each_text(${literal(ids)}) t(key,v) cross join lateral (select v::uuid as value) a;
+      insert into entity_discovery_v2_registry values ('${hash('choices')}','2024-01-01','2026-12-31',
+        ${literal(input)},${literal(ids)});
+      insert into articles(id,title,platform,published_at)
+        select (lpad(to_hex(i),8,'0')||'-abcd-abcd-abcd-aaaaaaaaaaaa')::uuid,body,'rss','2025-03-01'
+        from jsonb_array_elements_text(${literal(rows)}) with ordinality t(body,i);`);
+    let replay = '';
+    const client = { exportJson: (q: string) => JSON.parse(sql('begin read only; ' + q + '; commit;')),
+      write: (q: string) => { replay = q; return sql(q); } };
+    const seed = hash('choices');
+    const plan = execute(client, seed, 'stage');
+    expect(execute(client, seed, 'stage', plan.run)).toMatchObject({ written: 256, candidates: 0, review: 0 });
+    expect(sql("select occurrences from entity_m5_totals where category='ignored' and reason='FULL_NAME_NOT_KNOWN'")).toBe('10000');
+    expect(sql('select count(*) from entity_m4_queue')).toBe('0');
+    const size = () => Number(sql(`select sum(pg_total_relation_size(oid)) from pg_class where relname in
+      ('entity_m5_groups','entity_m4_queue','entity_m5_totals')`));
+    const baseline = size();
+    expect(execute(client, seed, 'stage', plan.run).written).toBe(210);
+    expect(sql(replay)).toBe('0');
+    expect(sql('select count(*) from entity_m5_records')).toBe('0');
+    expect(sql('select count(*) from entity_m5_candidates')).toBe('0');
+    expect(sql('select count(*) from entity_m4_queue where closed_at is null')).toBe('200');
+    expect(sql('select sum(occurrences),max(occurrences),max(jsonb_array_length(examples)) from entity_m5_groups')).toBe('209|10|5');
+    expect(sql("select occurrences from entity_m5_totals where category='overflow'")).toBe('1');
+    expect(sql("select occurrences from entity_m5_totals where category='review'")).toBe('210');
+    const bytes = size() - baseline;
+    expect(bytes).toBeLessThan(200 * 4096);
+    process.stdout.write('M5_GROUPS ' + JSON.stringify({ bytes, each: bytes / 200 }) + '\n');
+    const report = inventory(client);
+    expect(report).toMatchObject({ projectedGroups: 201, ignored: { FULL_NAME_NOT_KNOWN: 10000 },
+      groupedReview: { 'SURNAME_ONLY/NO_DISTINGUISHING_CONTEXT': 201 } });
   });
 
   it('uses only the service interface and stages people, matters and M4 items once', () => {
@@ -268,7 +353,7 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
     expect(db(last)).toBe('0');
     expect(execute(client, seed, 'stage', plan.run)).toMatchObject({ complete: true, written: 0 });
     expect(db("select count(*) from entities where type='person'")).toBe('1');
-    expect(db("select count(*) from entity_m4_queue where item->>'origin'='ambiguous'")).not.toBe('0');
+    expect(db("select count(*) from entity_m4_queue where item->>'origin'='ambiguous'")).toBe('0');
     expect(db(`select count(*) from entity_dependents_complete('entity','${person}') where dependent_kind='mention'`)).toBe('1');
     expect(db(`select count(*) from entity_dependents_complete('matter','${matter}') where dependent_kind='mention'`)).toBe('2');
     expect(db(`select count(*) from entity_m5_candidates c where target is not null and

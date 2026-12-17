@@ -1,54 +1,72 @@
 import { createHash } from 'node:crypto';
 import { questionAnchorProblem } from './matters';
 import { EXTRACTION_VERSION } from './discovery-v2/extract';
-import { GENERIC_CONTEXT, RESOLVER_VERSION, resolveOfficePhrases, resolveRecord, type Registry } from './discovery-v2/resolve';
+import { RESOLVER_VERSION, resolveOfficePhrases, resolveRecord, type Registry } from './discovery-v2/resolve';
 
-export const version = ['m5-v3', EXTRACTION_VERSION, RESOLVER_VERSION].join('/');
+export const version = ['m5-v4', EXTRACTION_VERSION, RESOLVER_VERSION].join('/');
 export const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 export const reasons = ['blank', 'oversized', 'digits', 'changed', 'deleted'] as const;
 export type Hold = typeof reasons[number];
 type Clear = { key: string; day: string; text: string; hold?: null };
 export type Source = Clear | { key: string; day: string; text: null; hold: Hold };
 export const heldBytes = 768;
-export function charge(count: number) { return count ? 1152 + 4096 * count : 0; }
+export function charge(count: number) { return count ? 1152 + linkBytes * count : 0; }
 export type Anchor = { id: string; authority: string; jurisdiction: string; kind: string; reference: string; anchor: string };
 type Span = { start: number; end: number; reason: string; candidates: readonly string[];
-  kind: 'person' | 'matter'; target?: string; anchor?: string };
+  kind: 'person' | 'matter'; target?: string; group?: string; anchor?: string };
 
 function bounded(text: string, token: string) {
   const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp('(?<![\\p{L}\\p{N}])' + escaped + '(?![\\p{L}\\p{N}])', 'iu').test(text);
 }
 
-function confirmation(text: string, start: number, end: number, person: Registry['people'][number],
-  offices: ReturnType<typeof resolveOfficePhrases>) {
-  const title = offices.find(o => o.end < start && /^\s+$/u.test(text.slice(o.end, start)));
-  if (title) return title.resolution.level === 'resolved' && title.resolution.personId === person.id
-    ? 'DATED_TITLE' : null;
-  // Never use an undated body or portfolio keyword to bypass an office window.
-  if (person.offices?.length) return null;
-  const nearby = text.slice(Math.max(0, start - 100), start).split(/[.!?\n]/u).at(-1)!
-    + ' ' + text.slice(end, end + 100).split(/[.!?\n]/u)[0];
-  return person.context.some(c => c && !GENERIC_CONTEXT.has(c) && bounded(nearby, c)) ? 'LOCAL_CONTEXT' : null;
+const normalize = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+  .replace(/[‐‑–—]/gu, '-').replace(/['‘’][^'‘’\s]+(?: [^'‘’\s]+)?['‘’]/gu, ' ').replace(/\s+/gu, ' ').trim();
+
+// M3 intentionally omits candidate IDs for some refusals. Recover possible
+// registered choices only for review. Never turn a refusal into a target.
+function choices(registry: Registry, key: string) {
+  return registry.people.filter(p => {
+    const canonical = normalize(p.name);
+    return canonical === key || canonical.split(' ').at(-1) === key ||
+      p.aliases?.some(a => normalize(a) === key);
+  }).map(p => p.id);
 }
 
-function people(source: Clear, registry: Registry) {
+export type Counts = Record<string, number>;
+export function addCount(counts: Counts, code: string, n = 1) {
+  counts[code] = (counts[code] ?? 0) + n;
+}
+
+function people(source: Clear, registry: Registry, ignored: Counts, inactive: Set<string>) {
   const spans: Span[] = [];
   const record = { text: source.text, date: source.day };
   const offices = resolveOfficePhrases(registry, record);
   for (const { mention, resolution: r } of resolveRecord(record, registry)) {
     if (r.level === 'never_resolved' || r.level === 'not_a_person') continue;
     const { start, end } = mention;
-    const span: Span = { start, end, kind: 'person', reason: r.reasons.join('/'),
-      candidates: r.level === 'ambiguous' ? r.candidates : [] };
+    const key = normalize(mention.name);
+    const reason = r.reasons.join('/');
+    const span: Span = { start, end, kind: 'person', reason, candidates: [] };
     if (r.level === 'resolved') {
-      const person = registry.people.find(p => p.id === r.personId);
-      if (!person) throw Error('MISSING_BINDING');
-      const fact = confirmation(source.text, start, end, person, offices);
-      span.candidates = [person.id];
-      if (fact) span.target = person.id;
-      span.reason += '/' + (fact ?? 'NEEDS_CONFIRMATION');
+      if (!registry.people.some(p => p.id === r.personId)) throw Error('MISSING_BINDING');
+      const title = offices.find(o => o.end < start && /^\s+$/u.test(source.text.slice(o.end, start)))?.resolution;
+      span.candidates = [r.personId];
+      if (inactive.has(r.personId)) span.reason = 'M5_RETIRED_TARGET';
+      else if (!title || (title.level === 'resolved' && title.personId === r.personId)) span.target = r.personId;
+      else {
+        span.reason = 'NAMED_PERSON_OFFICE_CONFLICT';
+        if (title.level === 'resolved') span.candidates = [r.personId, title.personId];
+      }
+    } else if (r.level === 'ambiguous') span.candidates = r.candidates;
+    else if (r.level === 'unresolved' && !r.reasons.includes('SINGLE_TOKEN_NOT_A_KNOWN_SURNAME'))
+      span.candidates = choices(registry, key);
+    if (!span.candidates.length) {
+      addCount(ignored, reason);
+      continue;
     }
+    span.candidates = [...new Set(span.candidates)].sort();
+    if (!span.target) span.group = hash(JSON.stringify([key, span.candidates]));
     spans.push(span);
   }
   return spans;
@@ -102,12 +120,18 @@ export function possibleMatch(registry: Registry, anchors: Anchor[]) {
   return (text: string) => words(text).some(token => tokens.has(token));
 }
 
-export function batch(rows: Source[], registry: Registry, anchors: Anchor[], after = '', budget = 1048576, measureOnly = false) {
+export const reviewCap = 200;
+export const groupBytes = 4096;
+export const linkBytes = 3584;
+
+export function batch(rows: Source[], registry: Registry, anchors: Anchor[], after = '', budget = 1048576,
+  measureOnly = false, existing: string[] = [], open = 0, inactive: string[] = []) {
   if (!Number.isSafeInteger(budget) || budget < 0 || (!measureOnly && budget > 1048576)) throw Error('INVALID_BUDGET');
   const records = [];
   const possible = possibleMatch(registry, anchors);
-  let skipped = 0;
-  let bytes = 0;
+  const known = new Set(existing);
+  const retired = new Set(inactive);
+  let skipped = 0, bytes = 0, groups = 0;
   for (const row of rows.slice(0, 256)) {
     if (row.key <= after) throw Error('SOURCE_ORDER');
     if (row.hold != null) {
@@ -121,15 +145,21 @@ export function batch(rows: Source[], registry: Registry, anchors: Anchor[], aft
     if (!row.text?.trim() || Buffer.byteLength(row.text) > 65536 ||
         /(?:\d[ .-]*){12}\d/u.test(row.text)) throw Error('UNCLASSIFIED_SOURCE');
     const extract = possible(row.text);
-    const spans = extract ? [...people(row, registry), ...matters(row.text, anchors)] : [];
-    const cost = charge(spans.length);
+    const ignored: Counts = {};
+    const spans = people(row, extract ? registry : { people: [], offices: [] }, ignored, retired);
+    if (extract) spans.push(...matters(row.text, anchors));
+    const fresh = [...new Set(spans.flatMap(s => s.group && !known.has(s.group) ? [s.group] : []))];
+    const admitted = fresh.slice(0, Math.max(0, reviewCap - open - groups));
+    const cost = charge(spans.filter(s => s.target).length) + admitted.length * groupBytes;
     if (bytes + cost > budget) break;
+    for (const id of admitted) known.add(id);
+    groups += admitted.length;
     if (!extract) skipped++;
     bytes += cost;
-    records.push({ key: row.key, day: row.day, digest: hash(row.text), spans });
+    records.push({ key: row.key, day: row.day, digest: hash(row.text), spans, ignored });
     after = row.key;
   }
-  return { records, after, bytes, skipped, stopped: records.length < rows.length };
+  return { records, after, bytes, groups, skipped, stopped: records.length < rows.length };
 }
 
 export type Link = { id: string; stratum: string; accuracy?: string | null };
@@ -150,7 +180,7 @@ export function sample(frame: Link[], seed: string) {
   });
 }
 
-export function precision(groups: ReturnType<typeof sample>) {
+function score(groups: ReturnType<typeof sample>) {
   const population = groups.reduce((n, g) => n + g.size, 0);
   const strata = groups.map(({ stratum, size, selected }) => ({ stratum, size, sampled: selected.length,
     correct: selected.filter(l => l.accuracy === 'correct').length,
@@ -179,4 +209,26 @@ function lower95(observed: number, effective: number) {
     else upper = p;
   }
   return lower;
+}
+
+export function precision(groups: ReturnType<typeof sample>) {
+  const overall = score(groups);
+  const byReason = new Map<string, typeof groups>();
+  for (const group of groups) {
+    const reason = group.stratum.split('/').slice(2).join('/') || 'unclassified';
+    const bucket = byReason.get(reason) ?? [];
+    bucket.push(group);
+    byReason.set(reason, bucket);
+  }
+  const results = [...byReason].map(([reason, strata]) => {
+    const { precision, population, sampled, interval95 } = score(strata);
+    const inverse = score(strata.map(g => ({ ...g, selected: g.selected.map(l => ({
+      ...l, accuracy: l.accuracy === 'correct' ? 'wrong' : 'correct',
+    })) })));
+    const upper95 = interval95 && inverse.interval95 ? 1 - inverse.interval95[0] : null;
+    return { reason, precision, population, sampled, lower95: interval95?.[0] ?? null, upper95 };
+  });
+  const perReason = results.map(r => ({ ...r, underperforming: r.upper95 !== null &&
+    results.some(other => other.reason !== r.reason && other.lower95 !== null && r.upper95! < other.lower95) }));
+  return { ...overall, perReason, flaggedReasons: perReason.filter(r => r.underperforming).map(r => r.reason) };
 }

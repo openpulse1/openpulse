@@ -1,6 +1,11 @@
 -- Private M4 file review. Run as the approved snapshot reader in the same
 -- read-only transaction as m4-export-review.sql. Null is a hold.
-with needed as (
+with needed(pointer,digest) as (
+  select split_part(e->>'pointer','#',1),e->>'digest'
+    from public.entity_m5_groups g join public.entity_m4_queue q on q.id=g.ticket
+    cross join lateral jsonb_array_elements(g.examples) e where q.closed_at is null
+      and not exists(select from public.entity_m5_held h where h.run=e->>'run' and h.pointer=split_part(e->>'pointer','#',1))
+  union
   select distinct c.pointer, a.digest from public.entity_m5_candidates c
     join public.entity_m5_records a using(run,pointer)
     join public.entity_m4_queue q on q.id in (c.review,c.sample) where q.closed_at is null

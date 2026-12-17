@@ -25,7 +25,7 @@ create table if not exists public.entity_m5_candidates (
   lo integer not null check(lo>=0), hi integer not null check(hi>lo), reason text not null,
   review text references public.entity_m4_queue(id), sample text references public.entity_m4_queue(id),
   foreign key(run,pointer) references public.entity_m5_records(run,pointer),
-  unique(run,pointer,lo,hi,kind), check ((target is null) = (review is not null))
+  unique(run,pointer,lo,hi,kind), check (target is null or review is null)
 );
 alter table public.entity_m5_candidates enable row level security;
 alter table public.entity_m5_records enable row level security;
@@ -91,7 +91,7 @@ begin
     into f.articles,f.docs,f.days,f.stamps from entity_publication_internal.m5_sources;
   f.snapshot_hash:=entity_publication_internal.hash_json(jsonb_build_array(f.revision,f.anchors,
     f.articles,f.docs,f.days,f.stamps,'2026-12-14T22:00:00Z'));
-  f.run:=encode(sha256(convert_to(f.snapshot_hash||':m5-v3/entity-extraction-v2.3/entity-resolver-v2.0:'||k,'UTF8')),'hex');
+  f.run:=encode(sha256(convert_to(f.snapshot_hash||':m5-v4/entity-extraction-v2.3/entity-resolver-v2.0:'||k,'UTF8')),'hex');
   f.charge:=98304+32::bigint*cardinality(f.articles)+160::bigint*cardinality(f.docs)+2*octet_length(f.anchors::text);
   return f;
 end $$;
@@ -234,6 +234,63 @@ language sql stable set search_path='' as $$
 $$;
 revoke all on function entity_publication_internal.m5_remaining() from public,anon,authenticated,service_role;
 
+-- A review is a triage decision, never a set of links. The queue envelope
+-- stays immutable. Only the count and bounded evidence list grow.
+create table if not exists public.entity_m5_groups (
+  fingerprint text primary key check(fingerprint ~ '^[a-f0-9]{64}$'),
+  ticket text unique not null references public.entity_m4_queue(id),
+  occurrences bigint not null check(occurrences>0),
+  examples jsonb not null check(jsonb_array_length(examples) between 1 and 5)
+);
+create table if not exists public.entity_m5_totals (
+  day date not null, category text not null check(category in ('ignored','review','overflow')),
+  reason text not null, occurrences bigint not null check(occurrences>0),
+  primary key(day,category,reason)
+);
+alter table public.entity_m5_groups enable row level security;
+alter table public.entity_m5_totals enable row level security;
+revoke all on public.entity_m5_groups,public.entity_m5_totals from public,anon,authenticated,service_role;
+
+create or replace function entity_publication_internal.m5_count(category_code text,code text,n bigint)
+returns void language plpgsql set search_path='' as $$
+begin
+ if code is null or code not in ('SINGLE_TOKEN_NOT_A_KNOWN_SURNAME','FULL_NAME_NOT_KNOWN',
+   'SURNAME_ONLY/SAME_RECORD_UNKNOWN_FULL_NAME','SURNAME_ONLY/SAME_RECORD_SEVERAL_FULL_NAMES',
+   'SURNAME_ONLY/NO_DISTINGUISHING_CONTEXT','SURNAME_ONLY/CONTEXT_TIED',
+   'NAME_SHARED/NO_DISTINGUISHING_CONTEXT','NAME_SHARED/CONTEXT_TIED',
+   'NAMED_PERSON_OFFICE_CONFLICT','M5_RETIRED_TARGET','INCOMPLETE_ANCHOR','CONFLICTING_ANCHORS')
+   then raise exception 'M5_UNKNOWN_REASON'; end if;
+ insert into public.entity_m5_totals as t values((clock_timestamp() at time zone 'Africa/Johannesburg')::date,
+   category_code,code,n) on conflict(day,category,reason) do update set occurrences=t.occurrences+excluded.occurrences;
+end $$;
+
+create or replace function entity_publication_internal.m5_open() returns integer
+language sql stable set search_path='' as $$
+ select count(*)::int from public.entity_m5_groups g join public.entity_m4_queue q on q.id=g.ticket where q.closed_at is null
+$$;
+
+create or replace function entity_publication_internal.m5_group(g text,code text,ids jsonb,examples jsonb,n bigint)
+returns text language plpgsql set search_path='' as $$
+declare prior public.entity_m5_groups; t text;
+begin
+  perform entity_publication_internal.m5_count('review',code,n);
+  select * into prior from public.entity_m5_groups where fingerprint=g for update;
+  if found then
+    update public.entity_m5_groups set occurrences=occurrences+n,
+      examples=(select jsonb_agg(x order by i) from jsonb_array_elements(prior.examples||$4) with ordinality v(x,i) where i<=5)
+      where fingerprint=g;
+    return prior.ticket;
+  end if;
+  if entity_publication_internal.m5_open()>=200 then
+    perform entity_publication_internal.m5_count('overflow',code,n);
+    return null;
+  end if;
+  t:=public.m4_enqueue(jsonb_build_object('origin','ambiguous','pointer',examples#>>'{0,pointer}',
+    'sourceSha256',examples#>>'{0,digest}','reason',code,'candidates',ids,'groupKey',g,'triageOnly',true));
+  insert into public.entity_m5_groups values(g,t,n,examples);
+  return t;
+end $$;
+
 create or replace function public.m5_page(r text,k text) returns jsonb
 language plpgsql stable security definer set search_path='' as $$
 declare f public.entity_m5_freezes:=entity_publication_internal.m5_snapshot(k); cur public.entity_m5_cursor;
@@ -244,7 +301,10 @@ begin
    select pointer,day,body,coalesce(drift,entity_publication_internal.m5_reason(body)) as hold
    from entity_publication_internal.m5_lookup(f,coalesce(cur.scanned,0)::int+1,256,true))
  select jsonb_build_object('after',coalesce(cur.pointer,''),'remaining',entity_publication_internal.m5_remaining(),
-   'rows',coalesce(jsonb_agg(jsonb_build_object('key',pointer,'day',day,'hold',hold,
+   'inactive',coalesce((select jsonb_agg(id order by id) from public.entities
+      where type='person' and not active),'[]'),
+   'open',entity_publication_internal.m5_open(),'groups',coalesce((select jsonb_agg(fingerprint)
+     from public.entity_m5_groups),'[]'),'rows',coalesce(jsonb_agg(jsonb_build_object('key',pointer,'day',day,'hold',hold,
      'text',case when hold is null then body end) order by pointer collate "C"),'[]')) from page);
 end $$;
 
@@ -268,7 +328,7 @@ create or replace function public.m5_stage(p jsonb) returns integer
 language plpgsql security definer set search_path='' as $$
 declare r text:=p->>'run'; ctx jsonb; page jsonb; rec jsonb; src jsonb; s jsonb;
   rev text; ptr text; ref text; owner_id uuid; ticket text; i integer:=0; cost integer;
-  f public.entity_m5_freezes; overhead bigint:=0; held int:=0;
+  f public.entity_m5_freezes; overhead bigint:=0; held int:=0; linked int; fresh int; tally record;
 begin
   -- Only transactions writing graph edges need the M1 lock.
   if exists(select from jsonb_array_elements(p->'records') t where jsonb_array_length(t->'spans')>0)
@@ -278,13 +338,14 @@ begin
   rev:=f.revision;
   select jsonb_build_object('anchors',f.anchors,'published',jsonb_build_object('canonicalIds',canonical_ids))
     into strict ctx from public.entity_discovery_v2_registry where revision=rev;
-  if p->>'version' is distinct from 'm5-v3/entity-extraction-v2.3/entity-resolver-v2.0'
+  if p->>'version' is distinct from 'm5-v4/entity-extraction-v2.3/entity-resolver-v2.0'
     or rev is null or p->>'revision' is distinct from rev or r is null
     or coalesce(jsonb_array_length(p->'records'),0) not between 1 and 256
     or octet_length(p::text)>1048576 then raise exception 'M5_INVALID_BATCH'; end if;
   if p->>'freeze' is distinct from f.snapshot_hash or r is distinct from f.run then raise exception 'M5_FREEZE_CHANGED'; end if;
   if f.saved_at is null then
     overhead:=f.charge;
+    perform entity_publication_internal.m5_charge(overhead::int);
     insert into public.entity_m5_freezes values(f.seed,r,f.snapshot_hash,f.revision,f.anchors,f.articles,f.docs,
       f.days,f.stamps,overhead,clock_timestamp());
   end if;
@@ -293,12 +354,23 @@ begin
     if exists(select from public.entity_m5_cursor where run=r and last_batch=entity_publication_internal.hash_json(p))
       then return 0; end if;
     raise exception 'M5_CURSOR'; end if;
-  select coalesce(sum(1152+4096*jsonb_array_length(x->'spans')) filter(where jsonb_array_length(x->'spans')>0),0) into cost from jsonb_array_elements(p->'records') x;
+  select coalesce(sum(1152+3584*links) filter(where links>0),0) into cost from (
+    select (select count(*) from jsonb_array_elements(x->'spans') z where z->>'target' is not null) links
+    from jsonb_array_elements(p->'records') x) amounts;
   select count(*) into held from jsonb_array_elements(p->'records') x where x ? 'hold';
-  cost:=cost+held*768;
+  select least(200-entity_publication_internal.m5_open(),count(distinct z->>'group')) into fresh
+    from jsonb_array_elements(p->'records') x cross join lateral jsonb_array_elements(x->'spans') z
+    where z ? 'group' and not exists(select from public.entity_m5_groups where fingerprint=z->>'group');
+  cost:=cost+held*768+fresh*4096;
   if cost>1048576 then raise exception 'M5_BATCH_LIMIT'; end if;
-  perform entity_publication_internal.m5_charge((cost+overhead)::int);
-  perform entity_publication_internal.m5_extra(held*768);
+  -- The freeze insert is already visible to m5_remaining in this transaction.
+  perform entity_publication_internal.m5_charge(cost);
+  perform entity_publication_internal.m5_extra(held*768+fresh*4096);
+  for tally in select k,sum(v::int)::bigint as n from jsonb_array_elements(p->'records') x
+    cross join lateral jsonb_each_text(x->'ignored') a(k,v) group by k loop
+    perform entity_publication_internal.m5_count('ignored',tally.k,tally.n);
+  end loop;
+
   for rec in select value from jsonb_array_elements(p->'records') loop
     src:=page->'rows'->i; i:=i+1; ptr:=rec->>'key';
     if src is null or src->>'key' is distinct from ptr or src->>'day' is distinct from rec->>'day'
@@ -314,24 +386,35 @@ begin
       then raise exception 'M5_SOURCE_DRIFT'; end if;
     if jsonb_typeof(rec->'spans') is distinct from 'array' then raise exception 'M5_SPANS'; end if;
     if jsonb_array_length(rec->'spans')=0 then continue; end if;
-    insert into public.entity_m5_records(run,pointer,day,digest,revision,version,charge)
-      values(r,ptr,(rec->>'day')::date,rec->>'digest',rev,p->>'version',1152+4096*jsonb_array_length(rec->'spans'));
+    select count(*) into linked from jsonb_array_elements(rec->'spans') x where x->>'target' is not null;
+    if linked>0 then
+      insert into public.entity_m5_records(run,pointer,day,digest,revision,version,charge)
+        values(r,ptr,(rec->>'day')::date,rec->>'digest',rev,p->>'version',1152+3584*linked);
+    end if;
     for s in select value from jsonb_array_elements(rec->'spans') loop
-      owner_id:=(s->>'target')::uuid; ticket:=null;
+      owner_id:=(s->>'target')::uuid;
       ref:='m5:'||entity_publication_internal.hash_json(jsonb_build_array(r,ptr,s->'kind',s->'start',s->'end'));
-      if (s->>'end')::int>2*char_length(src->>'text') or length(s->>'reason')>256
-        or (s->>'kind'='person' and owner_id is not null and
-         (s->>'reason' !~ '/(DATED_TITLE|LOCAL_CONTEXT)$' or s->'candidates' is distinct from jsonb_build_array(owner_id)))
+      if (s->>'end')::int>2*char_length(src->>'text') or (s->>'start')::int<0
+        or (s->>'end')::int<=(s->>'start')::int or s->>'reason' is null
         then raise exception 'M5_INVALID_SPAN'; end if;
       if owner_id is null then
-        ticket:=public.m4_enqueue(jsonb_build_object('origin','ambiguous','pointer',ptr||'#'||(s->>'start')||'-'||(s->>'end'),'reason',s->>'reason',
-          'mention',ref,'kind',s->>'kind','candidates',s->'candidates','sourceSha256',rec->>'digest'));
-      elsif not exists(select from public.entities where id=owner_id and type::text=s->>'kind')
-        or (s->>'kind'='person' and not exists(select from jsonb_each_text(ctx#>'{published,canonicalIds}') b
-          where b.value=owner_id::text))
-        or (s->>'kind'='matter' and not exists(select from jsonb_array_elements(ctx->'anchors') a
-          where a->>'id'=owner_id::text and a->>'anchor'=s->>'anchor'))
+        if s->>'reason' in ('FULL_NAME_NOT_KNOWN','SINGLE_TOKEN_NOT_A_KNOWN_SURNAME','INCOMPLETE_ANCHOR','CONFLICTING_ANCHORS')
+          or s->>'kind' is distinct from 'person' or coalesce(s->>'group','') !~ '^[a-f0-9]{64}$'
+          or coalesce(jsonb_array_length(s->'candidates'),0) not between 1 and 100
+          or exists(select from jsonb_array_elements_text(s->'candidates') c
+            where not exists(select from jsonb_each_text(ctx#>'{published,canonicalIds}') b where b.value=c))
+          then raise exception 'M5_INVALID_CHOICE'; end if;
+        continue;
+      end if;
+      if s ? 'group' or not exists(select from public.entities where id=owner_id and active and type::text=s->>'kind')
+        or (s->>'kind'='person' and (s->>'reason' not in ('NAME_OR_ALIAS_EXACT','NAME_SHARED/CONTEXT_DISTINGUISHES',
+          'SURNAME_ONLY/SAME_RECORD_FULL_NAME','SURNAME_ONLY/CONTEXT_DISTINGUISHES','SURNAME_ONLY/CONTEXT_CONFIRMS')
+          or s->'candidates' is distinct from jsonb_build_array(owner_id)
+          or not exists(select from jsonb_each_text(ctx#>'{published,canonicalIds}') b where b.value=owner_id::text)))
+        or (s->>'kind'='matter' and (s->>'reason'<>'HARD_ANCHOR' or not exists(select from jsonb_array_elements(ctx->'anchors') a
+          where a->>'id'=owner_id::text and a->>'anchor'=s->>'anchor')))
         then raise exception 'M5_UNACCEPTED'; end if;
+
       insert into public.entity_m5_candidates(id,run,pointer,kind,target,lo,hi,reason,review)
         values(ref,r,ptr,s->>'kind',owner_id,(s->>'start')::int,(s->>'end')::int,s->>'reason',ticket);
       insert into public.entity_dependencies(dependent_kind,dependent_id,depends_on_kind,depends_on_id)
@@ -342,6 +425,17 @@ begin
           values('mention',ref,case when s->>'kind'='person' then 'entity' else 'matter' end,owner_id::text);
       end if;
     end loop;
+  end loop;
+  -- Collapse repetitions before updating counters or collecting examples.
+  for tally in
+    select z->>'group' g,z->'candidates' ids,z->>'reason' code,count(*) n,
+      to_jsonb((array_agg(jsonb_build_object('pointer',(x->>'key')||'#'||(z->>'start')||'-'||(z->>'end'),
+        'digest',x->>'digest','run',r) order by a,b))[1:5]) examples
+    from jsonb_array_elements(p->'records') with ordinality t(x,a)
+    cross join lateral jsonb_array_elements(x->'spans') with ordinality u(z,b)
+    where z ? 'group' group by 1,2,3 order by min(a),min(b),1
+  loop
+    perform entity_publication_internal.m5_group(tally.g,tally.code,tally.ids,tally.examples,tally.n);
   end loop;
   insert into public.entity_m5_cursor as cur(run,snapshot_hash,pointer,scanned,last_batch)
     values(r,p->>'freeze',ptr,i,entity_publication_internal.hash_json(p))
@@ -387,8 +481,9 @@ begin
     else
       select c.*,a.digest into strict entry from public.entity_m5_candidates c
         join public.entity_m5_records a using(run,pointer) where c.run=r and c.id=item#>>'{}';
-      ticket:=public.m4_enqueue(jsonb_build_object('origin','ambiguous','pointer',entry.pointer||'#'||entry.lo||'-'||entry.hi,
-        'reason','M5_RETIRED_TARGET','mention',entry.id,'kind',entry.kind,'candidates','[]'::jsonb,'sourceSha256',entry.digest));
+      ticket:=entity_publication_internal.m5_group(entity_publication_internal.hash_json(jsonb_build_array('retired',entry.target)),
+        'M5_RETIRED_TARGET','[]',jsonb_build_array(jsonb_build_object('pointer',entry.pointer||'#'||entry.lo||'-'||entry.hi,
+          'digest',entry.digest,'run',r)),1);
       update public.entity_m5_candidates set target=null,review=ticket where id=entry.id;
     end if;
   end loop;
@@ -402,7 +497,7 @@ begin
     or (select count(*) from public.entity_m5_candidates where run=r and target is not null)>150000
     then raise exception 'M5_INCOMPLETE_OR_STALE'; end if;
   return coalesce((select jsonb_agg(jsonb_build_object('id',c.id,'stratum',split_part(c.pointer,'/',1)||'/'||
-    extract(year from a.day)::int,'queued',c.sample is not null,
+    extract(year from a.day)::int||'/'||c.reason,'queued',c.sample is not null,
     'accuracy',case when q.closed_at is not null then d.envelope#>>'{decision,accuracy}' end) order by c.id)
     from public.entity_m5_candidates c join public.entity_m5_records a using(run,pointer)
     left join public.entity_m4_queue q on q.id=c.sample
@@ -434,7 +529,8 @@ begin
   return n;
 end $$;
 
-revoke all on function entity_publication_internal.m5_snapshot(text),
+revoke all on function entity_publication_internal.m5_open(),entity_publication_internal.m5_count(text,text,bigint),
+  entity_publication_internal.m5_group(text,text,jsonb,jsonb,bigint),entity_publication_internal.m5_snapshot(text),
   entity_publication_internal.m5_lookup(public.entity_m5_freezes,int,int,boolean),
   entity_publication_internal.m5_reason(text),entity_publication_internal.m5_extra(bigint),
   entity_publication_internal.m5_charge(integer) from public,anon,authenticated,service_role;

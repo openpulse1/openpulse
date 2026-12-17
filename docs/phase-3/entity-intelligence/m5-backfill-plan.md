@@ -40,26 +40,55 @@ cumulative holds by reason. A stage plan includes proposed holds.
 
 ## Candidates and review
 
-Build a set of normalized terminal tokens from accepted names, aliases,
-office phrases and matter references. Keep surname-only and possessive hits.
-A hit only admits the record to extraction. A miss advances the run cursor
-without storing a source row or creating review work. This deliberately
-excludes discovery of wholly unknown names in records with no potential
-registered reference. Every person-positive surface in the frozen discovery
-checks must survive even when tested against just its expected owner.
+The supplied 17 December production probe covered 4,000 articles with
+441 people, 66 offices and one matter anchor. About 59% had a span. The
+previous confirmation rule left zero links and 16,743 review occurrences
+across 8,266 groups. The supplied reason breakdown includes 8,122 unknown
+single tokens, 6,034 unknown full names, 1,687 surname refusals with an
+unknown full name, 356 with no context and 197 with several full names.
+M3 had resolved 180 exact names or aliases, 159 same-record surnames and
+eight contextual surnames. These are inputs to the revision. I have not
+measured the new link yield on production.
 
-Run unchanged M3 extraction and resolution against the published projection.
-Only stage an active canonical person with corroboration. Send weaker matches,
-ambiguous names and unresolved people to M4, without creating identities.
-Require all four M1 anchor components together for a matter. Never infer a
-matter from participants. Keep only source pointers, digests, UTF-16 spans,
-version and decision codes with dependency edges. Keep historical assignments
-private. Before each sample, check frozen versions and active target types.
-Quarantine drifted source pointers even if processed earlier. Retain prior
-private audit rows but exclude held pointers from evidence export, sample
-selection and scoring. Send retired or merged owners to M4 as ambiguous
-without following a successor automatically. M4 merges deactivate the old
-owner. Reconcile any previous review receipts against the new frame.
+Use M3's decision unchanged for a unique active canonical person. Preserve
+the full slash-delimited reason. A matching dated title can support a link.
+A conflicting, shared or out-of-window adjacent office blocks it. An M3
+refusal never becomes a link. Keep the M1 four-part hard anchor for matters.
+The token prefilter skips registry lookups for unrelated records. Still
+classify their name occurrences for anonymous daily counts. Do not create
+identities. Never retain unknown surfaces, example pointers or hashes of
+unknown names in review storage. The frozen roster still covers all sources.
+
+For a refusal, use the M3 candidate IDs or recover registered surname,
+alias or shared-name choices solely for triage. Without a registered choice,
+increment only the SAST day and reason count. Key each real choice by a
+digest of the normalized mention and sorted distinct canonical candidate
+IDs. Keep one immutable M4 ticket with an occurrence counter and at most
+five evidence pointers in the associated private group. The first pointer
+is also the ticket's display pointer. Group counts include repetitions.
+An answer closes one triage item. It never promotes any mention. Each
+future link needs its own proof. Do not infer acceptance from a closed group.
+
+Serialize admission across runs. Allow 200 open grouped M5 reviews, counting
+retirement reviews too. Existing groups keep accumulating occurrences after
+the cap. New excess choices contribute only to daily review and overflow
+counts. Precision samples have a separate purpose and queue origin. They
+do not consume this triage allowance. Read the counts in entity_m5_totals.
+Use scripts/sql/m5-review-groups.sql alongside the private review export.
+Check examples individually against the frozen evidence and current holds.
+A previously retired owner cannot acquire a link. Recheck all staged targets
+and source versions before sampling. Send newly inactive or merged targets
+for triage, subject to the same cap, without following a successor. Exclude
+held pointers from sampling and source export. Preserve earlier audit rows.
+
+### M4 finding
+
+The installed M4 trigger expands each M3 person entry by offset pair.
+With three synthetic compact entries in one live-path finish, six occurrences
+produced six queue items (three unresolved, two new candidates and one
+ambiguous). A separate parked job is excluded from this count. Repeated
+surfaces at different offsets are separate tickets. M5 grouping cannot
+limit this live traffic. Review M4 admission separately. No M4 change here.
 
 ## Precision gate
 
@@ -69,9 +98,10 @@ golden false merge vetoes exit regardless of the numeric score. Check these
 vetoes separately against the reviewed passages and golden evidence. Missing
 judgments, empty populations and even a perfect census below 385 are incomplete.
 
-Freeze a random seed before review. Rank by seeded SHA-256 within each source
-and publication year. Draw without replacement ceil(385 × N_h / N), capped
-at N_h. Six possible strata give 385–390 selections for a sufficient frame.
+Freeze a random seed before review. Rank by seeded SHA-256 within each source,
+publication year and complete M3 reason. Draw without replacement ceil(385 × N_h / N), capped
+at N_h. Up to 36 strata (two sources, three years and up to six link
+reasons) require at most 420 selections for a sufficient frame.
 Estimate precision by weighting each stratum mean by w_h = N_h / N.
 For a census report the exact value. Otherwise set m = min(n_h / w_h).
 Invert m × KL(observed || p) = ln(20) below the observed proportion, using
@@ -88,44 +118,62 @@ At m=385, a perfect sample has lower bound 99.22%. For a single large
 stratum, four errors in 385 meet the statistical gate and five fail.
 The gate measures precision of proposed links only. Check coverage separately.
 
+Report the weighted estimate and one-sided bounds within each reason too.
+The upper bound is one minus the lower bound on the error rate. Flag a
+reason when its upper bound falls below another reason's lower bound.
+This is a diagnostic, without a multiple-comparison guarantee. Incomplete
+groups have no comparison. Keep the original failed report. For an approved
+restricted frame append `--exclude=CODE,CODE` to both sample commands,
+using complete reason codes. This filters existing private links and redraws
+proportionally with the same seed. Check the new frame, additional required
+scores and all vetoes independently. Exclusion never alters the staged rows.
+
 ## Local storage calibration
 
 The isolated PostgreSQL 17 test clones the migrated empty database for each
 density. Each clone stages 64 RSS articles and 64 official pages through the
-runner. Half the nonempty records use a dated confirmed title, half require
-review. The table shows pg_total_relation_size growth across the freeze, run cursor,
-records, candidates, dependencies and M4 queue, including indexes and TOAST.
-Source data is loaded before the baseline. Figures are bytes from the
-17 December R3 calibration (db.log). Page allocation and index splits
-can vary between runs.
+runner. Half the nonempty records include an adjacent title and half use an
+exact match alone. Every occurrence in these density tests is a link.
+I measured pg_total_relation_size growth across the freeze, cursor, records,
+candidates, dependencies, groups, counters and queue with indexes and TOAST.
+Sources predate the baseline. Figures are bytes. Index allocation varies.
 
 | Spans per record | Total delta | Per record | Per span including overhead |
 |---:|---:|---:|---:|
 | 0 | 57,344 | 448 | — |
-| 1 | 589,824 | 4,608 | 4,608.00 |
-| 3 | 1,130,496 | 8,832 | 2,944.00 |
-| 10 | 3,022,848 | 23,616 | 2,361.60 |
+| 1 | 524,288 | 4,096 | 4,096.00 |
+| 3 | 1,024,000 | 8,000 | 2,666.67 |
+| 10 | 2,760,704 | 21,568 | 2,156.80 |
 
-I also measured a synthetic roster of 134,474 articles and 3,801 pages with
-no matter anchors. It grew the freeze relation by 2,580,480 bytes against
-5,009,636 reserved. The local freeze and version recheck took 1.85 seconds in the final run and 2.84 seconds in the prior run
-under the 60-second statement limit. This excludes extraction. The first
-implementation exceeded the timeout. I aligned keys, dates and versions in
-one array scan and omitted source bodies during the recheck. The smaller
-515-record inventory proof includes interrupted resume, matching output
-from a fresh scan and unchanged database write counters.
+Subtract the zero-link allocation and 896 bytes per record in the record
+relation to estimate the marginal link cost. Allow 1,152 per nonempty source
+and 3,584 per link. At density one, 2,752 marginal bytes per link give
+about 30% headroom. The 200 admitted review groups used 401,408 bytes
+including the queue and reason counters (2,007.04 each). Sample tickets
+used 1,408–1,472 bytes each. Reserve 4,096 per admitted group, 1,792 per sample ticket
+and 768 per held pointer. The 256-hold test grew the hold and daily ledgers
+by 131,072 bytes (512 each). The group test covered 210 occurrences across
+201 possible groups. It admitted 200, counted one overflow and kept five
+examples for ten repeated occurrences. The unknown-only batch produced
+10,000 anonymous counts, no records, no links and no review tickets.
 
-The empty-link case allocates a cursor and a packed freeze. Reserve 98,304
-bytes for fixed allocations, 32 per article, 160 per page and twice the anchor
-JSON byte count. Include the freeze in day one's 6 MiB. A full page of 256
-held articles grew the hold and daily ledger relations by 131,072 bytes
-including indexes (512 each). Charge 768 per hold, a 50% margin. There is no
-per-record timestamp or text in the hold ledger. Aggregate charges by SAST day.
-Charge 1,152 per nonempty record and 4,096 per span, including ambiguous M4
-work. Reserve 1,792 per sample ticket and 4,096 for each retirement review.
-These are conservative charges for this mix, not hard physical byte limits.
-Measure real mix, index growth, bloat and signed review overhead on rehearsal.
-WAL, source storage and future decision receipts are outside this calculation.
+The packed freeze reserves 98,304 fixed bytes, 32 per article, 160 per page
+and twice the anchor JSON bytes. Include it on day one. These are charges
+calibrated on local fixtures. Verify index growth, bloat, additional decisions
+and live usage on rehearsal. WAL and source storage are outside the charge.
+
+### Seeded timing check
+
+On isolated PostgreSQL 17 I used 134,474 synthetic articles and 3,801 pages,
+441 registry entries, 66 offices and one anchor. The roster alone used
+2,580,480 bytes without anchors. Its freeze and version recheck took 3.32
+seconds. A seeded draw of 4,000 records took **17.55 seconds** including
+inventory reads and local extraction. Short synthetic records deliberately
+repeated a registered full name and surname. The draw had 2,349 exact links
+and 2,349 same-record surname links, zero review groups and 4,698 ignored
+occurrences. That dense case projected 681,363,284 bytes and 109 days. It
+fails the 21-day gate. This tests throughput and accounting only. The actual
+historical mix, network latency, production storage and days are unverified.
 
 ## Throughput and headroom
 
@@ -149,6 +197,7 @@ target and run the following command with a dedicated checkpoint path.
 
 ```sh
 node_modules/.bin/tsx scripts/m5-backfill.ts inventory "$CHECKPOINT"
+node_modules/.bin/tsx scripts/m5-backfill.ts inventory "$DRAW_CHECKPOINT" sample 4000 "$SEED"
 ```
 
 The first read builds an ordered in-memory key list and a version fingerprint.
@@ -160,14 +209,23 @@ registry, anchor set, source version or migration invalidates the measurement.
 Use a new checkpoint in that case. This does not change an existing staged run.
 The closing fingerprint must agree before a report is issued.
 
-Output contains scanned count, holds by reason, nonempty fraction, nearest-rank
-p50, p95 and maximum spans per scanned record (holds count as zero), projected
-bytes and days. Include the freeze, all staging charges and 390 sample tickets.
-Divide by 6,291,456 and round up. Exit 2 above 21 days, 1 on error. This is a
-storage lower bound. It excludes review time, partial batches, subsequent drift,
-retirements, excess live usage and operator delays. Check the largest record
-against the 1 MiB batch allowance. No deadline claim until the actual inventory
-and live headroom have been measured.
+For the sample command choose a 64-character lowercase hex seed before
+inspection. Rank all eligible keys by SHA-256 of seed, colon and pointer.
+Take the lowest N without replacement, then restore key order for paging.
+Use distinct private checkpoints for different draws. The sample has a
+five-minute time check and fails without a completion report on overrun.
+
+Report only counts and numeric summaries. Links, ignored occurrences,
+review occurrences and distinct groups are broken down by reason. Attribute
+each distinct group to its first reason and count all occurrences separately.
+Spans per record now count links only, including zeros for held records.
+Scale variable costs by roster size divided by scanned count. Linear scaling
+of distinct groups is conservative when choices recur. Reserve the entire
+freeze, up to 200 group admissions and 420 precision tickets. Divide by
+6,291,456 and round days up. Exit 2 for over 21 days, fewer than 385 observed
+links or over 200 projected groups. Exit 1 means failure. A draw cannot certify
+the final inventory. Review time, partial batches, extra live usage and later
+source or target changes can lengthen the schedule.
 
 ## Operator protocol
 
