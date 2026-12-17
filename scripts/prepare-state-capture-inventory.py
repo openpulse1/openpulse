@@ -1,5 +1,7 @@
 """Build a private, offline inventory from the seven reviewed government volumes."""
 import argparse
+from datetime import date
+import unicodedata
 import csv
 import json
 from pathlib import Path
@@ -13,9 +15,66 @@ require, digest, compact, write = (COMMON[k] for k in ('require', 'hash_bytes', 
 PUBLISHER = 'Judicial Commission of Inquiry into State Capture'
 VOLUMES = [(4, 'III'), (5, 'I'), (5, 'II'), (6, 'I'), (6, 'II'), (6, 'III'), (6, 'IV')]
 MARKER = re.compile(r'^=== page ([1-9][0-9]*) ===[ \t]*\r?$', re.M)
-SPACED = re.compile(r'(?<!\d)\d(?:[ .()/‐‑–—-]*\d){12}(?!\d)')
-WRAPPED = re.compile(r'(?<!\w)\d(?:[\s.()/‐‑–—-]*\d){12}(?!\w)')
-LONG = re.compile(r'\d{13,}')
+# Look ahead so that an invalid numeric column cannot consume a later valid ID.
+IDENTITY = re.compile(r'(?<!\d)(?=([\dXx*•](?:[\s.()/‐‑–—-]*[\dXx*•]){12})(?!\d))')
+LABEL = re.compile(r'(?i)\b(?:tel(?:ephone)?|cell(?:phone)?|fax|phone|mobile)\b'
+                   r'(?:\s+(?:no|number))?[\s.:=]*(\+?\(?\d(?:[ \t.()‐‑–—-]*[\dXx*•]){6,14})(?!\d)')
+SEP = r'[ \t().‐‑–—-]*'
+PHONE = re.compile(rf'(?<![\w+])(?:\+?27(?:{SEP}\d){{9}}|0027(?:{SEP}\d){{9}}|'
+                   rf'\(?0{SEP}[1-8](?:{SEP}\d){{8,9}})(?!\d)')
+REFERENCE = re.compile(r'(?:[A-Za-z]\d*\s*[-‐‑–—](?:\d+/)?|\bId\s+p\.?|\bR)\s*$', re.I)
+GROUP = re.compile(r'\d(?:[ ,]\d{3})+[.,]\d{2}$')
+
+
+def valid_id(value):
+    compacted = re.sub(r'[^\dXx*•]', '', value)
+    if not compacted.isdecimal():
+        return True  # masked candidate
+    if compacted[10] not in '01':
+        return False
+    try:
+        date(2000 + int(compacted[:2]), int(compacted[2:4]), int(compacted[4:6]))
+    except ValueError:
+        return False
+    digits = list(map(int, compacted))
+    return sum(n if i % 2 == 0 else n*2 - 9*(n >= 5)
+               for i, n in enumerate(digits)) % 10 == 0
+
+
+def excluded(text, start, end):
+    before = text[:start].rstrip()
+    after = text[end:]
+    return (REFERENCE.search(before) or
+            (before and unicodedata.category(before[-1]) == 'Sc') or
+            re.search(r'\d,\s*$', text[:start]) or
+            (re.search(r'\d[ \t]+$', text[:start]) and re.match(r'\d{3}(?:[ ,]\d{3})+(?!\d)', text[start:])) or
+            re.match(r'[, ]\d{3}(?!\d)', after) or
+            GROUP.search(text[start:end]))
+
+
+def matches(text):
+    found = [(m.start(), m.end(), 'email') for m in COMMON['EMAIL'].finditer(text)]
+    for m in IDENTITY.finditer(text):
+        if valid_id(m[1]):
+            found.append((*m.span(1), 'id_number'))
+    for pattern, group in ((LABEL, 1), (PHONE, 0)):
+        for m in pattern.finditer(text):
+            start, end = m.span(group)
+            if not excluded(text, start, end):
+                found.append((start, end, 'phone'))
+    # Combine overlapping private ranges, including phones within IDs.
+    merged = []
+    for start, end, kind in sorted(found):
+        if merged and start < merged[-1][1]:
+            a, b, old = merged.pop()
+            start, end = a, max(b, end)
+            kind = min(old, kind)
+        merged.append((start, end, kind))
+    return merged
+
+
+def privacy_hits(text):
+    return len(matches(COMMON['detector_text'](text)))
 
 
 def reviewed_pages(text, count):
@@ -29,21 +88,17 @@ def reviewed_pages(text, count):
     return pages
 
 
-def clean(text):
-    # OCR can leave an isolated at sign. Remove complete addresses first.
+def clean(text, review=None):
     text = COMMON['detector_text'](text)
-    text, addresses = COMMON['EMAIL'].subn('[redacted email]', text)
-    orphan = text.count('@')
-    text = text.replace('@', '[redacted contact]')
-    text, extra = SPACED.subn('[redacted id_number]', text)
-    text, longer = LONG.subn('[redacted id_number]', text)
-    text, counts = COMMON['sanitize'](text)
-    # OCR can wrap a number across lines or join adjacent numeric columns.
-    text, wrapped = WRAPPED.subn('[redacted id_number]', text)
-    counts['id_number'] += wrapped
-    counts['email'] += addresses
-    counts['id_number'] += extra + longer
-    counts['contact_marker'] = orphan
+    counts = dict.fromkeys(['email', 'id_number', 'labelled_number', 'phone', 'contact_marker'], 0)
+    for start, end, kind in reversed(matches(text)):
+        counts[kind] += 1
+        text = text[:start] + f'[redacted {kind}]' + text[end:]
+    require(not privacy_hits(text), 'RESIDUAL_PRIVATE_PATTERN')
+    if review:
+        for m in re.finditer(r'\[redacted (email|phone|id_number)\]|@', text):
+            review(m[1] or 'retained_marker', text[max(0,m.start()-60):m.start()],
+                   m[0], text[m.end():m.end()+60])
     return text, counts
 
 
@@ -67,7 +122,7 @@ def physical(pdf):
     return data['pages'], data['parser_version']
 
 
-def build(root, output):
+def build(root, output, review=None):
     pdfs, texts = checksums(root/'SHA256SUMS'), checksums(root/'text/SHA256SUMS')
     with (root/'SOURCES.tsv').open() as f:
         urls = list(csv.DictReader(f, delimiter='\t'))
@@ -96,7 +151,13 @@ def build(root, output):
             require(digest(ocr.read_bytes()) == texts[ocr.name], 'OCR_DRIFT')
             pages, parser = reviewed_pages(ocr.read_text(), count), COMMON['OCR_VERSION']
         require([p['physical_page'] for p in pages] == list(range(1,count+1)), 'PHYSICAL_PAGE_DRIFT')
-        chunks, omissions, redactions, chars, _ = COMMON['chunk_pages'](pages, sid, raw, sanitizer=clean)
+        def sanitize_page(page_text):
+            page = next(numbers)
+            return clean(page_text, lambda *args: review.writerow([sid, page, *args]) if review else None)
+
+        numbers = iter(range(1, count + 1))
+        chunks, omissions, redactions, chars, _ = COMMON['chunk_pages'](
+            pages, sid, raw, sanitizer=sanitize_page, residual=privacy_hits)
         require(0 < len(chunks) <= 500, 'UNIT_LIMIT')
         cp = output/'chunks'/(sid+'.jsonl')
         cp.write_bytes(''.join(compact(c)+'\n' for c in chunks).encode())
@@ -146,9 +207,17 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser()
     cli.add_argument('--input', type=Path, required=True)
     cli.add_argument('--output', type=Path, required=True)
+    cli.add_argument("--review", type=Path)
     args = cli.parse_args()
     try:
-        build(args.input.resolve(), args.output.resolve())
+        if args.review:
+            with args.review.open('x', newline='') as stream:
+                args.review.chmod(0o600)
+                writer = csv.writer(stream, delimiter='\t')
+                writer.writerow(['unit', 'page', 'kind', 'before', 'replacement', 'after'])
+                build(args.input.resolve(), args.output.resolve(), writer)
+        else:
+            build(args.input.resolve(), args.output.resolve())
     except Exception as error:
         raise SystemExit(str(error) if isinstance(error, ValueError) and re.fullmatch('[A-Z_]+',str(error))
                          else 'INVENTORY_FAILED_'+type(error).__name__) from None

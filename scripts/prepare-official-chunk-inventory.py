@@ -150,7 +150,7 @@ def gazette_title(item):
     return title
 
 
-def chunk_pages(pages, sid, raw_sha, omit_pages=frozenset(), repair_ligature=False, sanitizer=sanitize):
+def chunk_pages(pages, sid, raw_sha, omit_pages=frozenset(), repair_ligature=False, sanitizer=sanitize, residual=privacy_hits):
     chunks = []
     omissions = []
     redactions = {kind: 0 for kind, _ in PATTERNS}
@@ -184,7 +184,7 @@ def chunk_pages(pages, sid, raw_sha, omit_pages=frozenset(), repair_ligature=Fal
                 "units": [{"start_char": 0, "end_char": len(text), "text_sha256": digest,
                            "redacted_page_char_start": start, "redacted_page_char_end": end}],
             })
-    require(chunks and not any(privacy_hits(chunk["text"]) for chunk in chunks), "CHUNK_PRIVACY_OR_COVERAGE")
+    require(chunks and not any(residual(chunk["text"]) for chunk in chunks), "CHUNK_PRIVACY_OR_COVERAGE")
     require(not repair_ligature or ligature_repairs > 0, "LIGATURE_REPAIR_UNUSED")
     return chunks, omissions, redactions, redacted_chars, ligature_repairs
 
