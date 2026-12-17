@@ -11,7 +11,7 @@ export function classify(question: string) {
     ['definition', /^\s*what (is|was|are)\b/i],
     ['events', /happen|news|latest|up to|past year|changed|recent/i],
   ] as const;
-  return rules.find(([, pattern]) => pattern.test(question))?.[0] ?? 'general';
+  return rules.find(([, pattern]) => pattern.test(question))?.[0] ?? ('general' as const);
 }
 export type QuestionClass = ReturnType<typeof classify>;
 export const normalize = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()

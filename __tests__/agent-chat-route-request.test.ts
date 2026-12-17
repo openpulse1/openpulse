@@ -697,3 +697,24 @@ describe('the answering article survives retrieval, budgeting and the route', ()
     assertEgressAsDeclared();
   });
 });
+
+it('sends identical system and user content with entity shadow enabled', async () => {
+  declareExpectedEgress(0);
+  const invoke = async (setting: string) => {
+    vi.stubEnv('PULSE_ENTITY_FIRST',setting);
+    h.client = makeSupabase({ clientId:'client-A', clients:[{ id:'client-A',name:'Fixture',plan:'tier2' }],
+      articles:[],entities:[] }).client;
+    const res = await POST(post({ message:'What happened in Parliament this week?' }));
+    expect(res.status).toBe(200);
+    await drain(res);
+    const input = h.captured.at(-1);
+    // The evidence wrapper generates a fresh security nonce on every call.
+    return input && { ...input, system:input.system.replace(
+      /(<<<OPENPULSE_UNTRUSTED_CONTEXT:OPENPULSE_EVIDENCE:)[a-f0-9-]{36}:/gu, '$1nonce:') };
+  };
+  try {
+    const off = await invoke('off');
+    expect(off).toBeDefined();
+    expect(await invoke('shadow')).toEqual(off);
+  } finally { vi.unstubAllEnvs(); }
+});

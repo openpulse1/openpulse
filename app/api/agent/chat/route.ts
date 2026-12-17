@@ -1,3 +1,4 @@
+import { entityFirst, mode } from '@/lib/entities/m6/runtime';
 import { NextRequest } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { getCurrentClientOrThrow, handleAuthError, type CurrentClient } from '@/lib/auth/get-client';
@@ -498,7 +499,9 @@ export async function POST(request: NextRequest) {
   // A request for one position is read before the lease; every other request
   // keeps the lease first. See readPositionBeforeLease.
   let preloaded: ConversationRead | null = null;
-  if (asksForOnePosition(messageText)) {
+  const entityMode = mode(process.env.PULSE_ENTITY_FIRST);
+  const ordinal = /\bthe (first|second|third|fourth) person\b/i.test(messageText);
+  if (asksForOnePosition(messageText) && !(entityMode === 'on' && ordinal && !pinnedArticleId)) {
     const outcome = await readPositionBeforeLease();
     if (outcome instanceof Response) return outcome;
     preloaded = outcome;
@@ -543,6 +546,14 @@ export async function POST(request: NextRequest) {
       throw err;
     }
 
+    const selected = effectiveRequestType === 'query' && !pinnedArticleId && entityMode === 'on'
+      ? await entityFirst(entityMode, db, messageText,
+        [...priorTurns].reverse().find(turn => turn.role === 'assistant')?.content ?? '', context)
+      : null;
+    if (selected?.scoped && selected.reply) {
+      await persistExchange(db, messageText, selected.reply, true);
+      return streamBufferedResponse(selected.reply, selected.reply, clientId, messageText, 'deterministic-evidence');
+    }
     let memoryContext = '';
     try {
       if (db) memoryContext = await loadClientMemory(clientId, db);
@@ -553,7 +564,7 @@ export async function POST(request: NextRequest) {
 
     const isDocumentGroundedQuery = Boolean(context.is_document_grounded_query);
     const hasKnowledgeBaseEvidence = Boolean(context.has_knowledge_base_evidence);
-    const messages = priorTurns.concat({ role: 'user' as const, content: messageText });
+    const messages = (selected?.scoped ? [] as ConversationMessage[] : priorTurns).concat({ role: 'user' as const, content: messageText });
 
 
     const boundedMemory = boundMemory(memoryContext);
@@ -573,13 +584,18 @@ export async function POST(request: NextRequest) {
      *  evidence allocation is decided against the request that will actually be
      *  sent rather than against a larger one that was later trimmed away. */
     const buildPromptFor = (conversationChars: number, options: BuildSystemPromptOptions = {}): string => {
+      if (selected?.scoped) {
+        // Never mix corrected evidence with legacy identity tags, memory or earlier answers.
+        return selected.instructions + wrapUntrustedContext('ENTITY_EVIDENCE', selected.material)
+          + RESPONSE_STYLE_INSTRUCTIONS;
+      }
       const extraInputChars =
         boundedMemory.length + RESPONSE_STYLE_INSTRUCTIONS.length + reservedNotice.length + conversationChars;
       // Assembly failure follows the outer error path; never pay for an answer
       // after discarding the evidence and its source restrictions.
       const base = buildSystemPrompt(context, [], effectiveRequestType, extraInputChars, options)
         + wrapUntrustedContext('CLIENT_INTELLIGENCE_PROFILE', boundedMemory);
-      return base + RESPONSE_STYLE_INSTRUCTIONS + reservedNotice;
+      return base + RESPONSE_STYLE_INSTRUCTIONS + reservedNotice + (selected ? '\n' + selected.instructions : '');
     };
 
     // Final ceiling on the EXACT strings handed to the provider, with the current
@@ -597,9 +613,14 @@ export async function POST(request: NextRequest) {
     } = selectConversationForBudget(messages, attempt);
     const userMessageText = chosen.user;
     const directoryEvidence = entityRead?.bundles ?? [];
-    const systemPrompt = appendEntityEvidenceWithPersonStatus(chosen.system, userMessageText, directoryEvidence,
+    const systemPrompt = selected?.scoped ? chosen.system : appendEntityEvidenceWithPersonStatus(chosen.system, userMessageText, directoryEvidence,
       FINAL_INPUT_TOKEN_BUDGET, isDocumentGroundedQuery, personUnavailable);
 
+    // Shadow starts only once the actual provider inputs are fixed.
+    if (effectiveRequestType === 'query' && !pinnedArticleId && entityMode === 'shadow') {
+      void entityFirst('shadow', db, messageText,
+        [...priorTurns].reverse().find(turn => turn.role === 'assistant')?.content ?? '', context);
+    }
     const finalEstimatedTokens = estimateTokens(systemPrompt) + estimateTokens(userMessageText);
     console.log('[agent/chat] prompt diagnostics', {
       isDocumentGroundedQuery,
