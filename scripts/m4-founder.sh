@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Founder review for M4. Usage: scripts/m4-founder.sh init | review | admit | recheck | weekly | reject-weekly | workload
+# Founder review for M4. Usage: scripts/m4-founder.sh init | review | day | admit | recheck | weekly | reject-weekly | workload
 # Connects to production Postgres as the signed-in Azure account (az login), never prints secrets.
 set -euo pipefail; set +x; umask 077
-mode=${1:-}; [[ $mode =~ ^(init|review|admit|recheck|weekly|reject-weekly|workload)$ ]] || { echo "usage: $0 init|review|admit|recheck|weekly|reject-weekly|workload"; exit 2; }
+mode=${1:-}; [[ $mode =~ ^(init|review|day|admit|recheck|weekly|reject-weekly|workload)$ ]] || { echo "usage: $0 init|review|day|admit|recheck|weekly|reject-weekly|workload"; exit 2; }
 cd "$(dirname "$0")/.."
 # shellcheck source=/dev/null
 source ~/.nvm/nvm.sh >/dev/null; nvm use 22.16.0 >/dev/null

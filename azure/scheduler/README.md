@@ -369,3 +369,44 @@ archive, and a successful commission catalogue fetch does not prove that its
 publisher has uploaded every recent announcement. Route details expose queued,
 saved, unchanged, failed and extraction-review counts. A manual invocation
 verifies the deployed path; it does not establish an unforced timer cadence.
+
+## Private review admission
+
+`entityReviewAdmission` registers only when `ENTITY_REVIEW_ADMISSION_ENABLED`
+is exactly `true`. The monitored UTC timer runs at minutes 10, 25, 40 and 55,
+three minutes after each scheduled discovery start. It reads only committed
+terminal jobs. A late worker finish is picked up on the next tick. No startup
+run, manual confirmation or M3 callback is needed for each batch.
+
+The function uses a dedicated TLS connection with certificate verification.
+The Data API requires an additional guard privilege, so this job uses direct
+PostgreSQL. Allow private connectivity from the scheduler only after approval.
+The connection uses database `openpulse` and a dedicated NOINHERIT login
+`openpulse_m4_runner`. Grant that login only database connection and permission
+to assume `openpulse_m4_admission`. The migration creates the NOLOGIN role
+with public schema usage and execute on `public.m4_admit(jsonb,boolean)`
+alone. Check effective privileges including PUBLIC grants before activation.
+No M3 token, service role or direct table privileges are required.
+
+1. Rehearse and approve the M4 migration, then separately approve its application.
+   Provision the dedicated login and its membership separately. Store the credential
+   in the scheduler vault as `m4-admission-password`. Grant the app identity
+   access to that secret alone. Never put the password in a command or log.
+2. Build with `npm ci`, `npm test`, `npm run typecheck` and `npm run build`.
+   Deploy the package with registration off after separate approval.
+3. Set `M4_ADMISSION_HOST` to the approved PostgreSQL server FQDN and
+   `M4_ADMISSION_PASSWORD` to the versionless Key Vault reference for that
+   secret. Verify resolution, connectivity, the discovery timer and storage room.
+4. From the repository root run `bash azure/scheduler/admission-enable.sh plan`.
+   With separate approvals use `apply` for the flag, restart and trigger sync.
+   Verify both timers. Disable by setting the flag false and repeating restart
+   and trigger sync under approval. Leave discovery enabled.
+5. Verify the next `scheduler_run` for route `entityReviewAdmission`.
+   Inspect outcome, jobs, groupsAdded, overflow occurrences and durationMs.
+   Failures log no payloads or driver messages. A failed transaction rolls back.
+   The next tick retries unseen jobs. After an uncertain commit the admission
+   ledger prevents double counting. For manual recovery use the
+   [M4 commands](../../docs/phase-3/entity-intelligence/m4-review.md).
+
+The scheduler processes up to 100 saved or parked jobs per run and compacts
+expired lookup pairs even when idle. Registry rechecks remain manual.

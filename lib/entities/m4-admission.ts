@@ -14,15 +14,28 @@ function eligible(entry: EncodedEntry) {
   return kind === 0 && [1, 2, 3].includes(level) && !!normalize(name) && !privateNumber.test(name);
 }
 
-export function admission(job: Job, registry: Registry) {
+export function lookupKeys(value: string) {
+  const name = normalize(value);
+  return [...new Set([name, name.split(' ').at(-1)!])].filter(Boolean).map(fingerprint);
+}
+
+export function changedKeys(previous: Registry, current: Registry) {
+  const old = new Map(previous.people.map(person => [person.id, JSON.stringify(person)]));
+  return [...new Set(current.people.filter(person => old.get(person.id) !== JSON.stringify(person))
+    .flatMap(person => [person.name, ...person.aliases ?? []].flatMap(lookupKeys)))].sort();
+}
+
+export function admission(job: Pick<Job, 'id' | 'entries'>, registry: Registry) {
+  const unmatched: Record<string, string[]> = {};
   const choices: Record<string, Choice> = {};
   job.entries.forEach((entry, i) => {
     if (!eligible(entry)) return;
     const [surface, , level, ref] = entry;
     const ids = candidates(registry, surface, level === 1 && ref ? ref.split('|') : []);
     if (ids.length) choices[i + 1] = { key: groupKey(normalize(surface), ids), ids };
+    else unmatched[i + 1] = lookupKeys(surface);
   });
-  return { id: job.id, choices };
+  return { id: job.id, choices, unmatched };
 }
 
 type Evidence = { name: string; records: Set<string>; publishers: Set<string>; examples: string[] };

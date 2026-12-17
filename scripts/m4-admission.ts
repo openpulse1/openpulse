@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline/promises';
 import { loadPublishedRegistry } from '../azure/scheduler/src/discovery/worker';
-import { admission, shortlist, workload, type Job, type Rejections } from '../lib/entities/m4-admission';
+import { admission, changedKeys, shortlist, workload, type Job, type Rejections } from '../lib/entities/m4-admission';
 import type { Db } from './m4-founder';
 
 type Mode = 'admit' | 'recheck' | 'weekly' | 'workload';
@@ -10,15 +10,48 @@ function weekDate(day: string) {
   return day;
 }
 
+// Compare registry projections only. A digest lookup selects job IDs before
+// any compact payload or source joins, even across skipped publications.
+function targetedFilter(db: Pick<Db, 'exportJson'>) {
+  const snapshots = db.exportJson(`with ctx as (select public.m3_discovery_registry() as current)
+    select jsonb_build_object('latest',current,'prior',coalesce((select jsonb_agg(jsonb_build_object(
+      'revision',revision,'input',input,'canonicalIds',canonical_ids,
+      'policeReviewUntil',to_char(police_review_until,'YYYY-MM-DD')))
+      from public.entity_discovery_v2_registry r where revision<>current->>'revision'
+      and exists(select from public.entity_m4_seen s where s.unmatched and s.revision=r.revision
+        and s.expires_at>now())), '[]')) from ctx`) as { latest: unknown; prior: unknown[] };
+  const latest = loadPublishedRegistry(snapshots.latest);
+  const keys = snapshots.prior.flatMap(snapshot => {
+    const old = loadPublishedRegistry(snapshot);
+    return changedKeys(old.registry, latest.registry).map(digest => ({ digest, revision: old.revision }));
+  });
+  const hex = Buffer.from(JSON.stringify(keys)).toString('hex');
+  return `and ctx.projection->>'revision'='${latest.revision}' and q.job_id in (
+    select distinct u.job from jsonb_to_recordset(convert_from(decode('${hex}','hex'),'UTF8')::jsonb)
+      as d(digest text, revision text)
+    join public.entity_m4_unmatched u on u.digest=decode(d.digest,'hex')
+    join public.entity_m4_seen s on s.job=u.job and s.revision=d.revision
+    where s.expires_at>now() order by u.job limit 100)`;
+}
+
+export function founderDay(db: Pick<Db, 'exportJson'>) {
+  const summary = db.exportJson(`with local_day as (select (now() at time zone 'Africa/Johannesburg')::date today)
+    select jsonb_build_object('open',count(*) filter(where closed_at is null),
+      'added',count(*) filter(where (opened_at at time zone 'Africa/Johannesburg')::date=(select today from local_day)),
+      'monday',(select date_trunc('week',today::timestamp)::date from local_day))
+    from public.entity_m4_groups g join public.entity_m4_queue q on g.ticket=q.id`) as
+    { open: number; added: number; monday: string };
+  return `Open review groups: ${summary.open}. New groups today: ${summary.added}. Weekly list starts ${summary.monday}.`;
+}
+
 // Workload must run against M3 alone. All projections are read-only and use
 // the same registry snapshot as the jobs and current active IDs.
 export function readAdmission(db: Pick<Db, 'exportJson'>, mode: Mode, monday = '') {
   const report = mode === 'weekly' || mode === 'workload';
   const bounds = report ? `and (coalesce(m.saved_at,q.enqueued_at) at time zone 'Africa/Johannesburg')::date
     between date '${weekDate(monday)}' and date '${monday}' + 6` : '';
-  const filter = mode === 'admit' ? 'and not exists(select from public.entity_m4_seen s where s.job=q.job_id)'
-    : mode === 'recheck' ? `and exists(select from public.entity_m4_seen s where s.job=q.job_id
-       and s.unmatched and s.revision<>ctx.projection->>'revision')` : '';
+  let filter = mode === 'admit' ? 'and not exists(select from public.entity_m4_seen s where s.job=q.job_id)' : '';
+  if (mode === 'recheck') filter = targetedFilter(db);
   const rejections = mode === 'weekly' ? `(select jsonb_object_agg(fingerprint,jsonb_build_object(
     'records',records,'publishers',publishers)) from public.entity_m4_shortlist_rejections)` : 'null::jsonb';
   const data = db.exportJson(`set local statement_timeout='60s';
@@ -69,6 +102,10 @@ async function approve() {
 
 export async function admissionCommand(db: Db, args: string[]) {
   const [mode, param, row, action] = args;
+  if (mode === 'day' && args.length === 1) {
+    console.log(founderDay(db));
+    return;
+  }
   if (mode === 'admit' || mode === 'recheck') {
     if (args.length > 2 || !['plan', 'apply'].includes(param ?? 'plan')) throw Error('ARGUMENTS');
     const plan = admissionPlan(readAdmission(db, mode));

@@ -31,20 +31,57 @@ This workflow is local and file based. Keep all inputs, keys, receipts and rende
 
 ## Queue and evidence
 
-Install M4 after M2, its institution extension and M3. Review runs separately from M3 saves. No trigger or scheduler drains the queue. A failed batch leaves committed M3 evidence available for retry. Drain older and new jobs before planning a correction. A resolved mention records one dependency per occurrence, keyed by job, one-based compact entry and zero-based occurrence.
+Install M4 after M2, its institution extension and M3. Review runs separately from M3 saves. The optional entityReviewAdmission timer drains saved and parked jobs after the discovery timer. It is off by default. A failed batch leaves committed M3 evidence available for retry. Drain older and new jobs before planning a correction. A resolved mention records one dependency per occurrence, keyed by job, one-based compact entry and zero-based occurrence.
 
 Use `scripts/m4-founder.sh` with the arguments below. The wrapper targets production. Obtain approval before each operational action.
 
 | Arguments | Effect |
 | --- | --- |
 | `workload 2026-12-14` | Read-only even before M4 installation. Supply a SAST Monday. Show daily new groups, parked tickets, total tickets, excess groups and week-to-date shortlist size. |
+| `day` | Read open groups, groups opened today (including those already closed) and the SAST Monday for the current weekly list. |
 | `admit plan` or `admit apply` | Select up to 100 unprocessed saved or parked jobs. Repeat approved batches until empty. |
-| `recheck plan` or `recheck apply` | After publication, revisit up to 100 jobs with unmatched entries under an older registry. Repeat until empty. Publication performs no scan. |
+| `recheck plan` or `recheck apply` | After publication, revisit up to 100 jobs matching new or changed registry keys. Repeat until empty. Publication performs no scan. |
 | `review` | Inspect the name, candidates, mention count and up to five example pointers. Accept or reject closes only the group. Deferral leaves it open. Each link needs independent proof. |
 | `weekly 2026-12-14` | Read private research leads on a terminal for the Monday through Sunday SAST week. |
 | `reject-weekly 2026-12-14 ROW plan` or `apply` | Verify the displayed selection before recording its fingerprint and evidence counts with owner access. |
 
-Writes require a typed yes. Admission defaults to plan. Job markers and processed entry ordinals prevent double counting on replay or recheck. A stale registry at admission requires a fresh plan. M3 refusals stay refusals. Where M3 lacks active candidate IDs, live and historical review recover choices by normalized full name, canonical surname or alias. Unknown names stay in M3. The group key hashes the normalized name and sorted distinct candidate IDs. Repeated evidence increments the count without reopening a closed decision.
+Manual writes require a typed yes. Manual admission defaults to plan. The approved timer runs unattended. Job markers and processed entry ordinals prevent double counting on replay or recheck. A stale registry at admission requires a fresh plan. M3 refusals stay refusals. Where M3 lacks active candidate IDs, live and historical review recover choices by normalized full name, canonical surname or alias. Unknown names stay in M3. The group key hashes the normalized name and sorted distinct candidate IDs. Repeated evidence increments the count without reopening a closed decision.
+
+### Targeted rediscovery
+
+For each unmatched person entry, keep only SHA-256 digests of the normalized
+surface and its last token with the job ID. Identical pairs coalesce. Treat
+digests as sensitive because dictionary attacks can identify common names.
+Compare the current published registry with each still-relevant previous
+revision. For new or changed people, look up full names, surnames and aliases
+by digest before fetching any compact jobs. A recheck replaces that job's
+keys and preserves the original expiry and previously counted entries.
+Run recheck again after a concurrent publication. No publication hook runs.
+
+The provisional per-source limits are 180 days for RSS and 365 days for
+official pages from the M3 save. These allow rediscovery months later while
+giving slower official publications a longer window. Expired matches stop
+immediately. Each scheduled transaction, even an empty one, compacts up to
+100 expired jobs. With the timer off, physical cleanup waits for activation.
+The M3 evidence, source corpus, decisions and dependencies stay intact.
+Older evidence can still undergo separately approved targeted rediscovery.
+
+In isolated PostgreSQL 17, 1,000 synthetic jobs with eight unmatched entries
+each produced 15,996 digest/job pairs after recheck. The lookup relation
+including both indexes grew by 3,096,576 bytes (2.95 MiB). This excludes
+the existing admission ledger. Measure actual density and review storage
+against the Phase 3.7 daily alarm before enablement. In a 500-job fixture
+only two job payloads were returned after one person was added.
+
+### Scheduled recovery
+
+See the [scheduler instructions](../../../azure/scheduler/README.md#private-review-admission).
+Each invocation processes at most 100 unseen terminal jobs. A transaction
+validates the pending IDs again under the shared admission lock. A competing
+manual batch or failed write leaves remaining jobs eligible on the next tick.
+There is no lease or update on M3. Inspect counts only, then use manual
+admission for catch-up or recovery. The timer cannot approve a decision,
+run a registry recheck or change a person.
 
 At most 200 groups may be open. History may open at most 150. Live work can use every free slot. The observed three-day window had about 40 possible surname matches, so reserving 50 leaves ten additional slots for other choices. This is a planning allowance. At capacity, existing groups still accumulate evidence. New excess occurrences contribute to daily reason counters only. Parked jobs, held packages, samples and identity concerns stay individual and outside the cap.
 

@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync, spawn } from 'node:child_process';
 import { randomUUID, createHash, generateKeyPairSync } from 'node:crypto';
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { authorityKey, sha256 } from '@/lib/entities/discovery';
@@ -9,7 +10,8 @@ import { parseParliamentMembers } from '@/lib/entities/connectors/parliament';
 import { preparePublication, publicationHash, PUBLICATION_FILES, serializePublication } from '@/lib/entities/publication-package';
 import { reviewSheet, signDecision, verifyDecision, weeklyReport } from '../scripts/m4-review';
 import { review as guidedReview, recordSql } from '../scripts/m4-founder';
-import { admissionPlan, readAdmission } from '../scripts/m4-admission';
+import { runAdmissionTransaction, scheduledBatch } from '../azure/scheduler/src/discovery/admission';
+import { admissionPlan, founderDay, readAdmission } from '../scripts/m4-admission';
 import { workload, shortlist } from '../lib/entities/m4-admission';
 import { statement } from '../scripts/lib/m4-psql';
 import { mkdtempSync, readdirSync as listDir } from 'node:fs';
@@ -32,8 +34,11 @@ function db(input: string, database = 'postgres') {
 }
 
 describe.skipIf(process.env.M4_REVIEW_DB_TEST !== 'isolated-local')('M4 isolated founder review', { timeout: 90000 }, () => {
+  let socket: string;
   beforeAll(() => {
-    command('run', '-d', '--pull=never', '--rm', '--network', 'none', '--name', container,
+    socket = join(mkdtempSync(join(tmpdir(), 'm4-private-')), 'socket');
+    mkdirSync(socket);
+    command('run', '-v', socket + ':/var/run/postgresql', '-d', '--pull=never', '--rm', '--network', 'none', '--name', container,
       '--tmpfs', '/var/lib/postgresql/data', '-e', 'POSTGRES_HOST_AUTH_METHOD=trust',
       'postgres:17-alpine', '-c', 'listen_addresses=', '-c', 'fsync=off');
     for (let i = 0; i < 120; i++) {
@@ -141,6 +146,7 @@ describe.skipIf(process.env.M4_REVIEW_DB_TEST !== 'isolated-local')('M4 isolated
       insert into entity_dependencies(dependent_kind,dependent_id,depends_on_kind,depends_on_id)
         values ('fact','${hash(2)}','entity','${root}'),('summary','fixture-summary','fact','${hash(2)}');`);
     const jobs = JSON.parse(db("select jsonb_agg(jsonb_build_object('id',job_id::text) order by job_id) from entity_discovery_v2_queue where state in ('saved','parked')"));
+    jobs[0].unmatched = { 3: [hash(111), hash(112)] };
     jobs[0].choices = { 2: { key: hash(70), ids: [root, other].sort() } };
     service(`select m4_admit(${literal({ revision: receipt, jobs })})`);
     return [{ source: 'articles', recordId: article, text: title }];
@@ -224,8 +230,85 @@ describe.skipIf(process.env.M4_REVIEW_DB_TEST !== 'isolated-local')('M4 isolated
       or has_table_privilege('authenticated',oid,'select,insert,update,delete'))`)).toBe('0');
   }, 180000);
 
+  it('targets two of 500 saved jobs and retries an atomic timer batch with no M3 writes', async () => {
+    db('create database targeted template postgres');
+    const sql = (q: string) => db(q, 'targeted');
+    sql(readFileSync('supabase/migrations/20261215200000_m4_review.sql', 'utf8'));
+    const reader = { exportJson: (q: string) => JSON.parse(sql('begin read only; ' + q + '; commit;')) };
+    const runner = (q: string) => sql('set role openpulse_m4_admission; ' + q);
+    const plan = () => scheduledBatch(JSON.parse(runner('select public.m4_admit(null::jsonb,true)')));
+    const apply = (payload: ReturnType<typeof plan>) => JSON.parse(runner(`select public.m4_admit(${literal(payload)},true)`));
+    const active = randomUUID(), added = randomUUID(), key = hash(81), next = hash(82);
+    const name = 'Fixture Initialword';
+    const input = { members: [{ authorityKey: key, officialName: name, rosterName: name, party: 'ANC' }],
+      cabinet: [{ name, office: 'minister', portfolio: 'Police', personKey: key }],
+      police: [{ personName: name, office: 'Police', status: 'substantive', personKey: key,
+        effectiveDate: null, departureDate: null }], heads: [],
+      cabinetCapturedOn: '2024-01-01', policeVerifiedOn: '2024-01-01', headsVerifiedOn: '2024-01-01' };
+    const ids = { ['mp:' + key]: active };
+    sql(`insert into entities(id,name,slug,type) values ('${active}','Fixture one','first','person'),
+      ('${added}','Fixture two','second','person');
+      insert into entity_discovery_v2_registry values ('${receipt}','2024-01-01','2027-01-01',${literal(input)},${literal(ids)});`);
+    const seedJobs = (n: number) => sql(`insert into articles(title,platform,published_at)
+      select 'Fixture','rss',now() from generate_series(1,${n});
+      insert into entity_discovery_v2_mentions(job_id,registry_revision,extraction_version,resolver_version,payload,payload_bytes)
+      select job_id,'${receipt}','fixture','fixture',jsonb_build_object('entries',
+        (select jsonb_agg(jsonb_build_array(case when i=1 and job_id in (2,499) then 'Newword'
+          else 'Fixture'||job_id||' Token'||i end,0,2,null,'[7]'::jsonb,'[0,4]'::jsonb) order by i)
+          from generate_series(1,8) i) || '[["Initialword",0,2,null,[3],[0,4]]]'::jsonb,
+        'sourceSha256','${hash(84)}'),1024 from entity_discovery_v2_queue where state='pending';
+      update entity_discovery_v2_queue set state='saved' where state='pending';`);
+    const size = () => Number(sql("select pg_total_relation_size('entity_m4_unmatched')"));
+    const before = size();
+    seedJobs(499);
+    const bad = plan();
+    bad.jobs[49].choices['9'].ids = [randomUUID()];
+    expect(() => apply(bad)).toThrow('M4_INVALID_CHOICES');
+    expect(sql('select count(*) from entity_m4_seen')).toBe('0');
+    expect(sql('select count(*) from entity_m4_groups')).toBe('0');
+    seedJobs(1);
+    expect(sql('select count(*) from entity_discovery_v2_mentions')).toBe('500');
+    // Exercise the deployed driver and SQL bindings over a private Unix socket.
+    sql('create role m4_test_login login noinherit; grant openpulse_m4_admission to m4_test_login');
+    const connect = createRequire(join(process.cwd(), 'azure/scheduler/package.json'))('postgres');
+    const local = connect({ host: socket, database: 'targeted', username: 'm4_test_login', ssl: false,
+      max: 1, prepare: false, connect_timeout: 4 });
+    try {
+      expect(await runAdmissionTransaction(local)).toEqual({ jobs: 100, groupsAdded: 1, overflow: 0 });
+    } finally {
+      await local.end({ timeout: 2 });
+    }
+    for (let i = 0; i < 4; i++) expect(apply(plan()).jobs).toBe(100);
+    expect(apply(plan())).toEqual({ jobs: 0, groupsAdded: 0, overflow: 0 });
+    expect(sql('select occurrences from entity_m4_groups')).toBe('500');
+    expect(founderDay(reader)).toMatch(/groups: 1.*today: 1.*\d{4}-\d{2}-\d{2}/u);
+    const revised = { ...input, members: [...input.members, { authorityKey: next,
+      officialName: 'Fixture Newword', rosterName: 'Fixture Newword', party: 'ANC' }] };
+    sql(`insert into entity_discovery_v2_registry values ('${hash(83)}','2025-01-01','2027-01-01',
+      ${literal(revised)},${literal({ ...ids, ['mp:' + next]: added })});`);
+    const result = readAdmission(reader, 'recheck');
+    expect(result.jobs.map(j => j.id)).toEqual(['2', '499']);
+    expect(sql(admissionPlan(result).sql)).toBe('2');
+    expect(readAdmission(reader, 'recheck').jobs).toHaveLength(0);
+    seedJobs(500);
+    for (let i = 0; i < 5; i++) expect(apply(plan()).jobs).toBe(100);
+    const pairs = Number(sql('select count(*) from entity_m4_unmatched'));
+    expect(pairs).toBe(15996);
+    process.stdout.write('M4_INDEX ' + JSON.stringify({ jobs: 1000, pairs, bytes: size() - before }) + '\n');
+    sql("update entity_m4_seen set expires_at=now()-interval '1 day' where job=1");
+    expect(apply(plan()).jobs).toBe(0);
+    expect(sql('select count(*) from entity_m4_unmatched where job=1')).toBe('0');
+    expect(sql('select count(*) from entity_discovery_v2_mentions')).toBe('1000');
+    expect(sql(`select count(*) from pg_class where relnamespace='public'::regnamespace
+      and relkind in ('r','v') and has_table_privilege('openpulse_m4_admission',oid,'select,insert,update,delete')`)).toBe('0');
+    expect(sql(`select count(*) from pg_proc where proname ~ '^m[345]_' and
+      oid<>'public.m4_admit(jsonb,boolean)'::regprocedure
+      and has_function_privilege('openpulse_m4_admission',oid,'execute')`)).toBe('0');
+    expect(() => runner("select m4_admit('{}'::jsonb)")).toThrow(/permission denied/);
+  }, 180000);
+
   it('restricts approval, service access and fixed search paths after repeat installation', () => {
-    expect(service("select count(*) from pg_policies where tablename like 'entity_m4_%' and 'service_role'=any(roles)")).toBe('8');
+    expect(service("select count(*) from pg_policies where tablename like 'entity_m4_%' and 'service_role'=any(roles)")).toBe('9');
     expect(() => service("insert into entity_publication_internal.m4_approvals values(repeat('a',64))")).toThrow(/permission denied/);
     expect(db(`select count(*) from pg_proc where proname like 'm4_%' and
       (has_function_privilege('anon',oid,'execute') or has_function_privilege('authenticated',oid,'execute')

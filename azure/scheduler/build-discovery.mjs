@@ -5,8 +5,8 @@ import { build } from 'esbuild';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const result = await build({
   absWorkingDir: root,
-  entryPoints: ['azure/scheduler/src/functions/entityDiscoveryWorker.ts'],
-  outfile: 'azure/scheduler/dist/src/functions/entityDiscoveryWorker.js',
+  entryPoints: ['azure/scheduler/src/functions/entityDiscoveryWorker.ts', 'azure/scheduler/src/functions/entityReviewAdmission.ts'],
+  outdir: 'azure/scheduler/dist/src/functions',
   bundle: true,
   format: 'cjs',
   platform: 'node',

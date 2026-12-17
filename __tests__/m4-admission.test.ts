@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { admission, shortlist, workload, type Job } from '../lib/entities/m4-admission';
+import { admission, changedKeys, lookupKeys, shortlist, workload, type Job } from '../lib/entities/m4-admission';
 import { candidates, groupKey, normalize } from '../lib/entities/review-admission';
 import { batch } from '../lib/entities/m5-backfill';
 
@@ -49,4 +49,14 @@ it('ranks at most 25 and emits aggregate daily workload only', () => {
   const report = workload(jobs, registry, '2026-12-14');
   expect(report[0]).toMatchObject({ groups: 1, tickets: 1, shortlist: 25 });
   expect(JSON.stringify(report)).not.toMatch(/fixture|articles|publisher/iu);
+});
+
+it('compares changed people including aliases and indexes only unmatched digest pairs', () => {
+  const current = { ...registry, people: [{ ...registry.people[0], aliases: ['Other Newalias'] }, registry.people[1]] };
+  expect(changedKeys(registry, registry)).toEqual([]);
+  expect(changedKeys(registry, current)).toEqual([...lookupKeys(registry.people[0].name), ...lookupKeys('Other Newalias')].sort());
+  const record = job(1);
+  const plan = admission(record, registry);
+  expect(plan.unmatched[1]).toEqual(lookupKeys(record.entries[0][0]));
+  expect(JSON.stringify(plan)).not.toContain(record.entries[0][0]);
 });

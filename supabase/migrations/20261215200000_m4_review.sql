@@ -97,9 +97,14 @@ create table if not exists public.entity_m4_groups (
   examples jsonb not null check(jsonb_array_length(examples) between 1 and 5)
 );
 create table if not exists public.entity_m4_seen (
-  job bigint primary key, revision text not null, counted int[] not null, unmatched boolean not null
+  job bigint primary key, revision text not null, counted int[] not null, unmatched boolean not null, expires_at timestamptz
 );
-create index if not exists m4_unmatched_jobs on public.entity_m4_seen(job) where unmatched;
+create index if not exists m4_unmatched_jobs on public.entity_m4_seen(revision,expires_at) where unmatched;
+create index if not exists m4_expiry on public.entity_m4_seen(expires_at) where unmatched;
+create table if not exists public.entity_m4_unmatched (
+  digest bytea not null check(octet_length(digest)=32), job bigint not null, primary key(digest,job)
+);
+create index if not exists m4_by_job on public.entity_m4_unmatched(job);
 create table if not exists public.entity_m4_overflow (
   day date, reason text, occurrences bigint not null check(occurrences>0), primary key(day,reason)
 );
@@ -111,7 +116,7 @@ create table if not exists public.entity_m4_shortlist_rejections (
 do $$
 declare t text;
 begin
-  foreach t in array array['entity_m4_groups','entity_m4_seen','entity_m4_overflow','entity_m4_shortlist_rejections'] loop
+  foreach t in array array['entity_m4_groups','entity_m4_seen','entity_m4_unmatched','entity_m4_overflow','entity_m4_shortlist_rejections'] loop
     execute format('alter table public.%I enable row level security',t);
     execute format('revoke all on public.%I from public,anon,authenticated,service_role',t);
     execute format('grant select on public.%I to service_role',t);
@@ -160,6 +165,7 @@ language plpgsql security definer set search_path='' as $$
 declare projection jsonb; request_job jsonb; q public.entity_discovery_v2_queue; m public.entity_discovery_v2_mentions;
   old public.entity_m4_seen; e jsonb; idx int; pos int; a jsonb; ids jsonb; done int[]; missed boolean;
   examples jsonb; n int; total int:=0; rev text:=p->>'revision'; code text;
+  expiry timestamptz; keys jsonb;
 begin
   if coalesce(jsonb_array_length(p->'jobs'),0) not between 1 and 100 or octet_length(p::text)>4194304
     then raise exception 'M4_BATCH'; end if;
@@ -171,12 +177,14 @@ begin
     select * into strict q from public.entity_discovery_v2_queue where job_id=(request_job->>'id')::bigint and state in ('saved','parked');
     select * into old from public.entity_m4_seen where job=q.job_id;
     if found and (old.revision=rev or not old.unmatched) then continue; end if;
-    done:=coalesce(old.counted,'{}'); missed:=false;
+    done:=coalesce(old.counted,'{}'); missed:=false; expiry:=null;
+    if old.job is not null then delete from public.entity_m4_unmatched where job=q.job_id; end if;
     if q.state='parked' then
       perform public.m4_enqueue(jsonb_build_object('origin','parked','pointer',q.source||'/'||q.record_id,
         'reason',q.error_code,'candidates','[]'::jsonb));
     else
       select * into strict m from public.entity_discovery_v2_mentions where job_id=q.job_id;
+      expiry:=m.saved_at+case when q.source='articles' then interval '180 days' else interval '365 days' end;
       idx:=0;
       for e in select value from jsonb_array_elements(m.payload->'entries') loop
         idx:=idx+1;
@@ -194,7 +202,18 @@ begin
         end if;
         if e->>2 not in ('1','2','3') or e->>0 ~ '([0-9][[:space:].-]*){12}[0-9]' then continue; end if;
         a:=request_job->'choices'->idx::text;
-        if a is null then missed:=true; continue; end if;
+        if a is null then
+          if expiry>now() then
+            keys:=request_job->'unmatched'->idx::text;
+            if coalesce(jsonb_array_length(keys),0) not between 1 and 2 or exists(
+              select from jsonb_array_elements_text(keys) k where k is null or k !~ '^[a-f0-9]{64}$')
+              then raise exception 'M4_LOOKUP_KEYS'; end if;
+            insert into public.entity_m4_unmatched select decode(k,'hex'),q.job_id
+              from jsonb_array_elements_text(keys) k on conflict do nothing;
+            missed:=true;
+          end if;
+          continue;
+        end if;
         ids:=a->'ids';
         if coalesce(jsonb_array_length(ids),0) not between 1 and 100
           or coalesce(a->>'key','') !~ '^[a-f0-9]{64}$'
@@ -213,7 +232,7 @@ begin
         done:=array_append(done,idx);
       end loop;
     end if;
-    insert into public.entity_m4_seen values(q.job_id,rev,done,missed) on conflict(job) do update
+    insert into public.entity_m4_seen values(q.job_id,rev,done,missed,expiry) on conflict(job) do update
       set revision=excluded.revision,counted=excluded.counted,unmatched=excluded.unmatched;
     total:=total+1;
   end loop;
@@ -364,6 +383,51 @@ begin
   update public.entity_m4_queue set last_receipt=k,closed_at=case when a<>'defer' then clock_timestamp() end where id=q.id;
   return k;
 end $$;
+
+-- The timer has a separate, constrained overload. It cannot recheck old jobs,
+-- choose arbitrary job IDs, read source text, author decisions or write tables.
+do $$
+begin
+  if not exists(select from pg_roles where rolname='openpulse_m4_admission') then
+    create role openpulse_m4_admission nologin noinherit;
+  end if;
+  if exists(select from pg_roles where rolname='openpulse_m4_admission' and
+    (rolcanlogin or rolinherit or rolsuper or rolcreaterole or rolcreatedb or rolreplication or rolbypassrls))
+    then raise exception 'M4_ROLE'; end if;
+end $$;
+grant usage on schema public to openpulse_m4_admission;
+create or replace function public.m4_admit(batch jsonb, scheduled boolean) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare pending bigint[]; processed int; prior bigint; excess bigint;
+begin
+  if scheduled is not true then raise exception 'M4_TIMER_ONLY'; end if;
+  if batch is not null then
+    perform public.entity_graph_lock();
+    perform pg_advisory_xact_lock(37209,5);
+  end if;
+  select array(select job_id from public.entity_discovery_v2_queue q
+    where state in ('saved','parked') and not exists(select from public.entity_m4_seen s where s.job=q.job_id)
+    order by job_id limit 100) into pending;
+  if batch is null then
+    return jsonb_build_object('projection',public.m3_discovery_registry(),
+      'active',coalesce((select jsonb_agg(id) from public.entities where active and type='person'),'[]'),
+      'jobs',coalesce((select jsonb_agg(jsonb_build_object('id',p.id::text,'entries',coalesce(m.payload->'entries','[]'))
+        order by p.id) from unnest(pending) p(id) left join public.entity_discovery_v2_mentions m on m.job_id=p.id),'[]'));
+  end if;
+  if batch->'jobs' is null or array(select (j->>'id')::bigint from jsonb_array_elements(batch->'jobs') j)
+    is distinct from pending then raise exception 'M4_TIMER_STALE'; end if;
+  with expired as (update public.entity_m4_seen set unmatched=false where job in
+    (select job from public.entity_m4_seen where unmatched and expires_at<=now() order by expires_at limit 100)
+    returning job)
+  delete from public.entity_m4_unmatched where job in (select job from expired);
+  select count(*) into prior from public.entity_m4_groups;
+  select coalesce(sum(occurrences),0) into excess from public.entity_m4_overflow;
+  processed:=case when cardinality(pending)=0 then 0 else public.m4_admit(batch) end;
+  return jsonb_build_object('jobs',processed,'groupsAdded',(select count(*)-prior from public.entity_m4_groups),
+    'overflow',(select coalesce(sum(occurrences),0)-excess from public.entity_m4_overflow));
+end $$;
+revoke all on function public.m4_admit(jsonb,boolean) from public,anon,authenticated,service_role;
+grant execute on function public.m4_admit(jsonb,boolean) to openpulse_m4_admission;
 
 -- A single reader for person ownership across immutable records. Keep only
 -- active direct owners and active, explicitly re-proven transitive owners.
