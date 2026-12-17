@@ -44,3 +44,10 @@ it('keeps off and shadow out of the answer and logs no text even on errors', asy
       .toBe('Insufficient OpenPulse context to answer this question.');
   } finally { spy.mockRestore(); }
 });
+
+it('cannot use another subject to promote an unsupported headline', () => {
+  const pair = {...subject,people:[...subject.people,{ name:'Other Member',id:'two',context:[] }]};
+  const result = assemble(pair,[item,{...item,id:'two',tier:'headline'}]).selection;
+  expect(result.delivered).toEqual([item]);
+  expect(result.outcome).toBe('partial');
+});

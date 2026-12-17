@@ -73,9 +73,19 @@ export function resolveSubjects(question: string, registry: Registry, today: str
   if (ward) subjects.push({name:ward,kind:'place'});
   const found = new Map<string,KnownPerson>();
   const ambiguous = new Map<string,KnownPerson>();
+  const offices = registry.offices.filter(o => o.phrases.some(s => contains(question,s)));
+  const holds = (p: KnownPerson) => p.offices?.some(term => {
+    if (!offices.some(o => o.key === term.office) || (term.from && term.from > window.to) ||
+        (term.to && (term.source === 'reviewed-notice' ? term.to <= window.to : term.to < window.to))) return false;
+    if (/\bsuspended\b/i.test(question)) return term.status === 'suspended';
+    if (/\bacting\b/i.test(question)) return term.status === 'acting';
+    return term.status !== 'suspended';
+  });
   function decide(options: KnownPerson[]) {
     const unique = [...new Map(options.map(p => [p.id,p])).values()];
-    const context = unique.filter(p => p.context.some(c => contains(question,c)));
+    const terms = new Set(unique.flatMap(p => p.context).filter(c => contains(question,c)));
+    const context = unique.filter(p => [...terms].every(c => p.context.includes(c)) &&
+      (!offices.length || holds(p)));
     const candidates = context.length === 1 ? context : unique;
     for (const p of candidates) (candidates.length === 1 ? found : ambiguous).set(p.id,p);
   }
@@ -88,16 +98,14 @@ export function resolveSubjects(question: string, registry: Registry, today: str
     decide(hits.filter(h => h.start === pos).map(h => h.person));
   }
   if (!ordinal && !hits.length) {
-    for (const office of registry.offices.filter(o => o.phrases.some(s => contains(question,s)))) {
-      decide(registry.people.filter(p => p.offices?.some(term => term.office === office.key &&
-        (!term.from || term.from <= window.to) && (!term.to || term.to >= window.to) &&
-        (/\bsuspended\b/i.test(question) ? term.status === 'suspended' :
-          /\bacting\b/i.test(question) ? term.status === 'acting' : term.status !== 'suspended'))));
-    }
-    if (!found.size && !ambiguous.size) {
-      const candidates = registry.people.filter(p => contains(question,p.name.split(' ').at(-1)!));
-      if (candidates.length > 1 || candidates.some(p => p.context.some(c => contains(question,c)))) decide(candidates);
-    }
+    const candidates = registry.people.filter(p => {
+      const surname = p.name.split(' ').at(-1)!;
+      return contains(question,surname) && !subjects.some(t => contains(t.name,surname));
+    });
+    if (!candidates.length) decide(registry.people.filter(holds));
+    else if (candidates.length > 1 || candidates.some(p => holds(p) || p.context.some(c => contains(question,c)))) {
+      decide(candidates);
+    } else ambiguous.set(candidates[0].id,candidates[0]);
   }
   const people = [...found.values()];
   const unknown = !people.length && !ambiguous.size && !subjects.length

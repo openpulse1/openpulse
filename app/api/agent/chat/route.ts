@@ -8,7 +8,7 @@ import {
   asksForOnePosition, resolveReference, positionClarification,
 } from '@/lib/ai/agent-context';
 import {
-  buildSystemPrompt, wrapUntrustedContext, FINAL_INPUT_TOKEN_BUDGET,
+  buildSystemPrompt, entityEvidencePrompt, wrapUntrustedContext, FINAL_INPUT_TOKEN_BUDGET,
   type BuildSystemPromptOptions, type PromptEvidenceAccounting,
 } from '@/lib/ai/agent-prompt';
 import { generatePulseAnswer } from '@/lib/ai/pulse-provider';
@@ -586,7 +586,7 @@ export async function POST(request: NextRequest) {
     const buildPromptFor = (conversationChars: number, options: BuildSystemPromptOptions = {}): string => {
       if (selected?.scoped) {
         // Never mix corrected evidence with legacy identity tags, memory or earlier answers.
-        return selected.instructions + wrapUntrustedContext('ENTITY_EVIDENCE', selected.material)
+        return entityEvidencePrompt(selected.instructions, selected.material)
           + RESPONSE_STYLE_INSTRUCTIONS;
       }
       const extraInputChars =

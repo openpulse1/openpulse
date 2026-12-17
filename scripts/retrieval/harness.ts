@@ -309,6 +309,14 @@ function measurementArgs(action: string, values: { rerank?: string; floor?: stri
 async function main() {
   const { values, positionals: [action, path, other, ...rest] } = parseArgs({ allowPositionals: true,
     options: { rerank: { type: 'string' }, floor: { type: 'string' }, 'allow-paid': { type: 'boolean' }, retrieval: { type: 'string' }, 'yes-paid': { type: 'boolean' }, 'search-index': { type: 'string' }, keywords: { type: 'string' } } });
+  if (action === 'entity-fixture') {
+    if (!path || !other || rest.length || Object.keys(values).length) throw Error('USAGE');
+    const { runEntityFixtures } = await import('./entity-fixtures');
+    const result = runEntityFixtures(path,other,seal);
+    console.log(JSON.stringify(result));
+    process.exitCode = result.failures ? 1 : 0;
+    return;
+  }
   const measurement = measurementArgs(action, values);
   const retrieval = values.retrieval ?? 'postgres';
   if ((retrieval !== 'postgres' && retrieval !== 'index') || (values.retrieval !== undefined && action !== 'run')) throw Error('USAGE');

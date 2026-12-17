@@ -3,13 +3,13 @@ import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentContext } from '@/types';
 import { loadPublishedRegistry } from '../../../azure/scheduler/src/discovery/worker';
-import { contains, resolveSubjects, type Topic, type Resolution } from './subject';
+import { contains, resolveSubjects, type Topic, type Matter, type Resolution } from './subject';
 import { articleTier, evidenceInstructions, refusal, selectEvidence, type Passage } from './evidence';
 
 type Article = { id: string; title: string; content: string|null; source_name: string; url: string|null;
   length_tier: Passage['tier']|null; published_at:string|null };
 type Link = { record_id:string; source:string; day:string; digest:string; start_char:number; end_char:number;
-  tier:Passage['tier']; document_ref:string[]; page_offset:number };
+  tier:Passage['tier']|null; document_ref:string[]; page_offset:number };
 type Bundle = { id:string; records:Link[]; offices:{ office:string; title:string; portfolio:string;
   effective_date:string; departure_date:string; office_status:string; publication_hash:string; review_until:string }[] };
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -105,8 +105,8 @@ export type Mode = 'off'|'shadow'|'on';
 export function mode(value: string|undefined): Mode {
   return value==='shadow' || value==='on' ? value : 'off';
 }
-export function assemble(r: Resolution, pool: Passage[]) {
-  const selection = selectEvidence(r,pool);
+export function assemble(r: Resolution, pool: Passage[], matter?: Matter) {
+  const selection = selectEvidence(r,pool,matter);
   const reply = r.ambiguous.length ? 'Which person do you mean? '+r.ambiguous.slice(0,10)
     .map(p=>[p.name,...p.context.slice(0,2)].join(' · ')).join(' or ')+'?' :
     selection.outcome === 'insufficient' ? refusal : null;

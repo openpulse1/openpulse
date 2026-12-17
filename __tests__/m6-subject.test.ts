@@ -8,7 +8,7 @@ const date = '2026-12-17';
 const registry = { people, offices:[] };
 it('keeps the three golden surname pairs distinct even when one identity is pending', () => {
   const pending = golden.cases.find(c => c.id === 'A9')!;
-  const all = [...people,{ name:pending.mention,id:'pending',context:[] }];
+  const all = [...people,{ name:String(pending.expected.resolve),id:'pending',context:[] }];
   for (const i of [0,2,5]) {
     const surname = all[i].name.split(' ').at(-1)!;
     const matches = all.filter(p => p.name.endsWith(' '+surname));
@@ -43,4 +43,13 @@ it('requires both issuer and reference for a matter match', () => {
 it('chooses the evidence class before ranking', () => {
   expect(['what happened','promises','Parliament','testimony','role','relationship','how many','what is it','explain']
     .map(classify)).toEqual(['events','promises','parliament','testimony','office','relationship','results','definition','general']);
+});
+
+it('requires distinguishing dated context when full names coincide', () => {
+  const people = ['one','two'].map((id,i)=>({ id,name:'Shared Example',context:[id],
+    offices:[{ office:'chair',status:'acting' as const,from:'2025-01-01',to:i ? '2027-01-01' : '2025-12-31' }] }));
+  const shared = {people,offices:[{key:'chair',phrases:['chairperson']}]};
+  expect(resolveSubjects('Shared Example',shared,date).blocked).toBe(true);
+  expect(resolveSubjects('Chairperson Shared Example',shared,date).people).toEqual([people[1]]);
+  expect(resolveSubjects('Chairperson Shared Example one',shared,date).blocked).toBe(true);
 });

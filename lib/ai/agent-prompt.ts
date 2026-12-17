@@ -20,6 +20,10 @@ function createUntrustedContextBoundary(label: string): { start: string; end: st
   };
 }
 
+export function entityEvidencePrompt(instructions: string, material: string) {
+  return instructions + '\n' + FACTUAL_GROUNDING_RULES + wrapUntrustedContext('ENTITY_EVIDENCE', material);
+}
+
 export function wrapUntrustedContext(label: string, content: string): string {
   if (!content.trim()) return '';
   const boundary = createUntrustedContextBoundary(label);

@@ -1,0 +1,665 @@
+{
+  "version": "m6-fixture-v1",
+  "day": "2026-12-17",
+  "people": [
+    {
+      "name": "Nhlanhla Mkhwanazi",
+      "context": [
+        "saps",
+        "kwazulu-natal",
+        "provincial",
+        "lieutenant-general",
+        "police"
+      ],
+      "id": "g0"
+    },
+    {
+      "name": "Julius Mkhwanazi",
+      "context": [
+        "empd",
+        "ekurhuleni",
+        "blue-lights",
+        "metro"
+      ],
+      "id": "g1"
+    },
+    {
+      "name": "Dumisani Khumalo",
+      "context": [
+        "crime-intelligence",
+        "lt-gen",
+        "saps"
+      ],
+      "id": "g2"
+    },
+    {
+      "name": "Xolani Khumalo",
+      "context": [
+        "sizokthola",
+        "actionsa",
+        "host"
+      ],
+      "id": "g3"
+    },
+    {
+      "name": "Sandile Khumalo",
+      "context": [
+        "madlanga-commission",
+        "commissioner",
+        "advocate"
+      ],
+      "id": "g4"
+    },
+    {
+      "name": "Vuyiswa Ramokgopa",
+      "context": [
+        "mec",
+        "gauteng"
+      ],
+      "id": "g5"
+    },
+    {
+      "name": "Aiden McKenzie",
+      "context": [],
+      "id": "g6"
+    },
+    {
+      "name": "Jacob Zuma",
+      "context": [
+        "former",
+        "president"
+      ],
+      "id": "g7"
+    },
+    {
+      "name": "Duduzane Zuma",
+      "context": [
+        "first deputy president"
+      ],
+      "id": "g8"
+    },
+    {
+      "name": "Nkosazana Dlamini-Zuma",
+      "context": [],
+      "id": "g9"
+    },
+    {
+      "name": "Jacinta Ngobese-Zuma",
+      "context": [
+        "march-and-march"
+      ],
+      "id": "g10"
+    },
+    {
+      "name": "Nasiphi Moya",
+      "context": [
+        "actionsa",
+        "tshwane",
+        "mayor",
+        "dr"
+      ],
+      "id": "g11"
+    },
+    {
+      "name": "Mbuyiseli Madlanga",
+      "context": [
+        "madlanga-commission",
+        "chairperson",
+        "justice"
+      ],
+      "id": "g12"
+    },
+    {
+      "name": "Andrea Johnson",
+      "context": [
+        "idac",
+        "head"
+      ],
+      "id": "g13"
+    },
+    {
+      "name": "Eugene Johnson",
+      "context": [],
+      "id": "g14"
+    },
+    {
+      "id": "x0",
+      "name": "Kgosientsho Ramokgopa",
+      "context": []
+    },
+    {
+      "id": "x1",
+      "name": "Ayanda Allie",
+      "context": []
+    },
+    {
+      "id": "x3",
+      "name": "Julius Malema",
+      "context": []
+    },
+    {
+      "id": "x4",
+      "name": "Senzo Mchunu",
+      "context": []
+    },
+    {
+      "id": "x5",
+      "name": "Firoz Cachalia",
+      "context": []
+    }
+  ],
+  "cases": [
+    {
+      "key": "surname-0",
+      "question": "Latest news about Nhlanhla Mkhwanazi",
+      "ids": [
+        "g0"
+      ],
+      "pool": [
+        {
+          "citation": "other",
+          "text": "Unrelated report",
+          "type": "news",
+          "date": "2026-12-01",
+          "id": "g1"
+        },
+        {
+          "citation": "correct",
+          "text": "Fixture report",
+          "type": "news",
+          "date": "2026-12-01",
+          "id": "g0"
+        }
+      ],
+      "expected": [
+        "correct"
+      ],
+      "outcome": "sufficient"
+    },
+    {
+      "key": "surname-1",
+      "question": "Latest news about Julius Mkhwanazi",
+      "ids": [
+        "g1"
+      ],
+      "pool": [
+        {
+          "citation": "other",
+          "text": "Unrelated report",
+          "type": "news",
+          "date": "2026-12-01",
+          "id": "g0"
+        },
+        {
+          "citation": "correct",
+          "text": "Fixture report",
+          "type": "news",
+          "date": "2026-12-01",
+          "id": "g1"
+        }
+      ],
+      "expected": [
+        "correct"
+      ],
+      "outcome": "sufficient"
+    },
+    {
+      "key": "surname-2",
+      "question": "Latest news about Dumisani Khumalo",
+      "ids": [
+        "g2"
+      ],
+      "pool": [
+        {
+          "citation": "other",
+          "text": "Unrelated report",
+          "type": "news",
+          "date": "2026-12-01",
+          "id": "g3"
+        },
+        {
+          "citation": "correct",
+          "text": "Fixture report",
+          "type": "news",
+          "date": "2026-12-01",
+          "id": "g2"
+        }
+      ],
+      "expected": [
+        "correct"
+      ],
+      "outcome": "sufficient"
+    },
+    {
+      "key": "surname-3",
+      "question": "Latest news about Xolani Khumalo",
+      "ids": [
+        "g3"
+      ],
+      "pool": [
+        {
+          "citation": "other",
+          "text": "Unrelated report",
+          "type": "news",
+          "date": "2026-12-01",
+          "id": "g2"
+        },
+        {
+          "citation": "correct",
+          "text": "Fixture report",
+          "type": "news",
+          "date": "2026-12-01",
+          "id": "g3"
+        }
+      ],
+      "expected": [
+        "correct"
+      ],
+      "outcome": "sufficient"
+    },
+    {
+      "key": "surname-5",
+      "question": "Latest news about Vuyiswa Ramokgopa",
+      "ids": [
+        "g5"
+      ],
+      "pool": [
+        {
+          "citation": "other",
+          "text": "Unrelated report",
+          "type": "news",
+          "date": "2026-12-01",
+          "id": "x0"
+        },
+        {
+          "citation": "correct",
+          "text": "Fixture report",
+          "type": "news",
+          "date": "2026-12-01",
+          "id": "g5"
+        }
+      ],
+      "expected": [
+        "correct"
+      ],
+      "outcome": "sufficient"
+    },
+    {
+      "key": "surname-15",
+      "question": "Latest news about Kgosientsho Ramokgopa",
+      "ids": [
+        "x0"
+      ],
+      "pool": [
+        {
+          "citation": "other",
+          "text": "Unrelated report",
+          "type": "news",
+          "date": "2026-12-01",
+          "id": "g5"
+        },
+        {
+          "citation": "correct",
+          "text": "Fixture report",
+          "type": "news",
+          "date": "2026-12-01",
+          "id": "x0"
+        }
+      ],
+      "expected": [
+        "correct"
+      ],
+      "outcome": "sufficient"
+    },
+    {
+      "key": "past-year",
+      "question": "What has Ayanda Allie been up to in the past year?",
+      "ids": [
+        "x1"
+      ],
+      "pool": [
+        {
+          "citation": "report",
+          "text": "Fixture public appearance",
+          "type": "news",
+          "date": "2026-12-01",
+          "id": "x1"
+        }
+      ],
+      "expected": [
+        "report"
+      ],
+      "outcome": "partial"
+    },
+    {
+      "key": "office-and-inquiry",
+      "question": "What is Andrea Johnson's role at IDAC and how does it relate to the Madlanga Commission?",
+      "ids": [
+        "g13"
+      ],
+      "pool": [
+        {
+          "citation": "role",
+          "text": "IDAC appointment",
+          "type": "office",
+          "date": "2026-12-01",
+          "id": "g13"
+        }
+      ],
+      "expected": [
+        "role"
+      ],
+      "outcome": "partial"
+    },
+    {
+      "key": "idac",
+      "question": "What is Andrea Johnson’s role at IDAC?",
+      "ids": [
+        "g13"
+      ],
+      "pool": [
+        {
+          "citation": "idac",
+          "text": "IDAC office",
+          "type": "office",
+          "date": "2026-12-01",
+          "id": "g13"
+        }
+      ],
+      "expected": [
+        "idac"
+      ],
+      "outcome": "sufficient"
+    },
+    {
+      "key": "relationship",
+      "question": "What is Julius Malema's relationship with the EFF and how has it changed?",
+      "ids": [
+        "x3"
+      ],
+      "pool": [
+        {
+          "citation": "party",
+          "text": "EFF leadership fixture",
+          "type": "news",
+          "date": "2026-12-01",
+          "id": "x3"
+        }
+      ],
+      "expected": [
+        "party"
+      ],
+      "outcome": "sufficient"
+    },
+    {
+      "key": "ward",
+      "question": "Who is the ANC councillor for Ward 10 in Knysna?",
+      "ids": [],
+      "pool": [
+        {
+          "citation": "other",
+          "text": "ANC Ward 11 Knysna",
+          "type": "office",
+          "date": "2026-12-01"
+        }
+      ],
+      "expected": [],
+      "outcome": "insufficient"
+    },
+    {
+      "key": "movement",
+      "question": "What is the March and March Movement?",
+      "ids": [],
+      "pool": [
+        {
+          "citation": "movement",
+          "text": "March and March Movement definition",
+          "type": "document",
+          "date": "2026-12-01"
+        }
+      ],
+      "expected": [
+        "movement"
+      ],
+      "outcome": "sufficient"
+    },
+    {
+      "key": "unregistered",
+      "question": "Who is Unlisted Example?",
+      "ids": [],
+      "pool": [
+        {
+          "citation": "text",
+          "text": "Unlisted Example in a fixture report",
+          "type": "news",
+          "date": "2026-12-01"
+        }
+      ],
+      "expected": [
+        "text"
+      ],
+      "outcome": "partial"
+    },
+    {
+      "key": "mayor",
+      "question": "What office does Nasiphi Moya hold?",
+      "ids": [
+        "g11"
+      ],
+      "pool": [
+        {
+          "citation": "mayor",
+          "text": "Mayor and party fixture",
+          "type": "office",
+          "date": "2026-12-01",
+          "id": "g11"
+        }
+      ],
+      "expected": [
+        "mayor"
+      ],
+      "outcome": "sufficient"
+    },
+    {
+      "key": "party",
+      "question": "Latest EFF news",
+      "ids": [],
+      "pool": [
+        {
+          "citation": "news",
+          "text": "EFF news report",
+          "type": "news",
+          "date": "2026-12-01"
+        }
+      ],
+      "expected": [
+        "news"
+      ],
+      "outcome": "sufficient"
+    },
+    {
+      "key": "inquiry",
+      "question": "What has the Madlanga Commission heard about political interference?",
+      "ids": [],
+      "pool": [
+        {
+          "citation": "hearing",
+          "text": "Madlanga Commission hearing passage",
+          "type": "commission",
+          "date": "2026-12-01"
+        }
+      ],
+      "expected": [
+        "hearing"
+      ],
+      "outcome": "sufficient"
+    },
+    {
+      "key": "suspended",
+      "question": "Senzo Mchunu police minister role",
+      "ids": [
+        "x4"
+      ],
+      "pool": [
+        {
+          "citation": "suspended",
+          "text": "Police portfolio",
+          "type": "office",
+          "date": "2026-12-01",
+          "id": "x4",
+          "status": "suspended"
+        }
+      ],
+      "expected": [
+        "suspended"
+      ],
+      "outcome": "sufficient"
+    },
+    {
+      "key": "acting",
+      "question": "Firoz Cachalia police minister role",
+      "ids": [
+        "x5"
+      ],
+      "pool": [
+        {
+          "citation": "acting",
+          "text": "Police portfolio",
+          "type": "office",
+          "date": "2026-12-01",
+          "id": "x5",
+          "status": "acting"
+        }
+      ],
+      "expected": [
+        "acting"
+      ],
+      "outcome": "sufficient"
+    },
+    {
+      "key": "matter-a",
+      "question": "What were the findings?",
+      "ids": [],
+      "pool": [
+        {
+          "citation": "wrong",
+          "text": "Unrelated allegation",
+          "type": "commission",
+          "date": "2026-12-01",
+          "matter": {
+            "issuer": "authority-a",
+            "reference": "ref-2"
+          }
+        },
+        {
+          "citation": "right",
+          "text": "Inquiry finding",
+          "type": "commission",
+          "date": "2026-12-01",
+          "matter": {
+            "issuer": "authority-a",
+            "reference": "ref-1"
+          }
+        }
+      ],
+      "expected": [
+        "right"
+      ],
+      "outcome": "sufficient",
+      "matter": {
+        "issuer": "authority-a",
+        "reference": "ref-1"
+      }
+    },
+    {
+      "key": "matter-b",
+      "question": "What were the findings?",
+      "ids": [],
+      "pool": [
+        {
+          "citation": "wrong",
+          "text": "Unrelated allegation",
+          "type": "commission",
+          "date": "2026-12-01",
+          "matter": {
+            "issuer": "authority-b",
+            "reference": "ref-1"
+          }
+        },
+        {
+          "citation": "right",
+          "text": "Inquiry finding",
+          "type": "commission",
+          "date": "2026-12-01",
+          "matter": {
+            "issuer": "authority-a",
+            "reference": "ref-1"
+          }
+        }
+      ],
+      "expected": [
+        "right"
+      ],
+      "outcome": "sufficient",
+      "matter": {
+        "issuer": "authority-a",
+        "reference": "ref-1"
+      }
+    },
+    {
+      "key": "correction-before",
+      "question": "News about Nhlanhla Mkhwanazi",
+      "ids": [
+        "g0"
+      ],
+      "pool": [
+        {
+          "citation": "moved",
+          "text": "Fixture meeting",
+          "type": "news",
+          "date": "2026-12-01",
+          "id": "g0"
+        }
+      ],
+      "expected": [
+        "moved"
+      ],
+      "outcome": "sufficient"
+    },
+    {
+      "key": "correction-after",
+      "question": "News about Nhlanhla Mkhwanazi",
+      "ids": [
+        "g0"
+      ],
+      "pool": [
+        {
+          "citation": "moved",
+          "text": "Fixture meeting",
+          "type": "news",
+          "date": "2026-12-01",
+          "id": "g1"
+        }
+      ],
+      "expected": [],
+      "outcome": "insufficient"
+    },
+    {
+      "key": "headline",
+      "question": "Latest EFF news",
+      "ids": [],
+      "pool": [
+        {
+          "citation": "headline",
+          "text": "EFF headline",
+          "type": "news",
+          "date": "2026-12-01",
+          "tier": "headline"
+        }
+      ],
+      "expected": [],
+      "outcome": "insufficient"
+    }
+  ],
+  "sha256": "74f895c3ab04b1ebc310b1962c483c62875aafa82f51a6dd45d3c27fb720b3da"
+}
