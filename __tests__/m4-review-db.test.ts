@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync, spawn } from 'node:child_process';
 import { randomUUID, createHash, generateKeyPairSync } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,6 +9,8 @@ import { parseParliamentMembers } from '@/lib/entities/connectors/parliament';
 import { preparePublication, publicationHash, PUBLICATION_FILES, serializePublication } from '@/lib/entities/publication-package';
 import { reviewSheet, signDecision, verifyDecision, weeklyReport } from '../scripts/m4-review';
 import { review as guidedReview, recordSql } from '../scripts/m4-founder';
+import { admissionPlan, readAdmission } from '../scripts/m4-admission';
+import { workload, shortlist } from '../lib/entities/m4-admission';
 import { statement } from '../scripts/lib/m4-psql';
 import { mkdtempSync, readdirSync as listDir } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,8 +24,8 @@ const literal = (value: unknown) => "'" + JSON.stringify(value).replaceAll("'", 
 function command(...args: string[]) {
   execFileSync('/usr/bin/docker', [...docker, ...args], { stdio: 'pipe' });
 }
-function db(input: string) {
-  const r = spawnSync('/usr/bin/docker', [...docker, 'exec', '-i', container, 'psql', '-XqAt', '-U', 'postgres',
+function db(input: string, database = 'postgres') {
+  const r = spawnSync('/usr/bin/docker', [...docker, 'exec', '-i', container, 'psql', '-d', database, '-XqAt', '-U', 'postgres',
     '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=terse'], { input, encoding: 'utf8', maxBuffer: 8 << 20 });
   if (r.status !== 0) throw new Error(r.stderr || 'M4_LOCAL_DATABASE_FAILED');
   return r.stdout.trim();
@@ -59,6 +61,7 @@ describe.skipIf(process.env.M4_REVIEW_DB_TEST !== 'isolated-local')('M4 isolated
     apply(m3);
 
     apply('supabase/migrations/20261215180000_m2_institution_heads.sql');
+    db('create database admission template postgres');
     for (let i = 0; i < 2; i++) apply('supabase/migrations/20261215200000_m4_review.sql');
   }, 180_000);
   afterAll(() => command('rm', '-f', container), 30_000);
@@ -122,7 +125,7 @@ describe.skipIf(process.env.M4_REVIEW_DB_TEST !== 'isolated-local')('M4 isolated
             'allocationVersionId',version_id,'sourceIdentity','articles','sourceRecordId','${article}','publishedAt',now())
         from entity_authority_bindings where entity_id='${root}';
       alter table entity_evidence_connections enable trigger entity_evidence_connections_immutable;
-      insert into entity_discovery_v2_registry values ('${receipt}',now(),current_date,'{}','{}');
+      insert into entity_discovery_v2_registry values ('${receipt}',now(),current_date,'{}',${literal({ root, other })});
       insert into entity_discovery_v2_mentions(job_id,registry_revision,extraction_version,resolver_version,payload,payload_bytes)
         select job_id,'${receipt}','synthetic','synthetic',${literal(payload)},octet_length(${literal(payload)}::text)+128
         from entity_discovery_v2_queue where article_id='${article}';
@@ -137,11 +140,92 @@ describe.skipIf(process.env.M4_REVIEW_DB_TEST !== 'isolated-local')('M4 isolated
         select 'fact','${hash(2)}','authority_binding',identity_key from entity_authority_bindings where entity_id='${root}';
       insert into entity_dependencies(dependent_kind,dependent_id,depends_on_kind,depends_on_id)
         values ('fact','${hash(2)}','entity','${root}'),('summary','fixture-summary','fact','${hash(2)}');`);
+    const jobs = JSON.parse(db("select jsonb_agg(jsonb_build_object('id',job_id::text) order by job_id) from entity_discovery_v2_queue where state in ('saved','parked')"));
+    jobs[0].choices = { 2: { key: hash(70), ids: [root, other].sort() } };
+    service(`select m4_admit(${literal({ revision: receipt, jobs })})`);
     return [{ source: 'articles', recordId: article, text: title }];
   }
 
+  it('decouples M3 saves, groups concurrently and rechecks only outstanding jobs', async () => {
+    const sql = (q: string) => db(q, 'admission');
+    const reader = { exportJson: (q: string) => JSON.parse(sql('begin read only; ' + q + '; commit;')) };
+    const active = randomUUID(), second = randomUUID(), key = hash(71);
+    const name = 'Alphatest Betatest';
+    const input = { members: [{ authorityKey: key, officialName: name, rosterName: name, party: 'ANC' }],
+      cabinet: [{ name, office: 'minister', portfolio: 'Police', personKey: key }],
+      police: [{ personName: name, office: 'Police', status: 'substantive', personKey: key,
+        effectiveDate: null, departureDate: null }], heads: [],
+      cabinetCapturedOn: '2024-01-01', policeVerifiedOn: '2024-01-01', headsVerifiedOn: '2024-01-01' };
+    const ids = { ['mp:' + key]: active };
+    sql(`insert into entities(id,name,slug,type) values ('${active}','Fixture one','first','person'),
+      ('${second}','Fixture two','second','person');
+      insert into entity_discovery_v2_registry values ('${receipt}','2024-01-01','2027-01-01',${literal(input)},${literal(ids)});
+      insert into articles(title,platform,published_at,source_name)
+        select 'Fixture record','rss','2026-12-15','outlet'||i%2 from generate_series(1,50) i;
+      insert into entity_discovery_v2_mentions(job_id,registry_revision,extraction_version,resolver_version,payload,payload_bytes,saved_at)
+      select job_id,'${receipt}','fixture','fixture',jsonb_build_object('entries',
+        (select jsonb_agg(jsonb_build_array('Unknown'||q.job_id||'x'||i,0,2,null,'[7]'::jsonb,'[0,4]'::jsonb))
+          from generate_series(1,100) i) || '[["Betatest",0,2,null,[3,10],[0,4]],["Laterword",0,3,null,[2],[4,8]]]'::jsonb,
+        'sourceSha256','${hash(72)}'),2048,'2026-12-15' from entity_discovery_v2_queue q;
+      update entity_discovery_v2_queue set state='saved';`);
+    const before = readAdmission(reader, 'workload', '2026-12-14');
+    expect(workload(before.jobs, before.registry, '2026-12-14')[1]).toMatchObject({ tickets: 1, groups: 1, shortlist: 1 });
+    sql(readFileSync('supabase/migrations/20261215200000_m4_review.sql', 'utf8'));
+    const data = readAdmission(reader, 'admit');
+    expect(data.jobs).toHaveLength(50);
+    const asyncSql = (query: string) => new Promise<void>((resolve, reject) => {
+      const child = spawn('/usr/bin/docker', [...docker, 'exec', '-i', container, 'psql', '-XqAt', '-U', 'postgres',
+        '-d', 'admission', '-v', 'ON_ERROR_STOP=1'], { stdio: ['pipe', 'ignore', 'ignore'] });
+      child.once('error', reject);
+      child.once('exit', status => status ? reject(Error('ISOLATED_SQL_FAILED')) : resolve());
+      child.stdin.end(query);
+    });
+    const part = (start: number, end: number) => admissionPlan({ ...data, jobs: data.jobs.slice(start, end) }).sql;
+    await Promise.all([asyncSql(part(0, 25)), asyncSql(part(25, 50))]);
+    expect(sql(part(0, 50))).toBe('0');
+    expect(sql(part(0, 50))).toBe('0');
+    expect(sql('select count(*),sum(occurrences),max(jsonb_array_length(examples)) from entity_m4_groups')).toBe('1|50|5');
+    expect(sql('select count(*) from entity_m4_queue')).toBe('1');
+    expect(readAdmission(reader, 'admit').jobs).toHaveLength(0);
+    const weekly = readAdmission(reader, 'weekly', '2026-12-14');
+    expect(shortlist(weekly.jobs, weekly.registry)).toHaveLength(1);
+    const newKey = hash(73);
+    const revised = { ...input, members: [...input.members, { authorityKey: newKey,
+      officialName: 'Fixture Laterword', rosterName: 'Fixture Laterword', party: 'ANC' }] };
+    sql(`insert into entity_discovery_v2_registry values ('${hash(74)}','2025-01-01','2027-01-01',
+      ${literal(revised)},${literal({ ...ids, ['mp:' + newKey]: second })});`);
+    expect(readAdmission(reader, 'admit').jobs).toHaveLength(0);
+    expect(sql(admissionPlan(readAdmission(reader, 'recheck')).sql)).toBe('50');
+    expect(sql('select count(*),sum(occurrences) from entity_m4_groups')).toBe('2|100');
+    expect(readAdmission(reader, 'recheck').jobs).toHaveLength(0);
+    const token = randomUUID();
+    sql(`insert into articles(title,platform,published_at) values('Latest','rss',now());
+      update entity_discovery_v2_queue set lease_token='${token}',lease_until=now()+interval '5 minutes' where state='pending';`);
+    const lock = asyncSql('begin; lock table entity_m4_queue in access exclusive mode; select pg_sleep(3); commit;');
+    for (let i = 0; i < 30; i++) {
+      if (sql("select count(*) from pg_locks where relation='entity_m4_queue'::regclass and granted and mode='AccessExclusiveLock'") === '1') break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+      if (i === 29) throw Error('MISSING_TEST_LOCK');
+    }
+    expect(sql(`set lock_timeout='200ms'; select m3_discovery_finish('${token}','${hash(74)}',
+      jsonb_build_array(jsonb_build_object('jobId',job_id,'payload',jsonb_build_object(
+      'v',1,'source',source,'recordId',record_id,'sourceSha256','${hash(70)}',
+      'extraction','entity-extraction-v2.3+entity-resolver-v2.0','entries','[["Betatest",0,2,null,[3],[0,4]]]'::jsonb,
+      'dropped','{}'::jsonb))))->>'saved' from entity_discovery_v2_queue where lease_token='${token}'`)).toBe('1');
+    await lock;
+    const latest = readAdmission(reader, 'admit');
+    expect(latest.jobs).toHaveLength(1);
+    expect(() => sql(admissionPlan({ ...latest, revision: receipt }).sql)).toThrow('M4_REVISION');
+    expect(sql('select count(*) from entity_discovery_v2_mentions')).toBe('51');
+    expect(sql(admissionPlan(latest).sql)).toBe('1');
+    expect(sql("select sum(occurrences) from entity_m4_groups")).toBe('101');
+    expect(sql(`select count(*) from pg_class where relname like 'entity_m4_%' and relkind='r'
+      and (not relrowsecurity or has_table_privilege('anon',oid,'select,insert,update,delete')
+      or has_table_privilege('authenticated',oid,'select,insert,update,delete'))`)).toBe('0');
+  }, 180000);
+
   it('restricts approval, service access and fixed search paths after repeat installation', () => {
-    expect(service("select count(*) from pg_policies where tablename like 'entity_m4_%' and 'service_role'=any(roles)")).toBe('4');
+    expect(service("select count(*) from pg_policies where tablename like 'entity_m4_%' and 'service_role'=any(roles)")).toBe('8');
     expect(() => service("insert into entity_publication_internal.m4_approvals values(repeat('a',64))")).toThrow(/permission denied/);
     expect(db(`select count(*) from pg_proc where proname like 'm4_%' and
       (has_function_privilege('anon',oid,'execute') or has_function_privilege('authenticated',oid,'execute')
@@ -155,7 +239,7 @@ describe.skipIf(process.env.M4_REVIEW_DB_TEST !== 'isolated-local')('M4 isolated
     const item = service(`select m4_enqueue(${literal({ origin: 'identity', candidates: [root],
       reason: 'Two different people share the source name', pointer: 'fixture register and testimony' })})`);
     const rows = JSON.parse(service(read('review')));
-    expect(rows.map((r: { item: { origin: string } }) => r.item.origin).sort()).toEqual(['ambiguous','identity','name_candidate','parked']);
+    expect(rows.map((r: { item: { origin: string } }) => r.item.origin).sort()).toEqual(['ambiguous','identity','parked']);
     output('queue.json', rows);
     output('sources.json', sources);
     output('review.md', reviewSheet(rows, sources));

@@ -2,8 +2,8 @@
 -- read-only transaction as m4-export-review.sql. Null is a hold.
 with needed(pointer,digest) as (
   select split_part(e->>'pointer','#',1),e->>'digest'
-    from public.entity_m5_groups g join public.entity_m4_queue q on q.id=g.ticket
-    cross join lateral jsonb_array_elements(g.examples) e where q.closed_at is null
+    from public.entity_m4_groups g join public.entity_m4_queue q on q.id=g.ticket
+    cross join lateral jsonb_array_elements(g.examples) e where q.closed_at is null and e ? 'run'
       and not exists(select from public.entity_m5_held h where h.run=e->>'run' and h.pointer=split_part(e->>'pointer','#',1))
   union
   select distinct c.pointer, a.digest from public.entity_m5_candidates c

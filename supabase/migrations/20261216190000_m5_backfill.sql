@@ -234,22 +234,13 @@ language sql stable set search_path='' as $$
 $$;
 revoke all on function entity_publication_internal.m5_remaining() from public,anon,authenticated,service_role;
 
--- A review is a triage decision, never a set of links. The queue envelope
--- stays immutable. Only the count and bounded evidence list grow.
-create table if not exists public.entity_m5_groups (
-  fingerprint text primary key check(fingerprint ~ '^[a-f0-9]{64}$'),
-  ticket text unique not null references public.entity_m4_queue(id),
-  occurrences bigint not null check(occurrences>0),
-  examples jsonb not null check(jsonb_array_length(examples) between 1 and 5)
-);
 create table if not exists public.entity_m5_totals (
   day date not null, category text not null check(category in ('ignored','review','overflow')),
   reason text not null, occurrences bigint not null check(occurrences>0),
   primary key(day,category,reason)
 );
-alter table public.entity_m5_groups enable row level security;
 alter table public.entity_m5_totals enable row level security;
-revoke all on public.entity_m5_groups,public.entity_m5_totals from public,anon,authenticated,service_role;
+revoke all on public.entity_m5_totals from public,anon,authenticated,service_role;
 
 create or replace function entity_publication_internal.m5_count(category_code text,code text,n bigint)
 returns void language plpgsql set search_path='' as $$
@@ -266,28 +257,16 @@ end $$;
 
 create or replace function entity_publication_internal.m5_open() returns integer
 language sql stable set search_path='' as $$
- select count(*)::int from public.entity_m5_groups g join public.entity_m4_queue q on q.id=g.ticket where q.closed_at is null
+ select 150-entity_publication_internal.m4_room(true)
 $$;
 
-create or replace function entity_publication_internal.m5_group(g text,code text,ids jsonb,examples jsonb,n bigint)
+create or replace function entity_publication_internal.m5_group(g text,code text,ids jsonb,examples jsonb,n bigint,label text)
 returns text language plpgsql set search_path='' as $$
-declare prior public.entity_m5_groups; t text;
+declare t text;
 begin
   perform entity_publication_internal.m5_count('review',code,n);
-  select * into prior from public.entity_m5_groups where fingerprint=g for update;
-  if found then
-    update public.entity_m5_groups set occurrences=occurrences+n,
-      examples=(select jsonb_agg(x order by i) from jsonb_array_elements(prior.examples||$4) with ordinality v(x,i) where i<=5)
-      where fingerprint=g;
-    return prior.ticket;
-  end if;
-  if entity_publication_internal.m5_open()>=200 then
-    perform entity_publication_internal.m5_count('overflow',code,n);
-    return null;
-  end if;
-  t:=public.m4_enqueue(jsonb_build_object('origin','ambiguous','pointer',examples#>>'{0,pointer}',
-    'sourceSha256',examples#>>'{0,digest}','reason',code,'candidates',ids,'groupKey',g,'triageOnly',true));
-  insert into public.entity_m5_groups values(g,t,n,examples);
+  t:=entity_publication_internal.m4_group(g,code,ids,examples,n,true,label);
+  if t is null then perform entity_publication_internal.m5_count('overflow',code,n); end if;
   return t;
 end $$;
 
@@ -304,7 +283,7 @@ begin
    'inactive',coalesce((select jsonb_agg(id order by id) from public.entities
       where type='person' and not active),'[]'),
    'open',entity_publication_internal.m5_open(),'groups',coalesce((select jsonb_agg(fingerprint)
-     from public.entity_m5_groups),'[]'),'rows',coalesce(jsonb_agg(jsonb_build_object('key',pointer,'day',day,'hold',hold,
+     from public.entity_m4_groups),'[]'),'rows',coalesce(jsonb_agg(jsonb_build_object('key',pointer,'day',day,'hold',hold,
      'text',case when hold is null then body end) order by pointer collate "C"),'[]')) from page);
 end $$;
 
@@ -358,9 +337,9 @@ begin
     select (select count(*) from jsonb_array_elements(x->'spans') z where z->>'target' is not null) links
     from jsonb_array_elements(p->'records') x) amounts;
   select count(*) into held from jsonb_array_elements(p->'records') x where x ? 'hold';
-  select least(200-entity_publication_internal.m5_open(),count(distinct z->>'group')) into fresh
+  select least(150-entity_publication_internal.m5_open(),count(distinct z->>'group')) into fresh
     from jsonb_array_elements(p->'records') x cross join lateral jsonb_array_elements(x->'spans') z
-    where z ? 'group' and not exists(select from public.entity_m5_groups where fingerprint=z->>'group');
+    where z ? 'group' and not exists(select from public.entity_m4_groups where fingerprint=z->>'group');
   cost:=cost+held*768+fresh*4096;
   if cost>1048576 then raise exception 'M5_BATCH_LIMIT'; end if;
   -- The freeze insert is already visible to m5_remaining in this transaction.
@@ -428,14 +407,14 @@ begin
   end loop;
   -- Collapse repetitions before updating counters or collecting examples.
   for tally in
-    select z->>'group' g,z->'candidates' ids,z->>'reason' code,count(*) n,
+    select z->>'group' g,z->'candidates' ids,z->>'reason' code,count(*) n,min(z->>'surface') label,
       to_jsonb((array_agg(jsonb_build_object('pointer',(x->>'key')||'#'||(z->>'start')||'-'||(z->>'end'),
         'digest',x->>'digest','run',r) order by a,b))[1:5]) examples
     from jsonb_array_elements(p->'records') with ordinality t(x,a)
     cross join lateral jsonb_array_elements(x->'spans') with ordinality u(z,b)
     where z ? 'group' group by 1,2,3 order by min(a),min(b),1
   loop
-    perform entity_publication_internal.m5_group(tally.g,tally.code,tally.ids,tally.examples,tally.n);
+    perform entity_publication_internal.m5_group(tally.g,tally.code,tally.ids,tally.examples,tally.n,tally.label);
   end loop;
   insert into public.entity_m5_cursor as cur(run,snapshot_hash,pointer,scanned,last_batch)
     values(r,p->>'freeze',ptr,i,entity_publication_internal.hash_json(p))
@@ -483,7 +462,7 @@ begin
         join public.entity_m5_records a using(run,pointer) where c.run=r and c.id=item#>>'{}';
       ticket:=entity_publication_internal.m5_group(entity_publication_internal.hash_json(jsonb_build_array('retired',entry.target)),
         'M5_RETIRED_TARGET','[]',jsonb_build_array(jsonb_build_object('pointer',entry.pointer||'#'||entry.lo||'-'||entry.hi,
-          'digest',entry.digest,'run',r)),1);
+          'digest',entry.digest,'run',r)),1,'Retired target');
       update public.entity_m5_candidates set target=null,review=ticket where id=entry.id;
     end if;
   end loop;
@@ -530,7 +509,7 @@ begin
 end $$;
 
 revoke all on function entity_publication_internal.m5_open(),entity_publication_internal.m5_count(text,text,bigint),
-  entity_publication_internal.m5_group(text,text,jsonb,jsonb,bigint),entity_publication_internal.m5_snapshot(text),
+  entity_publication_internal.m5_group(text,text,jsonb,jsonb,bigint,text),entity_publication_internal.m5_snapshot(text),
   entity_publication_internal.m5_lookup(public.entity_m5_freezes,int,int,boolean),
   entity_publication_internal.m5_reason(text),entity_publication_internal.m5_extra(bigint),
   entity_publication_internal.m5_charge(integer) from public,anon,authenticated,service_role;

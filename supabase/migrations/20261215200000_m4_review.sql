@@ -88,62 +88,136 @@ begin
   return k;
 end $$;
 
--- One dependency per occurrence, even when a compact entry groups repeated spans.
-create or replace function entity_publication_internal.m4_index_job(j bigint) returns void
-language plpgsql security definer set search_path='' as $$
-declare q public.entity_discovery_v2_queue; m public.entity_discovery_v2_mentions;
-  e jsonb; idx int := 0; pos int; ref text; pointer text; candidates text[]; origin text;
+-- M3 commits independently. No trigger, FK or lock on its write path.
+create table if not exists public.entity_m4_groups (
+  fingerprint text primary key check(fingerprint ~ '^[a-f0-9]{64}$'),
+  ticket text unique not null references public.entity_m4_queue(id),
+  historical boolean not null,
+  occurrences bigint not null check(occurrences>0),
+  examples jsonb not null check(jsonb_array_length(examples) between 1 and 5)
+);
+create table if not exists public.entity_m4_seen (
+  job bigint primary key, revision text not null, counted int[] not null, unmatched boolean not null
+);
+create index if not exists m4_unmatched_jobs on public.entity_m4_seen(job) where unmatched;
+create table if not exists public.entity_m4_overflow (
+  day date, reason text, occurrences bigint not null check(occurrences>0), primary key(day,reason)
+);
+create table if not exists public.entity_m4_shortlist_rejections (
+  fingerprint text primary key check(fingerprint ~ '^[a-f0-9]{64}$'),
+  records int not null check(records>=3), publishers int not null check(publishers>=2),
+  recorded_at timestamptz not null default clock_timestamp()
+);
+do $$
+declare t text;
 begin
-  select * into strict q from public.entity_discovery_v2_queue where job_id=j;
-  if q.state='parked' then
-    perform public.m4_enqueue(jsonb_build_object('origin','parked','pointer',q.source||'/'||q.record_id,
-      'reason',q.error_code,'candidates','[]'::jsonb));
-    return;
-  end if;
-  select * into strict m from public.entity_discovery_v2_mentions where job_id=j;
-  for e in select value from jsonb_array_elements(m.payload->'entries') loop
-    idx := idx+1;
-    if e->>1 <> '0' then continue; end if;
-    if jsonb_array_length(e->5)%2 <> 0 then raise exception 'M4_BAD_SPAN'; end if;
-    candidates := coalesce(string_to_array(e->>3,'|'),'{}');
-    origin := case e->>2 when '1' then 'ambiguous' when '2' then 'name_candidate' when '3' then 'name_candidate' end;
-    for pos in 0..jsonb_array_length(e->5)-1 by 2 loop
-      ref := concat_ws(':',j,idx,pos/2);
-      pointer := q.source||'/'||q.record_id||'#'||(e->5->>pos)||'-'||(e->5->>(pos+1));
-      if e->>2='0' then
-        insert into public.entity_dependencies(dependent_kind,dependent_id,depends_on_kind,depends_on_id)
-          values ('mention',ref,'entity',e->>3) on conflict do nothing;
-      elsif origin is not null then
-        perform public.m4_enqueue(jsonb_build_object('origin',origin,'pointer',pointer,'mention',ref,
-          'surface',case when e->>0 ~ '([0-9][[:space:].-]*){13}' then '[withheld]' else e->>0 end,
-          'reason',case e->>2 when '1' then 'Ambiguous' when '2' then 'Unresolved' else 'New candidate' end,
-          'codes',e->4,'candidates',to_jsonb(candidates),
-          'sourceSha256',m.payload->>'sourceSha256','revision',m.registry_revision));
-      end if;
-    end loop;
+  foreach t in array array['entity_m4_groups','entity_m4_seen','entity_m4_overflow','entity_m4_shortlist_rejections'] loop
+    execute format('alter table public.%I enable row level security',t);
+    execute format('revoke all on public.%I from public,anon,authenticated,service_role',t);
+    execute format('grant select on public.%I to service_role',t);
+    execute format('drop policy if exists m4_read on public.%I',t);
+    execute format('create policy m4_read on public.%I for select to service_role using (true)',t);
   end loop;
 end $$;
-create or replace function entity_publication_internal.m4_job_trigger() returns trigger
-language plpgsql security definer set search_path='' as $$
-begin
-  perform entity_publication_internal.m4_index_job(new.job_id);
-  return null;
-end $$;
-drop trigger if exists m4_job on public.entity_discovery_v2_queue;
-create trigger m4_job after insert or update of state on public.entity_discovery_v2_queue
-  for each row when (new.state in ('saved','parked')) execute function entity_publication_internal.m4_job_trigger();
 
--- Explicit bounded catch-up for pre-installation terminal jobs.
-create or replace function public.m4_index_after(p_after bigint) returns bigint
-language plpgsql security definer set search_path='' as $$
-declare j bigint; cursor_id bigint := p_after;
+create or replace function entity_publication_internal.m4_room(history boolean) returns int
+language sql stable set search_path='' as $$
+ select greatest(0,least(200-count(*),case when history then 150-count(*) filter(where g.historical) else 200 end))::int
+ from public.entity_m4_groups g join public.entity_m4_queue q on q.id=g.ticket where q.closed_at is null
+$$;
+
+create or replace function entity_publication_internal.m4_group(g text,code text,ids jsonb,examples jsonb,
+  n bigint,history boolean,label text) returns text language plpgsql set search_path='' as $$
+declare prior public.entity_m4_groups; t text;
 begin
-  for j in select job_id from public.entity_discovery_v2_queue
-    where job_id>p_after and state in ('saved','parked') order by job_id limit 100 loop
-    perform entity_publication_internal.m4_index_job(j);
-    cursor_id := j;
+  perform pg_advisory_xact_lock(37209,5);
+  select * into prior from public.entity_m4_groups where fingerprint=g for update;
+  if found then
+    if (select item->'candidates' from public.entity_m4_queue where id=prior.ticket) is distinct from ids
+      then raise exception 'M4_GROUP_DRIFT'; end if;
+    update public.entity_m4_groups set occurrences=occurrences+n,
+      examples=(select jsonb_agg(x order by i) from jsonb_array_elements(prior.examples||$4) with ordinality v(x,i) where i<=5)
+      where fingerprint=g;
+    return prior.ticket;
+  end if;
+  if entity_publication_internal.m4_room(history)=0 then
+    if not history then
+      insert into public.entity_m4_overflow as o values((clock_timestamp() at time zone 'Africa/Johannesburg')::date,code,n)
+        on conflict(day,reason) do update set occurrences=o.occurrences+excluded.occurrences;
+    end if;
+    return null;
+  end if;
+  t:=public.m4_enqueue(jsonb_build_object('origin','ambiguous','pointer',examples#>>'{0,pointer}',
+    'sourceSha256',examples#>>'{0,digest}','reason',code,'surface',label,'candidates',ids,'groupKey',g,'triageOnly',true));
+  insert into public.entity_m4_groups values(g,t,history,n,examples);
+  return t;
+end $$;
+
+-- Applications submit only compact entry ordinals and candidate IDs. Recover
+-- every pointer, surface, count and dependency from the committed M3 job.
+create or replace function public.m4_admit(p jsonb) returns int
+language plpgsql security definer set search_path='' as $$
+declare projection jsonb; request_job jsonb; q public.entity_discovery_v2_queue; m public.entity_discovery_v2_mentions;
+  old public.entity_m4_seen; e jsonb; idx int; pos int; a jsonb; ids jsonb; done int[]; missed boolean;
+  examples jsonb; n int; total int:=0; rev text:=p->>'revision'; code text;
+begin
+  if coalesce(jsonb_array_length(p->'jobs'),0) not between 1 and 100 or octet_length(p::text)>4194304
+    then raise exception 'M4_BATCH'; end if;
+  perform public.entity_graph_lock();
+  perform pg_advisory_xact_lock(37209,5);
+  projection:=public.m3_discovery_registry();
+  if rev is null or rev is distinct from projection->>'revision' then raise exception 'M4_REVISION'; end if;
+  for request_job in select value from jsonb_array_elements(p->'jobs') loop
+    select * into strict q from public.entity_discovery_v2_queue where job_id=(request_job->>'id')::bigint and state in ('saved','parked');
+    select * into old from public.entity_m4_seen where job=q.job_id;
+    if found and (old.revision=rev or not old.unmatched) then continue; end if;
+    done:=coalesce(old.counted,'{}'); missed:=false;
+    if q.state='parked' then
+      perform public.m4_enqueue(jsonb_build_object('origin','parked','pointer',q.source||'/'||q.record_id,
+        'reason',q.error_code,'candidates','[]'::jsonb));
+    else
+      select * into strict m from public.entity_discovery_v2_mentions where job_id=q.job_id;
+      idx:=0;
+      for e in select value from jsonb_array_elements(m.payload->'entries') loop
+        idx:=idx+1;
+        if e->>1<>'0' or idx=any(done) then continue; end if;
+        n:=jsonb_array_length(e->5);
+        if n%2<>0 or n=0 then raise exception 'M4_BAD_SPAN'; end if;
+        if e->>2='0' then
+          if old.job is null then
+            for pos in 0..n-1 by 2 loop
+              insert into public.entity_dependencies(dependent_kind,dependent_id,depends_on_kind,depends_on_id)
+              values ('mention',concat_ws(':',q.job_id,idx,pos/2),'entity',e->>3) on conflict do nothing;
+            end loop;
+          end if;
+          continue;
+        end if;
+        if e->>2 not in ('1','2','3') or e->>0 ~ '([0-9][[:space:].-]*){12}[0-9]' then continue; end if;
+        a:=request_job->'choices'->idx::text;
+        if a is null then missed:=true; continue; end if;
+        ids:=a->'ids';
+        if coalesce(jsonb_array_length(ids),0) not between 1 and 100
+          or coalesce(a->>'key','') !~ '^[a-f0-9]{64}$'
+          or exists(select from jsonb_array_elements_text(ids) z where not exists(
+            select from jsonb_each_text(projection->'canonicalIds') b join public.entities pe on pe.id=b.value::uuid
+            where b.value=z and pe.active and pe.type='person')) then raise exception 'M4_INVALID_CHOICES'; end if;
+        select jsonb_agg(jsonb_build_object('pointer',q.source||'/'||q.record_id||'#'||(e->5->>i)||'-'||(e->5->>(i+1)),
+          'digest',m.payload->>'sourceSha256') order by i) into examples from generate_series(0,least(n-2,8),2) i;
+        code:=coalesce((array['NAME_OR_ALIAS_EXACT', 'NAME_SHARED', 'FULL_NAME_NOT_KNOWN',
+  'SURNAME_ONLY', 'SAME_RECORD_FULL_NAME', 'SAME_RECORD_UNKNOWN_FULL_NAME', 'SAME_RECORD_SEVERAL_FULL_NAMES',
+  'SINGLE_TOKEN_NOT_A_KNOWN_SURNAME', 'CONTEXT_DISTINGUISHES', 'CONTEXT_CONFIRMS', 'CONTEXT_TIED',
+  'NO_DISTINGUISHING_CONTEXT', 'OFFICE_HOLDER_ON_DATE', 'OFFICE_SHARED_ON_DATE', 'NO_OFFICE_HOLDER_ON_DATE',
+  'PROTECTED_WITNESS_LABEL', 'PERSON', 'ORGANISATION', 'PLACE', 'EVENT', 'PROTECTED_WITNESS', 'PHOTO_CREDIT',
+  'COMMON_WORD', 'SUBSTANTIVE', 'ACTING', 'SUSPENDED', 'OFFICE_TITLES_NAMED_PERSON', 'NAMED_PERSON_OFFICE_CONFLICT'])[1+(e->4->>0)::int],'UNSPECIFIED');
+        perform entity_publication_internal.m4_group(a->>'key',code,ids,examples,n/2,false,e->>0);
+        done:=array_append(done,idx);
+      end loop;
+    end if;
+    insert into public.entity_m4_seen values(q.job_id,rev,done,missed) on conflict(job) do update
+      set revision=excluded.revision,counted=excluded.counted,unmatched=excluded.unmatched;
+    total:=total+1;
   end loop;
-  return cursor_id;
+  return total;
 end $$;
 
 -- Reject stale writers after a split. Graph writers serialize with the complete walk.
@@ -274,13 +348,15 @@ begin
     then raise exception 'M4_INVALID_DECISION'; end if;
   insert into public.entity_m4_decisions(digest,item_id,envelope,action) values(k,q.id,p,a);
   if a='accept' and q.item ? 'mention' and d->>'person' is null then raise exception 'M4_PERSON_REQUIRED'; end if;
+  if q.item ? 'groupKey' and (a not in ('accept','reject','defer') or
+      (a='accept' and (q.item->'candidates' ? (d->>'person')) is not true)) then raise exception 'M4_TRIAGE_ONLY'; end if;
   if a in ('split','merge','retract') then
     if (q.item->'candidates' ? (d->>'person')) is not true then raise exception 'M4_WRONG_ROOT'; end if;
     perform entity_publication_internal.m4_correct(d,k);
   elsif a='accept' and d->>'person' is not null then
     if not exists(select from public.entities where id=(d->>'person')::uuid and active and type='person')
       then raise exception 'M4_BAD_TARGET'; end if;
-    if q.item ? 'mention' then
+    if q.item ? 'mention' and not (q.item ? 'groupKey') then
       insert into public.entity_dependencies(dependent_kind,dependent_id,depends_on_kind,depends_on_id)
         values('mention',q.item->>'mention','entity',d->>'person') on conflict do nothing;
     end if;
@@ -305,10 +381,10 @@ create or replace view public.entity_m4_effective_owners with (security_invoker=
 revoke all on public.entity_m4_effective_owners from public,anon,authenticated;
 grant select on public.entity_m4_effective_owners to service_role;
 
-revoke all on function entity_publication_internal.m4_index_job(bigint),
-  entity_publication_internal.m4_job_trigger(),entity_publication_internal.m4_guard_dependency(),
+revoke all on function entity_publication_internal.m4_room(boolean),
+  entity_publication_internal.m4_group(text,text,jsonb,jsonb,bigint,boolean,text),entity_publication_internal.m4_guard_dependency(),
   entity_publication_internal.m4_correct(jsonb,text) from public,anon,authenticated,service_role;
-revoke all on function public.m4_enqueue(jsonb),public.m4_index_after(bigint),public.m4_decide(jsonb)
+revoke all on function public.m4_enqueue(jsonb),public.m4_admit(jsonb),public.m4_decide(jsonb)
   from public,anon,authenticated;
-grant execute on function public.m4_enqueue(jsonb),public.m4_index_after(bigint),public.m4_decide(jsonb) to service_role;
+grant execute on function public.m4_enqueue(jsonb),public.m4_admit(jsonb),public.m4_decide(jsonb) to service_role;
 commit;

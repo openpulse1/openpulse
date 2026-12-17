@@ -31,7 +31,24 @@ This workflow is local and file based. Keep all inputs, keys, receipts and rende
 
 ## Queue and evidence
 
-Install the M4 migration after M2, its institution extension and M3. New saved jobs record resolved person dependencies per occurrence. A mention key combines job, one-based compact entry and zero-based occurrence. Ambiguous, unresolved and new person spans enter review. Parked jobs carry their record pointer and error. Run `select public.m4_index_after(0)` as service role for older terminal jobs, passing the returned cursor until unchanged. Complete this catch-up before reviewing a correction. Replays deduplicate by content.
+Install M4 after M2, its institution extension and M3. Review runs separately from M3 saves. No trigger or scheduler drains the queue. A failed batch leaves committed M3 evidence available for retry. Drain older and new jobs before planning a correction. A resolved mention records one dependency per occurrence, keyed by job, one-based compact entry and zero-based occurrence.
+
+Use `scripts/m4-founder.sh` with the arguments below. The wrapper targets production. Obtain approval before each operational action.
+
+| Arguments | Effect |
+| --- | --- |
+| `workload 2026-12-14` | Read-only even before M4 installation. Supply a SAST Monday. Show daily new groups, parked tickets, total tickets, excess groups and week-to-date shortlist size. |
+| `admit plan` or `admit apply` | Select up to 100 unprocessed saved or parked jobs. Repeat approved batches until empty. |
+| `recheck plan` or `recheck apply` | After publication, revisit up to 100 jobs with unmatched entries under an older registry. Repeat until empty. Publication performs no scan. |
+| `review` | Inspect the name, candidates, mention count and up to five example pointers. Accept or reject closes only the group. Deferral leaves it open. Each link needs independent proof. |
+| `weekly 2026-12-14` | Read private research leads on a terminal for the Monday through Sunday SAST week. |
+| `reject-weekly 2026-12-14 ROW plan` or `apply` | Verify the displayed selection before recording its fingerprint and evidence counts with owner access. |
+
+Writes require a typed yes. Admission defaults to plan. Job markers and processed entry ordinals prevent double counting on replay or recheck. A stale registry at admission requires a fresh plan. M3 refusals stay refusals. Where M3 lacks active candidate IDs, live and historical review recover choices by normalized full name, canonical surname or alias. Unknown names stay in M3. The group key hashes the normalized name and sorted distinct candidate IDs. Repeated evidence increments the count without reopening a closed decision.
+
+At most 200 groups may be open. History may open at most 150. Live work can use every free slot. The observed three-day window had about 40 possible surname matches, so reserving 50 leaves ten additional slots for other choices. This is a planning allowance. At capacity, existing groups still accumulate evidence. New excess occurrences contribute to daily reason counters only. Parked jobs, held packages, samples and identity concerns stay individual and outside the cap.
+
+The workload estimate starts each week with an empty queue, assumes no closures and uses the current active registry. It dates saved jobs by save time and parked jobs by enqueue time. It excludes historical work and shortlist rejection history. The weekly list ranks new unregistered names by distinct publishers, then records, then fingerprint. Require three records and two publishers, keep three example pointers and show at most 25 leads. Omit records without publisher evidence and those flagged for personal numbers. A rejected lead needs two additional records and one additional publisher relative to its rejected week. The list never creates people.
 
 For M2, re-run admission against its original canonical evidence and timestamp. The envelope has `packageSha256` and `payload`. Load each resulting item through the parameterized service query `select public.m4_enqueue(value) from jsonb_array_elements($1::jsonb)`. Use the same function for an identity concern or sampled worker result. Supply `origin` (identity or sample), `pointer`, `reason` and `candidates` (person UUID array). For a correction include the disputed root in candidates. Keep independent evidence for sampled judgments. A queue decision cannot waive a missing M2 capture or publish a fact.
 

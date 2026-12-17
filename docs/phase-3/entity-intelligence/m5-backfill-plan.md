@@ -69,7 +69,7 @@ is also the ticket's display pointer. Group counts include repetitions.
 An answer closes one triage item. It never promotes any mention. Each
 future link needs its own proof. Do not infer acceptance from a closed group.
 
-Serialize admission across runs. Allow 200 open grouped M5 reviews, counting
+Serialize admission across runs. Allow at most 150 open grouped M5 reviews within the shared 200, counting
 retirement reviews too. Existing groups keep accumulating occurrences after
 the cap. New excess choices contribute only to daily review and overflow
 counts. Precision samples have a separate purpose and queue origin. They
@@ -81,14 +81,15 @@ and source versions before sampling. Send newly inactive or merged targets
 for triage, subject to the same cap, without following a successor. Exclude
 held pointers from sampling and source export. Preserve earlier audit rows.
 
-### M4 finding
+### Shared admission
 
-The installed M4 trigger expands each M3 person entry by offset pair.
-With three synthetic compact entries in one live-path finish, six occurrences
-produced six queue items (three unresolved, two new candidates and one
-ambiguous). A separate parked job is excluded from this count. Repeated
-surfaces at different offsets are separate tickets. M5 grouping cannot
-limit this live traffic. Review M4 admission separately. No M4 change here.
+M4 and M5 use the same name normalization, candidate recovery, group key,
+transaction lock and ticket. A match in either stream updates the existing
+count and retains at most five examples. Answering never links examples.
+History can open at most 150 groups. This leaves 50 slots for live work
+when history runs first, based on roughly 40 potential surname matches
+in the observed window. Live work can use all free slots. Check actual
+room before staging because inventory estimates assume an empty queue.
 
 ## Precision gate
 
@@ -148,12 +149,12 @@ Sources predate the baseline. Figures are bytes. Index allocation varies.
 Subtract the zero-link allocation and 896 bytes per record in the record
 relation to estimate the marginal link cost. Allow 1,152 per nonempty source
 and 3,584 per link. At density one, 2,752 marginal bytes per link give
-about 30% headroom. The 200 admitted review groups used 401,408 bytes
-including the queue and reason counters (2,007.04 each). Sample tickets
+about 30% headroom. The shared-cap measurement for 150 admitted groups used 335,872 bytes
+including the queue and reason counters (2,239.15 each). Sample tickets
 used 1,408–1,472 bytes each. Reserve 4,096 per admitted group, 1,792 per sample ticket
 and 768 per held pointer. The 256-hold test grew the hold and daily ledgers
 by 131,072 bytes (512 each). The group test covered 210 occurrences across
-201 possible groups. It admitted 200, counted one overflow and kept five
+201 possible groups. The shared-cap test admitted 150, counted 51 excess occurrences and kept five
 examples for ten repeated occurrences. The unknown-only batch produced
 10,000 anonymous counts, no records, no links and no review tickets.
 
@@ -221,9 +222,9 @@ each distinct group to its first reason and count all occurrences separately.
 Spans per record now count links only, including zeros for held records.
 Scale variable costs by roster size divided by scanned count. Linear scaling
 of distinct groups is conservative when choices recur. Reserve the entire
-freeze, up to 200 group admissions and 420 precision tickets. Divide by
+freeze, up to 150 group admissions and 420 precision tickets. Divide by
 6,291,456 and round days up. Exit 2 for over 21 days, fewer than 385 observed
-links or over 200 projected groups. Exit 1 means failure. A draw cannot certify
+links or over 150 projected groups. Exit 1 means failure. A draw cannot certify
 the final inventory. Review time, partial batches, extra live usage and later
 source or target changes can lengthen the schedule.
 

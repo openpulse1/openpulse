@@ -81,7 +81,7 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
         '{"publication_date":"2024-05-01"}' from generate_series(1,64) i;`);
     const sizes = (): Record<string, number> => JSON.parse(sql(`select json_object_agg(relname,pg_total_relation_size(oid))
       from pg_class where relnamespace='public'::regnamespace and relname in
-      ('entity_m5_groups','entity_m5_totals','entity_m5_freezes','entity_m5_records','entity_m5_cursor','entity_m5_candidates','entity_dependencies','entity_m4_queue')`));
+      ('entity_m4_groups','entity_m5_totals','entity_m5_freezes','entity_m5_records','entity_m5_cursor','entity_m5_candidates','entity_dependencies','entity_m4_queue')`));
     const before = sizes();
     let replay = '';
     const client = { exportJson: (q: string) => JSON.parse(sql('begin read only; ' + q + '; commit;')),
@@ -210,9 +210,9 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
       from (select *,row_number() over(order by job_id) seq from entity_discovery_v2_queue
         where lease_token='${token}') jobs`, 'mixed');
     expect(JSON.parse(result)).toEqual({ saved: 1, parked: 1, budgetReached: false });
-    const live = sql(`select item->>'reason',count(*) from entity_m4_queue where item ? 'revision' group by 1 order by 1`);
-    expect(live).toBe('Ambiguous|1\nNew candidate|2\nUnresolved|3');
-    process.stdout.write('M4_LIVE occurrences=6 entries=3 queue=6\n');
+    // Admission is asynchronous. No M4 work runs inside the M3 transaction.
+    expect(sql("select count(*) from entity_m4_queue where item->>'reason'<>'M5_RETIRED_TARGET'")).toBe('0');
+    expect(sql("select count(*) from entity_discovery_v2_queue where state in ('saved','parked')")).toBe('2');
   });
 
   it('bounds roster construction and recheck at inventory scale', { timeout: 420000 }, () => {
@@ -299,19 +299,29 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
     expect(sql("select occurrences from entity_m5_totals where category='ignored' and reason='FULL_NAME_NOT_KNOWN'")).toBe('10000');
     expect(sql('select count(*) from entity_m4_queue')).toBe('0');
     const size = () => Number(sql(`select sum(pg_total_relation_size(oid)) from pg_class where relname in
-      ('entity_m5_groups','entity_m4_queue','entity_m5_totals')`));
+      ('entity_m4_groups','entity_m4_queue','entity_m5_totals')`));
     const baseline = size();
     expect(execute(client, seed, 'stage', plan.run).written).toBe(210);
     expect(sql(replay)).toBe('0');
     expect(sql('select count(*) from entity_m5_records')).toBe('0');
     expect(sql('select count(*) from entity_m5_candidates')).toBe('0');
-    expect(sql('select count(*) from entity_m4_queue where closed_at is null')).toBe('200');
-    expect(sql('select sum(occurrences),max(occurrences),max(jsonb_array_length(examples)) from entity_m5_groups')).toBe('209|10|5');
-    expect(sql("select occurrences from entity_m5_totals where category='overflow'")).toBe('1');
+    expect(sql('select count(*) from entity_m4_queue where closed_at is null')).toBe('150');
+    expect(sql('select sum(occurrences),max(occurrences),max(jsonb_array_length(examples)) from entity_m4_groups')).toBe('159|10|5');
+    expect(sql("select occurrences from entity_m5_totals where category='overflow'")).toBe('51');
     expect(sql("select occurrences from entity_m5_totals where category='review'")).toBe('210');
     const bytes = size() - baseline;
-    expect(bytes).toBeLessThan(200 * 4096);
-    process.stdout.write('M5_GROUPS ' + JSON.stringify({ bytes, each: bytes / 200 }) + '\n');
+    expect(bytes).toBeLessThan(150 * 4096);
+    process.stdout.write('M5_GROUPS ' + JSON.stringify({ bytes, each: bytes / 150 }) + '\n');
+    expect(sql('select entity_publication_internal.m4_room(false)')).toBe('50');
+    const id = Object.values(ids)[0];
+    sql(`do $$ begin for i in 1..51 loop
+      perform entity_publication_internal.m4_group(encode(sha256(convert_to('live'||i,'UTF8')),'hex'),
+        'UNRESOLVED',jsonb_build_array('${id}'),jsonb_build_array(jsonb_build_object(
+        'pointer','articles/fixture#0-1','digest','${hash('fixture')}')),1,false,'Fixture');
+      end loop; end $$;`);
+    expect(sql("select count(*) from entity_m4_groups where not historical")).toBe('50');
+    expect(sql("select sum(occurrences) from entity_m4_overflow")).toBe('1');
+    expect(sql('select entity_publication_internal.m4_room(false)')).toBe('0');
     const report = inventory(client);
     expect(report).toMatchObject({ projectedGroups: 201, ignored: { FULL_NAME_NOT_KNOWN: 10000 },
       groupedReview: { 'SURNAME_ONLY/NO_DISTINGUISHING_CONTEXT': 201 } });

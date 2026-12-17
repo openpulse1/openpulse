@@ -1,3 +1,4 @@
+import { candidates, groupKey, historyLimit, normalize } from './review-admission';
 import { createHash } from 'node:crypto';
 import { questionAnchorProblem } from './matters';
 import { EXTRACTION_VERSION } from './discovery-v2/extract';
@@ -13,24 +14,11 @@ export const heldBytes = 768;
 export function charge(count: number) { return count ? 1152 + linkBytes * count : 0; }
 export type Anchor = { id: string; authority: string; jurisdiction: string; kind: string; reference: string; anchor: string };
 type Span = { start: number; end: number; reason: string; candidates: readonly string[];
-  kind: 'person' | 'matter'; target?: string; group?: string; anchor?: string };
+  kind: 'person' | 'matter'; target?: string; group?: string; surface?: string; anchor?: string };
 
 function bounded(text: string, token: string) {
   const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp('(?<![\\p{L}\\p{N}])' + escaped + '(?![\\p{L}\\p{N}])', 'iu').test(text);
-}
-
-const normalize = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
-  .replace(/[‐‑–—]/gu, '-').replace(/['‘’][^'‘’\s]+(?: [^'‘’\s]+)?['‘’]/gu, ' ').replace(/\s+/gu, ' ').trim();
-
-// M3 intentionally omits candidate IDs for some refusals. Recover possible
-// registered choices only for review. Never turn a refusal into a target.
-function choices(registry: Registry, key: string) {
-  return registry.people.filter(p => {
-    const canonical = normalize(p.name);
-    return canonical === key || canonical.split(' ').at(-1) === key ||
-      p.aliases?.some(a => normalize(a) === key);
-  }).map(p => p.id);
 }
 
 export type Counts = Record<string, number>;
@@ -58,15 +46,16 @@ function people(source: Clear, registry: Registry, ignored: Counts, inactive: Se
         span.reason = 'NAMED_PERSON_OFFICE_CONFLICT';
         if (title.level === 'resolved') span.candidates = [r.personId, title.personId];
       }
-    } else if (r.level === 'ambiguous') span.candidates = r.candidates;
-    else if (r.level === 'unresolved' && !r.reasons.includes('SINGLE_TOKEN_NOT_A_KNOWN_SURNAME'))
-      span.candidates = choices(registry, key);
+    } else span.candidates = candidates(registry, key, r.level === 'ambiguous' ? r.candidates : []);
     if (!span.candidates.length) {
       addCount(ignored, reason);
       continue;
     }
     span.candidates = [...new Set(span.candidates)].sort();
-    if (!span.target) span.group = hash(JSON.stringify([key, span.candidates]));
+    if (!span.target) {
+      span.group = groupKey(key, span.candidates);
+      span.surface = mention.name;
+    }
     spans.push(span);
   }
   return spans;
@@ -120,7 +109,7 @@ export function possibleMatch(registry: Registry, anchors: Anchor[]) {
   return (text: string) => words(text).some(token => tokens.has(token));
 }
 
-export const reviewCap = 200;
+export const reviewCap = historyLimit;
 export const groupBytes = 4096;
 export const linkBytes = 3584;
 

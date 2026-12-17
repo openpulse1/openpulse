@@ -151,9 +151,9 @@ it('flags a weak reason and gates size, duration and group demand independently'
   const links = Array.from({ length: 400 }, (_, i) => ({ id: String(i), stratum: 'rss/2025/' + (i < 200 ? 'A' : 'B'),
     accuracy: i < 30 ? 'wrong' : 'correct' }));
   expect(precision(sample(links, 'seed')).flaggedReasons).toEqual(['A']);
-  const good = { projectedDays: 21, links: { A: 385 }, projectedGroups: 200 };
+  const good = { projectedDays: 21, links: { A: 385 }, projectedGroups: 150 };
   expect(inventoryExit(good)).toBe(0);
-  for (const change of [{ projectedDays: 22 }, { links: { A: 384 } }, { projectedGroups: 201 }])
+  for (const change of [{ projectedDays: 22 }, { links: { A: 384 } }, { projectedGroups: 151 }])
     expect(inventoryExit({ ...good, ...change })).toBe(2);
   const ids = links.map(l => l.id);
   const draw = { n: 30, seed: 'a'.repeat(64) };

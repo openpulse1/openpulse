@@ -45,7 +45,7 @@ export function loadKeys(dir = keyDir()): { privateKey: KeyObject; publicKey: Ke
   return { privateKey: createPrivateKey(readFileSync(path)), publicKey: createPublicKey(readFileSync(join(dir, PUBLIC))) };
 }
 
-interface Row { id: string; previous: string | null; item: { origin: string; reason: string; pointer: string;
+interface Row { occurrences?: number; examples?: string[]; id: string; previous: string | null; item: { origin: string; reason: string; pointer: string;
   surface?: string; candidates: string[] }; candidates: Array<{ id: string; name: string }> }
 
 /** SAST wall-clock time with its offset, as the decision schema expects. */
@@ -79,8 +79,13 @@ export async function review(db: Db, io: Io, keys: ReturnType<typeof loadKeys>, 
   const sources = (db.exportJson(sql.sources) ?? []) as Array<{ source: string; recordId: string; text: string }>;
   let recorded = 0;
   for (const [n, row] of rows.entries()) {
-    const own = sources.filter(s => row.item.pointer === s.source + '/' + s.recordId);
+    const own = sources.filter(s => row.item.pointer.split('#')[0] === s.source + '/' + s.recordId);
     io.say('', `Item ${n + 1} of ${rows.length}`, reviewSheet([row], own).split('\n').slice(3).join('\n'));
+    if (row.occurrences) {
+      io.say('Grouped review · ' + row.occurrences + ' mentions',
+        'Your answer closes this ticket only. Each mention needs separate proof before linking.',
+        ...(row.examples ?? []).map(pointer => '  Example ' + pointer));
+    }
     const names = row.item.candidates.map(id => row.candidates.find(c => c.id === id)?.name ?? 'unavailable');
     names.forEach((name, i) => io.say(`  ${i + 1}  ${name}`));
     io.say('  r  none of these is right (reject)', '  d  decide later (defer)', '  s  skip for now', '  q  stop');
@@ -92,7 +97,7 @@ export async function review(db: Db, io: Io, keys: ReturnType<typeof loadKeys>, 
     const action = choices[pick] ?? (Number.isInteger(index) && names[index] ? 'accept' : null);
     if (!action) { io.say('Not a choice; skipped.'); continue; }
     let accuracy: 'correct' | 'wrong' | 'unscored' = 'unscored';
-    if (action !== 'defer' && SCORED.has(row.item.origin)) {
+    if (!row.occurrences && action !== 'defer' && SCORED.has(row.item.origin)) {
       const a = (await io.ask('Did the automatic match get this right? y / n / not sure: ')).trim().toLowerCase();
       const scores: Record<string, 'correct' | 'wrong'> = { y: 'correct', n: 'wrong' };
       accuracy = scores[a] ?? 'unscored';
@@ -101,7 +106,7 @@ export async function review(db: Db, io: Io, keys: ReturnType<typeof loadKeys>, 
     if (!note) { io.say('A reason is required; skipped.'); continue; }
     const person = action === 'accept' ? row.item.candidates[index] : null;
     const decision = { version: 'm4-founder-v1', reviewer: 'founder', item: row.id, previous: row.previous,
-      reviewedAt: sastNow(now()), action, note, evidence: 'Founder read the passage at ' + row.item.pointer,
+      reviewedAt: sastNow(now()), action, note, evidence: (row.occurrences ? 'Grouped triage only at ' : 'Founder read the passage at ') + row.item.pointer,
       accuracy, person, targets: [], changes: [] };
     io.say(`About to record: ${action}${person ? ' as ' + names[index] : ''} — "${note}"`);
     if ((await io.ask('Type yes to record it: ')).trim() !== 'yes') { io.say('Not recorded.'); continue; }
@@ -122,8 +127,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const [mode] = process.argv.slice(2);
   (async () => {
     if (mode === 'init') { initKeys(); console.log('Signing key created in ' + keyDir() + '. Keep it private.'); return; }
-    if (mode !== 'review') throw Error('MODE');
     const { psqlDb } = await import('./lib/m4-psql');
+    if (mode !== 'review') {
+      const { admissionCommand } = await import('./m4-admission');
+      return admissionCommand(psqlDb(), process.argv.slice(2));
+    }
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     try {
       await review(psqlDb(), { ask: q => rl.question(q), say: (...l: string[]) => l.forEach(x => console.log(x)) },
