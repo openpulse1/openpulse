@@ -32,6 +32,23 @@ function enrichedFixture() {
   return {...f,enrichment,enrichmentSha: releaseHash(readFileSync(path.join(enrichment,'manifest.json')))};
 }
 describe('document chunk release', () => {
+  it('keeps the full commission citation while staging its institution code', () => {
+    const f = fixture();
+    const doc = f.manifest.documents[0];
+    doc.document_class = 'commission_report';
+    doc.publisher = 'Judicial Commission of Inquiry into State Capture';
+    const load = () => {
+      const release = loadDocumentChunkRelease(f.file, f.save());
+      return release.prepare(release.units[0]);
+    };
+    const prepared = load();
+    expect(prepared.row.publisher).toBe('judicial_commission');
+    expect(prepared.publication?.source_author).toBe(doc.publisher);
+    expect(prepared.provenance?.[0].source_author).toBe(doc.publisher);
+    doc.publisher = 'Other commission';
+    expect(load().row.publisher).toBe(doc.publisher);
+  });
+
   it('requires enrichment for execution before loading credentials', async () => {
     const f=fixture(); const deps=vi.fn(); const error=vi.spyOn(console,'error').mockImplementation(() => {});
     expect(await runDocumentChunkIngestion([`--release=${f.file}`,`--sha256=${f.sha}`,'--execute','--unit=KB-001-part-1',

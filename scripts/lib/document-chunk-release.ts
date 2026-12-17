@@ -181,7 +181,10 @@ export function loadDocumentChunkRelease(file: string, expected: string) {
     const d = unit.document;
     if (!d.source_url || !/^https?:\/\//.test(d.source_url)) throw new Error(`PUBLICATION_SOURCE_URL_REQUIRED: ${d.source_id}`);
     const chunks = unit.chunks.map(c => c.text), text = chunks.join('\n\n'), contentHash = releaseHash(text);
-    const row = {source_id: unit.id, source_title: unit.title, publisher: d.publisher, document_class: d.document_class,
+    // The staging row uses the institution code. Preserve the full issuer in citations.
+    const publisher = d.document_class === 'commission_report' &&
+      d.publisher === 'Judicial Commission of Inquiry into State Capture' ? 'judicial_commission' : d.publisher;
+    const row = {source_id: unit.id, source_title: unit.title, publisher, document_class: d.document_class,
       local_path: manifest.artifacts[d.chunks.path].path, ingestion_source_path: manifest.artifacts[d.chunks.path].path,
       ingestion_source_root: 'repaired', ingestion_source_sha256: d.chunks.sha256,
       storage_mode: 'canonical_chunks', ingestion_disposition: 'new_ingest', review_approval: 'pending',

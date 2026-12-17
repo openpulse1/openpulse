@@ -150,6 +150,45 @@ def gazette_title(item):
     return title
 
 
+def chunk_pages(pages, sid, raw_sha, omit_pages=frozenset(), repair_ligature=False, sanitizer=sanitize):
+    chunks = []
+    omissions = []
+    redactions = {kind: 0 for kind, _ in PATTERNS}
+    redacted_chars = 0
+    ligature_repairs = 0
+    for page in pages:
+        page_number = page["physical_page"]
+        if page_number in omit_pages:
+            # Reviewed omission (e.g. OCR of a graphic that reads as invented
+            # names and dates). The stored text and its digest stay unchanged.
+            omissions.append({"physical_page": page_number, "reason": "unreadable OCR omitted by review"})
+            continue
+        clean, counts = sanitizer(page["text"])
+        if repair_ligature:
+            clean, repaired = repair_ti_ligature(clean)
+            ligature_repairs += repaired
+        for kind, count in counts.items():
+            redactions[kind] = redactions.get(kind, 0) + count
+        redacted_chars += len(clean)
+        spans = list(page_chunks(clean))
+        if not spans:
+            omissions.append({"physical_page": page_number, "reason": "stored page has no text"})
+        for start, end, words in spans:
+            text = clean[start:end]
+            digest = hash_bytes(text.encode("utf-8"))
+            chunks.append({
+                "schema_version": RECORD_VERSION, "chunk_id": f"{sid}-{len(chunks) + 1}",
+                "source_id": sid, "source_sha256": raw_sha,
+                "text": text, "text_sha256": digest, "page_start": page_number, "page_end": page_number,
+                "word_count": words, "char_count": len(text), "review_approval": "pending", "retrieval_eligibility": "blocked",
+                "units": [{"start_char": 0, "end_char": len(text), "text_sha256": digest,
+                           "redacted_page_char_start": start, "redacted_page_char_end": end}],
+            })
+    require(chunks and not any(privacy_hits(chunk["text"]) for chunk in chunks), "CHUNK_PRIVACY_OR_COVERAGE")
+    require(not repair_ligature or ligature_repairs > 0, "LIGATURE_REPAIR_UNUSED")
+    return chunks, omissions, redactions, redacted_chars, ligature_repairs
+
+
 def source_entry(item, originals, output, omit_pages=frozenset(), repair_ligature=False, replace=False):
     native_id = item["native_id"]
     gazette = item["source_key"] == GAZETTE_KEY
@@ -187,41 +226,8 @@ def source_entry(item, originals, output, omit_pages=frozenset(), repair_ligatur
             "PHYSICAL_PAGE_ORDER_MISMATCH")
     require(hash_bytes(compact(pages).encode("utf-8")) == item["text_sha256"], "STORED_TEXT_HASH_MISMATCH")
 
-    chunks = []
-    omissions = []
-    redactions = {kind: 0 for kind, _ in PATTERNS}
-    redacted_chars = 0
-    ligature_repairs = 0
-    for page in pages:
-        page_number = page["physical_page"]
-        if page_number in omit_pages:
-            # Reviewed omission (e.g. OCR of a graphic that reads as invented
-            # names and dates). The stored text and its digest stay unchanged.
-            omissions.append({"physical_page": page_number, "reason": "unreadable OCR omitted by review"})
-            continue
-        clean, counts = sanitize(page["text"])
-        if repair_ligature:
-            clean, repaired = repair_ti_ligature(clean)
-            ligature_repairs += repaired
-        for kind, count in counts.items():
-            redactions[kind] += count
-        redacted_chars += len(clean)
-        spans = list(page_chunks(clean))
-        if not spans:
-            omissions.append({"physical_page": page_number, "reason": "stored page has no text"})
-        for start, end, words in spans:
-            text = clean[start:end]
-            digest = hash_bytes(text.encode("utf-8"))
-            chunks.append({
-                "schema_version": RECORD_VERSION, "chunk_id": f"{sid}-{len(chunks) + 1}",
-                "source_id": sid, "source_sha256": raw_sha,
-                "text": text, "text_sha256": digest, "page_start": page_number, "page_end": page_number,
-                "word_count": words, "char_count": len(text), "review_approval": "pending", "retrieval_eligibility": "blocked",
-                "units": [{"start_char": 0, "end_char": len(text), "text_sha256": digest,
-                           "redacted_page_char_start": start, "redacted_page_char_end": end}],
-            })
-    require(chunks and not any(privacy_hits(chunk["text"]) for chunk in chunks), "CHUNK_PRIVACY_OR_COVERAGE")
-    require(not repair_ligature or ligature_repairs > 0, "LIGATURE_REPAIR_UNUSED")
+    chunks, omissions, redactions, redacted_chars, ligature_repairs = chunk_pages(
+        pages, sid, raw_sha, omit_pages, repair_ligature)
     disposition = "repair_replace" if replace else "new_ingest"
     chunk_bytes = "".join(compact(chunk) + "\n" for chunk in chunks).encode("utf-8")
     chunk_path = output / "chunks" / (sid + ".jsonl")
