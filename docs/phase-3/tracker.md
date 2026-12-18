@@ -2,7 +2,7 @@
 
 One page for what is live, what is built but off, what is waiting and on whom. Updated with every
 milestone; each line is checked against production, not memory. Last verified: 18 December 2026,
-03:25 SAST.
+02:56 SAST.
 
 ## Knowledge library (production)
 
@@ -35,7 +35,7 @@ fetching until a written yes).
 | --- | --- |
 | M1 foundation, M2 identities and offices | live |
 | M3 discovery worker | live since 15 Dec; acceptance run 23 Dec |
-| M4 founder review, M5 history backfill | built, rehearsed 17 to 18 Dec, two fixes in; production install about 23 to 24 Dec |
+| M4 founder review, M5 history backfill | built, rehearsed 17 to 18 Dec, two fixes in; production install brought forward (founder, 18 Dec) once the extended install script passes on rehearsal; review admission starts straight after; the M5 run itself waits for the M3 verdict on 23 Dec |
 | Article length tier | live 17 Dec on all 190,664 articles; discovery rule off until after 23 Dec |
 | M6 PULSE answers through entities | built, switched off; install readiness and two fixes in progress |
 | M7 provinces and municipalities | planned 18 Dec (`entity-intelligence/m7-plan.md`) |
@@ -50,9 +50,9 @@ fetching until a written yes).
 | B2 search index `kc-v1`, change capture, sync, nightly reconcile | live; index count equals the library (59,110 on 18 Dec) |
 | B3 search adapter behind `KNOWLEDGE_RETRIEVAL` | released; switch not set, so PULSE still searches Postgres |
 | B4 reranker | measured; pairwise-50 chosen |
-| B5 shadow run in production | groundwork live (retention, reconcile); the two-week shadow run waits until 3.7 is moving (founder, 17 Dec) |
+| B5 shadow run in production | started 18 Dec 02:54 SAST (`KNOWLEDGE_RETRIEVAL=shadow`, founder yes): PULSE still answers from Postgres, the index runs alongside and is logged; reranker not in shadow yet; two weeks to about 1 Jan |
 | B6 cutover | founder decision after B5 |
-| B7 cleanup | pending: delete `kc-shadow-r0` (still present), review the personal Search role, update two playbooks |
+| B7 cleanup | `kc-shadow-r0` deleted 18 Dec (schema kept in evidence); still to do: review the personal Search role, update two playbooks after cutover |
 
 ## Article classification
 
@@ -67,8 +67,8 @@ fetching until a written yes).
 
 ## Waiting on the founder
 
-- 23 Dec: label the M3 acceptance sample; approve the production install; M4 founder key
-  setup; approve scheduled review admission and the M5 run.
+- 18 Dec: install, review admission, search shadow and the index delete approved.
+- 23 Dec: label the M3 acceptance sample; M4 founder key setup; approve the M5 run.
 - From 24 Dec: review queue (about 334 groups, at most 150 open) and the 385-link sample.
 - After install: M6 shadow, then `on` (paid cap USD 5 approved 18 Dec).
 
