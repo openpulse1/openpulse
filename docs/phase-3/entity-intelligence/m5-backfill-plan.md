@@ -2,6 +2,10 @@
 
 ## Scope and freeze
 
+During the M5 run (about ten days), do not bulk rewrite, reclassify or
+rescore articles from before 14 December 2026. The staged freeze marks
+changed rows as held with reason `changed` and skips them.
+
 Build only. Obtain independent M3 and M4 acceptance before a historical run.
 Cover dated RSS articles (UTC publication day, title plus two newlines and content
 when present) and ready_for_review official_document_versions pages (metadata

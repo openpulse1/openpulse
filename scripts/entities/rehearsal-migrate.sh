@@ -20,62 +20,6 @@ def_has() { printf "coalesce(position('%s' in pg_get_functiondef(to_regprocedure
 granted() { printf "coalesce(has_function_privilege('service_role',to_regprocedure('%s'),'execute'),false)" "$1"; }
 # file|probe: any SQL boolean that is true once the migration is present. From 20261107100000 on,
 # each probe checks the last definition or grant its file makes.
-# The following three files have distinct absent and incomplete states. Never
-# replay a partial migration blindly. Roles may already exist cluster-wide.
-role_exec() {
-  printf "exists(select from pg_roles where rolname='%s' and has_function_privilege(oid,to_regprocedure('%s'),'execute'))" "$1" "$2"
-}
-heads_complete="exists(select from pg_constraint where conrelid=to_regclass('public.entity_m2_fact_versions') and conname='entity_m2_fact_versions_kind_check' and pg_get_constraintdef(oid) like '%institution_head%')
-  and $(def_has 'entity_publication_internal.m2_record_key(jsonb,text,uuid,text)' institution_head)
-  and $(def_has 'entity_publication_internal.publish_m2(jsonb)' institution_head)
-  and $(def_has 'entity_publication_internal.m3_projection_source(text)' institution_head)"
-heads_started="exists(select from pg_constraint where conrelid=to_regclass('public.entity_m2_fact_versions') and conname='entity_m2_fact_versions_kind_check' and pg_get_constraintdef(oid) like '%institution_head%')
-  or $(def_has 'entity_publication_internal.m2_record_key(jsonb,text,uuid,text)' institution_head)
-  or $(def_has 'entity_publication_internal.publish_m2(jsonb)' institution_head)
-  or $(def_has 'entity_publication_internal.m3_projection_source(text)' institution_head)"
-m4_complete="$(def_has 'public.m4_admit(jsonb)' 'expires_at=excluded.expires_at')
-  and $(def_has 'public.m4_admit(jsonb,boolean)' 's.parked')
-  and $(role_exec openpulse_m4_admission 'public.m4_admit(jsonb,boolean)')
-  and $(granted 'public.m4_decide(jsonb)') and $(granted 'public.m4_admit(jsonb)') and $(granted 'public.m4_enqueue(jsonb)')
-  and exists(select from pg_attribute where attrelid=to_regclass('public.entity_m4_seen') and attname='parked' and not attisdropped and attnotnull)
-  and to_regclass('public.entity_m4_effective_owners') is not null
-  and to_regclass('public.entity_m4_current') is not null
-  and exists(select from pg_class where oid=to_regclass('entity_publication_internal.m4_approvals') and relrowsecurity)"
-m5_complete="$(def_has 'public.m3_discovery_finish(uuid,text,jsonb)' 'm5_used')
-  and $(def_has 'public.m5_stage(jsonb)' 'M5_RANKING_DRIFT')
-  and to_regclass('entity_publication_internal.m5_sources') is not null
-  and exists(select from pg_attribute where attrelid=to_regclass('public.entity_m5_freezes') and attname='ranking' and not attisdropped)"
-for signature in 'm5_stage(jsonb)' 'm5_recheck(text,jsonb)' 'm5_sample(text,jsonb)'; do
-  m5_complete+=" and $(role_exec openpulse_m5_backfill "public.$signature") and not $(granted "public.$signature")"
-done
-for signature in 'm5_context()' 'm5_start(text)' 'm5_page(text,text)' 'm5_held_counts(text)' 'm5_pending(text)' 'm5_frame(text)'; do
-  m5_complete+=" and $(granted "public.$signature")"
-done
-for relation in queue decisions retired changes groups seen unmatched overflow shortlist_rejections; do
-  m4_complete+=" and exists(select from pg_class where oid=to_regclass('public.entity_m4_$relation') and relrowsecurity)"
-done
-for relation in cursor records candidates freezes held daily totals; do
-  m5_complete+=" and exists(select from pg_class where oid=to_regclass('public.entity_m5_$relation') and relrowsecurity)"
-done
-started() {
-  printf "exists(select from pg_class where relnamespace in (to_regnamespace('public'),to_regnamespace('entity_publication_internal')) and relname ~ '^(entity_)?%s_') or exists(select from pg_proc where pronamespace in (to_regnamespace('public'),to_regnamespace('entity_publication_internal')) and proname like '%s_%%')" "$1" "$1"
-}
-# NULL means partial. A role alone is not a database-local installation marker.
-completion() { printf 'case when (%s) then true when (%s) then null else false end' "$1" "$2"; }
-# Only a complete installation with the known earlier key check is safe
-# to upgrade in place. Other partial states must still stop the run.
-m4_previous="($m4_complete) and $(def_has 'public.m4_admit(jsonb)' 'coalesce(jsonb_array_length(keys),0) not between 1 and 2')"
-m4_complete+=" and $(def_has 'public.m4_admit(jsonb)' 'if jsonb_array_length(keys)=0 then continue; end if;')
-  and $(def_has 'public.m4_admit(jsonb,boolean)' 'else public.m4_admit(batch) end')"
-m4_partial="($(started m4)) and not ($m4_previous)"
-# The previous complete six-column source view can be extended in place.
-# Missing grants or a different shape still require investigation.
-m5_view="to_regclass('entity_publication_internal.m5_sources')"
-m5_columns="select array_agg(attname::text order by attnum) from pg_attribute where attrelid=$m5_view and attnum>0 and not attisdropped"
-m5_previous="($m5_complete) and ($m5_columns)=array['pointer','day','body','article','stamp','digest']"
-m5_complete+=" and ($m5_columns)=array['pointer','day','body','article','stamp','digest','inventory_stamp']
-  and pg_get_viewdef($m5_view) ~* 'coalesce[(](measured[.])?digest,'"
-m5_partial="($(started m5)) and not ($m5_previous)"
 MIGRATIONS=(
   "20261017010000_general_person_identity_evidence.sql|to_regprocedure('public.publish_person_identities(jsonb)') is not null"
   "20261105090000_entity_matters.sql|to_regclass('public.entity_matter_anchors') is not null"
@@ -94,15 +38,14 @@ MIGRATIONS=(
   "20261209150000_tabular_chunk_provenance.sql|$(def_has 'public.valid_chunk_provenance(jsonb,integer,integer)' 'source_table_row_1_based') and $(granted 'public.valid_chunk_provenance(jsonb,integer,integer)')"
   "20261210110000_m2_entity_publication.sql|to_regclass('public.entity_m2_fact_heads') is not null and $(granted 'public.publish_entity_publication(jsonb)')"
   "20261209100000_m3_discovery_worker.sql|to_regclass('public.entity_discovery_v2_registry') is not null and to_regprocedure('entity_publication_internal.m3_projection_source(text)') is not null and to_regprocedure('public.m3_discovery_finish(uuid,text,jsonb)') is not null"
-  "20261215180000_m2_institution_heads.sql|$(completion "$heads_complete" "$heads_started")"
-  "20261215200000_m4_review.sql|$(completion "$m4_complete" "$m4_partial")"
-  "20261216190000_m5_backfill.sql|$(completion "$m5_complete" "$m5_partial")"
 )
-# Offline inspection and tests. No authentication or database client is started.
-if [[ $mode == probes ]]; then
-  for m in "${MIGRATIONS[@]: -3}"; do printf '%s|%s\n' "${m%%|*}" "$(tr '\n' ' ' <<<"${m#*|}")"; done
-  exit 0
-fi
+# shellcheck source=scripts/entities/install-probes.sh
+source "$REPO/scripts/entities/install-probes.sh"
+if [[ $mode == probes ]]; then print_install_probes; exit 0; fi
+for entry in "${INSTALL_MIGRATIONS[@]}"; do
+  rest=${entry#*|}
+  MIGRATIONS+=("${entry%%|*}|${rest#*|}")
+done
 [[ $mode == plan || $mode == apply ]] || exit 2
 ME=$(az account show --query user.name -o tsv 2>/dev/null)
 say() { printf '\n== %s\n' "$*"; }
@@ -142,6 +85,7 @@ tx_shape() { awk '
 }
 for m in "${MIGRATIONS[@]}"; do
   f=${m%%|*}; [ -f "$REPO/supabase/migrations/$f" ] || { echo "missing $f"; exit 1; }
+  verify_install_pin "$f"
   tx_shape "$REPO/supabase/migrations/$f" || { echo "$f has transaction control other than one outer begin/commit; stopping"; exit 1; }
 done
 token
@@ -170,6 +114,7 @@ read -r -p "Apply ${#pending[@]} migration(s) to $DB (not production) and run th
 [ "$ok" = yes ] || { echo "nothing changed"; exit 1; }
 probe_for() { local m; for m in "${MIGRATIONS[@]}"; do [ "${m%%|*}" = "$1" ] && { printf '%s' "${m#*|}"; return; }; done; return 1; }
 for f in "${pending[@]}"; do
+  verify_install_pin "$f"
   say "Apply $f"; token
   state=$(pg -At -c "select ($(probe_for "$f"))::text")
   [[ $state == true ]] && continue

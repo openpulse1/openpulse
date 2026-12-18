@@ -53,7 +53,7 @@ describe.skipIf(process.env.M5_BACKFILL_DB_TEST !== 'isolated-local')('M5 histor
     apply(m3);
 
     const probes = execFileSync('/bin/bash', ['scripts/entities/rehearsal-migrate.sh', 'probes'], { encoding: 'utf8' })
-      .trim().split('\n').map(line => [line.slice(0, line.indexOf('|')), line.slice(line.indexOf('|') + 1)]);
+      .trim().split('\n').slice(0,3).map(line => [line.slice(0, line.indexOf('|')), line.slice(line.indexOf('|') + 1)]);
     expect(probes).toHaveLength(3);
     const partial = [
       'alter table entity_m2_fact_versions drop constraint entity_m2_fact_versions_kind_check',

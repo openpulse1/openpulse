@@ -45,12 +45,12 @@
 # through the environment only and is never printed or written to the evidence folder.
 set -euo pipefail; set +x; umask 077
 mode=${1:?plan or apply}
-[ "$mode" = plan ] || [ "$mode" = apply ] || { echo "mode must be plan or apply"; exit 2; }
+[ "$mode" = plan ] || [ "$mode" = apply ] || [ "$mode" = probes ] || { echo "mode must be plan or apply"; exit 2; }
 DB=${PROD_DB:-openpulse}
 [ "$DB" = openpulse ] || { echo "REFUSED: this script only targets database openpulse (got '$DB')"; exit 2; }
 REHEARSAL_DB=openpulse_rehearsal
 HOST=pg-openpulse-primary-prod.postgres.database.azure.com
-RG=rg-openpulse-scheduler-prod; BACKUP_JOB=job-openpulse-backup-prod
+RG=rg-openpulse-scheduler-prod; BACKUP_JOB="job-openpulse-backup-prod"
 BUCKET=openpulse-backups-927120871028-afs1; PREFIX=azure-nightly
 BACKEND_FIRST=20261107130000_entity_readiness_diagnostics.sql
 # The first commit whose backend carries the readiness-diagnostics consumers (released 20 Nov 2026).
@@ -83,6 +83,10 @@ MIGRATIONS=(
   "20261210110000_m2_entity_publication.sql|68653f21a44baac4cc5ff873ee588a8cc4e8e9a52e72fc5b2512fb929152278a|to_regclass('public.entity_m2_fact_heads') is not null and $(granted 'public.publish_entity_publication(jsonb)')"
   "20261209100000_m3_discovery_worker.sql|594cf5e2caa48a28dfdd1db7c69be1065891072e9bf7277500d27c7e23916e92|to_regclass('public.entity_discovery_v2_registry') is not null and to_regprocedure('entity_publication_internal.m3_projection_source(text)') is not null and to_regprocedure('public.m3_discovery_finish(uuid,text,jsonb)') is not null"
 )
+# shellcheck source=scripts/entities/install-probes.sh
+source "$REPO/scripts/entities/install-probes.sh"
+if [[ $mode == probes ]]; then print_install_probes; exit 0; fi
+MIGRATIONS+=("${INSTALL_MIGRATIONS[@]}")
 m_file() { printf '%s' "${1%%|*}"; }
 m_sha() { local rest=${1#*|}; printf '%s' "${rest%%|*}"; }
 m_probe() { local rest=${1#*|}; printf '%s' "${rest#*|}"; }
@@ -147,7 +151,9 @@ SQL
 
 mkdir -p "$OUT"
 echo "mode=$mode db=$DB host=$HOST started=$STAMP" > "$OUT/run.log"
-command -v jq >/dev/null && command -v aws >/dev/null && command -v az >/dev/null || fail "jq, aws and az are required"
+for tool in jq aws az; do
+  command -v "$tool" >/dev/null || fail "jq, aws and az are required"
+done
 docker image inspect $IMG >/dev/null || fail "docker image $IMG is not present"
 ME=$(az account show --query user.name -o tsv)
 
@@ -203,7 +209,11 @@ pending=()
 for m in "${MIGRATIONS[@]}"; do
   f=$(m_file "$m"); state=$(pg "$DB" -At -c "begin read only; select ($(m_probe "$m"))::text; commit;" | head -1)
   echo "$f production=$state" | tee -a "$OUT/production-probes-before.txt"
-  [ "$state" = true ] || pending+=("$f")
+  case "$state" in
+    true) ;;
+    false) pending+=("$f") ;;
+    *) fail "$f is partial or inconclusive" ;;
+  esac
 done
 echo "pending: ${pending[*]:-none}" | tee -a "$OUT/run.log"
 
@@ -213,7 +223,7 @@ echo "$locks" | tee "$OUT/locks-before.txt"
 [ "$locks" = none ] || fail "another session holds entity graph locks; wait for it to finish (lock_timeout=$LOCK_TIMEOUT)"
 
 say "4b. Owner privileges (read-only)"
-# The 12 files ALTER, add triggers to and replace functions on tables owned by openpulse_owner. This
+# The migrations ALTER, add triggers to and replace functions on tables owned by openpulse_owner. This
 # login does not SET ROLE, so it must inherit the owner's privileges; new objects it creates are owned
 # by this login (recorded in owner.txt). 19 Nov review, finding 3.
 pg "$DB" -At -c "begin read only;
@@ -280,9 +290,15 @@ for f in "${pending[@]}"; do
     # also requires the newest backend release record to show a completed deploy (status 200) of a
     # commit that contains the readiness-diagnostics consumers. Wait here until that is true.
     while :; do
-      rel_dir=$(ls -dt "$HOME"/openpulse-evidence/backend-release-apply-*/ 2>/dev/null | while read -r d; do
-        grep -q '^status endpoint: 200$' "$d/verify.txt" 2>/dev/null && { echo "$d"; break; }; done)
-      rel_commit=$( [ -n "$rel_dir" ] && sed -n 's/^source: \([0-9a-f]\{40\}\)$/\1/p' "$rel_dir/source.txt" | head -1)
+      rel_dir=
+      for d in "$HOME"/openpulse-evidence/backend-release-apply-*/; do
+        [[ -d $d && ( -z $rel_dir || $d -nt $rel_dir ) ]] || continue
+        if grep -q '^status endpoint: 200$' "$d/verify.txt" 2>/dev/null; then rel_dir=$d; fi
+      done
+      rel_commit=
+      if [[ -n $rel_dir ]]; then
+        rel_commit=$(sed -n 's/^source: \([0-9a-f]\{40\}\)$/\1/p' "$rel_dir/source.txt" | head -1)
+      fi
       git -C "$REPO" fetch -q origin 2>/dev/null || true
       if [ -n "$rel_commit" ] && git -C "$REPO" merge-base --is-ancestor "$BACKEND_REQUIRED_COMMIT" "$rel_commit" 2>/dev/null; then
         echo "live backend release: $rel_commit (${rel_dir%/}) contains $BACKEND_REQUIRED_COMMIT" | tee -a "$OUT/journal.txt"; break
@@ -295,6 +311,9 @@ for f in "${pending[@]}"; do
     [ "$rel" = released ] || fail "backend not confirmed released; stopped before $f (earlier files are applied)"
   fi
   say "Apply $f"; token
+  state=$(pg "$DB" -At -c "begin read only; select ($(m_probe "$entry"))::text; commit;")
+  [[ $state == true ]] && continue
+  [[ $state == false ]] || fail "$f changed during the run. Stop for review."
   set +e; pg "$DB" --single-transaction -f "/repo/supabase/migrations/$f" > "$OUT/apply-$f.log" 2>&1; status=$?; set -e
   tail -3 "$OUT/apply-$f.log"
   [ "$status" = 0 ] || fail "$f FAILED (psql exit $status) and was rolled back; earlier files remain applied"
@@ -325,9 +344,10 @@ grep -q '^service_role_rls_tables_without_policy=0$' "$OUT/grants.txt" || fail "
 grep -q '^anon_or_authenticated_execute_on_new_functions=0$' "$OUT/grants.txt" || fail "anon or authenticated can execute a milestone function"
 
 say "rehearsal-checks.sql on production (one transaction, rolled back)"; token
-set +e; pg "$DB" -f /repo/scripts/entities/rehearsal-checks.sql > "$OUT/checks.log" 2>&1; checks_status=$?; set -e
+set +e; pg "$DB" -c "set openpulse.check_m45 = 'on'" -f /repo/scripts/entities/rehearsal-checks.sql > "$OUT/checks.log" 2>&1; checks_status=$?; set -e
 grep -E "NOTICE|ERROR|CHECK_FAIL" "$OUT/checks.log" || true
 [ "$checks_status" = 0 ] || fail "post-checks FAILED (psql exit $checks_status); nothing they wrote was kept"
+grep -q "M45 rehearsal checks passed" "$OUT/checks.log" || fail "M45 checks did not report success"
 grep -q "all rehearsal checks passed" "$OUT/checks.log" || fail "post-checks did not report success"
 seal
 echo "production migrations ok; evidence (with SHA256SUMS): $OUT"

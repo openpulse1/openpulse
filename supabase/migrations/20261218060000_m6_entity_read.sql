@@ -28,31 +28,42 @@ begin
       union
       select split_part(record_id,':',1)::bigint from public.entity_m4_current
         where kind='mention' and new_person=target and record_id ~ '^[0-9]+:[0-9]+:[0-9]+$'
-    ), eligible as (
-      select distinct on (q.job_id) q.job_id,q.record_id,q.source,q.document_ref,q.page_offset,
-        (m.payload->>'sourceDate')::date as day,m.payload->>'sourceSha256' as digest,
-        e->5->pos as start_char,e->5->(pos+1) as end_char,
-        case when q.source='articles' then coalesce(a.length_tier,
-          entity_publication_internal.article_tier(entity_publication_internal.article_words(a.content))) end as tier,
-        c.receipt
+    ), newest as (
+      -- Preserve source order before the lateral scan. Do not limit raw hits:
+      -- retired, moved and retracted occurrences must not crowd out older links.
+      select q.job_id,q.record_id,q.source,q.document_ref,q.page_offset,q.article_id,
+        source_day.day,m.payload
       from candidates k join public.entity_discovery_v2_mentions m using(job_id)
       join public.entity_discovery_v2_queue q using(job_id)
-      left join public.articles a on a.id=q.article_id
-      cross join lateral jsonb_array_elements(m.payload->'entries') with ordinality t(e,idx)
-      cross join lateral generate_series(0,jsonb_array_length(e->5)-2,2) pos
-      cross join lateral (select concat_ws(':',q.job_id,idx,pos/2) as key) occurrence
-      left join lateral (select * from public.entity_m4_changes where kind='mention'
-        and record_id=occurrence.key order by sequence desc limit 1) c on true
-      left join lateral (select count(distinct depends_on_id) n,min(depends_on_id) owner
-        from public.entity_dependencies where dependent_kind='mention' and dependent_id=occurrence.key
-        and depends_on_kind='entity') d on true
-      where q.state='saved' and e->>1='0' and (q.source<>'articles' or a.id is not null)
-        and (m.payload->>'sourceDate')::date between coalesce(p_from,'-infinity') and coalesce(p_to,'infinity')
-        and case when c.sequence is not null then c.new_person=target
-                 when d.n>0 then d.n=1 and d.owner=target::text
-                 else e->>2='0' and e->>3=target::text end
-      order by q.job_id,idx,pos
-    ), latest as (select * from eligible order by day desc,job_id desc limit cap)
+      cross join lateral (select (m.payload->>'sourceDate')::date as day offset 0) source_day
+      where q.state='saved' and source_day.day
+        between coalesce(p_from,'-infinity') and coalesce(p_to,'infinity')
+      order by day desc,q.job_id desc offset 0
+    ), latest as (
+      select q.job_id,q.record_id,q.source,q.document_ref,q.page_offset,q.day,
+        q.payload->>'sourceSha256' as digest,hit.start_char,hit.end_char,hit.tier,hit.receipt
+      from newest q cross join lateral (
+        select e->5->pos as start_char,e->5->(pos+1) as end_char,
+          case when q.source='articles' then coalesce(a.length_tier,
+            entity_publication_internal.article_tier(entity_publication_internal.article_words(a.content))) end as tier,
+          c.receipt
+        from jsonb_array_elements(q.payload->'entries') with ordinality t(e,idx)
+        cross join lateral generate_series(0,jsonb_array_length(e->5)-2,2) pos
+        cross join lateral (select concat_ws(':',q.job_id,idx,pos/2) as key) occurrence
+        left join public.articles a on a.id=q.article_id
+        left join lateral (select * from public.entity_m4_changes where kind='mention'
+          and record_id=occurrence.key order by sequence desc limit 1) c on true
+        left join lateral (select count(distinct depends_on_id) n,min(depends_on_id) owner
+          from public.entity_dependencies where dependent_kind='mention' and dependent_id=occurrence.key
+          and depends_on_kind='entity') d on true
+        where e->>1='0' and (q.source<>'articles' or a.id is not null)
+          and case when c.sequence is not null then c.new_person=target
+                   when d.n>0 then d.n=1 and d.owner=target::text
+                   else e->>2='0' and e->>3=target::text end
+        order by idx,pos limit 1
+      ) hit
+      order by q.day desc,q.job_id desc limit cap
+    )
     select coalesce(jsonb_agg(to_jsonb(l)-'job_id'||jsonb_build_object('level','confirmed')
       order by day desc,job_id desc),'[]') into records from latest l;
 

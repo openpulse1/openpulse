@@ -44,11 +44,29 @@ describe.skipIf(process.env.M6_DB_TEST !== 'isolated-local')('M6 read', { timeou
       create table official_document_versions(source_key text,native_id text,raw_sha256 text,metadata_sha256 text,
         download_reference text,parser_version text,extraction_status text,pages jsonb,metadata jsonb,collected_at timestamptz default '2025-01-01');`);
     apply(m3);
+    db('create database absent template postgres');
+    db('create database tieronly template postgres');
+    db(readFileSync('supabase/migrations/20261217220000_article_length_tier.sql','utf8'),'tieronly');
     for (const file of readdirSync('supabase/migrations').sort().filter(f =>
       /_(m2_institution_heads|m4_review|m5_backfill|article_length_tier|m6_entity_read|m6_research_queue)\.sql$/.test(f))) {
       apply('supabase/migrations/' + file);
     }
+    db('create database frequent template postgres');
   }, 120000);
+
+  it.each(['production','rehearsal'])('checks %s probes before, during and after install', runner => {
+    const probes = execFileSync('/bin/bash',['scripts/entities/'+runner+'-migrate.sh','probes'],
+      {encoding:'utf8',env:{NODE_ENV:'test',PATH:'/usr/bin:/bin',HOME:'/nonexistent'}}).trim().split('\n')
+      .map(line => line.slice(line.indexOf('|')+1));
+    const query = 'select '+probes.map(p => "coalesce(("+p+")::text,'partial')").join(',')+';';
+    const states = (database: string) => db('begin read only; '+query+'commit;',database);
+    expect(states('absent')).toBe('false|false|false|false|false|false');
+    expect(states('tieronly')).toBe('false|false|false|true|false|false');
+    expect(states('postgres')).toBe('true|true|true|true|true|true');
+    expect(db('begin; alter table articles disable trigger articles_set_length; drop index m6_moves; '+
+      'drop policy m6_jobs_read on entity_research_jobs; '+query+'rollback;'))
+      .toBe('true|true|true|partial|partial|partial');
+  });
   afterAll(() => command('rm','-f',container), 30000);
 
   it('isolates pending research and deduplicates retries per client', () => {
@@ -93,5 +111,42 @@ describe.skipIf(process.env.M6_DB_TEST !== 'isolated-local')('M6 read', { timeou
       values(repeat('b',64),'mention','101:1:0','${a}','${b}','review');`);
     expect(read(a).records[0].record_id).not.toBe(moved);
     expect(read(b).records).toMatchObject([{ record_id:moved, tier:'medium' }]);
+  });
+
+  it('reads the newest verified links for a frequent subject across 6000 records of 40 entries', () => {
+    const target = randomUUID(), other = randomUUID();
+    const sql = (q: string) => db(q,'frequent');
+    sql(`insert into entities(id,name,slug,type) values ('${target}','Fixture','frequent','person'),
+        ('${other}','Other','infrequent','person');
+      insert into entity_discovery_v2_registry values(repeat('d',64),now()+interval '1 day',current_date,'{}','{}');
+      insert into articles(title,content,published_at)
+        select 'Fixture',repeat('word ',60),now() from generate_series(1,6000);
+      insert into entity_discovery_v2_mentions(job_id,registry_revision,extraction_version,resolver_version,payload,payload_bytes)
+      select q.job_id,repeat('d',64),'v','v',
+        jsonb_build_object('sourceDate',date '2025-01-01'+(q.job_id%365)::int,'entries',
+          jsonb_agg(jsonb_build_array('Fixture '||i,0,0,case when i=40 then '${target}' else gen_random_uuid()::text end,
+            array[0],array[i,i+5]) order by i)),4096
+      from entity_discovery_v2_queue q cross join generate_series(1,40) i where q.state='pending' group by q.job_id;
+      update entity_discovery_v2_queue set state='saved' where state='pending';
+      vacuum analyze entity_discovery_v2_mentions;`);
+    const read = (id: string) => `select m6_entity_evidence(array['${id}'::uuid])->0->'records'`;
+    const times = Array.from({length:3}, () =>
+      JSON.parse(sql('set statement_timeout=2000; set role service_role; explain (analyze,format json) '+read(target)))[0]['Execution Time']);
+    process.stdout.write('M6_FREQUENT_MS '+JSON.stringify(times)+'\n');
+    const records = JSON.parse(sql('set role service_role; '+read(target)));
+    expect(records).toHaveLength(40);
+    expect(records[0].day).toBe('2025-12-31');
+    expect(records[0].start_char).toBe(40);
+    // Corrections can invalidate an entire first page. Keep looking for older links.
+    sql(`insert into entity_publication_internal.m4_approvals values(repeat('e',64));
+      insert into entity_m4_queue(id,item) values(repeat('c',64),'{}');
+      insert into entity_m4_decisions(digest,item_id,envelope,action) values(repeat('e',64),repeat('c',64),'{}','merge');
+      insert into entity_m4_changes(receipt,kind,record_id,old_person,new_person,evidence)
+      select repeat('e',64),'mention',job_id||':40:0','${target}','${other}','review'
+      from entity_discovery_v2_mentions order by (payload->>'sourceDate')::date desc,job_id desc limit 50;`);
+    const remaining = JSON.parse(sql(read(target)));
+    expect(remaining).toHaveLength(40);
+    expect(remaining[0].day < records[0].day).toBe(true);
+    expect(JSON.parse(sql(read(other)))[0].record_id).toBe(records[0].record_id);
   });
 });

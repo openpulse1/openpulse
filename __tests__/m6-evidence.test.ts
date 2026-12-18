@@ -3,7 +3,7 @@ import { expect,it,vi } from 'vitest';
 import type { AgentContext } from '@/types';
 import { resolveSubjects } from '../lib/entities/m6/subject';
 import { articleTier, refusal, type Passage } from '../lib/entities/m6/evidence';
-import { assemble, articlePassage, entityFirst, mode } from '../lib/entities/m6/runtime';
+import { assemble, articlePassage, entityFirst, mode, unknownArticleIds } from '../lib/entities/m6/runtime';
 
 const registry = { people:[{ name:'Member Example',id:'one',context:[] }],offices:[] };
 const subject = resolveSubjects('Member Example news',registry,'2026-12-17');
@@ -50,4 +50,16 @@ it('cannot use another subject to promote an unsupported headline', () => {
   const result = assemble(pair,[item,{...item,id:'two',tier:'headline'}]).selection;
   expect(result.delivered).toEqual([item]);
   expect(result.outcome).toBe('partial');
+});
+
+it('limits unknown searches to ten recent titles within 180 days',async () => {
+  const chain = () => vi.fn().mockReturnThis();
+  const db = {from:chain(),select:chain(),gte:chain(),lte:chain(),ilike:chain(),order:chain(),limit:chain(),
+    abortSignal:vi.fn().mockResolvedValue({data:[{id:'one'}]})};
+  const now = Date.UTC(2026,11,18);
+  expect(await unknownArticleIds(db as never,'Fixture',new AbortController().signal,now)).toEqual(['one']);
+  expect(db.gte).toHaveBeenCalledWith('published_at',new Date(now-180*86400000).toISOString());
+  expect(db.lte).toHaveBeenCalledWith('published_at',new Date(now).toISOString());
+  expect(db.ilike.mock.calls).toEqual([['title','%Fixture%']]);
+  expect(db.limit).toHaveBeenCalledWith(10);
 });

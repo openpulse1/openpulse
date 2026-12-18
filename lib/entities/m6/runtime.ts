@@ -40,20 +40,23 @@ function corpus(c: AgentContext): Passage[] {
   return passages;
 }
 
+export async function unknownArticleIds(db: SupabaseClient, name: string, signal: AbortSignal, now = Date.now()) {
+  if (!/^[\p{L} '-]{3,90}$/u.test(name)) return [];
+  const {data,error} = await db.from('articles').select('id')
+    .gte('published_at',new Date(now-180*86400000).toISOString())
+    .lte('published_at',new Date(now).toISOString())
+    .ilike('title','%'+name+'%').order('published_at',{ascending:false}).limit(10).abortSignal(signal);
+  if (error) throw Error('ARTICLE_READ');
+  return (data ?? []).map(row => row.id);
+}
+
 async function read(db: SupabaseClient, r: Resolution, c: AgentContext, signal: AbortSignal) {
   if (r.blocked) return [];
   const pool: Passage[] = [];
   const docs = corpus(c);
   if (!r.people.length) {
-    const ids = [...c.top_articles,...c.relevant_historical_articles ?? []].map(a=>a.id).filter(Boolean).slice(0,30);
-    if (r.unknown && /^[\p{L} '-]{3,90}$/u.test(r.unknown)) {
-      const term = '%'+r.unknown+'%';
-      for (const column of ['title','content']) {
-        const {data} = await db.from('articles').select('id').ilike(column,term)
-          .order('published_at',{ascending:false}).limit(10).abortSignal(signal);
-        for (const row of data ?? []) if (!ids.includes(row.id)) ids.push(row.id);
-      }
-    }
+    const ids = r.unknown ? await unknownArticleIds(db,r.unknown,signal)
+      : [...c.top_articles,...c.relevant_historical_articles ?? []].map(a=>a.id).filter(Boolean).slice(0,30);
     if (ids.length) {
       const { data,error } = await db.from('articles').select('id,title,content,source_name,url,published_at,length_tier')
         .in('id',ids).abortSignal(signal);

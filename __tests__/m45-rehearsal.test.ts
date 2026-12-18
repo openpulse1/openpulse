@@ -10,7 +10,11 @@ describe('offline rehearsal boundaries', () => {
     const rows = execFileSync('/bin/bash', ['scripts/entities/rehearsal-migrate.sh', 'probes'],
       { encoding: 'utf8', env: { NODE_ENV: 'test', PATH: '/usr/bin:/bin', HOME: '/nonexistent' } }).trim().split('\n');
     expect(rows.map(row => row.split('|')[0])).toEqual(['20261215180000_m2_institution_heads.sql',
-      '20261215200000_m4_review.sql', '20261216190000_m5_backfill.sql']);
+      '20261215200000_m4_review.sql', '20261216190000_m5_backfill.sql',
+      '20261217220000_article_length_tier.sql','20261218060000_m6_entity_read.sql',
+      '20261218061000_m6_research_queue.sql']);
+    expect(execFileSync('/bin/bash',['scripts/entities/production-migrate.sh','probes'],
+      {encoding:'utf8',env:{NODE_ENV:'test',PATH:'/usr/bin:/bin',HOME:'/nonexistent'}}).trim().split('\n')).toEqual(rows);
     for (const row of rows) {
       expect(row).toContain('then true when');
       expect(row).toContain('then null else false end');
