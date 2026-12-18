@@ -2,7 +2,7 @@
 
 One page for what is live, what is built but off, what is waiting and on whom. Updated with every
 milestone; each line is checked against production, not memory. Last verified: 18 December 2026,
-03:10 SAST.
+03:25 SAST.
 
 ## Knowledge library (production)
 
@@ -40,6 +40,30 @@ fetching until a written yes).
 | M6 PULSE answers through entities | built, switched off; install readiness and two fixes in progress |
 | M7 provinces and municipalities | planned 18 Dec (`entity-intelligence/m7-plan.md`) |
 | M8 close-out | not started |
+
+## Retrieval build (B0 to B7)
+
+| Step | State |
+| --- | --- |
+| B0 frozen question set v2 | done 16 Dec |
+| B1 evidence-first prompt budget | live 16 Dec |
+| B2 search index `kc-v1`, change capture, sync, nightly reconcile | live; index count equals the library (59,110 on 18 Dec) |
+| B3 search adapter behind `KNOWLEDGE_RETRIEVAL` | released; switch not set, so PULSE still searches Postgres |
+| B4 reranker | measured; pairwise-50 chosen |
+| B5 shadow run in production | groundwork live (retention, reconcile); the two-week shadow run waits until 3.7 is moving (founder, 17 Dec) |
+| B6 cutover | founder decision after B5 |
+| B7 cleanup | pending: delete `kc-shadow-r0` (still present), review the personal Search role, update two playbooks |
+
+## Article classification
+
+- Length tier (headline under 60 words, medium, full 700 or more): live on all articles since
+  17 Dec. Production split 169,616 headline (89%), 18,158 medium, 2,890 full; the last seven
+  days 1,720 / 1,333 / 187.
+- Discovery rule (a headline-only mention is weak evidence): built, off. Needs a scheduler
+  deploy and `ENTITY_LENGTH_TIER_ENABLED`, after the M3 acceptance run.
+- Search weighting by tier: not built; scheduled after the 2026 results tables.
+- Topic classifier: weak (17 Dec, last seven days: 63% `no_match`, 37% sentiment only, no issue
+  categories). No plan yet.
 
 ## Waiting on the founder
 
